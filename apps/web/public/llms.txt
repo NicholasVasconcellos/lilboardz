@@ -1,26 +1,26 @@
-# Open Board
+# Lil Boardz
 
-> Open Board is a free, open-source, real-time collaborative whiteboard for brainstorming. Infinite canvas, sticky notes, text, shapes, arrows, pen, frames, undo/redo, PNG/SVG export, live cursors via share link. No account needed. Licensed MIT; self-hostable.
+> Lil Boardz is a free, open-source, real-time collaborative whiteboard for brainstorming. Infinite canvas, sticky notes, text, shapes, arrows, pen, frames, undo/redo, PNG/SVG export, live cursors via share link. No account needed. Licensed MIT; self-hostable.
 
 - Price: free and open source.
-- Source: https://github.com/NicholasVasconcellos/open-board
+- Source: https://github.com/NicholasVasconcellos/lilboardz
 - License: MIT
 - Self-host: static build (npm run build, then serve apps/web/dist from any web server)
 - Live sync: peer to peer between browsers via share link; a public signaling server sees IP addresses and a hashed room name. Boards save in the browser and work offline after load.
 
 ## Pages
-- [Home](https://nicholasvasconcellos.github.io/open-board/): what Open Board is and what it does
-- [FAQ](https://nicholasvasconcellos.github.io/open-board/faq/): price, accounts, self-hosting, offline, live sync
-- [Self-hosted whiteboard](https://nicholasvasconcellos.github.io/open-board/self-hosted-whiteboard/): requirements and build steps
-- [Brainstorming](https://nicholasvasconcellos.github.io/open-board/brainstorming/): running a brainstorm
-- [Retrospective](https://nicholasvasconcellos.github.io/open-board/retrospective/): running a team retro
+- [Home](https://lilboardz.com/): what Lil Boardz is and what it does
+- [FAQ](https://lilboardz.com/faq/): price, accounts, self-hosting, offline, live sync
+- [Self-hosted whiteboard](https://lilboardz.com/self-hosted-whiteboard/): requirements and build steps
+- [Brainstorming](https://lilboardz.com/brainstorming/): running a brainstorm
+- [Retrospective](https://lilboardz.com/retrospective/): running a team retro
 
 ## Comparisons
-- [vs Miro](https://nicholasvasconcellos.github.io/open-board/vs/miro/)
-- [vs FigJam](https://nicholasvasconcellos.github.io/open-board/vs/figjam/)
-- [vs Excalidraw](https://nicholasvasconcellos.github.io/open-board/vs/excalidraw/)
-- [vs tldraw](https://nicholasvasconcellos.github.io/open-board/vs/tldraw/)
+- [vs Miro](https://lilboardz.com/vs/miro/)
+- [vs FigJam](https://lilboardz.com/vs/figjam/)
+- [vs Excalidraw](https://lilboardz.com/vs/excalidraw/)
+- [vs tldraw](https://lilboardz.com/vs/tldraw/)
 
 ## Optional
-- [License](https://github.com/NicholasVasconcellos/open-board/blob/main/LICENSE)
-- [Privacy](https://github.com/NicholasVasconcellos/open-board/blob/main/docs/legal/PRIVACY.md)
+- [License](https://github.com/NicholasVasconcellos/lilboardz/blob/main/LICENSE)
+- [Privacy](https://github.com/NicholasVasconcellos/lilboardz/blob/main/docs/legal/PRIVACY.md)

@@ -2,7 +2,7 @@
 
 Last updated: {LAST_UPDATED}
 
-This policy covers the Lil Boardz site at https://nicholasvasconcellos.github.io/lilboardz/, run by {OPERATOR} ("we"). If you run your own copy, you are responsible for it and this policy does not apply.
+This policy covers the Lil Boardz site at https://lilboardz.com/, run by {OPERATOR} ("we"). If you run your own copy, you are responsible for it and this policy does not apply.
 
 ## Short version
 - No account. No ads. No analytics. No cookies for tracking.

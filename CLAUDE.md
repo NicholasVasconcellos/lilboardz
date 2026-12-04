@@ -1,9 +1,9 @@
-# Open Board — agent notes
+# Lil Boardz — agent notes
 
 - Product: free, open-source (MIT) brainstorming whiteboard. Original look; Miro-inspired features only. Never use "miro" in names/domains/assets.
 - Product name only in `apps/web/src/config.ts` (`APP_NAME`). Name may change.
 - Monorepo, npm workspaces: `apps/*`, `packages/*`. Each package self-contained. Don't break the globs.
-- Hosting: GitHub Pages at `/open-board/` (static only). Landing `/` must not load the canvas bundle. Board app at `/app/`, board id in URL hash: `/app/#<boardId>`.
+- Hosting: GitHub Pages, custom domain lilboardz.com, base path `/` (static only; CNAME in apps/web/public). Landing `/` must not load the canvas bundle. Board app at `/app/`, board id in URL hash: `/app/#<boardId>`.
 - Data: Yjs. Layout and record schema in `packages/schema` (zod). Root map `records`: id -> Y.Map of flat record fields; `props`/`meta` stored as whole JSON values. Validate remote records with `parseRecord` before use.
 - Sync (free): y-indexeddb local-first + y-webrtc for live peers. Hocuspocus server is optional self-host, later.
 - Security: never `innerHTML` board data; links from board data go through `safeLinkHref()` (`apps/web/src/security/links.ts`); board ids from `createBoardId()`.
