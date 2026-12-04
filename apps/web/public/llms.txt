@@ -1,12 +1,12 @@
 # Open Board
 
-> Open Board is a free, open-source, real-time collaborative whiteboard for brainstorming. Infinite canvas, sticky notes, shapes, connectors, live cursors. No paid tier, no account needed. Licensed MIT; self-hostable.
+> Open Board is a free, open-source, real-time collaborative whiteboard for brainstorming. Infinite canvas, sticky notes, text, shapes, arrows, pen, frames, undo/redo, PNG/SVG export, live cursors via share link. No account needed. Licensed MIT; self-hostable.
 
-- Price: $0. No paid plans, no board limits.
+- Price: free and open source.
 - Source: https://github.com/NicholasVasconcellos/open-board
 - License: MIT
 - Self-host: static build (npm run build, then serve apps/web/dist from any web server)
-- Live sync: peer to peer between browsers; boards also save in the browser
+- Live sync: peer to peer between browsers via share link; a public signaling server sees IP addresses and a hashed room name. Boards save in the browser and work offline after load.
 
 ## Pages
 - [Home](https://nicholasvasconcellos.github.io/open-board/): what Open Board is and what it does
