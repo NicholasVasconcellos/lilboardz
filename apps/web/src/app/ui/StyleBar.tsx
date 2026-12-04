@@ -1,3 +1,4 @@
+import { keepCanvasFocus } from "./Toolbar";
 import type { DashKind, Editor, FillKind, GeoKind } from "../engine/editor";
 import { COLOR_ORDER, PALETTE, type ColorName, type SizeName } from "../engine/theme";
 import { Icon } from "./icons";
@@ -38,7 +39,7 @@ export function StyleBar({ editor }: { editor: Editor }) {
   const geo = sel ? sel.geo : ui.styles.geo;
 
   return (
-    <div className="ob-island ob-stylebar" role="toolbar" aria-label="Style">
+    <div className="ob-island ob-stylebar" role="toolbar" aria-label="Style" onMouseDown={keepCanvasFocus}>
       {!onlyFrames && (
         <div className="ob-group" role="group" aria-label="Color">
           {COLOR_ORDER.map((c) => (

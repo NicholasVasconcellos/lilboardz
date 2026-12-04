@@ -113,3 +113,51 @@ describe("BoardStore", () => {
     expect(s.meta.get("schemaVersion")).toBe(1);
   });
 });
+
+describe("BoardStore undo steps", () => {
+  it("a step whose first write is a no-op never merges into the previous action", () => {
+    const s = mk();
+    s.put([sticky("shape:aaaaaa01")]);
+    s.update("shape:aaaaaa01", { x: 50 }); // previous, unrelated action
+    const before = s.undoManager.undoStack.length;
+    const step = s.beginStep();
+    s.update("shape:aaaaaa01", { x: 50 }, { merge: step }); // no change, no undo item
+    s.update("shape:aaaaaa01", { x: 80 }, { merge: step });
+    s.update("shape:aaaaaa01", { x: 90 }, { merge: step });
+    expect(s.undoManager.undoStack.length).toBe(before + 1);
+    expect(s.rollbackStep(step)).toBe(true);
+    expect(s.getShape("shape:aaaaaa01")?.x).toBe(50);
+    expect(s.undoManager.undoStack.length).toBe(before);
+    expect(s.canRedo()).toBe(false);
+  });
+
+  it("rolling back a step that wrote nothing does nothing", () => {
+    const s = mk();
+    s.put([sticky("shape:aaaaaa01")]);
+    s.update("shape:aaaaaa01", { x: 50 });
+    const step = s.beginStep();
+    expect(s.rollbackStep(step)).toBe(false);
+    expect(s.getShape("shape:aaaaaa01")?.x).toBe(50);
+  });
+
+  it("reports how many records a put rejected", () => {
+    const s = mk();
+    const seen: number[] = [];
+    s.subscribeRejected((n) => seen.push(n));
+    const n = s.put([sticky("shape:aaaaaa01"), { ...sticky("shape:aaaaaa02"), index: "x".repeat(65) }]);
+    expect(n).toBe(1);
+    expect(seen).toEqual([1]);
+  });
+
+  it("folds a housekeeping rewrite into the next step", () => {
+    const s = mk();
+    s.put([sticky("shape:aaaaaa01")]);
+    const before = s.undoManager.undoStack.length;
+    s.rewrite([["shape:aaaaaa01", { index: "a5" }]]);
+    const step = s.beginStep();
+    s.update("shape:aaaaaa01", { x: 10 }, { merge: step });
+    expect(s.undoManager.undoStack.length).toBe(before + 1);
+    s.rollbackStep(step);
+    expect(s.getShape("shape:aaaaaa01")?.x).toBe(0);
+  });
+});

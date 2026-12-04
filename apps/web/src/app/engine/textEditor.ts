@@ -4,6 +4,7 @@
  * `textarea.value` (never innerHTML).
  */
 import type { ShapeOf, ShapeRecord } from "@open-board/schema";
+import type { UndoStep } from "../store";
 import type { Box } from "./camera";
 import type { Editor } from "./editor";
 import { boxCenter, rotateAround } from "./geom";
@@ -17,7 +18,10 @@ const MAX_TEXT = 20_000;
 export class TextEditor {
   editingId: string | null = null;
   readonly el: HTMLTextAreaElement;
-  private merge = false;
+  /** Undo step that typing folds into. */
+  private step: UndoStep = { base: 0 };
+  /** True when the shape was created in `step` (so an empty result undoes the creation). */
+  private isNew = false;
   private stopping = false;
   private startedAt = 0;
 
@@ -42,8 +46,11 @@ export class TextEditor {
     return null;
   }
 
-  /** Begin editing. `mergeUndo` folds typing into the previous undo step (e.g. just-created shape). */
-  start(id: string, selectAll = false, mergeUndo = false) {
+  /**
+   * Begin editing. Pass `createdIn` when the shape was just created in that undo
+   * step: typing folds into it, and leaving a text box empty undoes the creation.
+   */
+  start(id: string, selectAll = false, createdIn?: UndoStep) {
     const s = this.editor.store.getShape(id);
     if (!s || s.isLocked) return;
     const f = this.field(s);
@@ -51,7 +58,8 @@ export class TextEditor {
     if (this.editingId) this.stop();
     this.editingId = id;
     this.startedAt = performance.now();
-    this.merge = mergeUndo;
+    this.isNew = !!createdIn;
+    this.step = createdIn ?? this.editor.store.beginStep();
     const props = s.props as Record<string, unknown>;
     this.el.value = String(props[f] ?? "");
     this.el.maxLength = f === "name" ? 200 : MAX_TEXT;
@@ -79,7 +87,10 @@ export class TextEditor {
     this.editingId = null;
     const s = this.editor.store.getShape(id);
     if (s?.type === "text" && !s.props.text.trim()) {
-      this.editor.store.delete([id], { merge: true });
+      // A new empty box leaves no undo step at all; an emptied old one is
+      // deleted as part of the same step as the edit.
+      if (this.isNew) this.editor.store.rollbackStep(this.step);
+      else this.editor.store.delete([id], { merge: this.step });
     }
     this.el.style.display = "none";
     if (document.activeElement === this.el) this.editor.overlayCanvas.focus({ preventScroll: true });
@@ -95,12 +106,13 @@ export class TextEditor {
     if (!s) return this.stop();
     const f = this.field(s)!;
     const value = this.el.value.slice(0, f === "name" ? 200 : MAX_TEXT);
-    this.editor.store.update(id, { props: { [f]: value } }, { merge: this.merge });
-    this.merge = true;
+    this.editor.store.update(id, { props: { [f]: value } }, { merge: this.step });
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
-    e.stopPropagation();
+    // Keep plain keys inside the text box; let app shortcuts (Ctrl/Cmd+S...)
+    // reach window listeners. The editor ignores keys from typing targets.
+    if (!(e.ctrlKey || e.metaKey) || e.key === "Enter") e.stopPropagation();
     const id = this.editingId;
     const s = id ? this.editor.store.getShape(id) : null;
     if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
@@ -120,9 +132,10 @@ export class TextEditor {
       const g = this.editor.geom(s);
       const dx = (s.props.w + 20) * (e.shiftKey ? -1 : 1);
       const c = boxCenter(g.box);
+      const step = this.editor.store.beginStep();
       const next = this.editor.createSticky({ x: c.x + dx, y: c.y }, s.props.color);
       this.editor.setSelection([next.id]);
-      this.start(next.id, false, true);
+      this.start(next.id, false, step);
     }
   };
 

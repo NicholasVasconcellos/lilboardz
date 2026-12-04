@@ -9,6 +9,10 @@
  */
 import { z } from "zod";
 
+// No runtime code generation: the app's CSP forbids eval/new Function, and
+// zod's JIT probe would otherwise log a CSP violation on every page load.
+z.config({ jitless: true });
+
 export const SCHEMA_VERSION = 1;
 export const ROOT_MAP = "records";
 export const META_MAP = "meta";

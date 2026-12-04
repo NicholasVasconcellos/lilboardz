@@ -13,7 +13,7 @@ import {
   wheelZoomFactor, zoomAt, type Box, type Camera, type Vec,
 } from "./camera";
 import { resolveArrowEnds } from "./arrows";
-import { compareIndex, isValidIndex, keyBetween, keysBetween } from "./fractional";
+import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawDotGrid, drawShape, type RenderEnv } from "./render";
 import { canRotate, computeGeom, hitShape, shapeTouchesBox, type ShapeGeom } from "./shapes";
@@ -85,6 +85,9 @@ const HANDLE_CURSOR: Record<string, string> = {
   n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", rotate: "grab", start: "pointer", end: "pointer",
 };
 
+/** Rebalance z-order keys before they reach this length (schema cap: 64). */
+export const INDEX_SOFT_MAX = 40;
+
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 export class Editor {
@@ -133,6 +136,7 @@ export class Editor {
   private ui: UiState;
   private uiQueued = false;
   private loaded = false;
+  private destroyed = false;
   private toastMsg: string | null = null;
   private toastTimer = 0;
   private pointers = new Map<number, Vec>();
@@ -158,6 +162,9 @@ export class Editor {
     this.rebuildAll();
     this.disposers.push(store.subscribe(this.onStoreChange));
     this.disposers.push(store.subscribeMeta(() => this.emitUi()));
+    this.disposers.push(store.subscribeRejected((n) => {
+      this.toast(n === 1 ? "One item couldn't be saved." : `${n} items couldn't be saved.`);
+    }));
     const um = store.undoManager;
     const onStack = () => this.emitUi();
     um.on("stack-item-added", onStack);
@@ -173,6 +180,7 @@ export class Editor {
     this.resize();
     this.centerOn({ x: 0, y: 0 });
     void store.whenLoaded.then(() => {
+      if (this.destroyed) return;
       this.loaded = true;
       this.zoomToFit();
       this.emitUi();
@@ -197,7 +205,7 @@ export class Editor {
   }
 
   emitUi() {
-    if (this.uiQueued) return;
+    if (this.uiQueued || this.destroyed) return;
     this.uiQueued = true;
     queueMicrotask(() => {
       this.uiQueued = false;
@@ -366,7 +374,8 @@ export class Editor {
     let max: string | null = null;
     let min: string | null = null;
     for (const s of shapes) {
-      if (!isValidIndex(s.index)) continue;
+      // Over-long keys never seed new keys: anything above them would exceed the cap.
+      if (s.index.length > INDEX_SOFT_MAX || !isValidIndex(s.index)) continue;
       if (max === null || s.index > max) max = s.index;
       if (min === null || s.index < min) min = s.index;
     }
@@ -387,20 +396,48 @@ export class Editor {
   }
 
   indexAbove(n = 1): string[] {
-    this.rebuildOrder();
-    try {
-      return keysBetween(this.maxIndex, null, n);
-    } catch {
-      return keysBetween(null, null, n);
-    }
+    return this.newIndexes(() => keysBetween(this.maxIndex, null, n));
   }
   indexBelow(n = 1): string[] {
+    return this.newIndexes(() => keysBetween(null, this.minIndex, n));
+  }
+
+  /**
+   * Make new z-order keys. If they would get long (or any existing key is
+   * long), first rewrite every shape's index to short, evenly spaced keys in
+   * the current order. Keeps all keys well under the schema's 64-char cap.
+   */
+  private newIndexes(make: () => string[]): string[] {
     this.rebuildOrder();
-    try {
-      return keysBetween(null, this.minIndex, n);
-    } catch {
-      return keysBetween(null, null, n);
+    const tooLong = (keys: string[]) => keys.some((k) => k.length > INDEX_SOFT_MAX);
+    let keys: string[] | null = null;
+    if (!this.hasLongIndex()) {
+      try {
+        keys = make();
+      } catch {
+        keys = null;
+      }
     }
+    if (keys && !tooLong(keys)) return keys;
+    this.rebalanceIndexes();
+    this.rebuildOrder();
+    return make();
+  }
+
+  private hasLongIndex(): boolean {
+    for (const s of this.store.shapes()) if (s.index.length > INDEX_SOFT_MAX) return true;
+    return false;
+  }
+
+  /** Rewrite all shape indexes to short keys, keeping the current z-order. */
+  rebalanceIndexes() {
+    this.rebuildOrder();
+    // Frames render first regardless of key; give them the lowest keys so the
+    // stored order matches the drawn order.
+    const keys = keysBetween(null, null, this.order.length);
+    const patches = this.order.map((id, i) => [id, { index: keys[i]! }] as const);
+    this.store.rewrite(patches);
+    this.orderDirty = true;
   }
 
   childrenOf(frameId: string): string[] {
@@ -615,7 +652,7 @@ export class Editor {
   }
 
   private schedule() {
-    if (this.frame) return;
+    if (this.frame || this.destroyed) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       if (this.dirtyScene) this.renderScene();
@@ -884,15 +921,27 @@ export class Editor {
   }
 
   undo() {
+    // Cancelling a drag (or an empty new text box) already rolls back its
+    // writes; that counts as the undo. Don't also undo the step before it.
+    const before = this.store.undoManager.undoStack.length;
     this.cancelInteraction();
     this.textEditor.stop();
+    if (this.store.undoManager.undoStack.length < before) {
+      this.setSelection([...this.selection]);
+      return;
+    }
     this.store.undo();
     this.setSelection([...this.selection]);
   }
 
   redo() {
+    const before = this.store.undoManager.undoStack.length;
     this.cancelInteraction();
     this.textEditor.stop();
+    if (this.store.undoManager.undoStack.length < before) {
+      this.setSelection([...this.selection]);
+      return;
+    }
     this.store.redo();
     this.setSelection([...this.selection]);
   }
@@ -1147,9 +1196,10 @@ export class Editor {
       }
       return;
     }
+    const step = this.store.beginStep();
     const s = this.createSticky(info.page);
     this.setSelection([s.id]);
-    this.textEditor.start(s.id);
+    this.textEditor.start(s.id, false, step);
   }
 
   private onWheel = (e: WheelEvent) => {
@@ -1185,10 +1235,27 @@ export class Editor {
     return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable || el.tagName === "SELECT";
   }
 
+  /** True when a key press is aimed at the board, not at a focused control. */
+  isCanvasTarget(t: EventTarget | null) {
+    if (!t || t === window || t === document) return true;
+    const el = t as HTMLElement;
+    return (
+      el === document.body || el === document.documentElement ||
+      el === this.overlayCanvas || el === this.sceneCanvas || el === this.container
+    );
+  }
+
   private onKeyDown = (e: KeyboardEvent) => {
     if (this.isTypingTarget(e.target)) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
+    // Plain keys on a focused button, link or menu belong to that control.
+    if (!mod && !this.isCanvasTarget(e.target)) return;
+    // Modifier shortcuts work from toolbar buttons too, but never inside menus or links.
+    if (mod && !this.isCanvasTarget(e.target)) {
+      const el = e.target as HTMLElement;
+      if (el.tagName === "A" || el.closest?.("[role=menu], [role=dialog], a")) return;
+    }
     if (e.code === "Space") {
       if (!this.spaceHeld) {
         this.spaceHeld = true;
@@ -1319,6 +1386,8 @@ export class Editor {
   };
 
   destroy() {
+    this.destroyed = true;
+    this.interaction = null;
     cancelAnimationFrame(this.frame);
     clearTimeout(this.toastTimer);
     this.textEditor.destroy();
@@ -1338,11 +1407,4 @@ export class Editor {
     return { id: createBindingId(), type: "arrow", fromId: arrowId, toId, terminal, normalizedAnchor: { x: 0.5, y: 0.5 }, isPrecise: false };
   }
 
-  safeKeyBetween(a: string | null, b: string | null) {
-    try {
-      return keyBetween(a, b);
-    } catch {
-      return this.indexAbove(1)[0]!;
-    }
-  }
 }

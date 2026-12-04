@@ -1,6 +1,6 @@
 /** Pointer interactions for each tool. Each drag is one undo step. */
 import { DEFAULT_PAGE_ID, type ShapeOf, type ShapeRecord } from "@open-board/schema";
-import type { RecordPatch } from "../store";
+import type { RecordPatch, UndoStep } from "../store";
 import type { Box, Vec } from "./camera";
 import type { Editor, HandleId, Interaction, PointerInfo } from "./editor";
 import { boundsOfPoints, boxCenter, dist, rotateAround, unionBoxes } from "./geom";
@@ -11,10 +11,13 @@ const SNAP_PX = 8;
 const dragThreshold = (e: PointerInfo) => (e.pointerType === "touch" ? 6 : 4);
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Undo the current interaction's writes without leaving a redo entry. */
-function rollback(editor: Editor) {
-  editor.store.undo();
-  editor.store.undoManager.redoStack.pop();
+/**
+ * Undo an interaction's writes without leaving a redo entry. Only rolls back
+ * if the interaction actually added to the undo stack, so cancelling a drag
+ * that wrote nothing never undoes the user's previous action.
+ */
+function rollback(editor: Editor, step: UndoStep) {
+  editor.store.rollbackStep(step);
 }
 
 // ---------------------------------------------------------------------
@@ -66,13 +69,14 @@ export class TranslateInteraction implements Interaction {
   private topLevel: Set<string>;
   private start = new Map<string, Vec>();
   private initBounds: Box | null;
-  private changed = false;
+  private step: UndoStep;
   private large: boolean;
   private snapTargets: Box[] | null = null;
   private delta: Vec = { x: 0, y: 0 };
 
   constructor(private editor: Editor, private origin: PointerInfo) {
     const { store } = editor;
+    this.step = store.beginStep();
     this.topLevel = new Set([...editor.selection].filter((id) => !store.getShape(id)?.isLocked));
     this.ids = editor.withDescendants(this.topLevel);
     const boxes: Box[] = [];
@@ -104,7 +108,6 @@ export class TranslateInteraction implements Interaction {
         store.updateMany(freeze);
         store.delete(unbind);
       });
-      this.changed = true;
     }
   }
 
@@ -150,8 +153,7 @@ export class TranslateInteraction implements Interaction {
   private apply(dx: number, dy: number) {
     const patches: Array<[string, RecordPatch]> = [];
     for (const [id, p] of this.start) patches.push([id, { x: p.x + dx, y: p.y + dy }]);
-    this.editor.store.updateMany(patches, { merge: this.changed });
-    this.changed = true;
+    this.editor.store.updateMany(patches, { merge: this.step });
   }
 
   up() {
@@ -171,14 +173,14 @@ export class TranslateInteraction implements Interaction {
       const parentId = frame?.id ?? DEFAULT_PAGE_ID;
       if (parentId !== s.parentId) patches.push([id, { parentId }]);
     }
-    if (patches.length) editor.store.updateMany(patches, { merge: this.changed });
+    if (patches.length) editor.store.updateMany(patches, { merge: this.step });
     editor.guides = [];
   }
 
   cancel() {
     this.editor.transient = null;
     this.editor.guides = [];
-    if (this.changed) rollback(this.editor);
+    rollback(this.editor, this.step);
   }
 }
 
@@ -228,8 +230,9 @@ function placePatch(snap: Snap, nb: Box, flipX: boolean, flipY: boolean, rotatio
 export class ResizeInteraction implements Interaction {
   private snaps: Snap[];
   private frame: { box: Box; rotation: number };
-  private changed = false;
+  private step: UndoStep;
   constructor(private editor: Editor, private handle: HandleId) {
+    this.step = editor.store.beginStep();
     const f = editor.selectionFrame()!;
     this.frame = { box: f.box, rotation: f.rotation };
     this.snaps = snapshot(editor);
@@ -283,12 +286,11 @@ export class ResizeInteraction implements Interaction {
         patches.push([snap.rec.id, placePatch(snap, { x: nc.x - w / 2, y: nc.y - hh / 2, w, h: hh }, sx < 0, sy < 0)]);
       }
     }
-    this.editor.store.updateMany(patches, { merge: this.changed });
-    this.changed = true;
+    this.editor.store.updateMany(patches, { merge: this.step });
   }
   up() {}
   cancel() {
-    if (this.changed) rollback(this.editor);
+    rollback(this.editor, this.step);
   }
 }
 
@@ -298,8 +300,9 @@ export class RotateInteraction implements Interaction {
   private C: Vec;
   private a0: number;
   private r0: number;
-  private changed = false;
+  private step: UndoStep;
   constructor(private editor: Editor, start: PointerInfo) {
+    this.step = editor.store.beginStep();
     const f = editor.selectionFrame()!;
     this.C = boxCenter(f.box);
     this.r0 = f.rotation;
@@ -332,18 +335,17 @@ export class RotateInteraction implements Interaction {
       }
       patches.push([rec.id, patch]);
     }
-    this.editor.store.updateMany(patches, { merge: this.changed });
-    this.changed = true;
+    this.editor.store.updateMany(patches, { merge: this.step });
   }
   up() {}
   cancel() {
-    if (this.changed) rollback(this.editor);
+    rollback(this.editor, this.step);
   }
 }
 
 // ---------------------------------------------------------------------
 /** Shared logic for moving an arrow terminal with binding. */
-function setArrowTerminal(editor: Editor, arrowId: string, terminal: "start" | "end", p: Vec, allowBind: boolean, merge: boolean) {
+function setArrowTerminal(editor: Editor, arrowId: string, terminal: "start" | "end", p: Vec, allowBind: boolean, step: UndoStep) {
   const { store } = editor;
   const arrow = store.getShape(arrowId);
   if (arrow?.type !== "arrow") return;
@@ -351,31 +353,35 @@ function setArrowTerminal(editor: Editor, arrowId: string, terminal: "start" | "
   editor.bindHintId = target?.id ?? null;
   const existing = editor.bindingsOf(arrowId).find((b) => b.terminal === terminal);
   store.transact(() => {
-    store.update(arrowId, { props: { [terminal]: { x: p.x - arrow.x, y: p.y - arrow.y } } }, { merge });
-    if (existing && existing.toId !== target?.id) store.delete([existing.id], { merge: true });
-    if (target && existing?.toId !== target.id) store.put([editor.makeBinding(arrowId, terminal, target.id)], { merge: true });
-  }, { merge });
+    store.update(arrowId, { props: { [terminal]: { x: p.x - arrow.x, y: p.y - arrow.y } } });
+    if (existing && existing.toId !== target?.id) store.delete([existing.id]);
+    if (target && existing?.toId !== target.id) store.put([editor.makeBinding(arrowId, terminal, target.id)]);
+  }, { merge: step });
 }
 
 export class ArrowHandleInteraction implements Interaction {
-  private changed = false;
-  constructor(private editor: Editor, private arrowId: string, private terminal: "start" | "end") {}
+  private step: UndoStep;
+  constructor(private editor: Editor, private arrowId: string, private terminal: "start" | "end") {
+    this.step = editor.store.beginStep();
+  }
   move(e: PointerInfo) {
-    setArrowTerminal(this.editor, this.arrowId, this.terminal, e.page, !e.mod, this.changed);
-    this.changed = true;
+    setArrowTerminal(this.editor, this.arrowId, this.terminal, e.page, !e.mod, this.step);
   }
   up() {
     this.editor.bindHintId = null;
   }
   cancel() {
     this.editor.bindHintId = null;
-    if (this.changed) rollback(this.editor);
+    rollback(this.editor, this.step);
   }
 }
 
 export class ArrowCreateInteraction implements Interaction {
   private arrowId: string | null = null;
-  constructor(private editor: Editor, private start: PointerInfo) {}
+  private step: UndoStep;
+  constructor(private editor: Editor, private start: PointerInfo) {
+    this.step = editor.store.beginStep();
+  }
 
   private create(endPage: Vec) {
     const { editor } = this;
@@ -393,7 +399,7 @@ export class ArrowCreateInteraction implements Interaction {
     editor.store.transact(() => {
       editor.store.put([arrow]);
       if (target) editor.store.put([editor.makeBinding(arrow.id, "start", target.id)]);
-    });
+    }, { merge: this.step });
     this.arrowId = arrow.id;
   }
 
@@ -402,7 +408,7 @@ export class ArrowCreateInteraction implements Interaction {
       if (dist(e.screen, this.start.screen) < dragThreshold(e)) return;
       this.create(e.page);
     }
-    setArrowTerminal(this.editor, this.arrowId!, "end", e.page, !e.mod, true);
+    setArrowTerminal(this.editor, this.arrowId!, "end", e.page, !e.mod, this.step);
   }
 
   up() {
@@ -419,7 +425,7 @@ export class ArrowCreateInteraction implements Interaction {
 
   cancel() {
     this.editor.bindHintId = null;
-    if (this.arrowId) rollback(this.editor);
+    rollback(this.editor, this.step);
   }
 }
 
@@ -428,7 +434,9 @@ export class DrawInteraction implements Interaction {
   private id: string;
   private origin: Vec;
   private points: Array<[number, number, number]>;
+  private step: UndoStep;
   constructor(private editor: Editor, start: PointerInfo) {
+    this.step = editor.store.beginStep();
     this.origin = start.page;
     this.points = [[0, 0, start.pressure]];
     const { styles } = editor;
@@ -438,7 +446,7 @@ export class DrawInteraction implements Interaction {
       props: { points: [...this.points], color: styles.color, size: styles.size, isHighlighter: false, isComplete: false },
     };
     this.id = shape.id;
-    editor.store.put([shape]);
+    editor.store.put([shape], { merge: this.step });
   }
   move(e: PointerInfo) {
     const pts = e.coalesced.length ? e.coalesced : [e.page];
@@ -456,7 +464,7 @@ export class DrawInteraction implements Interaction {
         this.points.push([x, y, e.pressure]);
       }
     }
-    this.editor.store.update(this.id, { props: { points: [...this.points] } }, { merge: true });
+    this.editor.store.update(this.id, { props: { points: [...this.points] } }, { merge: this.step });
   }
   up() {
     // Normalize so points start at the shape's top-left.
@@ -469,11 +477,11 @@ export class DrawInteraction implements Interaction {
     this.editor.store.update(
       this.id,
       { x: this.origin.x + minX, y: this.origin.y + minY, props: { points, isComplete: true } },
-      { merge: true },
+      { merge: this.step },
     );
   }
   cancel() {
-    rollback(this.editor);
+    rollback(this.editor, this.step);
   }
 }
 
@@ -539,7 +547,10 @@ type BoxTool = "sticky" | "text" | "geo" | "frame";
 
 export class CreateBoxInteraction implements Interaction {
   private id: string | null = null;
-  constructor(private editor: Editor, private start: PointerInfo, private kind: BoxTool) {}
+  private step: UndoStep;
+  constructor(private editor: Editor, private start: PointerInfo, private kind: BoxTool) {
+    this.step = editor.store.beginStep();
+  }
 
   private boxFrom(e: PointerInfo): Box {
     const a = this.start.page;
@@ -576,12 +587,12 @@ export class CreateBoxInteraction implements Interaction {
       if (dist(e.screen, this.start.screen) < dragThreshold(e)) return;
       const s = this.make(this.boxFrom(e), true);
       this.id = s.id;
-      this.editor.store.put([s]);
+      this.editor.store.put([s], { merge: this.step });
       return;
     }
     const b = this.boxFrom(e);
     const props: Record<string, unknown> = this.kind === "text" ? { w: Math.max(20, b.w) } : { w: b.w, h: b.h };
-    this.editor.store.update(this.id, { x: b.x, y: b.y, props }, { merge: true });
+    this.editor.store.update(this.id, { x: b.x, y: b.y, props }, { merge: this.step });
   }
 
   up() {
@@ -604,7 +615,7 @@ export class CreateBoxInteraction implements Interaction {
         b = { x: p.x - w / 2, y: p.y - h / 2, w, h };
       }
       created = this.make(b, false);
-      editor.store.put([created]);
+      editor.store.put([created], { merge: this.step });
     }
     const id = created.id;
     editor.setTool("select");
@@ -619,18 +630,18 @@ export class CreateBoxInteraction implements Interaction {
           const b = editor.geom(s).bounds;
           if (b.x >= box.x && b.y >= box.y && b.x + b.w <= box.x + box.w && b.y + b.h <= box.y + box.h) patches.push([sid, { parentId: id }]);
         }
-        if (patches.length) editor.store.updateMany(patches, { merge: true });
+        if (patches.length) editor.store.updateMany(patches, { merge: this.step });
       }
     } else if (this.kind !== "geo") {
       const parent = editor.frameAt(p, new Set([id]));
-      if (parent) editor.store.update(id, { parentId: parent.id }, { merge: true });
+      if (parent) editor.store.update(id, { parentId: parent.id }, { merge: this.step });
     }
     editor.setSelection([id]);
-    if (this.kind === "sticky" || this.kind === "text") editor.textEditor.start(id, false, true);
+    if (this.kind === "sticky" || this.kind === "text") editor.textEditor.start(id, false, this.step);
   }
 
   cancel() {
-    if (this.id) rollback(this.editor);
+    rollback(this.editor, this.step);
   }
 }
 

@@ -42,6 +42,16 @@ export interface StoreOptions {
 
 export const MAX_NAME = 200;
 
+/**
+ * A multi-write undo step (a drag, a text edit). Writes passed `{ merge: step }`
+ * fold into the step's own undo item, never into an earlier unrelated one.
+ */
+export interface UndoStep {
+  readonly base: number;
+}
+
+export type MergeOpt = boolean | UndoStep;
+
 export class BoardStore {
   readonly doc: Y.Doc;
   readonly records: Y.Map<Y.Map<unknown>>;
@@ -57,6 +67,7 @@ export class BoardStore {
   private pending: StoreChange | null = null;
   private depth = 0;
   private mergeNext = false;
+  private rejectListeners = new Set<(count: number) => void>();
 
   constructor(readonly id: string, opts: StoreOptions = {}) {
     this.doc = opts.doc ?? new Y.Doc();
@@ -132,10 +143,10 @@ export class BoardStore {
    * Run writes as one local transaction and one undo step.
    * `merge: true` folds this into the previous undo step (use during drags).
    */
-  transact(fn: () => void, opts: { merge?: boolean } = {}) {
+  transact(fn: () => void, opts: { merge?: MergeOpt } = {}) {
     if (this.depth === 0) {
       this.localPrev.clear();
-      if (!opts.merge && !this.mergeNext) this.undoManager.stopCapturing();
+      if (!this.shouldMerge(opts.merge) && !this.mergeNext) this.undoManager.stopCapturing();
       this.mergeNext = false;
     }
     this.depth++;
@@ -146,13 +157,48 @@ export class BoardStore {
     }
   }
 
+  private shouldMerge(m: MergeOpt | undefined): boolean {
+    if (typeof m === "object") return this.undoManager.undoStack.length > m.base;
+    return !!m;
+  }
+
+  /** Start a multi-write undo step at the current undo stack position. */
+  beginStep(): UndoStep {
+    // A pending housekeeping item will absorb the step's first write; count it in.
+    const len = this.undoManager.undoStack.length;
+    return { base: this.mergeNext ? Math.max(0, len - 1) : len };
+  }
+
+  /** Undo whatever the step wrote, leaving no redo entry. No-op if it wrote nothing. */
+  rollbackStep(step: UndoStep): boolean {
+    let rolled = false;
+    while (this.undoManager.undoStack.length > step.base) {
+      this.undoManager.undo();
+      this.undoManager.redoStack.pop();
+      rolled = true;
+    }
+    return rolled;
+  }
+
+  /** Called with the number of records a write rejected as invalid. */
+  subscribeRejected(l: (count: number) => void) {
+    this.rejectListeners.add(l);
+    return () => this.rejectListeners.delete(l);
+  }
+
+  private reportRejected(n: number) {
+    if (n) for (const l of this.rejectListeners) l(n);
+  }
+
   /** Create or replace records. Invalid records are skipped (and reported). */
-  put(records: readonly AnyRecord[], opts?: { merge?: boolean }) {
+  put(records: readonly AnyRecord[], opts?: { merge?: MergeOpt }): number {
+    let rejected = 0;
     this.transact(() => {
       for (const rec of records) {
         const valid = parseRecord(rec);
         if (!valid) {
           console.warn("[store] rejected invalid record", rec);
+          rejected++;
           continue;
         }
         this.notePrev(valid.id);
@@ -166,14 +212,17 @@ export class BoardStore {
         this.cache.set(valid.id, valid);
       }
     }, opts);
+    this.reportRejected(rejected);
+    return rejected;
   }
 
-  update(id: string, patch: RecordPatch, opts?: { merge?: boolean }) {
+  update(id: string, patch: RecordPatch, opts?: { merge?: MergeOpt }) {
     this.updateMany([[id, patch]], opts);
   }
 
-  updateMany(patches: ReadonlyArray<readonly [string, RecordPatch]>, opts?: { merge?: boolean }) {
-    if (!patches.length) return;
+  updateMany(patches: ReadonlyArray<readonly [string, RecordPatch]>, opts?: { merge?: MergeOpt }): number {
+    if (!patches.length) return 0;
+    let rejected = 0;
     this.transact(() => {
       for (const [id, patch] of patches) {
         const cur = this.cache.get(id);
@@ -186,6 +235,7 @@ export class BoardStore {
         const valid = parseRecord(next);
         if (!valid) {
           console.warn("[store] rejected invalid update", id, patch);
+          rejected++;
           continue;
         }
         this.notePrev(id);
@@ -193,9 +243,22 @@ export class BoardStore {
         this.cache.set(id, valid);
       }
     }, opts);
+    this.reportRejected(rejected);
+    return rejected;
   }
 
-  delete(ids: Iterable<string>, opts?: { merge?: boolean }) {
+  /**
+   * Housekeeping write (e.g. index rebalance). It folds into the next local
+   * write's undo step, so it never shows up as an undo step of its own.
+   */
+  rewrite(patches: ReadonlyArray<readonly [string, RecordPatch]>) {
+    const nested = this.depth > 0;
+    const before = this.undoManager.undoStack.length;
+    this.updateMany(patches, { merge: nested });
+    if (!nested && this.undoManager.undoStack.length > before) this.mergeNext = true;
+  }
+
+  delete(ids: Iterable<string>, opts?: { merge?: MergeOpt }) {
     this.transact(() => {
       for (const id of ids) {
         if (!this.records.has(id)) continue;
@@ -303,5 +366,6 @@ export class BoardStore {
     this.persistence?.destroy();
     this.doc.destroy();
     this.listeners.clear();
+    this.rejectListeners.clear();
   }
 }

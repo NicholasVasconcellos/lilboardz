@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createBoardId, type AnyRecord } from "@open-board/schema";
 import { BoardStore } from "../store";
+import { newBoardId, readBoardIdFromHash } from "../../sync/room";
 import { Editor } from "../engine/editor";
 import { exportPng, exportSvg } from "../engine/export";
 import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, safeFileName, serializeBoard } from "../engine/file";
@@ -9,15 +10,13 @@ import { Toolbar } from "./Toolbar";
 import { TopBar, type MenuActions } from "./TopBar";
 import { useUi } from "./useEditor";
 
-const BOARD_ID = /^[A-Za-z0-9_-]{16,64}$/;
-
-/** Board id from the URL hash; creates one (replacing the hash) when missing. */
+/** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
-  const h = decodeURIComponent(location.hash.slice(1));
-  if (BOARD_ID.test(h)) return h;
-  const id = createBoardId();
-  history.replaceState(null, "", `${location.pathname}${location.search}#${id}`);
-  return id;
+  const id = readBoardIdFromHash(location.hash);
+  if (id) return id;
+  const fresh = newBoardId();
+  history.replaceState(null, "", `${location.pathname}${location.search}#${fresh}`);
+  return fresh;
 }
 
 /** Records waiting to be loaded into a freshly created board (Open file). */
@@ -39,6 +38,7 @@ function Board({ boardId }: { boardId: string }) {
   const [editor, setEditor] = useState<Editor | null>(null);
 
   useEffect(() => {
+    let disposed = false;
     const store = new BoardStore(boardId);
     const ed = new Editor(store, stageRef.current!);
     setEditor(ed);
@@ -46,6 +46,7 @@ function Board({ boardId }: { boardId: string }) {
     if (pending) {
       pendingImport = null;
       void store.whenLoaded.then(() => {
+        if (disposed) return;
         store.transact(() => {
           store.put(pending.records);
           if (pending.name) store.setName(pending.name);
@@ -56,6 +57,7 @@ function Board({ boardId }: { boardId: string }) {
     }
     if (import.meta.env.DEV) (window as unknown as { __editor: Editor }).__editor = ed;
     return () => {
+      disposed = true;
       ed.destroy();
       store.destroy();
     };

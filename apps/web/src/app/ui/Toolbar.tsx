@@ -22,10 +22,19 @@ const GEOS: Array<{ id: GeoKind; label: string; key?: string }> = [
   { id: "diamond", label: "Diamond", key: "D" },
 ];
 
+/** Stop mouse clicks on chrome buttons from taking focus away from the board. */
+export function keepCanvasFocus(e: { preventDefault(): void; target: EventTarget }) {
+  const el = e.target as HTMLElement;
+  if (el.closest?.("input, textarea, select")) return;
+  e.preventDefault();
+}
+
 export function Toolbar({ editor }: { editor: Editor }) {
   const ui = useUi(editor);
   return (
-    <div className="ob-toolbar-wrap">
+    // Mouse clicks don't move focus off the canvas, so single-key shortcuts
+    // keep working; keyboard users still tab into the buttons.
+    <div className="ob-toolbar-wrap" onMouseDown={keepCanvasFocus}>
       {ui.tool === "geo" && (
         <div className="ob-island ob-subbar" role="toolbar" aria-label="Shapes">
           {GEOS.map((g) => (
