@@ -1,7 +1,7 @@
 /**
  * Where boards come from. Two backends:
  *  - MemoryBackend: in-process docs for tests and local demos.
- *  - HocuspocusBackend: connects to the Open Board sync server as the calling user.
+ *  - HocuspocusBackend: connects to the Lil Boardz sync server as the calling user.
  */
 import * as Y from 'yjs';
 import type { Principal, Role } from '../auth/principal.js';

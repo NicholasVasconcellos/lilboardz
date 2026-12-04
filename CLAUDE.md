@@ -1,4 +1,4 @@
-# Open Board — agent notes
+# Lil Boardz — agent notes
 
 - Product: free, open-source (MIT) brainstorming whiteboard. Original look; Miro-inspired features only. Never use "miro" in names/domains/assets.
 - Product name only in `apps/web/src/config.ts` (`APP_NAME`). Name may change.

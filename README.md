@@ -1,4 +1,4 @@
-# Open Board
+# Lil Boardz
 
 Free, open-source whiteboard for brainstorming together. MIT licensed.
 

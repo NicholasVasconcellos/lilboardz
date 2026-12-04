@@ -13,7 +13,7 @@ import type { BoardService } from './session.js';
 export interface HttpOptions {
   /** Public URL of the MCP endpoint, e.g. https://board.example.com/mcp. Also the token audience. */
   publicUrl: string;
-  /** OAuth authorization server issuer (the Open Board app). */
+  /** OAuth authorization server issuer (the Lil Boardz app). */
   issuer: string;
   verifier: OAuthTokenVerifier;
   service: BoardService;
@@ -45,7 +45,7 @@ export function createHttpServer(o: HttpOptions) {
     authorization_servers: [o.issuer],
     scopes_supported: SUPPORTED_SCOPES,
     bearer_methods_supported: ['header'],
-    resource_name: 'Open Board',
+    resource_name: 'Lil Boardz',
   });
 
   const server = createServer(async (req: IncomingMessage & { auth?: AuthInfo }, res: ServerResponse) => {

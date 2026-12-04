@@ -1,6 +1,6 @@
-# Open Board
+# Lil Boardz
 
-> Open Board is a free, open-source, real-time collaborative whiteboard for brainstorming. Infinite canvas, sticky notes, text, shapes, arrows, pen, frames, undo/redo, PNG/SVG export, live cursors via share link. No account needed. Licensed MIT; self-hostable.
+> Lil Boardz is a free, open-source, real-time collaborative whiteboard for brainstorming. Infinite canvas, sticky notes, text, shapes, arrows, pen, frames, undo/redo, PNG/SVG export, live cursors via share link. No account needed. Licensed MIT; self-hostable.
 
 - Price: free and open source.
 - Source: https://github.com/NicholasVasconcellos/open-board
@@ -9,7 +9,7 @@
 - Live sync: peer to peer between browsers via share link; a public signaling server sees IP addresses and a hashed room name. Boards save in the browser and work offline after load.
 
 ## Pages
-- [Home](https://nicholasvasconcellos.github.io/open-board/): what Open Board is and what it does
+- [Home](https://nicholasvasconcellos.github.io/open-board/): what Lil Boardz is and what it does
 - [FAQ](https://nicholasvasconcellos.github.io/open-board/faq/): price, accounts, self-hosting, offline, live sync
 - [Self-hosted whiteboard](https://nicholasvasconcellos.github.io/open-board/self-hosted-whiteboard/): requirements and build steps
 - [Brainstorming](https://nicholasvasconcellos.github.io/open-board/brainstorming/): running a brainstorm

@@ -27,7 +27,7 @@ describe("static site pages", () => {
       expect(html).toMatch(/<title>[^<]{1,60}<\/title>/);
       expect(html).not.toMatch(/<script(?![^>]*application\/ld\+json)/);
       expect(html).not.toContain("—");
-      expect(html).toContain("Open Board");
+      expect(html).toContain("Lil Boardz");
     });
   }
 });
