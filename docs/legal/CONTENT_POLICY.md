@@ -2,7 +2,7 @@
 
 Last updated: {LAST_UPDATED}
 
-We don't host board content: boards live in users' browsers and are shared directly between them. We still don't allow Open Board to be used for:
+We don't host board content: boards live in users' browsers and are shared directly between them. We still don't allow Lil Boardz to be used for:
 
 - Child sexual abuse material.
 - Anything illegal where you or we are.
@@ -17,4 +17,4 @@ Email {ABUSE_EMAIL} with the board link and what is wrong. Because we don't stor
 EU users: {ABUSE_EMAIL} is our point of contact under the Digital Services Act.
 
 ## Copyright
-If you believe Open Board's own site, code or docs infringe your copyright, email {ABUSE_EMAIL} with: the work, where the infringing material is, your contact details, a good-faith statement that the use is not authorized, and a statement that your notice is accurate. For the code repository you can also use [GitHub's DMCA process](https://docs.github.com/en/site-policy/content-removal-policies/dmca-takedown-policy).
+If you believe Lil Boardz's own site, code or docs infringe your copyright, email {ABUSE_EMAIL} with: the work, where the infringing material is, your contact details, a good-faith statement that the use is not authorized, and a statement that your notice is accurate. For the code repository you can also use [GitHub's DMCA process](https://docs.github.com/en/site-policy/content-removal-policies/dmca-takedown-policy).
