@@ -1,0 +1,1410 @@
+/**
+ * Editor: framework-free canvas engine. Owns the camera, selection, tools,
+ * spatial index and rendering. React chrome talks to it through
+ * `getUi()/subscribeUi()` (discrete state) and never re-renders per frame.
+ */
+import {
+  createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape,
+  type AnyRecord, type BindingRecord, type ShapeOf, type ShapeRecord,
+} from "@open-board/schema";
+import type { BoardStore, RecordPatch, StoreChange } from "../store";
+import {
+  clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
+  wheelZoomFactor, zoomAt, type Box, type Camera, type Vec,
+} from "./camera";
+import { resolveArrowEnds } from "./arrows";
+import { compareIndex, isValidIndex, keysBetween } from "./fractional";
+import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
+import { drawDotGrid, drawShape, type RenderEnv } from "./render";
+import { canRotate, computeGeom, hitShape, shapeTouchesBox, type ShapeGeom } from "./shapes";
+import { SpatialIndex } from "./spatial";
+import type { Guide } from "./snapping";
+import { ACCENT, CANVAS_BG, GRID_DOT, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
+import { TextEditor } from "./textEditor";
+import * as tools from "./tools";
+import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
+
+export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "draw" | "eraser" | "frame";
+export type GeoKind = "rectangle" | "ellipse" | "triangle" | "diamond" | "rounded";
+export type FillKind = "none" | "semi" | "solid";
+export type DashKind = "solid" | "dashed" | "dotted";
+
+export interface Styles {
+  color: ColorName;
+  stickyColor: ColorName;
+  fill: FillKind;
+  dash: DashKind;
+  size: SizeName;
+  geo: GeoKind;
+}
+
+export interface SelectionStyle {
+  types: string[];
+  color: ColorName | null;
+  fill: FillKind | null;
+  dash: DashKind | null;
+  size: SizeName | null;
+  geo: GeoKind | null;
+}
+
+export interface UiState {
+  tool: ToolId;
+  styles: Styles;
+  selectionCount: number;
+  selectionStyle: SelectionStyle | null;
+  editingId: string | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  isEmpty: boolean;
+  loaded: boolean;
+  toast: string | null;
+}
+
+export interface PointerInfo {
+  screen: Vec;
+  page: Vec;
+  shift: boolean;
+  alt: boolean;
+  mod: boolean;
+  button: number;
+  pointerType: string;
+  pressure: number;
+  coalesced: Vec[];
+}
+
+export type HandleId = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "rotate" | "start" | "end";
+
+export interface Interaction {
+  move(e: PointerInfo): void;
+  up(e: PointerInfo): void;
+  cancel(): void;
+}
+
+const HANDLE_CURSOR: Record<string, string> = {
+  nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize",
+  n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", rotate: "grab", start: "pointer", end: "pointer",
+};
+
+/** Rebalance z-order keys before they reach this length (schema cap: 64). */
+export const INDEX_SOFT_MAX = 40;
+
+export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+export class Editor {
+  camera: Camera = { x: 0, y: 0, z: 1 };
+  width = 0;
+  height = 0;
+  dpr = 1;
+
+  readonly spatial = new SpatialIndex();
+  selection = new Set<string>();
+  hoverId: string | null = null;
+  bindHintId: string | null = null;
+  marquee: Box | null = null;
+  guides: Guide[] = [];
+  faded = new Set<string>();
+  /** Shapes drawn with a temporary offset (large drags commit on release). */
+  transient: { ids: Set<string>; dx: number; dy: number } | null = null;
+  interaction: Interaction | null = null;
+  spaceHeld = false;
+
+  tool: ToolId = "select";
+  styles: Styles = { color: "black", stickyColor: "yellow", fill: "none", dash: "solid", size: "m", geo: "rectangle" };
+
+  private geomCache = new Map<string, { rec: ShapeRecord; geom: ShapeGeom }>();
+  private bindingsByArrow = new Map<string, BindingRecord[]>();
+  private arrowsByTarget = new Map<string, Set<string>>();
+  private children = new Map<string, Set<string>>();
+  private childrenDirty = true;
+  private order: string[] = [];
+  private rank = new Map<string, number>();
+  private orderDirty = true;
+  private maxIndex: string | null = null;
+  private minIndex: string | null = null;
+
+  readonly sceneCanvas: HTMLCanvasElement;
+  readonly overlayCanvas: HTMLCanvasElement;
+  private sceneCtx: CanvasRenderingContext2D;
+  private overlayCtx: CanvasRenderingContext2D;
+  readonly textEditor: TextEditor;
+  private dirtyScene = true;
+  private dirtyOverlay = true;
+  private frame = 0;
+  private disposers: Array<() => void> = [];
+  private uiListeners = new Set<() => void>();
+  private cameraListeners = new Set<(c: Camera) => void>();
+  private ui: UiState;
+  private uiQueued = false;
+  private loaded = false;
+  private destroyed = false;
+  private toastMsg: string | null = null;
+  private toastTimer = 0;
+  private pointers = new Map<number, Vec>();
+  private lastDown = { t: 0, p: { x: 0, y: 0 } };
+  private pinch: { d0: number; z0: number; page: Vec } | null = null;
+  lastPointer: Vec = { x: 0, y: 0 };
+
+  constructor(readonly store: BoardStore, readonly container: HTMLElement) {
+    this.sceneCanvas = document.createElement("canvas");
+    this.overlayCanvas = document.createElement("canvas");
+    for (const c of [this.sceneCanvas, this.overlayCanvas]) {
+      c.className = "ob-canvas";
+      container.appendChild(c);
+    }
+    this.overlayCanvas.setAttribute("role", "application");
+    this.overlayCanvas.setAttribute("aria-label", "Whiteboard canvas");
+    this.overlayCanvas.tabIndex = 0;
+    this.sceneCtx = this.sceneCanvas.getContext("2d")!;
+    this.overlayCtx = this.overlayCanvas.getContext("2d")!;
+    this.textEditor = new TextEditor(this, container);
+    this.ui = this.computeUi();
+
+    this.rebuildAll();
+    this.disposers.push(store.subscribe(this.onStoreChange));
+    this.disposers.push(store.subscribeMeta(() => this.emitUi()));
+    this.disposers.push(store.subscribeRejected((n) => {
+      this.toast(n === 1 ? "One item couldn't be saved." : `${n} items couldn't be saved.`);
+    }));
+    const um = store.undoManager;
+    const onStack = () => this.emitUi();
+    um.on("stack-item-added", onStack);
+    um.on("stack-item-popped", onStack);
+    this.disposers.push(() => {
+      um.off("stack-item-added", onStack);
+      um.off("stack-item-popped", onStack);
+    });
+    this.attachInput();
+    const ro = new ResizeObserver(() => this.resize());
+    ro.observe(container);
+    this.disposers.push(() => ro.disconnect());
+    this.resize();
+    this.centerOn({ x: 0, y: 0 });
+    void store.whenLoaded.then(() => {
+      if (this.destroyed) return;
+      this.loaded = true;
+      this.zoomToFit();
+      this.emitUi();
+    });
+  }
+
+  // ===================================================================
+  // UI state (React)
+  // ===================================================================
+  getUi = (): UiState => this.ui;
+  subscribeUi = (l: () => void) => {
+    this.uiListeners.add(l);
+    return () => {
+      this.uiListeners.delete(l);
+    };
+  };
+  subscribeCamera(l: (c: Camera) => void) {
+    this.cameraListeners.add(l);
+    return () => {
+      this.cameraListeners.delete(l);
+    };
+  }
+
+  emitUi() {
+    if (this.uiQueued || this.destroyed) return;
+    this.uiQueued = true;
+    queueMicrotask(() => {
+      this.uiQueued = false;
+      const next = this.computeUi();
+      const prev = this.ui;
+      if (JSON.stringify(next) !== JSON.stringify(prev)) {
+        this.ui = next;
+        for (const l of this.uiListeners) l();
+      }
+    });
+  }
+
+  private computeUi(): UiState {
+    return {
+      tool: this.tool,
+      styles: { ...this.styles },
+      selectionCount: this.selection.size,
+      selectionStyle: this.selectionStyle(),
+      editingId: this.textEditor?.editingId ?? null,
+      canUndo: this.store.canUndo(),
+      canRedo: this.store.canRedo(),
+      isEmpty: this.spatial.size === 0,
+      loaded: this.loaded,
+      toast: this.toastMsg,
+    };
+  }
+
+  private selectionStyle(): SelectionStyle | null {
+    if (!this.selection.size) return null;
+    const types = new Set<string>();
+    const common = <T>(vals: T[]): T | null => (vals.length && vals.every((v) => v === vals[0]) ? vals[0]! : null);
+    const colors: ColorName[] = [], fills: FillKind[] = [], dashes: DashKind[] = [], sizes: SizeName[] = [], geos: GeoKind[] = [];
+    for (const id of this.selection) {
+      const s = this.store.getShape(id);
+      if (!s) continue;
+      types.add(s.type);
+      const p = s.props as Record<string, unknown>;
+      if (typeof p.color === "string") colors.push(p.color as ColorName);
+      if (typeof p.fill === "string") fills.push(p.fill as FillKind);
+      if (typeof p.dash === "string") dashes.push(p.dash as DashKind);
+      if (typeof p.size === "string") sizes.push(p.size as SizeName);
+      if (typeof p.geo === "string") geos.push(p.geo as GeoKind);
+    }
+    return {
+      types: [...types].sort(),
+      color: common(colors), fill: common(fills), dash: common(dashes), size: common(sizes), geo: common(geos),
+    };
+  }
+
+  toast(msg: string) {
+    this.toastMsg = msg;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => {
+      this.toastMsg = null;
+      this.emitUi();
+    }, 2400);
+    this.emitUi();
+  }
+
+  // ===================================================================
+  // Indexes and geometry
+  // ===================================================================
+  private rebuildAll() {
+    this.geomCache.clear();
+    this.rebuildBindings();
+    const entries: Array<[string, Box]> = [];
+    for (const s of this.store.shapes()) entries.push([s.id, this.geom(s).bounds]);
+    this.spatial.load(entries);
+    this.orderDirty = true;
+    this.childrenDirty = true;
+    this.requestRender();
+  }
+
+  private rebuildBindings() {
+    this.bindingsByArrow.clear();
+    this.arrowsByTarget.clear();
+    for (const b of this.store.bindings()) {
+      const list = this.bindingsByArrow.get(b.fromId) ?? [];
+      list.push(b);
+      this.bindingsByArrow.set(b.fromId, list);
+      const set = this.arrowsByTarget.get(b.toId) ?? new Set();
+      set.add(b.fromId);
+      this.arrowsByTarget.set(b.toId, set);
+    }
+  }
+
+  bindingsOf(arrowId: string): BindingRecord[] {
+    return this.bindingsByArrow.get(arrowId) ?? [];
+  }
+  arrowsBoundTo(id: string): Set<string> {
+    return this.arrowsByTarget.get(id) ?? new Set();
+  }
+
+  geom = (s: ShapeRecord): ShapeGeom => {
+    const hit = this.geomCache.get(s.id);
+    if (hit && hit.rec === s) return hit.geom;
+    const geom = computeGeom(s, this.resolveArrow);
+    this.geomCache.set(s.id, { rec: s, geom });
+    return geom;
+  };
+
+  private resolveArrow = (a: ShapeOf<"arrow">) =>
+    resolveArrowEnds(a, this.bindingsOf(a.id), (id) => {
+      const t = this.store.getShape(id);
+      if (!t || t.type === "arrow") return null;
+      return this.geom(t);
+    });
+
+  private onStoreChange = (c: StoreChange) => {
+    let bindingsChanged = false;
+    const touched = new Set<string>();
+    for (const id of [...c.added, ...c.updated, ...c.removed]) {
+      if (id.startsWith("binding:")) {
+        bindingsChanged = true;
+        const rec = (this.store.get(id) ?? c.prev.get(id)) as BindingRecord | undefined;
+        if (rec) touched.add(rec.fromId);
+        const prev = c.prev.get(id) as BindingRecord | undefined;
+        if (prev) touched.add(prev.fromId);
+      } else touched.add(id);
+    }
+    if (bindingsChanged) this.rebuildBindings();
+    // Arrows bound to changed shapes move with them.
+    for (const id of [...touched]) for (const a of this.arrowsBoundTo(id)) touched.add(a);
+    for (const id of touched) {
+      this.geomCache.delete(id);
+      const s = this.store.getShape(id);
+      if (s) this.spatial.set(id, this.geom(s).bounds);
+      else {
+        this.spatial.remove(id);
+        if (this.selection.delete(id)) this.emitUi();
+        this.faded.delete(id);
+      }
+    }
+    if (c.added.size || c.removed.size) {
+      this.orderDirty = true;
+      this.childrenDirty = true;
+    } else {
+      for (const id of c.updated) {
+        const p = c.prev.get(id);
+        const n = this.store.get(id);
+        if (p && n && isShape(p) && isShape(n)) {
+          if (p.index !== n.index) this.orderDirty = true;
+          if (p.parentId !== n.parentId) this.childrenDirty = true;
+        } else {
+          this.orderDirty = true;
+          this.childrenDirty = true;
+        }
+      }
+    }
+    if (this.textEditor.editingId && touched.has(this.textEditor.editingId)) this.textEditor.sync();
+    this.requestRender();
+    this.emitUi();
+  };
+
+  private rebuildOrder() {
+    if (!this.orderDirty) return;
+    const shapes = this.store.shapes();
+    shapes.sort((a, b) => {
+      const fa = a.type === "frame" ? 0 : 1;
+      const fb = b.type === "frame" ? 0 : 1;
+      return fa - fb || compareIndex(a.index, b.index) || (a.id < b.id ? -1 : 1);
+    });
+    this.order = shapes.map((s) => s.id);
+    this.rank.clear();
+    this.order.forEach((id, i) => this.rank.set(id, i));
+    let max: string | null = null;
+    let min: string | null = null;
+    for (const s of shapes) {
+      // Over-long keys never seed new keys: anything above them would exceed the cap.
+      if (s.index.length > INDEX_SOFT_MAX || !isValidIndex(s.index)) continue;
+      if (max === null || s.index > max) max = s.index;
+      if (min === null || s.index < min) min = s.index;
+    }
+    this.maxIndex = max;
+    this.minIndex = min;
+    this.orderDirty = false;
+  }
+
+  /** Shape ids sorted back-to-front. */
+  sortByZ(ids: Iterable<string>): string[] {
+    this.rebuildOrder();
+    return [...ids].filter((id) => this.rank.has(id)).sort((a, b) => this.rank.get(a)! - this.rank.get(b)!);
+  }
+
+  zOrder(): readonly string[] {
+    this.rebuildOrder();
+    return this.order;
+  }
+
+  indexAbove(n = 1): string[] {
+    return this.newIndexes(() => keysBetween(this.maxIndex, null, n));
+  }
+  indexBelow(n = 1): string[] {
+    return this.newIndexes(() => keysBetween(null, this.minIndex, n));
+  }
+
+  /**
+   * Make new z-order keys. If they would get long (or any existing key is
+   * long), first rewrite every shape's index to short, evenly spaced keys in
+   * the current order. Keeps all keys well under the schema's 64-char cap.
+   */
+  private newIndexes(make: () => string[]): string[] {
+    this.rebuildOrder();
+    const tooLong = (keys: string[]) => keys.some((k) => k.length > INDEX_SOFT_MAX);
+    let keys: string[] | null = null;
+    if (!this.hasLongIndex()) {
+      try {
+        keys = make();
+      } catch {
+        keys = null;
+      }
+    }
+    if (keys && !tooLong(keys)) return keys;
+    this.rebalanceIndexes();
+    this.rebuildOrder();
+    return make();
+  }
+
+  private hasLongIndex(): boolean {
+    for (const s of this.store.shapes()) if (s.index.length > INDEX_SOFT_MAX) return true;
+    return false;
+  }
+
+  /** Rewrite all shape indexes to short keys, keeping the current z-order. */
+  rebalanceIndexes() {
+    this.rebuildOrder();
+    // Frames render first regardless of key; give them the lowest keys so the
+    // stored order matches the drawn order.
+    const keys = keysBetween(null, null, this.order.length);
+    const patches = this.order.map((id, i) => [id, { index: keys[i]! }] as const);
+    this.store.rewrite(patches);
+    this.orderDirty = true;
+  }
+
+  childrenOf(frameId: string): string[] {
+    if (this.childrenDirty) {
+      this.children.clear();
+      for (const s of this.store.shapes()) {
+        if (s.parentId.startsWith("shape:")) {
+          const set = this.children.get(s.parentId) ?? new Set();
+          set.add(s.id);
+          this.children.set(s.parentId, set);
+        }
+      }
+      this.childrenDirty = false;
+    }
+    return [...(this.children.get(frameId) ?? [])];
+  }
+
+  /** ids plus children of any frames among them. */
+  withDescendants(ids: Iterable<string>): Set<string> {
+    const out = new Set<string>();
+    for (const id of ids) {
+      out.add(id);
+      const s = this.store.getShape(id);
+      if (s?.type === "frame") for (const c of this.childrenOf(id)) out.add(c);
+    }
+    return out;
+  }
+
+  // ===================================================================
+  // Queries
+  // ===================================================================
+  get viewport(): Box {
+    return viewportBounds(this.camera, this.width, this.height);
+  }
+
+  screenToPage(p: Vec) {
+    return screenToPage(this.camera, p);
+  }
+  pageToScreen(p: Vec) {
+    return pageToScreen(this.camera, p);
+  }
+
+  /** Topmost shape at a page point. */
+  getShapeAt(p: Vec, opts: { margin?: number; filter?: (s: ShapeRecord) => boolean } = {}): ShapeRecord | null {
+    const margin = (opts.margin ?? 8) / this.camera.z;
+    const frameLabelPad = 30 / this.camera.z;
+    // Frame titles sit above the frame, so look a little further down for frames.
+    const ids = this.spatial.query({ x: p.x - margin, y: p.y - margin, w: margin * 2, h: margin * 2 + frameLabelPad });
+    const sorted = this.sortByZ(ids).reverse();
+    for (const id of sorted) {
+      const s = this.store.getShape(id);
+      if (!s || s.isLocked) continue;
+      if (opts.filter && !opts.filter(s)) continue;
+      if (hitShape(s, this.geom(s), p, margin, this.camera.z)) return s;
+    }
+    return null;
+  }
+
+  shapesInBox(b: Box): string[] {
+    const out: string[] = [];
+    for (const id of this.spatial.query(b)) {
+      const s = this.store.getShape(id);
+      if (s && !s.isLocked && shapeTouchesBox(s, this.geom(s), b)) out.push(id);
+    }
+    return out;
+  }
+
+  /** Topmost frame containing a page point, excluding some ids. */
+  frameAt(p: Vec, exclude: Set<string>): ShapeOf<"frame"> | null {
+    const ids = this.sortByZ(this.spatial.query({ x: p.x, y: p.y, w: 0, h: 0 })).reverse();
+    for (const id of ids) {
+      if (exclude.has(id)) continue;
+      const s = this.store.getShape(id);
+      if (s?.type !== "frame") continue;
+      const b = this.geom(s).box;
+      if (p.x >= b.x && p.y >= b.y && p.x <= b.x + b.w && p.y <= b.y + b.h) return s;
+    }
+    return null;
+  }
+
+  selectedShapes(): ShapeRecord[] {
+    return this.sortByZ(this.selection).map((id) => this.store.getShape(id)!).filter(Boolean);
+  }
+
+  /** Box + rotation of the selection handles frame. */
+  selectionFrame(): { box: Box; rotation: number; single: ShapeRecord | null } | null {
+    const shapes = this.selectedShapes();
+    if (!shapes.length) return null;
+    if (shapes.length === 1) {
+      const s = shapes[0]!;
+      const g = this.geom(s);
+      return { box: g.box, rotation: g.rotation, single: s };
+    }
+    const pts: Vec[] = [];
+    for (const s of shapes) pts.push(...this.geom(s).outline);
+    return { box: boundsOfPoints(pts), rotation: 0, single: null };
+  }
+
+  /** Handles in page space for the current selection. */
+  handles(): Array<{ id: HandleId; p: Vec }> {
+    const f = this.selectionFrame();
+    if (!f) return [];
+    if (this.textEditor.editingId) return [];
+    const s = f.single;
+    if (s?.type === "arrow") {
+      const [a, b] = this.geom(s).outline as [Vec, Vec];
+      return [{ id: "start", p: a }, { id: "end", p: b }];
+    }
+    const { box, rotation } = f;
+    const c = boxCenter(box);
+    const local: Array<[HandleId, number, number]> = [
+      ["nw", 0, 0], ["n", 0.5, 0], ["ne", 1, 0], ["e", 1, 0.5], ["se", 1, 1], ["s", 0.5, 1], ["sw", 0, 1], ["w", 0, 0.5],
+    ];
+    let allowed: HandleId[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+    if (s?.type === "sticky") allowed = ["nw", "ne", "se", "sw"];
+    if (s?.type === "text") allowed = ["e", "w"];
+    const screenW = box.w * this.camera.z;
+    const screenH = box.h * this.camera.z;
+    if (screenW < 40) allowed = allowed.filter((h) => h !== "n" && h !== "s");
+    if (screenH < 40) allowed = allowed.filter((h) => h !== "e" && h !== "w");
+    const out = local
+      .filter(([id]) => allowed.includes(id))
+      .map(([id, u, v]) => ({ id, p: rotateAround({ x: box.x + box.w * u, y: box.y + box.h * v }, c, rotation) }));
+    const rotatable = this.selectedShapes().some(canRotate);
+    if (rotatable) {
+      const off = 28 / this.camera.z;
+      out.push({ id: "rotate", p: rotateAround({ x: box.x + box.w / 2, y: box.y - off }, c, rotation) });
+    }
+    return out;
+  }
+
+  handleAt(screen: Vec, touch = false): HandleId | null {
+    const r = touch ? 20 : 10;
+    for (const h of this.handles()) {
+      if (dist(this.pageToScreen(h.p), screen) <= r) return h.id;
+    }
+    return null;
+  }
+
+  contentBounds(ids?: Iterable<string>): Box | null {
+    const boxes: Box[] = [];
+    const list = ids ? [...ids] : this.zOrder();
+    for (const id of list) {
+      const s = this.store.getShape(id);
+      if (s) boxes.push(this.geom(s).bounds);
+    }
+    return unionBoxes(boxes);
+  }
+
+  // ===================================================================
+  // Camera
+  // ===================================================================
+  setCamera(c: Camera) {
+    const z = clampZoom(c.z);
+    if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) return;
+    this.camera = { x: c.x, y: c.y, z };
+    this.dirtyScene = true;
+    this.dirtyOverlay = true;
+    this.schedule();
+    this.textEditor.sync();
+    for (const l of this.cameraListeners) l(this.camera);
+  }
+
+  centerOn(p: Vec, z = this.camera.z) {
+    this.setCamera({ x: this.width / 2 / z - p.x, y: this.height / 2 / z - p.y, z });
+  }
+
+  zoomBy(factor: number, at?: Vec) {
+    const s = at ?? { x: this.width / 2, y: this.height / 2 };
+    this.setCamera(zoomAt(this.camera, s, this.camera.z * factor));
+  }
+
+  zoomTo(z: number) {
+    this.setCamera(zoomAt(this.camera, { x: this.width / 2, y: this.height / 2 }, z));
+  }
+
+  zoomStep(dir: 1 | -1) {
+    this.zoomTo(nextZoomStep(this.camera.z, dir));
+  }
+
+  zoomToFit() {
+    const b = this.contentBounds();
+    if (!b) return this.centerOn({ x: 0, y: 0 }, 1);
+    this.setCamera(fitBounds(b, this.width, this.height, 96, 1));
+  }
+
+  resetZoom() {
+    this.zoomTo(1);
+  }
+
+  private resize() {
+    const r = this.container.getBoundingClientRect();
+    this.width = Math.max(1, r.width);
+    this.height = Math.max(1, r.height);
+    this.dpr = Math.min(3, window.devicePixelRatio || 1);
+    for (const c of [this.sceneCanvas, this.overlayCanvas]) {
+      c.width = Math.round(this.width * this.dpr);
+      c.height = Math.round(this.height * this.dpr);
+      c.style.width = `${this.width}px`;
+      c.style.height = `${this.height}px`;
+    }
+    this.requestRender();
+  }
+
+  // ===================================================================
+  // Rendering
+  // ===================================================================
+  requestRender(scene = true) {
+    if (scene) this.dirtyScene = true;
+    this.dirtyOverlay = true;
+    this.schedule();
+  }
+
+  private schedule() {
+    if (this.frame || this.destroyed) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      if (this.dirtyScene) this.renderScene();
+      if (this.dirtyOverlay) this.renderOverlay();
+      this.dirtyScene = false;
+      this.dirtyOverlay = false;
+    });
+  }
+
+  renderEnv(zoom = this.camera.z): RenderEnv {
+    return { zoom, geom: this.geom, editingId: this.textEditor.editingId, faded: this.faded };
+  }
+
+  private renderScene() {
+    const ctx = this.sceneCtx;
+    const { dpr, camera: c } = this;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = CANVAS_BG;
+    ctx.fillRect(0, 0, this.width, this.height);
+    drawDotGrid(ctx, c, this.width, this.height, GRID_DOT, dpr);
+    ctx.setTransform(dpr * c.z, 0, 0, dpr * c.z, dpr * c.z * c.x, dpr * c.z * c.y);
+    const vp = expandBox(this.viewport, 64 / c.z);
+    const visible = new Set(this.spatial.query(vp));
+    const t = this.transient;
+    if (t) for (const id of t.ids) visible.add(id);
+    for (const id of this.selection) visible.add(id);
+    const env = this.renderEnv();
+    for (const id of this.sortByZ(visible)) {
+      const s = this.store.getShape(id);
+      if (!s) continue;
+      if (t && t.ids.has(id)) {
+        ctx.save();
+        ctx.translate(t.dx, t.dy);
+        drawShape(ctx, s, env);
+        ctx.restore();
+      } else drawShape(ctx, s, env);
+    }
+  }
+
+  private renderOverlay() {
+    const ctx = this.overlayCtx;
+    const { dpr } = this;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, this.width, this.height);
+    const toS = (p: Vec) => {
+      const t = this.transient;
+      return this.pageToScreen(t ? { x: p.x + t.dx, y: p.y + t.dy } : p);
+    };
+    const poly = (pts: Vec[], closed: boolean) => {
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        const s = toS(p);
+        if (i === 0) ctx.moveTo(s.x, s.y);
+        else ctx.lineTo(s.x, s.y);
+      });
+      if (closed) ctx.closePath();
+    };
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = ACCENT;
+    // Hover and binding hints
+    for (const id of [this.hoverId, this.bindHintId]) {
+      if (!id || this.selection.has(id)) continue;
+      const s = this.store.getShape(id);
+      if (!s) continue;
+      const g = this.geom(s);
+      ctx.lineWidth = id === this.bindHintId ? 3 : 1.5;
+      ctx.globalAlpha = id === this.bindHintId ? 0.6 : 0.5;
+      poly(g.closed ? boxCorners(g.box, g.rotation) : g.outline, g.closed);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.lineWidth = 1.5;
+    // Selection
+    const many = this.selection.size > 300;
+    if (!many) {
+      for (const id of this.selection) {
+        const s = this.store.getShape(id);
+        if (!s) continue;
+        const g = this.geom(s);
+        poly(g.closed ? boxCorners(g.box, g.rotation) : g.outline, g.closed);
+        ctx.stroke();
+      }
+    }
+    const f = this.selectionFrame();
+    if (f && !this.textEditor.editingId && !(f.single?.type === "arrow")) {
+      if (this.selection.size > 1) {
+        poly(boxCorners(f.box, f.rotation), true);
+        ctx.setLineDash([4, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    if (!this.interaction || (this.interaction instanceof tools.PointingInteraction && !this.interaction.inner)) {
+      for (const h of this.handles()) {
+        const s = toS(h.p);
+        ctx.beginPath();
+        if (h.id === "rotate" || h.id === "start" || h.id === "end") ctx.arc(s.x, s.y, 5.5, 0, Math.PI * 2);
+        else ctx.rect(s.x - 4.5, s.y - 4.5, 9, 9);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    // Marquee
+    if (this.marquee) {
+      const a = this.pageToScreen({ x: this.marquee.x, y: this.marquee.y });
+      const w = this.marquee.w * this.camera.z;
+      const h = this.marquee.h * this.camera.z;
+      ctx.fillStyle = "rgba(59, 91, 219, 0.08)";
+      ctx.fillRect(a.x, a.y, w, h);
+      ctx.strokeRect(a.x + 0.5, a.y + 0.5, w, h);
+    }
+    // Snap guides
+    if (this.guides.length) {
+      ctx.strokeStyle = SNAP_GUIDE;
+      ctx.lineWidth = 1;
+      for (const g of this.guides) {
+        const a = this.pageToScreen({ x: g.x1, y: g.y1 });
+        const b = this.pageToScreen({ x: g.x2, y: g.y2 });
+        ctx.beginPath();
+        ctx.moveTo(Math.round(a.x) + 0.5, Math.round(a.y) + 0.5);
+        ctx.lineTo(Math.round(b.x) + 0.5, Math.round(b.y) + 0.5);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // ===================================================================
+  // Selection and tools
+  // ===================================================================
+  setSelection(ids: Iterable<string>) {
+    const next = new Set([...ids].filter((id) => this.store.getShape(id)));
+    if (next.size === this.selection.size && [...next].every((id) => this.selection.has(id))) return;
+    this.selection = next;
+    this.requestRender(false);
+    this.emitUi();
+  }
+
+  selectAll() {
+    this.setTool("select");
+    this.setSelection(this.store.shapes().filter((s) => !s.isLocked).map((s) => s.id));
+  }
+
+  setTool(tool: ToolId, geo?: GeoKind) {
+    if (this.interaction) this.cancelInteraction();
+    this.textEditor.stop();
+    this.tool = tool;
+    if (geo) this.styles.geo = geo;
+    if (tool !== "select" && tool !== "hand") this.setSelection([]);
+    this.updateCursor();
+    this.emitUi();
+  }
+
+  updateCursor(hoverHandle?: HandleId | null) {
+    let c = "default";
+    if (this.tool === "hand" || this.spaceHeld) c = this.interaction instanceof tools.PanInteraction ? "grabbing" : "grab";
+    else if (this.tool === "eraser") c = "cell";
+    else if (this.tool !== "select") c = "crosshair";
+    else if (hoverHandle) c = HANDLE_CURSOR[hoverHandle] ?? "default";
+    else if (this.hoverId) c = "move";
+    this.overlayCanvas.style.cursor = c;
+  }
+
+  /** Change style of selected shapes, and the default for new shapes. */
+  setStyle<K extends keyof Styles>(key: K, value: Styles[K]) {
+    if (key === "color" && this.tool === "sticky") this.styles.stickyColor = value as ColorName;
+    else this.styles[key] = value;
+    const patches: Array<[string, RecordPatch]> = [];
+    for (const s of this.selectedShapes()) {
+      const p = s.props as Record<string, unknown>;
+      if (key === "color" && s.type === "sticky") this.styles.stickyColor = value as ColorName;
+      if (key in p) patches.push([s.id, { props: { [key]: value } }]);
+    }
+    if (patches.length) this.store.updateMany(patches);
+    this.emitUi();
+  }
+
+  // ===================================================================
+  // Commands
+  // ===================================================================
+  baseShape(x: number, y: number, index?: string) {
+    return {
+      id: createShapeId(),
+      parentId: DEFAULT_PAGE_ID,
+      index: index ?? this.indexAbove(1)[0]!,
+      x, y, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    };
+  }
+
+  createSticky(center: Vec, color = this.styles.stickyColor): ShapeOf<"sticky"> {
+    const s: ShapeOf<"sticky"> = {
+      ...this.baseShape(center.x - STICKY_SIZE / 2, center.y - STICKY_SIZE / 2),
+      type: "sticky",
+      props: { w: STICKY_SIZE, h: STICKY_SIZE, color, size: "m", align: "middle", text: "" },
+    };
+    const frame = this.frameAt(center, new Set());
+    if (frame) s.parentId = frame.id;
+    this.store.put([s]);
+    return s;
+  }
+
+  deleteShapes(ids: Iterable<string>) {
+    const del = new Set<string>();
+    for (const id of ids) if (this.store.getShape(id)) del.add(id);
+    if (!del.size) return;
+    this.textEditor.stop();
+    this.store.transact(() => {
+      // Freeze arrows whose targets disappear; drop their bindings.
+      const removeBindings: string[] = [];
+      const freeze: Array<[string, RecordPatch]> = [];
+      for (const id of del) {
+        for (const arrowId of this.arrowsBoundTo(id)) {
+          const arrow = this.store.getShape(arrowId);
+          if (!arrow || arrow.type !== "arrow" || del.has(arrowId)) continue;
+          const [a, b] = this.geom(arrow).outline as [Vec, Vec];
+          const bs = this.bindingsOf(arrowId).filter((x) => x.toId === id);
+          const props: Record<string, unknown> = {};
+          for (const bnd of bs) {
+            const p = bnd.terminal === "start" ? a : b;
+            props[bnd.terminal] = { x: p.x - arrow.x, y: p.y - arrow.y };
+            removeBindings.push(bnd.id);
+          }
+          freeze.push([arrowId, { props }]);
+        }
+        for (const bnd of this.bindingsOf(id)) removeBindings.push(bnd.id);
+      }
+      if (freeze.length) this.store.updateMany(freeze);
+      // Children of deleted frames go back to the page.
+      const reparent: Array<[string, RecordPatch]> = [];
+      for (const id of del) {
+        const s = this.store.getShape(id);
+        if (s?.type === "frame") for (const c of this.childrenOf(id)) if (!del.has(c)) reparent.push([c, { parentId: DEFAULT_PAGE_ID }]);
+      }
+      if (reparent.length) this.store.updateMany(reparent);
+      this.store.delete([...removeBindings, ...del]);
+    });
+    this.setSelection([...this.selection].filter((id) => !del.has(id)));
+  }
+
+  deleteSelection() {
+    this.deleteShapes(this.selection);
+  }
+
+  nudge(dx: number, dy: number) {
+    const ids = this.withDescendants(this.selection);
+    const patches: Array<[string, RecordPatch]> = [];
+    for (const id of ids) {
+      const s = this.store.getShape(id);
+      if (s && !s.isLocked) patches.push([id, { x: s.x + dx, y: s.y + dy }]);
+    }
+    this.store.updateMany(patches);
+  }
+
+  bringToFront() {
+    const shapes = this.selectedShapes();
+    if (!shapes.length) return;
+    const keys = this.indexAbove(shapes.length);
+    this.store.updateMany(shapes.map((s, i) => [s.id, { index: keys[i]! }] as const));
+  }
+
+  sendToBack() {
+    const shapes = this.selectedShapes();
+    if (!shapes.length) return;
+    const keys = this.indexBelow(shapes.length);
+    this.store.updateMany(shapes.map((s, i) => [s.id, { index: keys[i]! }] as const));
+  }
+
+  undo() {
+    // Cancelling a drag (or an empty new text box) already rolls back its
+    // writes; that counts as the undo. Don't also undo the step before it.
+    const before = this.store.undoManager.undoStack.length;
+    this.cancelInteraction();
+    this.textEditor.stop();
+    if (this.store.undoManager.undoStack.length < before) {
+      this.setSelection([...this.selection]);
+      return;
+    }
+    this.store.undo();
+    this.setSelection([...this.selection]);
+  }
+
+  redo() {
+    const before = this.store.undoManager.undoStack.length;
+    this.cancelInteraction();
+    this.textEditor.stop();
+    if (this.store.undoManager.undoStack.length < before) {
+      this.setSelection([...this.selection]);
+      return;
+    }
+    this.store.redo();
+    this.setSelection([...this.selection]);
+  }
+
+  /** Records for a set of shapes: descendants plus bindings fully inside the set. */
+  collectRecords(ids: Iterable<string>): AnyRecord[] {
+    const set = this.withDescendants(ids);
+    const out: AnyRecord[] = this.sortByZ(set).map((id) => this.store.getShape(id)!).filter(Boolean);
+    for (const id of set) for (const b of this.bindingsOf(id)) if (set.has(b.toId)) out.push(b);
+    return out;
+  }
+
+  /**
+   * Insert copies of records with fresh ids, offset by (dx, dy), on top.
+   * Records are validated; unknown references are dropped.
+   */
+  insertRecords(records: readonly AnyRecord[], dx: number, dy: number): string[] {
+    const shapes = records.filter(isShape);
+    const bindings = records.filter((r): r is BindingRecord => !isShape(r));
+    if (!shapes.length) return [];
+    const idMap = new Map<string, string>();
+    for (const s of shapes) idMap.set(s.id, createShapeId());
+    const sorted = [...shapes].sort((a, b) => compareIndex(a.index, b.index));
+    const keys = this.indexAbove(sorted.length);
+    const out: AnyRecord[] = sorted.map((s, i) => {
+      const parent = idMap.get(s.parentId);
+      return { ...s, id: idMap.get(s.id)!, parentId: parent ?? DEFAULT_PAGE_ID, index: keys[i]!, x: s.x + dx, y: s.y + dy } as ShapeRecord;
+    });
+    for (const b of bindings) {
+      const from = idMap.get(b.fromId);
+      const to = idMap.get(b.toId);
+      if (from && to) out.push({ ...b, id: createBindingId(), fromId: from, toId: to });
+    }
+    this.store.put(out);
+    const top = out.filter((r): r is ShapeRecord => isShape(r) && !idMap.has(r.parentId) && !r.parentId.startsWith("shape:"));
+    const ids = top.map((s) => s.id);
+    this.setTool("select");
+    this.setSelection(ids);
+    return ids;
+  }
+
+  duplicate() {
+    const recs = this.collectRecords(this.selection);
+    if (!recs.length) return;
+    const b = this.contentBounds(this.selection);
+    this.insertRecords(recs, (b?.w ?? 0) + 20, 0);
+  }
+
+  /** One sticky per non-empty line, in a grid at the viewport center. */
+  pasteLines(text: string) {
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 2000);
+    if (!lines.length) return;
+    const cols = Math.ceil(Math.sqrt(lines.length));
+    const gap = 20;
+    const cell = STICKY_SIZE + gap;
+    const rows = Math.ceil(lines.length / cols);
+    const c = boxCenter(this.viewport);
+    const x0 = c.x - (cols * cell - gap) / 2;
+    const y0 = c.y - (rows * cell - gap) / 2;
+    const keys = this.indexAbove(lines.length);
+    const recs: ShapeOf<"sticky">[] = lines.map((line, i) => ({
+      ...this.baseShape(x0 + (i % cols) * cell, y0 + Math.floor(i / cols) * cell, keys[i]!),
+      type: "sticky",
+      props: { w: STICKY_SIZE, h: STICKY_SIZE, color: this.styles.stickyColor, size: "m", align: "middle", text: line.slice(0, 20_000) },
+    }));
+    this.store.put(recs);
+    this.setTool("select");
+    this.setSelection(recs.map((r) => r.id));
+    this.toast(`Added ${recs.length} notes`);
+  }
+
+  pasteRecords(records: AnyRecord[]) {
+    const b = this.contentBounds(records.filter(isShape).map((r) => r.id));
+    // Records may not exist on this board; compute bounds directly.
+    const shapes = records.filter(isShape);
+    const boxes = shapes.map((s) => computeGeom(s, () => ({ a: { x: s.x, y: s.y }, b: { x: s.x, y: s.y } })).bounds);
+    const bounds = unionBoxes(boxes) ?? b;
+    if (!bounds) return;
+    const vp = this.viewport;
+    const visible = bounds.x < vp.x + vp.w && bounds.x + bounds.w > vp.x && bounds.y < vp.y + vp.h && bounds.y + bounds.h > vp.y;
+    let dx = 24, dy = 24;
+    if (!visible) {
+      const c = boxCenter(vp);
+      dx = c.x - (bounds.x + bounds.w / 2);
+      dy = c.y - (bounds.y + bounds.h / 2);
+    }
+    this.insertRecords(records, dx, dy);
+  }
+
+  // ===================================================================
+  // Input
+  // ===================================================================
+  private pointerInfo(e: PointerEvent | MouseEvent): PointerInfo {
+    const r = this.overlayCanvas.getBoundingClientRect();
+    const screen = { x: e.clientX - r.left, y: e.clientY - r.top };
+    const pe = e as PointerEvent;
+    const coalesced: Vec[] = [];
+    if (typeof pe.getCoalescedEvents === "function") {
+      for (const ce of pe.getCoalescedEvents()) coalesced.push(this.screenToPage({ x: ce.clientX - r.left, y: ce.clientY - r.top }));
+    }
+    return {
+      screen,
+      page: this.screenToPage(screen),
+      shift: e.shiftKey,
+      alt: e.altKey,
+      mod: e.ctrlKey || e.metaKey,
+      button: e.button,
+      pointerType: pe.pointerType ?? "mouse",
+      pressure: pe.pointerType === "pen" ? pe.pressure || 0.5 : 0.5,
+      coalesced,
+    };
+  }
+
+  private attachInput() {
+    const el = this.overlayCanvas;
+    const on = <K extends keyof HTMLElementEventMap>(
+      t: EventTarget, type: K | string, fn: (e: any) => void, opts?: AddEventListenerOptions,
+    ) => {
+      t.addEventListener(type, fn, opts);
+      this.disposers.push(() => t.removeEventListener(type, fn, opts));
+    };
+    on(el, "pointerdown", this.onPointerDown);
+    on(el, "pointermove", this.onPointerMove);
+    on(el, "pointerup", this.onPointerUp);
+    on(el, "pointercancel", this.onPointerCancel);
+    on(el, "contextmenu", (e: Event) => e.preventDefault());
+    on(this.container, "wheel", this.onWheel, { passive: false });
+    on(this.container, "gesturestart", this.onGesture, { passive: false } as AddEventListenerOptions);
+    on(this.container, "gesturechange", this.onGesture, { passive: false } as AddEventListenerOptions);
+    // Stop browser zoom from pinch/Ctrl+wheel over the UI chrome too.
+    on(window, "wheel", (e: WheelEvent) => e.ctrlKey && e.preventDefault(), { passive: false });
+    on(window, "keydown", this.onKeyDown);
+    on(window, "keyup", this.onKeyUp);
+    on(window, "blur", () => {
+      this.spaceHeld = false;
+      this.updateCursor();
+    });
+    on(document, "copy", (e: ClipboardEvent) => this.onCopy(e, false));
+    on(document, "cut", (e: ClipboardEvent) => this.onCopy(e, true));
+    on(document, "paste", this.onPaste);
+  }
+
+  private onPointerDown = (e: PointerEvent) => {
+    // We manage focus ourselves; the default would steal it from the text editor.
+    e.preventDefault();
+    this.overlayCanvas.focus({ preventScroll: true });
+    if (this.textEditor.editingId) this.textEditor.stop();
+    const info = this.pointerInfo(e);
+    this.pointers.set(e.pointerId, info.screen);
+    this.lastPointer = info.screen;
+    try {
+      this.overlayCanvas.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    if (this.pointers.size === 2 && e.pointerType === "touch") {
+      // Two fingers: pan and pinch zoom.
+      this.cancelInteraction();
+      const [a, b] = [...this.pointers.values()] as [Vec, Vec];
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      this.pinch = { d0: Math.max(1, dist(a, b)), z0: this.camera.z, page: this.screenToPage(mid) };
+      return;
+    }
+    if (this.pointers.size > 1) return;
+    if (this.interaction) this.cancelInteraction();
+
+    const now = performance.now();
+    const isDouble = now - this.lastDown.t < 450 && dist(this.lastDown.p, info.screen) < 8;
+    this.lastDown = { t: isDouble ? 0 : now, p: info.screen };
+
+    if (e.button === 1 || (e.button === 0 && this.spaceHeld) || this.tool === "hand") {
+      this.interaction = new tools.PanInteraction(this, info);
+      this.updateCursor();
+      return;
+    }
+    if (e.button !== 0) return;
+    if (isDouble && this.tool === "select") {
+      this.onDoubleClick(info);
+      return;
+    }
+    this.interaction = tools.startInteraction(this, info);
+    this.requestRender(false);
+  };
+
+  private onPointerMove = (e: PointerEvent) => {
+    const info = this.pointerInfo(e);
+    this.lastPointer = info.screen;
+    if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, info.screen);
+    if (this.pinch && this.pointers.size >= 2) {
+      const [a, b] = [...this.pointers.values()] as [Vec, Vec];
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const z = clampZoom((this.pinch.z0 * dist(a, b)) / this.pinch.d0);
+      this.setCamera({ x: mid.x / z - this.pinch.page.x, y: mid.y / z - this.pinch.page.y, z });
+      return;
+    }
+    if (this.interaction) {
+      this.interaction.move(info);
+      this.requestRender(false);
+      return;
+    }
+    if (e.pointerType === "mouse" && this.tool === "select") {
+      const handle = this.handleAt(info.screen);
+      const hover = handle ? null : this.getShapeAt(info.page)?.id ?? null;
+      if (hover !== this.hoverId) {
+        this.hoverId = hover;
+        this.requestRender(false);
+      }
+      this.updateCursor(handle);
+    }
+  };
+
+  private onPointerUp = (e: PointerEvent) => {
+    this.pointers.delete(e.pointerId);
+    if (this.pinch) {
+      if (this.pointers.size < 2) this.pinch = null;
+      return;
+    }
+    const info = this.pointerInfo(e);
+    const it = this.interaction;
+    this.interaction = null;
+    it?.up(info);
+    this.guides = [];
+    this.marquee = null;
+    this.updateCursor();
+    this.requestRender(false);
+    this.emitUi();
+  };
+
+  private onPointerCancel = (e: PointerEvent) => {
+    this.pointers.delete(e.pointerId);
+    if (this.pointers.size < 2) this.pinch = null;
+    this.cancelInteraction();
+  };
+
+  cancelInteraction() {
+    const it = this.interaction;
+    this.interaction = null;
+    it?.cancel();
+    this.guides = [];
+    this.marquee = null;
+    this.bindHintId = null;
+    this.transient = null;
+    this.requestRender();
+  }
+
+  private onDoubleClick(info: PointerInfo) {
+    const hit = this.getShapeAt(info.page);
+    if (hit) {
+      if (hit.type === "sticky" || hit.type === "text" || hit.type === "geo" || hit.type === "frame" || hit.type === "arrow") {
+        this.setSelection([hit.id]);
+        this.textEditor.start(hit.id, true);
+      }
+      return;
+    }
+    const step = this.store.beginStep();
+    const s = this.createSticky(info.page);
+    this.setSelection([s.id]);
+    this.textEditor.start(s.id, false, step);
+  }
+
+  private onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const r = this.overlayCanvas.getBoundingClientRect();
+    const at = { x: e.clientX - r.left, y: e.clientY - r.top };
+    const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.height : 1;
+    if (e.ctrlKey || e.metaKey) {
+      this.setCamera(zoomAt(this.camera, at, this.camera.z * wheelZoomFactor(e.deltaY * k)));
+    } else {
+      let dx = e.deltaX * k;
+      let dy = e.deltaY * k;
+      if (e.shiftKey && !dx) [dx, dy] = [dy, 0];
+      this.setCamera(panBy(this.camera, -dx, -dy));
+    }
+  };
+
+  private gestureZ = 1;
+  private onGesture = (e: Event & { scale?: number; clientX?: number; clientY?: number }) => {
+    e.preventDefault();
+    if (e.type === "gesturestart") {
+      this.gestureZ = this.camera.z;
+      return;
+    }
+    const r = this.overlayCanvas.getBoundingClientRect();
+    const at = { x: (e.clientX ?? r.width / 2) - r.left, y: (e.clientY ?? r.height / 2) - r.top };
+    this.setCamera(zoomAt(this.camera, at, this.gestureZ * (e.scale ?? 1)));
+  };
+
+  private isTypingTarget(t: EventTarget | null) {
+    const el = t as HTMLElement | null;
+    if (!el || !el.tagName) return false;
+    return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable || el.tagName === "SELECT";
+  }
+
+  /** True when a key press is aimed at the board, not at a focused control. */
+  isCanvasTarget(t: EventTarget | null) {
+    if (!t || t === window || t === document) return true;
+    const el = t as HTMLElement;
+    return (
+      el === document.body || el === document.documentElement ||
+      el === this.overlayCanvas || el === this.sceneCanvas || el === this.container
+    );
+  }
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    if (this.isTypingTarget(e.target)) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    // Plain keys on a focused button, link or menu belong to that control.
+    if (!mod && !this.isCanvasTarget(e.target)) return;
+    // Modifier shortcuts work from toolbar buttons too, but never inside menus or links.
+    if (mod && !this.isCanvasTarget(e.target)) {
+      const el = e.target as HTMLElement;
+      if (el.tagName === "A" || el.closest?.("[role=menu], [role=dialog], a")) return;
+    }
+    if (e.code === "Space") {
+      if (!this.spaceHeld) {
+        this.spaceHeld = true;
+        this.updateCursor();
+      }
+      e.preventDefault();
+      return;
+    }
+    if (mod) {
+      switch (key) {
+        case "z":
+          e.preventDefault();
+          if (e.shiftKey) this.redo();
+          else this.undo();
+          return;
+        case "y":
+          e.preventDefault();
+          this.redo();
+          return;
+        case "d":
+          e.preventDefault();
+          this.duplicate();
+          return;
+        case "a":
+          e.preventDefault();
+          this.selectAll();
+          return;
+        case "0":
+          e.preventDefault();
+          this.resetZoom();
+          return;
+        case "=":
+        case "+":
+          e.preventDefault();
+          this.zoomStep(1);
+          return;
+        case "-":
+          e.preventDefault();
+          this.zoomStep(-1);
+          return;
+      }
+      return; // let copy/cut/paste and browser shortcuts through
+    }
+    if (e.altKey) return;
+    if (e.shiftKey && e.code === "Digit1") {
+      e.preventDefault();
+      this.zoomToFit();
+      return;
+    }
+    if (e.shiftKey && e.code === "Digit0") {
+      e.preventDefault();
+      this.resetZoom();
+      return;
+    }
+    switch (e.key) {
+      case "Escape":
+        if (this.interaction) this.cancelInteraction();
+        else if (this.selection.size) this.setSelection([]);
+        else if (this.tool !== "select") this.setTool("select");
+        return;
+      case "Delete":
+      case "Backspace":
+        e.preventDefault();
+        this.deleteSelection();
+        return;
+      case "Enter": {
+        const [only] = this.selection;
+        if (this.selection.size === 1 && only) {
+          e.preventDefault();
+          this.textEditor.start(only, true);
+        }
+        return;
+      }
+      case "ArrowLeft":
+      case "ArrowRight":
+      case "ArrowUp":
+      case "ArrowDown": {
+        if (!this.selection.size) return;
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]!;
+        this.nudge(d[0]!, d[1]!);
+        return;
+      }
+      case "]":
+        this.bringToFront();
+        return;
+      case "[":
+        this.sendToBack();
+        return;
+    }
+    if (e.shiftKey) return;
+    const toolKeys: Record<string, [ToolId, GeoKind?]> = {
+      v: ["select"], h: ["hand"], n: ["sticky"], t: ["text"], r: ["geo", "rectangle"], o: ["geo", "ellipse"],
+      d: ["geo", "diamond"], a: ["arrow"], p: ["draw"], e: ["eraser"], f: ["frame"],
+    };
+    const tk = toolKeys[key];
+    if (tk) {
+      e.preventDefault();
+      this.setTool(tk[0], tk[1]);
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    if (e.code === "Space") {
+      this.spaceHeld = false;
+      this.updateCursor();
+    }
+  };
+
+  private onCopy(e: ClipboardEvent, cut: boolean) {
+    if (this.isTypingTarget(document.activeElement) || this.textEditor.editingId) return;
+    if (!this.selection.size || !e.clipboardData) return;
+    const recs = this.collectRecords(this.selection);
+    writeClipboardEvent(e.clipboardData, recs);
+    e.preventDefault();
+    if (cut) this.deleteSelection();
+  }
+
+  private onPaste = (e: ClipboardEvent) => {
+    if (this.isTypingTarget(document.activeElement) || this.textEditor.editingId) return;
+    if (!e.clipboardData) return;
+    const res = readClipboardEvent(e.clipboardData);
+    if (!res) return;
+    e.preventDefault();
+    if (res.kind === "records") this.pasteRecords(res.records);
+    else this.pasteLines(res.text);
+  };
+
+  destroy() {
+    this.destroyed = true;
+    this.interaction = null;
+    cancelAnimationFrame(this.frame);
+    clearTimeout(this.toastTimer);
+    this.textEditor.destroy();
+    for (const d of this.disposers) d();
+    this.sceneCanvas.remove();
+    this.overlayCanvas.remove();
+    this.uiListeners.clear();
+    this.cameraListeners.clear();
+  }
+
+  // Helpers for interactions
+  bindableAt(p: Vec, exclude?: string): ShapeRecord | null {
+    return this.getShapeAt(p, { filter: (s) => s.type !== "arrow" && s.type !== "draw" && s.id !== exclude });
+  }
+
+  makeBinding(arrowId: string, terminal: "start" | "end", toId: string): BindingRecord {
+    return { id: createBindingId(), type: "arrow", fromId: arrowId, toId, terminal, normalizedAnchor: { x: 0.5, y: 0.5 }, isPrecise: false };
+  }
+
+}

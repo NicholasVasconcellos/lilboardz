@@ -1,0 +1,163 @@
+import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
+import { ROOT_MAP, type ShapeOf } from "@open-board/schema";
+import { BoardStore, type StoreChange } from "./store";
+
+const sticky = (id: string, over: Partial<ShapeOf<"sticky">> = {}): ShapeOf<"sticky"> => ({
+  id, type: "sticky", parentId: "page:main", index: "a0", x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+  props: { w: 200, h: 200, color: "yellow", size: "m", align: "middle", text: "hi" },
+  ...over,
+});
+
+const mk = () => new BoardStore("test-board", { persist: false });
+
+describe("BoardStore", () => {
+  it("stores records as flat Y.Maps with whole-JSON props", () => {
+    const s = mk();
+    s.put([sticky("shape:aaaaaa01")]);
+    const ymap = s.records.get("shape:aaaaaa01")!;
+    expect(ymap).toBeInstanceOf(Y.Map);
+    expect(ymap.get("x")).toBe(0);
+    expect(ymap.get("props")).toMatchObject({ text: "hi", color: "yellow" });
+    expect(s.getShape("shape:aaaaaa01")?.type).toBe("sticky");
+  });
+
+  it("rejects invalid local records", () => {
+    const s = mk();
+    const bad = { ...sticky("shape:aaaaaa02"), props: { w: -5 } };
+    s.put([bad as never]);
+    expect(s.has("shape:aaaaaa02")).toBe(false);
+    expect(s.records.has("shape:aaaaaa02")).toBe(false);
+    s.put([sticky("shape:aaaaaa03")]);
+    s.update("shape:aaaaaa03", { x: Number.NaN });
+    expect(s.getShape("shape:aaaaaa03")?.x).toBe(0);
+  });
+
+  it("ignores invalid remote records and drops records that become invalid", () => {
+    const s = mk();
+    const remote = new Y.Doc();
+    const root = remote.getMap(ROOT_MAP);
+    remote.transact(() => {
+      const good = new Y.Map();
+      for (const [k, v] of Object.entries(sticky("shape:remote01"))) good.set(k, v);
+      root.set("shape:remote01", good);
+      const evil = new Y.Map();
+      for (const [k, v] of Object.entries(sticky("shape:remote02", { props: { text: "<img onerror=x>" } as never }))) evil.set(k, v);
+      evil.set("type", "script");
+      root.set("shape:remote02", evil);
+      root.set("shape:remote03", new Y.Map());
+    });
+    const changes: StoreChange[] = [];
+    s.subscribe((c) => changes.push(c));
+    Y.applyUpdate(s.doc, Y.encodeStateAsUpdate(remote), "remote");
+    expect(s.has("shape:remote01")).toBe(true);
+    expect(s.has("shape:remote02")).toBe(false);
+    expect(s.has("shape:remote03")).toBe(false);
+    expect(changes.at(-1)?.added.has("shape:remote01")).toBe(true);
+    expect(changes.at(-1)?.local).toBe(false);
+
+    // A remote edit that breaks the record removes it from the cache.
+    const sv = Y.encodeStateVector(remote);
+    remote.transact(() => (root.get("shape:remote01") as Y.Map<unknown>).set("x", "not a number"));
+    Y.applyUpdate(s.doc, Y.encodeStateAsUpdate(remote, sv), "remote");
+    expect(s.has("shape:remote01")).toBe(false);
+    expect(changes.at(-1)?.removed.has("shape:remote01")).toBe(true);
+  });
+
+  it("merges props on update and reports local changes with previous values", () => {
+    const s = mk();
+    s.put([sticky("shape:aaaaaa04")]);
+    const changes: StoreChange[] = [];
+    s.subscribe((c) => changes.push(c));
+    s.update("shape:aaaaaa04", { x: 10, props: { text: "changed" } });
+    const r = s.getShape("shape:aaaaaa04") as ShapeOf<"sticky">;
+    expect(r.x).toBe(10);
+    expect(r.props.text).toBe("changed");
+    expect(r.props.color).toBe("yellow");
+    expect(changes).toHaveLength(1);
+    expect(changes[0]!.local).toBe(true);
+    expect(changes[0]!.updated.has("shape:aaaaaa04")).toBe(true);
+    expect((changes[0]!.prev.get("shape:aaaaaa04") as ShapeOf<"sticky">).x).toBe(0);
+  });
+
+  it("undoes local changes only, one step per transaction (merge folds steps)", () => {
+    const s = mk();
+    s.put([sticky("shape:aaaaaa05")]);
+    s.update("shape:aaaaaa05", { x: 1 });
+    s.update("shape:aaaaaa05", { x: 2 }, { merge: true });
+    s.update("shape:aaaaaa05", { x: 3 }, { merge: true });
+    // A remote edit is not on our undo stack.
+    const remote = new Y.Doc();
+    Y.applyUpdate(remote, Y.encodeStateAsUpdate(s.doc));
+    const sv = Y.encodeStateVector(remote);
+    remote.transact(() => (remote.getMap(ROOT_MAP).get("shape:aaaaaa05") as Y.Map<unknown>).set("y", 99));
+    Y.applyUpdate(s.doc, Y.encodeStateAsUpdate(remote, sv), "remote");
+    expect(s.getShape("shape:aaaaaa05")?.y).toBe(99);
+
+    s.undo();
+    expect(s.getShape("shape:aaaaaa05")?.x).toBe(0);
+    expect(s.getShape("shape:aaaaaa05")?.y).toBe(99);
+    s.undo();
+    expect(s.has("shape:aaaaaa05")).toBe(false);
+    s.redo();
+    expect(s.getShape("shape:aaaaaa05")?.x).toBe(0);
+  });
+
+  it("deletes records and keeps the board name in meta", () => {
+    const s = mk();
+    s.put([sticky("shape:aaaaaa06")]);
+    s.delete(["shape:aaaaaa06"]);
+    expect(s.has("shape:aaaaaa06")).toBe(false);
+    s.setName("Retro");
+    expect(s.getName()).toBe("Retro");
+    expect(s.meta.get("schemaVersion")).toBe(1);
+  });
+});
+
+describe("BoardStore undo steps", () => {
+  it("a step whose first write is a no-op never merges into the previous action", () => {
+    const s = mk();
+    s.put([sticky("shape:aaaaaa01")]);
+    s.update("shape:aaaaaa01", { x: 50 }); // previous, unrelated action
+    const before = s.undoManager.undoStack.length;
+    const step = s.beginStep();
+    s.update("shape:aaaaaa01", { x: 50 }, { merge: step }); // no change, no undo item
+    s.update("shape:aaaaaa01", { x: 80 }, { merge: step });
+    s.update("shape:aaaaaa01", { x: 90 }, { merge: step });
+    expect(s.undoManager.undoStack.length).toBe(before + 1);
+    expect(s.rollbackStep(step)).toBe(true);
+    expect(s.getShape("shape:aaaaaa01")?.x).toBe(50);
+    expect(s.undoManager.undoStack.length).toBe(before);
+    expect(s.canRedo()).toBe(false);
+  });
+
+  it("rolling back a step that wrote nothing does nothing", () => {
+    const s = mk();
+    s.put([sticky("shape:aaaaaa01")]);
+    s.update("shape:aaaaaa01", { x: 50 });
+    const step = s.beginStep();
+    expect(s.rollbackStep(step)).toBe(false);
+    expect(s.getShape("shape:aaaaaa01")?.x).toBe(50);
+  });
+
+  it("reports how many records a put rejected", () => {
+    const s = mk();
+    const seen: number[] = [];
+    s.subscribeRejected((n) => seen.push(n));
+    const n = s.put([sticky("shape:aaaaaa01"), { ...sticky("shape:aaaaaa02"), index: "x".repeat(65) }]);
+    expect(n).toBe(1);
+    expect(seen).toEqual([1]);
+  });
+
+  it("folds a housekeeping rewrite into the next step", () => {
+    const s = mk();
+    s.put([sticky("shape:aaaaaa01")]);
+    const before = s.undoManager.undoStack.length;
+    s.rewrite([["shape:aaaaaa01", { index: "a5" }]]);
+    const step = s.beginStep();
+    s.update("shape:aaaaaa01", { x: 10 }, { merge: step });
+    expect(s.undoManager.undoStack.length).toBe(before + 1);
+    s.rollbackStep(step);
+    expect(s.getShape("shape:aaaaaa01")?.x).toBe(0);
+  });
+});

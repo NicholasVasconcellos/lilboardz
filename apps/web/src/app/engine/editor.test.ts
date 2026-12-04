@@ -1,0 +1,120 @@
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { ShapeOf } from "@open-board/schema";
+import { BoardStore } from "../store";
+import { Editor, INDEX_SOFT_MAX, type PointerInfo } from "./editor";
+import { TranslateInteraction } from "./tools";
+
+// jsdom has no 2D canvas or ResizeObserver; the engine only needs no-op stand-ins.
+beforeAll(() => {
+  const ctx = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10 }) : () => {}) });
+  HTMLCanvasElement.prototype.getContext = (() => ctx) as never;
+  (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class {
+    observe() {}
+    disconnect() {}
+  };
+});
+
+const editors: Editor[] = [];
+afterEach(() => {
+  for (const e of editors.splice(0)) {
+    e.destroy();
+    e.store.destroy();
+  }
+});
+
+function mk() {
+  const store = new BoardStore("test-board", { persist: false });
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  const ed = new Editor(store, el);
+  editors.push(ed);
+  return ed;
+}
+
+const sticky = (id: string, index: string, x = 0): ShapeOf<"sticky"> => ({
+  id, type: "sticky", parentId: "page:main", index, x, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+  props: { w: 200, h: 200, color: "yellow", size: "m", align: "middle", text: "" },
+});
+
+const ptr = (x: number, y: number): PointerInfo => ({
+  screen: { x, y }, page: { x, y }, shift: false, alt: false, mod: false, button: 0,
+  pointerType: "mouse", pressure: 0.5, coalesced: [],
+});
+
+describe("interaction rollback", () => {
+  it("cancelling a drag that wrote nothing keeps the previous action", () => {
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01", "a0")]);
+    ed.store.update("shape:aaaaaa01", { x: 50 }); // the user's previous action
+    ed.setSelection(["shape:aaaaaa01"]);
+    const it = new TranslateInteraction(ed, ptr(10, 10));
+    ed.interaction = it;
+    it.move(ptr(10, 10)); // zero delta: no-op write, no undo item
+    it.move(ptr(10, 10));
+    ed.cancelInteraction();
+    expect(ed.store.getShape("shape:aaaaaa01")?.x).toBe(50);
+    expect(ed.store.undoManager.undoStack.length).toBe(2);
+  });
+
+  it("cancelling a drag rolls back only the drag", () => {
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01", "a0")]);
+    ed.store.update("shape:aaaaaa01", { x: 50 });
+    ed.setSelection(["shape:aaaaaa01"]);
+    const it = new TranslateInteraction(ed, ptr(0, 0));
+    ed.interaction = it;
+    it.move(ptr(30, 0));
+    it.move(ptr(60, 0));
+    expect(ed.store.getShape("shape:aaaaaa01")?.x).toBe(110);
+    ed.cancelInteraction();
+    expect(ed.store.getShape("shape:aaaaaa01")?.x).toBe(50);
+    expect(ed.store.canRedo()).toBe(false);
+  });
+
+  it("undo during a drag cancels the drag without undoing the step before it", () => {
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01", "a0")]);
+    ed.store.update("shape:aaaaaa01", { x: 50 });
+    ed.setSelection(["shape:aaaaaa01"]);
+    const it = new TranslateInteraction(ed, ptr(0, 0));
+    ed.interaction = it;
+    it.move(ptr(30, 0));
+    ed.undo();
+    expect(ed.interaction).toBeNull();
+    expect(ed.store.getShape("shape:aaaaaa01")?.x).toBe(50);
+  });
+});
+
+describe("z-order keys", () => {
+  it("rebalances instead of growing keys past the cap", () => {
+    const ed = mk();
+    // A board whose top key is already long (e.g. after many inserts).
+    const long = "a0" + "V".repeat(INDEX_SOFT_MAX);
+    ed.store.put([sticky("shape:aaaaaa01", "a0"), sticky("shape:aaaaaa02", long)]);
+    const [k] = ed.indexAbove(1);
+    expect(k!.length).toBeLessThanOrEqual(INDEX_SOFT_MAX);
+    const a = ed.store.getShape("shape:aaaaaa01")!.index;
+    const b = ed.store.getShape("shape:aaaaaa02")!.index;
+    expect(a < b && b < k!).toBe(true);
+    expect(b.length).toBeLessThanOrEqual(INDEX_SOFT_MAX);
+  });
+
+  it("keeps keys short over many bring-to-front / send-to-back cycles", () => {
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01", "a0"), sticky("shape:aaaaaa02", "a1"), sticky("shape:aaaaaa03", "a2")]);
+    for (let i = 0; i < 400; i++) {
+      ed.setSelection([`shape:aaaaaa0${(i % 3) + 1}`]);
+      if (i % 2) ed.bringToFront();
+      else ed.sendToBack();
+    }
+    for (const s of ed.store.shapes()) expect(s.index.length).toBeLessThanOrEqual(INDEX_SOFT_MAX);
+    expect(ed.store.shapes()).toHaveLength(3);
+  });
+
+  it("reports rejected records with a toast", async () => {
+    const ed = mk();
+    ed.store.put([{ ...sticky("shape:aaaaaa01", "a0"), index: "x".repeat(65) }]);
+    await Promise.resolve();
+    expect(ed.getUi().toast).toMatch(/couldn't be saved/);
+  });
+});

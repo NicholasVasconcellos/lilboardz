@@ -1,0 +1,149 @@
+import type { ShapeRecord, ShapeOf } from "@open-board/schema";
+import type { Box, Vec } from "./camera";
+import {
+  boundsOfPoints, boxCenter, boxContainsPoint, boxCorners, distToPolyline, ellipsePolygon,
+  pointInPolygon, polyIntersectsBox, rotateAround,
+} from "./geom";
+import { layoutText, measure } from "./text";
+import { DRAW_SIZE, FONT_SIZE, STROKE_WIDTH } from "./theme";
+
+export interface ShapeGeom {
+  /** Page-space box before rotation. */
+  box: Box;
+  rotation: number;
+  /** Page-space outline (rotated). Closed polygon unless `closed` is false. */
+  outline: Vec[];
+  closed: boolean;
+  /** Axis-aligned page bounds of the outline (plus stroke). */
+  bounds: Box;
+}
+
+export interface ArrowEnds {
+  a: Vec;
+  b: Vec;
+}
+
+export type ArrowResolver = (s: ShapeOf<"arrow">) => ArrowEnds;
+
+export const TEXT_PAD = 4;
+
+export function textLayoutFor(s: ShapeOf<"text">) {
+  const size = FONT_SIZE[s.props.size];
+  const t = s.props.text || " ";
+  return layoutText(t, size, s.props.autoSize ? Infinity : Math.max(1, s.props.w - TEXT_PAD * 2));
+}
+
+export function textBox(s: ShapeOf<"text">): Box {
+  const l = textLayoutFor(s);
+  const w = s.props.autoSize ? Math.max(l.width + TEXT_PAD * 2, FONT_SIZE[s.props.size]) : s.props.w;
+  return { x: s.x, y: s.y, w, h: l.height + TEXT_PAD * 2 };
+}
+
+export function drawPoints(s: ShapeOf<"draw">): Vec[] {
+  return s.props.points.map(([x, y]) => ({ x: s.x + x, y: s.y + y }));
+}
+
+export function geoPolygon(geo: string, b: Box): Vec[] {
+  switch (geo) {
+    case "ellipse":
+      return ellipsePolygon(b);
+    case "triangle":
+      return [{ x: b.x + b.w / 2, y: b.y }, { x: b.x + b.w, y: b.y + b.h }, { x: b.x, y: b.y + b.h }];
+    case "diamond":
+      return [
+        { x: b.x + b.w / 2, y: b.y }, { x: b.x + b.w, y: b.y + b.h / 2 },
+        { x: b.x + b.w / 2, y: b.y + b.h }, { x: b.x, y: b.y + b.h / 2 },
+      ];
+    default:
+      return boxCorners(b);
+  }
+}
+
+function strokePad(s: ShapeRecord): number {
+  switch (s.type) {
+    case "geo":
+    case "arrow":
+      return STROKE_WIDTH[s.props.size] + (s.type === "arrow" ? 12 : 0);
+    case "draw":
+      return DRAW_SIZE[s.props.size];
+    case "sticky":
+      return 8; // shadow
+    default:
+      return 0;
+  }
+}
+
+export function computeGeom(s: ShapeRecord, resolveArrow: ArrowResolver): ShapeGeom {
+  let box: Box;
+  let outline: Vec[];
+  let closed = true;
+  const rotation = s.type === "arrow" || s.type === "frame" ? 0 : s.rotation;
+  switch (s.type) {
+    case "sticky":
+    case "frame":
+      box = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
+      outline = boxCorners(box);
+      break;
+    case "geo":
+      box = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
+      outline = geoPolygon(s.props.geo, box);
+      break;
+    case "text":
+      box = textBox(s);
+      outline = boxCorners(box);
+      break;
+    case "arrow": {
+      const { a, b } = resolveArrow(s);
+      outline = [a, b];
+      closed = false;
+      box = boundsOfPoints(outline);
+      break;
+    }
+    case "draw": {
+      outline = drawPoints(s);
+      closed = false;
+      box = boundsOfPoints(outline);
+      break;
+    }
+  }
+  if (rotation) {
+    const c = boxCenter(box);
+    outline = outline.map((p) => rotateAround(p, c, rotation));
+  }
+  const pad = strokePad(s);
+  const ob = boundsOfPoints(outline);
+  const bounds = { x: ob.x - pad, y: ob.y - pad, w: ob.w + pad * 2, h: ob.h + pad * 2 };
+  return { box, rotation, outline, closed, bounds };
+}
+
+/** Frame title, kept at constant screen size. */
+export const FRAME_LABEL_PX = 12;
+export function frameLabelBox(s: ShapeOf<"frame">, zoom: number): Box {
+  const fs = FRAME_LABEL_PX / zoom;
+  const w = Math.min(s.props.w, measure(s.props.name || "Frame", fs) + 8 / zoom);
+  return { x: s.x, y: s.y - fs * 1.9, w: Math.max(w, 40 / zoom), h: fs * 1.7 };
+}
+
+export function hitShape(s: ShapeRecord, g: ShapeGeom, p: Vec, margin: number, zoom: number): boolean {
+  switch (s.type) {
+    case "frame":
+      return boxContainsPoint(frameLabelBox(s, zoom), p) || distToPolyline(p, g.outline, true) <= margin;
+    case "arrow":
+      return distToPolyline(p, g.outline) <= margin + STROKE_WIDTH[s.props.size] / 2;
+    case "draw":
+      return distToPolyline(p, g.outline) <= margin + DRAW_SIZE[s.props.size] / 2;
+    default:
+      return pointInPolygon(p, g.outline) || distToPolyline(p, g.outline, true) <= margin;
+  }
+}
+
+/** Frames are only marquee-selected when fully inside. */
+export function shapeTouchesBox(s: ShapeRecord, g: ShapeGeom, b: Box): boolean {
+  if (s.type === "frame") {
+    return g.box.x >= b.x && g.box.y >= b.y && g.box.x + g.box.w <= b.x + b.w && g.box.y + g.box.h <= b.y + b.h;
+  }
+  return polyIntersectsBox(g.outline, b, g.closed);
+}
+
+export const canRotate = (s: ShapeRecord) => s.type !== "frame" && s.type !== "arrow";
+export const hasText = (s: ShapeRecord) => s.type === "sticky" || s.type === "text" || s.type === "geo";
