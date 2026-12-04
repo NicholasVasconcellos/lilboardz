@@ -6,6 +6,9 @@
 - Hosting: GitHub Pages at `/open-board/` (static only). Landing `/` must not load the canvas bundle. Board app at `/app/`, board id in URL hash: `/app/#<boardId>`.
 - Data: Yjs. Layout and record schema in `packages/schema` (zod). Root map `records`: id -> Y.Map of flat record fields; `props`/`meta` stored as whole JSON values. Validate remote records with `parseRecord` before use.
 - Sync (free): y-indexeddb local-first + y-webrtc for live peers. Hocuspocus server is optional self-host, later.
-- Security: never `innerHTML` board data; allowlist link protocols (http, https, mailto); board ids from `createBoardId()`.
+- Security: never `innerHTML` board data; links from board data go through `safeLinkHref()` (`apps/web/src/security/links.ts`); board ids from `createBoardId()`.
+- y-webrtc: always `new WebrtcProvider(roomName, doc, { password, signaling })` with values from `roomOptions(boardId)` (`apps/web/src/sync/room.ts`). Never pass the board id as the room name.
+- CSP is injected at build (`vite.config.ts`). New external origins (signaling, embeds, fonts) must be added there.
+- No inline `<script>`; no `eval`/`new Function`. Actions pinned to commit SHAs.
 - Deps: no GPL/AGPL/BUSL; no tldraw packages.
 - Before PR: `npm run typecheck && npm test && npm run build` must pass.
