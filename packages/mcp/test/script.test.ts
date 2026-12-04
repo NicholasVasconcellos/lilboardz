@@ -1,0 +1,88 @@
+import { describe, it, expect, afterAll } from 'vitest';
+import { setup, principal } from './helpers.js';
+import { BoardStore } from '../src/board/store.js';
+import { SCOPES } from '../src/auth/principal.js';
+
+const ctx = setup();
+afterAll(() => ctx.svc.close());
+
+describe('code mode through the service (worker + staging)', () => {
+  it('chains many edits in one atomic commit and returns a small result', async () => {
+    const { svc, doc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const f = board.create({ type: 'frame', props: { name: 'Retro' } })[0];
+      const ids = board.stickies(['went well', 'to improve', 'actions'], { parentId: f, color: 'green' });
+      board.connect(ids[0], ids[1], { text: 'then' });
+      board.arrange(ids, { cols: 3 });
+      return { frame: f, n: board.find({ parentId: f }).total };
+    `);
+    expect(r.ok).toBe(true);
+    expect(r.saved).toBe(true);
+    expect((r.result as { n: number }).n).toBe(3);
+    expect(new BoardStore(doc).shapes().length).toBe(5);
+  });
+
+  it('a throwing script saves nothing', async () => {
+    const { svc, doc } = ctx;
+    const before = new BoardStore(doc).shapes().length;
+    const r = await svc.script(principal(), 'b1', `board.stickies(['a','b']); throw new Error('nope')`);
+    expect(r).toMatchObject({ ok: false, saved: false });
+    expect(r.error).toMatch(/nope/);
+    expect(new BoardStore(doc).shapes().length).toBe(before);
+  });
+
+  it('dry run reports changes without saving', async () => {
+    const { svc, doc } = ctx;
+    const before = new BoardStore(doc).shapes().length;
+    const r = await svc.script(principal(), 'b1', `return board.stickies(['a','b']).length`, true);
+    expect(r).toMatchObject({ ok: true, saved: false, result: 2, changed: 2 });
+    expect(new BoardStore(doc).shapes().length).toBe(before);
+  });
+
+  it('infinite loop does not block the main thread and is stopped', async () => {
+    const { svc } = ctx;
+    let ticks = 0;
+    const iv = setInterval(() => ticks++, 20);
+    const r = await svc.script(principal(), 'b1', `while(true){}`);
+    clearInterval(iv);
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/timeout/);
+    expect(ticks).toBeGreaterThan(50); // event loop kept running during the ~5 s script
+  });
+
+  it('needs board:script scope, editor role, and board:delete for deletions', async () => {
+    const { svc } = ctx;
+    await expect(svc.script(principal('alice', [SCOPES.read, SCOPES.write]), 'b1', 'return 1')).rejects.toThrow(/board:script/);
+    await expect(svc.script(principal('bob'), 'b1', 'return 1')).rejects.toThrow(/viewer/);
+    const noDel = principal('alice', [SCOPES.read, SCOPES.write, SCOPES.script]);
+    await expect(svc.script(noDel, 'b1', `board.remove(board.find({type:'sticky'}).shapes.map(s=>s.id).slice(0,1))`)).rejects.toThrow(/board:delete/);
+  });
+
+  it('a caught limit error still blocks the save (review finding M1)', async () => {
+    const { svc, doc } = ctx;
+    await svc.write(principal(), 'b1', (api) => api.create(Array.from({ length: 250 }, () => ({ type: 'text' as const }))));
+    const before = new BoardStore(doc).shapes().length;
+    const r = await svc.script(principal(), 'b1', `const ids = board.find({type:'text',limit:500}).shapes.map(s=>s.id); try { board.remove(ids) } catch (e) {} board.create({type:'text'}); return 'done'`);
+    expect(r.ok).toBe(false);
+    expect(r.saved).toBe(false);
+    expect(new BoardStore(doc).shapes().length).toBe(before);
+  });
+
+  it('one script at a time per user (review finding M3)', async () => {
+    const { svc } = ctx;
+    const slow = svc.script(principal('carol'), 'b1', `const t=Date.now(); while(Date.now()-t<800){}; return 1`);
+    await new Promise((r) => setTimeout(r, 50));
+    await expect(svc.script(principal('carol'), 'b1', `return 2`)).rejects.toThrow(/already have a script/);
+    await expect(svc.script(principal('alice'), 'b1', `return 3`)).resolves.toMatchObject({ result: 3 });
+    await expect(slow).resolves.toMatchObject({ result: 1 });
+  });
+
+  it('script edits are undoable', async () => {
+    const { svc, doc } = ctx;
+    const before = new BoardStore(doc).shapes().length;
+    await svc.script(principal('carol'), 'b1', `board.stickies(['x','y','z'])`);
+    expect(new BoardStore(doc).shapes().length).toBe(before + 3);
+    expect(await svc.undoLast(principal('carol'), 'b1')).toBe(true);
+    expect(new BoardStore(doc).shapes().length).toBe(before);
+  });
+});

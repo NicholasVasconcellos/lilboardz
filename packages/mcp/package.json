@@ -1,0 +1,48 @@
+{
+  "name": "@open-board/mcp",
+  "version": "0.1.0",
+  "description": "MCP server for Open Board: lets Claude, ChatGPT, Gemini, Cursor and other MCP clients read and edit boards, including a sandboxed code mode.",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@hocuspocus/provider": "^4.9.0",
+    "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "@open-board/schema": "0.1.0",
+    "@roamhq/wrtc": "^0.10.0",
+    "fractional-indexing": "^4.0.0",
+    "jose": "^6.2.19",
+    "quickjs-emscripten-core": "^0.32.0",
+    "y-webrtc": "^10.3.0",
+    "yjs": "^13.6.33",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@hocuspocus/server": "^4.9.0",
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@types/node": "^22.20.7",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "openboard-mcp": "dist/cli.js"
+  },
+  "types": "./src/index.ts",
+  "files": [
+    "dist"
+  ]
+}

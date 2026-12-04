@@ -1,0 +1,122 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { SignJWT } from 'jose';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { createHttpServer } from '../src/http.js';
+import { createVerifier } from '../src/auth/verifier.js';
+import { setup, ALL } from './helpers.js';
+import { BoardStore } from '../src/board/store.js';
+import type { AddressInfo } from 'node:net';
+
+const SECRET = 'test-secret-test-secret-test-secret-123';
+const ISSUER = 'https://app.test';
+let base = '';
+let url = '';
+let http: ReturnType<typeof createHttpServer>;
+const ctx = setup();
+
+async function token(sub = 'alice', scope = ALL.join(' '), aud?: string, opts: { exp?: string; secret?: string } = {}) {
+  return new SignJWT({ scope, client_id: 'test-client' })
+    .setProtectedHeader({ alg: 'HS256' }).setIssuer(ISSUER).setAudience(aud ?? url).setSubject(sub)
+    .setIssuedAt().setExpirationTime(opts.exp ?? '5m').sign(new TextEncoder().encode(opts.secret ?? SECRET));
+}
+
+beforeAll(async () => {
+  // Bind first to learn the port, then build the server with the right public URL.
+  const probe = createHttpServer({ publicUrl: 'http://localhost/mcp', issuer: ISSUER, verifier: createVerifier({ issuer: ISSUER, audience: 'http://localhost/mcp', hs256Secret: SECRET }), service: ctx.svc, port: 0, host: '127.0.0.1' });
+  await probe.listen();
+  const port = (probe.server.address() as AddressInfo).port;
+  await new Promise<void>((r) => probe.server.close(() => r()));
+  base = `http://localhost:${port}`;
+  url = `${base}/mcp`;
+  http = createHttpServer({ publicUrl: url, issuer: ISSUER, verifier: createVerifier({ issuer: ISSUER, audience: url, hs256Secret: SECRET }), service: ctx.svc, port, host: '127.0.0.1' });
+  await http.listen();
+});
+afterAll(() => http.close());
+
+async function client(t: string) {
+  const c = new Client({ name: 'test', version: '1' });
+  await c.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { authorization: `Bearer ${t}` } } }));
+  return c;
+}
+
+describe('HTTP transport', () => {
+  it('serves protected resource metadata', async () => {
+    const r = await fetch(`${base}/.well-known/oauth-protected-resource/mcp`);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ resource: url, authorization_servers: [ISSUER] });
+  });
+
+  it('401 with resource_metadata when no token / bad token', async () => {
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(r.status).toBe(401);
+    expect(r.headers.get('www-authenticate')).toContain('resource_metadata=');
+    for (const t of [
+      await token('alice', ALL.join(' '), 'https://other.example/mcp'), // wrong audience
+      await token('alice', ALL.join(' '), undefined, { secret: 'x'.repeat(40) }), // wrong key
+      await token('alice', ALL.join(' '), undefined, { exp: '-1m' }), // expired
+      'not-a-jwt',
+    ]) {
+      const r2 = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: '{}' });
+      expect(r2.status).toBe(401);
+    }
+  });
+
+  it('rejects a malformed boards claim instead of widening access (review finding M5)', async () => {
+    const t = await new SignJWT({ scope: ALL.join(' '), boards: 'b2' }).setProtectedHeader({ alg: 'HS256' }).setIssuer(ISSUER).setAudience(url).setSubject('alice').setExpirationTime('5m').sign(new TextEncoder().encode(SECRET));
+    const r = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: '{}' });
+    expect(r.status).toBe(401);
+  });
+
+  it('refuses foreign Origin and Host (DNS rebinding)', async () => {
+    const t = await token();
+    const r = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${t}`, origin: 'https://evil.example', 'content-type': 'application/json' }, body: '{}' });
+    expect(r.status).toBe(403);
+    const r2 = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${t}`, origin: 'http://localhost:1', 'content-type': 'application/json' }, body: '{}' });
+    expect(r2.status).toBe(403); // same host, different port
+  });
+
+  it('missing scope on a write tool gets an insufficient_scope challenge', async () => {
+    const t = await token('alice', 'board:read');
+    const c = new Client({ name: 'test', version: '1' });
+    await c.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { authorization: `Bearer ${t}` } } }));
+    const err = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'sticky' }] } }).then((r) => JSON.stringify(r), (e) => String(e));
+    expect(err).toMatch(/insufficient_scope|403|board:write/);
+    await c.close().catch(() => {});
+  });
+
+  it('modern client: lists tools and edits a board end to end', async () => {
+    const c = await client(await token());
+    const { tools } = await c.listTools();
+    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'get_board_summary', 'find_shapes', 'get_shape', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'run_board_script', 'undo_last_change']);
+    expect(tools.find((t) => t.name === 'find_shapes')?.annotations?.readOnlyHint).toBe(true);
+    expect(tools.find((t) => t.name === 'delete_shapes')?.annotations?.destructiveHint).toBe(true);
+
+    const boards = await c.callTool({ name: 'list_boards', arguments: {} });
+    expect(JSON.stringify(boards.content)).toContain('b1');
+    const created = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'sticky', props: { text: 'from MCP' } }] } });
+    expect(created.isError).toBeFalsy();
+    const script = await c.callTool({ name: 'run_board_script', arguments: { boardId: 'b1', code: `return board.find({text:'from mcp'}).total` } });
+    expect((script.structuredContent as { result: number }).result).toBe(1);
+    expect(new BoardStore(ctx.doc).shapes().some((s) => (s.props as { text?: string }).text === 'from MCP')).toBe(true);
+    await c.close();
+  });
+
+  it('viewer gets a clear tool error, not a crash', async () => {
+    const c = await client(await token('bob'));
+    const r = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'sticky' }] } });
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r.content)).toMatch(/viewer/);
+    await c.close();
+  });
+
+  it('legacy 2025-11-25 client (initialize handshake) still works', async () => {
+    const t = await token();
+    const headers = { authorization: `Bearer ${t}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' };
+    const init = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'legacy', version: '1' } } }) });
+    expect(init.status).toBe(200);
+    const text = await init.text();
+    expect(text).toContain('open-board');
+    const list = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }) });
+    expect(await list.text()).toContain('run_board_script');
+  });
+});

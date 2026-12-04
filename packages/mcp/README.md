@@ -1,0 +1,95 @@
+# Open Board MCP server
+
+Lets AI assistants read and edit Open Board boards through the [Model Context Protocol](https://modelcontextprotocol.io).
+Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Code Copilot, Codex, Windsurf and any other MCP client.
+
+- **10 tools**: `list_boards`, `get_board_summary`, `find_shapes`, `get_shape`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `run_board_script`, `undo_last_change`.
+- **Code mode** (`run_board_script`): the model writes one short JavaScript program that chains many board calls and returns only what it needs. That uses far fewer tokens than dozens of tool calls. Scripts run in a QuickJS WebAssembly sandbox in a worker thread, against a staged copy of the board. Their changes save as one atomic edit, or not at all.
+- **Undo**: every AI change can be reverted with `undo_last_change`.
+- Protocol: MCP 2026-07-28 (stateless) plus 2025-era clients, through the official TypeScript SDK v2.
+
+## Modes
+
+| Mode | Use it for | Auth |
+|---|---|---|
+| `link` | The free hosted app (boards sync peer to peer). The AI joins your board as a live collaborator. | The board link is the key, same as in the app. |
+| `http` | Self-hosted Open Board with a sync server. A remote connector for ChatGPT, claude.ai and others. | OAuth 2.1 bearer tokens from the app. |
+| `stdio` | Self-hosters who want a local process. | A personal access token (`OPENBOARD_TOKEN`). |
+| `demo` | Trying it out. Uses an in-memory board, no network. | None. |
+
+## Quick start (link mode, hosted app)
+
+```bash
+git clone https://github.com/NicholasVasconcellos/open-board && cd open-board
+npm install && npm run build -w @open-board/mcp
+# Absolute path to use below:
+echo "$(pwd)/packages/mcp/dist/cli.js"
+```
+
+Open your board in the browser and keep the tab open. Peer-to-peer boards need at least one person online. Then add the server to your client, replacing `CLI` with the path above and `BOARD_LINK` with your board's link. You can also skip the link and paste it into the chat later.
+
+**Claude Code**
+```bash
+claude mcp add open-board -- node CLI link BOARD_LINK
+```
+
+**Claude Desktop**: Settings → Developer → Edit config (`claude_desktop_config.json`)
+```json
+{ "mcpServers": { "open-board": { "command": "node", "args": ["CLI", "link", "BOARD_LINK"] } } }
+```
+
+**Cursor** (`~/.cursor/mcp.json`), **Windsurf** (`~/.codeium/windsurf/mcp_config.json`) and **Gemini CLI** (`~/.gemini/settings.json`) all use the same shape:
+```json
+{ "mcpServers": { "open-board": { "command": "node", "args": ["CLI", "link", "BOARD_LINK"] } } }
+```
+
+**VS Code (Copilot agent mode)** (`.vscode/mcp.json`)
+```json
+{ "servers": { "open-board": { "type": "stdio", "command": "node", "args": ["CLI", "link", "BOARD_LINK"] } } }
+```
+
+**OpenAI Codex CLI** (`~/.codex/config.toml`)
+```toml
+[mcp_servers.open-board]
+command = "node"
+args = ["CLI", "link", "BOARD_LINK"]
+```
+
+Then ask, for example: *"Summarize the stickies on my board and group them into frames by theme."*
+
+Link-mode options (env): `OPENBOARD_BOARDS` (comma-separated links), `OPENBOARD_SIGNALING` (signaling servers; must match the app), `OPENBOARD_ROOM_PREFIX`, and `OPENBOARD_AI_NAME` (the name collaborators see).
+
+## Remote connector (self-hosted, `http` mode)
+
+ChatGPT and claude.ai only accept remote HTTPS servers, so they need this mode and a server you host.
+
+```bash
+OPENBOARD_MCP_URL=https://board.example.com/mcp \
+OPENBOARD_ISSUER=https://board.example.com \
+OPENBOARD_JWKS_URL=https://board.example.com/api/auth/jwks \
+OPENBOARD_APP_URL=https://board.example.com \
+OPENBOARD_SYNC_URL=wss://board.example.com/sync \
+OPENBOARD_SERVICE_SECRET=<32+ random chars, shared with the app> \
+node packages/mcp/dist/cli.js http
+```
+
+- **ChatGPT**: Settings → Apps & Connectors → Advanced → Developer mode, then Create. Enter the URL and choose OAuth. Write tools ask you to confirm before they run. Read tools are marked `readOnlyHint`.
+- **claude.ai / Claude Desktop**: Settings → Connectors → Add custom connector, then enter the URL.
+- **Claude Code**: `claude mcp add --transport http open-board https://board.example.com/mcp`
+- **Gemini CLI**: `{ "mcpServers": { "open-board": { "httpUrl": "https://board.example.com/mcp" } } }`
+- **Cursor**: `{ "mcpServers": { "open-board": { "url": "https://board.example.com/mcp" } } }`
+- **APIs**: the OpenAI Responses API (`tools: [{ type: "mcp", server_url }]`), the Anthropic Messages API (MCP connector) and Gemini SDKs (MCP sessions) can all call the same URL with a token.
+
+Scopes: `board:read`, `board:write`, `board:delete`, `board:script`. A token may also carry a `boards` claim that restricts it to specific board ids. What the app must implement is in [docs/app-integration.md](docs/app-integration.md).
+
+## Security
+
+See [docs/security.md](docs/security.md) for the threat model, the controls, and the results of the independent review.
+
+## Development
+
+```bash
+npm test -w @open-board/mcp        # 50 tests: sandbox escapes, auth, roles, live sync (Hocuspocus and WebRTC)
+npm run typecheck -w @open-board/mcp
+node packages/mcp/dist/cli.js demo # stdio server with an in-memory board
+```

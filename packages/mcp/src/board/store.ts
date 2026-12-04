@@ -1,0 +1,239 @@
+/**
+ * Typed read/write access to one board's Y.Doc, in the app's layout:
+ * doc.getMap('records'): id -> Y.Map of flat record fields; props and meta are whole JSON values.
+ * Remote records are validated with the shared schema before use; invalid ones are skipped.
+ * Writes run in a Yjs transaction tagged with an origin naming the actor.
+ */
+import * as Y from 'yjs';
+import { generateKeyBetween } from 'fractional-indexing';
+import {
+  DEFAULT_PAGE, MAX_SHAPES_PER_BOARD, Meta, ParentId, RECORDS_KEY, SHAPE_TYPES, WORLD_LIMIT,
+  createBindingId, createShapeId, parsePartialProps, parseProps, parseRecord, validateRecord,
+  type ShapeRecord, type ShapeType,
+} from '../schema.js';
+import { BoardError } from '../errors.js';
+
+export interface Bounds { x: number; y: number; w: number; h: number }
+
+export interface ShapeInput {
+  type: ShapeType;
+  x?: number; y?: number;
+  parentId?: string;
+  rotation?: number; opacity?: number; isLocked?: boolean;
+  props?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+}
+export interface ShapePatch {
+  id: string;
+  x?: number; y?: number;
+  parentId?: string;
+  rotation?: number; opacity?: number; isLocked?: boolean;
+  props?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+  order?: 'front' | 'back';
+}
+export interface Binding { id: string; fromId: string; toId: string; terminal: 'start' | 'end' }
+
+const Coord = { min: -WORLD_LIMIT, max: WORLD_LIMIT };
+
+export class BoardStore {
+  readonly records: Y.Map<Y.Map<unknown>>;
+  /** Per-instance cache; rebuilt lazily after writes. Instances live for one call. */
+  private cache?: { shapes: ShapeRecord[]; byId: Map<string, ShapeRecord>; byParent: Map<string, ShapeRecord[]> };
+
+  constructor(readonly doc: Y.Doc, readonly origin: unknown = 'mcp') {
+    this.records = doc.getMap(RECORDS_KEY);
+  }
+
+  transact<T>(fn: () => T): T {
+    let out!: T;
+    this.doc.transact(() => { out = fn(); }, this.origin);
+    return out;
+  }
+
+  // ---------- reads ----------
+
+  private load() {
+    if (this.cache) return this.cache;
+    const shapes: ShapeRecord[] = [];
+    this.records.forEach((m, id) => {
+      if (!id.startsWith('shape:') || !(m instanceof Y.Map)) return;
+      const r = parseRecord({ id, ...m.toJSON() });
+      if (r && id.startsWith('shape:')) shapes.push(r as ShapeRecord);
+    });
+    shapes.sort((a, b) => (a.index < b.index ? -1 : a.index > b.index ? 1 : 0));
+    const byId = new Map(shapes.map((s) => [s.id, s]));
+    const byParent = new Map<string, ShapeRecord[]>();
+    for (const s of shapes) {
+      const list = byParent.get(s.parentId);
+      if (list) list.push(s); else byParent.set(s.parentId, [s]);
+    }
+    this.cache = { shapes, byId, byParent };
+    return this.cache;
+  }
+  private invalidate() { this.cache = undefined; }
+
+  get(id: string): ShapeRecord | undefined { return this.load().byId.get(id); }
+  shapes(): ShapeRecord[] { return this.load().shapes; }
+  children(parentId: string): ShapeRecord[] { return this.load().byParent.get(parentId) ?? []; }
+  count(): number { return this.load().shapes.length; }
+
+  bindings(): Binding[] {
+    const out: Binding[] = [];
+    this.records.forEach((m, id) => {
+      if (!id.startsWith('binding:') || !(m instanceof Y.Map)) return;
+      const r = parseRecord({ id, ...m.toJSON() });
+      if (r) out.push(r as unknown as Binding);
+    });
+    return out;
+  }
+
+  // ---------- writes ----------
+
+  create(input: ShapeInput): ShapeRecord {
+    const type = input.type;
+    if (!SHAPE_TYPES.includes(type)) throw new BoardError('invalid_input', `unknown type ${String(type)}`);
+    if (this.count() >= MAX_SHAPES_PER_BOARD) throw new BoardError('limit_exceeded', `boards are limited to ${MAX_SHAPES_PER_BOARD} shapes`);
+    const id = createShapeId();
+    const parentId = this.checkParent(input.parentId ?? DEFAULT_PAGE, id);
+    const rec = validateRecord({
+      id, type, parentId,
+      index: this.indexAtEnd(parentId),
+      x: num(input.x ?? 0, 'x', Coord), y: num(input.y ?? 0, 'y', Coord),
+      rotation: num(input.rotation ?? 0, 'rotation', { min: -1e4, max: 1e4 }),
+      opacity: num(input.opacity ?? 1, 'opacity', { min: 0, max: 1 }),
+      isLocked: input.isLocked ?? false,
+      props: parseProps(type, input.props),
+      meta: input.meta ? Meta.parse(input.meta) : {},
+    });
+    this.transact(() => {
+      const m = new Y.Map<unknown>();
+      for (const [k, v] of Object.entries(rec)) if (k !== 'id') m.set(k, v);
+      this.records.set(id, m);
+    });
+    // Keep the cache warm for bulk creates instead of rebuilding it each time.
+    const c = this.load();
+    c.shapes.push(rec); c.byId.set(id, rec);
+    const list = c.byParent.get(parentId); if (list) list.push(rec); else c.byParent.set(parentId, [rec]);
+    return rec;
+  }
+
+  update(patch: ShapePatch): ShapeRecord {
+    const cur = this.get(patch.id);
+    const m = this.records.get(patch.id);
+    if (!cur || !m) throw new BoardError('not_found', `${patch.id} not found`);
+    if (cur.isLocked && patch.isLocked !== false) throw new BoardError('locked', `${patch.id} is locked; unlock it first with isLocked:false`);
+    const next: Record<string, unknown> = {};
+    if (patch.x !== undefined) next.x = num(patch.x, 'x', Coord);
+    if (patch.y !== undefined) next.y = num(patch.y, 'y', Coord);
+    if (patch.rotation !== undefined) next.rotation = num(patch.rotation, 'rotation', { min: -1e4, max: 1e4 });
+    if (patch.opacity !== undefined) next.opacity = num(patch.opacity, 'opacity', { min: 0, max: 1 });
+    if (patch.isLocked !== undefined) next.isLocked = Boolean(patch.isLocked);
+    const parent = patch.parentId !== undefined ? this.checkParent(patch.parentId, patch.id) : cur.parentId;
+    if (parent !== cur.parentId) { next.parentId = parent; next.index = this.indexAtEnd(parent); }
+    if (patch.order) next.index = patch.order === 'front' ? this.indexAtEnd(parent) : this.indexAtStart(parent);
+    if (patch.props) next.props = { ...cur.props, ...parsePartialProps(cur.type, patch.props) };
+    if (patch.meta) next.meta = Meta.parse({ ...cur.meta, ...patch.meta });
+    const rec = validateRecord({ ...cur, ...next });
+    this.transact(() => { for (const [k, v] of Object.entries(next)) m.set(k, v); });
+    this.invalidate();
+    return rec;
+  }
+
+  /** Shapes that delete(ids) would remove: the ids plus all frame descendants. Throws on locked or missing. */
+  collectDeletion(ids: string[]): string[] {
+    const doomed = new Set<string>();
+    const stack = [...ids];
+    for (const id of ids) if (!this.get(id)) throw new BoardError('not_found', `${id} not found`);
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (doomed.has(id)) continue;
+      const rec = this.get(id);
+      if (!rec) continue;
+      if (rec.isLocked) throw new BoardError('locked', `${id} is locked`);
+      doomed.add(id);
+      for (const c of this.children(id)) stack.push(c.id);
+    }
+    return [...doomed];
+  }
+
+  /** Delete shapes (already collected with collectDeletion) and bindings that touch them. */
+  delete(doomedIds: string[]): void {
+    const doomed = new Set(doomedIds);
+    this.transact(() => {
+      for (const b of this.bindings()) if (doomed.has(b.fromId) || doomed.has(b.toId)) this.records.delete(b.id);
+      for (const id of doomed) this.records.delete(id);
+    });
+    this.invalidate();
+  }
+
+  /** Create an arrow bound to two shapes. */
+  connect(fromId: string, toId: string, props: Record<string, unknown> = {}): ShapeRecord {
+    const a = this.get(fromId), b = this.get(toId);
+    if (!a) throw new BoardError('not_found', `${fromId} not found`);
+    if (!b) throw new BoardError('not_found', `${toId} not found`);
+    if (fromId === toId) throw new BoardError('invalid_input', 'cannot connect a shape to itself');
+    const arrow = this.create({ type: 'arrow', props: { ...props, start: center(a), end: center(b) } });
+    this.transact(() => {
+      for (const [terminal, target] of [['start', fromId], ['end', toId]] as const) {
+        const id = createBindingId();
+        const m = new Y.Map<unknown>();
+        for (const [k, v] of Object.entries({ type: 'arrow', fromId: arrow.id, toId: target, terminal, normalizedAnchor: { x: 0.5, y: 0.5 }, isPrecise: false })) m.set(k, v);
+        this.records.set(id, m);
+      }
+    });
+    return arrow;
+  }
+
+  // ---------- helpers ----------
+
+  private checkParent(parentId: string, childId: string): string {
+    const pid = ParentId.parse(parentId);
+    if (pid === DEFAULT_PAGE) return pid;
+    const p = this.get(pid);
+    if (!p) throw new BoardError('not_found', `parent ${pid} not found`);
+    if (p.type !== 'frame') throw new BoardError('invalid_input', 'only frames can contain shapes');
+    let cur: string | undefined = pid;
+    for (let i = 0; cur && cur !== DEFAULT_PAGE && i < 1000; i++) {
+      if (cur === childId) throw new BoardError('invalid_input', 'a frame cannot contain itself');
+      cur = this.get(cur)?.parentId;
+    }
+    return pid;
+  }
+  private indexAtEnd(parentId: string): string {
+    const kids = this.children(parentId);
+    return generateKeyBetween(kids.length ? kids[kids.length - 1]!.index : null, null);
+  }
+  private indexAtStart(parentId: string): string {
+    const kids = this.children(parentId);
+    return generateKeyBetween(null, kids.length ? kids[0]!.index : null);
+  }
+}
+
+function num(v: unknown, name: string, r: { min: number; max: number }): number {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < r.min || v > r.max) throw new BoardError('invalid_input', `${name} must be a number between ${r.min} and ${r.max}`);
+  return v;
+}
+
+export function center(s: ShapeRecord): { x: number; y: number } {
+  const b = bounds(s);
+  return { x: clamp(b.x + b.w / 2), y: clamp(b.y + b.h / 2) };
+}
+export function bounds(s: ShapeRecord): Bounds {
+  const p = s.props as Record<string, unknown>;
+  if (s.type === 'arrow') {
+    const st = p.start as { x: number; y: number }, en = p.end as { x: number; y: number };
+    return { x: Math.min(st.x, en.x) + s.x, y: Math.min(st.y, en.y) + s.y, w: Math.abs(st.x - en.x), h: Math.abs(st.y - en.y) };
+  }
+  if (s.type === 'draw') {
+    const pts = p.points as Array<[number, number, number]>;
+    if (!pts.length) return { x: s.x, y: s.y, w: 0, h: 0 };
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    return { x: s.x + x0, y: s.y + y0, w: x1 - x0, h: y1 - y0 };
+  }
+  const w = typeof p.w === 'number' ? p.w : 200;
+  const h = typeof p.h === 'number' ? p.h : 40;
+  return { x: s.x, y: s.y, w, h };
+}
+const clamp = (n: number) => Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, n));
