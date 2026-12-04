@@ -1,0 +1,17 @@
+# Contributing
+
+Issues and pull requests are welcome. Start with issues labeled "good first issue".
+
+## Before you open a PR
+Run `npm run typecheck && npm test && npm run build`.
+
+## Licensing
+By contributing, you agree your work is licensed under the [MIT license](LICENSE).
+
+Sign off each commit to confirm you wrote it or have the right to submit it, per the [Developer Certificate of Origin](https://developercertificate.org/):
+
+    git commit -s -m "Your message"
+
+- Don't submit code, assets or templates copied from other products (including Miro).
+- New dependencies must pass `node scripts/check-licenses.mjs` (no GPL, AGPL, BUSL or other copyleft or source-available licenses).
+- See [docs/legal/TRADEMARKS.md](docs/legal/TRADEMARKS.md) before naming other products in UI or docs.
