@@ -40,4 +40,4 @@ To verify it:
 `test/hocuspocus.test.ts` contains a working reference `onAuthenticate`.
 
 ## Link mode (current hosted MVP)
-The MCP server uses the same room derivation as `apps/web/src/sync/room.ts`. It prefers `roomOptions` and `SIGNALING` exported from `@open-board/schema` once they move there, and falls back to an identical copy until then. Peers whose awareness has `user.isAgent: true` are the AI.
+The MCP server imports `roomOptions`, `parseSignalingUrls` and the board-id rules from `@open-board/schema`, so it always matches the web app. Peers whose awareness has `user.isAgent: true` are the AI.

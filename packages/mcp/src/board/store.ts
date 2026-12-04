@@ -7,7 +7,7 @@
 import * as Y from 'yjs';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
-  DEFAULT_PAGE, MAX_SHAPES_PER_BOARD, Meta, ParentId, RECORDS_KEY, SHAPE_TYPES, WORLD_LIMIT,
+  DEFAULT_PAGE, MAX_SHAPES_PER_BOARD, MAX_TOTAL_POINTS, Meta, ParentId, RECORDS_KEY, SHAPE_TYPES, WORLD_LIMIT,
   createBindingId, createShapeId, parsePartialProps, parseProps, parseRecord, validateRecord,
   type ShapeRecord, type ShapeType,
 } from '../schema.js';
@@ -72,7 +72,18 @@ export class BoardStore {
     this.cache = { shapes, byId, byParent, pos };
     return this.cache;
   }
-  private invalidate() { this.cache = undefined; }
+  private invalidate() { this.cache = undefined; this.points = undefined; }
+
+  /** Total ink points on the board must stay under the app's MAX_TOTAL_POINTS. */
+  private points?: number;
+  private checkPoints(type: ShapeType, props: Record<string, unknown>) {
+    if (type !== 'draw') return props;
+    this.points ??= this.shapes().reduce((n, s) => n + (s.type === 'draw' ? (s.props as { points: unknown[] }).points.length : 0), 0);
+    const add = (props.points as unknown[]).length;
+    if (this.points + add > MAX_TOTAL_POINTS) throw new BoardError('limit_exceeded', `boards are limited to ${MAX_TOTAL_POINTS} ink points`);
+    this.points += add;
+    return props;
+  }
 
   /** Swap one record in the cache when its order and parent didn't change. */
   private replaceCached(old: ShapeRecord, rec: ShapeRecord) {
@@ -109,7 +120,7 @@ export class BoardStore {
   create(input: ShapeInput): ShapeRecord {
     const type = input.type;
     if (!SHAPE_TYPES.includes(type)) throw new BoardError('invalid_input', `unknown type ${String(type)}`);
-    if (this.count() >= MAX_SHAPES_PER_BOARD) throw new BoardError('limit_exceeded', `boards are limited to ${MAX_SHAPES_PER_BOARD} shapes`);
+    if (this.records.size >= MAX_SHAPES_PER_BOARD) throw new BoardError('limit_exceeded', `boards are limited to ${MAX_SHAPES_PER_BOARD} records`);
     const id = createShapeId();
     const parentId = this.checkParent(input.parentId ?? DEFAULT_PAGE, id);
     const rec = validateRecord({
@@ -119,7 +130,7 @@ export class BoardStore {
       rotation: num(input.rotation ?? 0, 'rotation', { min: -1e4, max: 1e4 }),
       opacity: num(input.opacity ?? 1, 'opacity', { min: 0, max: 1 }),
       isLocked: input.isLocked ?? false,
-      props: parseProps(type, input.props),
+      props: this.checkPoints(type, parseProps(type, input.props)),
       meta: input.meta ? Meta.parse(input.meta) : {},
     });
     this.transact(() => {
@@ -190,6 +201,7 @@ export class BoardStore {
     if (!a) throw new BoardError('not_found', `${fromId} not found`);
     if (!b) throw new BoardError('not_found', `${toId} not found`);
     if (fromId === toId) throw new BoardError('invalid_input', 'cannot connect a shape to itself');
+    if (this.records.size + 3 > MAX_SHAPES_PER_BOARD) throw new BoardError('limit_exceeded', `boards are limited to ${MAX_SHAPES_PER_BOARD} records`);
     const arrow = this.create({ type: 'arrow', props: { ...props, start: center(a), end: center(b) } });
     this.transact(() => {
       for (const [terminal, target] of [['start', fromId], ['end', toId]] as const) {

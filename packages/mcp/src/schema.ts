@@ -15,7 +15,8 @@ export const GEO_KINDS = S.Geo.options;
 export const WORLD_LIMIT = 1_000_000;
 export const MAX_TEXT = 10_000;
 /** Hard caps that keep any single board cheap to process. */
-export const MAX_SHAPES_PER_BOARD = 20_000;
+export const MAX_SHAPES_PER_BOARD = S.MAX_RECORDS;
+export const MAX_TOTAL_POINTS = S.MAX_TOTAL_POINTS;
 export const MAX_DOC_BYTES = 20 * 1024 * 1024;
 
 export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame'] as const satisfies readonly S.ShapeType[];

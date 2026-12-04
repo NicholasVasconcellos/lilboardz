@@ -34,36 +34,19 @@ export interface WebrtcBackendOptions {
   displayName?: string;
 }
 
-/** Board ids are 22 random characters (createBoardId). Accept an id or a full /app/#<id> link. */
+/** Accept a board id or a full /app/#<id> link. */
 export function boardIdFromLink(s: string): string | null {
-  const m = /(?:#|^)([A-Za-z0-9]{22})$/.exec(s.trim());
-  return m ? m[1]! : null;
+  const t = s.trim();
+  const id = t.includes('#') ? t.slice(t.lastIndexOf('#') + 1) : t;
+  return S.isValidBoardId(id) ? id : null;
 }
 
-export interface RoomOptions { roomName: string; password: string; signaling: string[] }
-export const DEFAULT_SIGNALING = ['wss://y-webrtc-eu.fly.dev'];
-
-/** Same rule as the web app: wss:// only, anything else falls back to the default. */
-export function parseSignalingUrls(raw: string | undefined): string[] {
-  if (!raw) return DEFAULT_SIGNALING;
-  const urls = raw.split(',').map((s) => s.trim()).filter((s) => /^wss:\/\/[^\s/?#]+(\/[^\s?#]*)?$/.test(s));
-  return urls.length ? urls : DEFAULT_SIGNALING;
-}
-
-/**
- * Same derivation as the web app (apps/web/src/sync/room.ts): the room name sent to public
- * signaling servers is a one-way hash, and the board id (never sent) is the y-webrtc password,
- * which encrypts signaling. Prefers the shared implementation from @open-board/schema when it exists.
- */
-export async function defaultRoomOptions(boardId: string): Promise<RoomOptions> {
-  const shared = (S as Record<string, unknown>).roomOptions;
-  if (typeof shared === 'function') return (shared as (id: string) => Promise<RoomOptions>)(boardId);
-  if (boardIdFromLink(boardId) !== boardId) throw new BoardError('not_found', 'board not found');
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('open-board:room:v1:' + boardId));
-  const hex = Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
-  const sharedSignaling = (S as Record<string, unknown>).SIGNALING;
-  return { roomName: 'ob1-' + hex, password: boardId, signaling: Array.isArray(sharedSignaling) ? (sharedSignaling as string[]) : DEFAULT_SIGNALING };
-}
+export type RoomOptions = S.RoomOptions;
+export const DEFAULT_SIGNALING = S.DEFAULT_SIGNALING;
+/** wss:// only, same rule as the web app. */
+export const parseSignalingUrls = S.parseSignalingUrls;
+/** The app's own room derivation: hashed room name, board id as the encryption password. */
+export const defaultRoomOptions = (boardId: string): Promise<RoomOptions> => S.roomOptions(boardId);
 
 interface Entry { doc: Y.Doc; provider: { destroy(): void; awareness: { setLocalStateField(k: string, v: unknown): void } }; refs: number; timer?: NodeJS.Timeout; ready: Promise<void> }
 

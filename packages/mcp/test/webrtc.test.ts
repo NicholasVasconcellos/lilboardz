@@ -26,7 +26,7 @@ beforeAll(async () => {
 afterAll(async () => { await svc?.close(); peer?.kill(); sig?.kill(); });
 
 describe('link mode (peer-to-peer, hosted MVP)', () => {
-  it('derives the same room as the web app: hashed name, board id as password', async () => {
+  it('uses the app room derivation from @open-board/schema: hashed name, board id as password', async () => {
     const o = await defaultRoomOptions(BOARD);
     expect(o.roomName).toMatch(/^ob1-[0-9a-f]{64}$/);
     expect(o.roomName).not.toContain(BOARD);
