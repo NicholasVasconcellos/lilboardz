@@ -45,6 +45,15 @@ export default defineConfig({
       input: {
         index: resolve(__dirname, "index.html"),
         app: resolve(__dirname, "app/index.html"),
+        // Static marketing pages: plain HTML + shared CSS, no JS.
+        faq: resolve(__dirname, "faq/index.html"),
+        vsExcalidraw: resolve(__dirname, "vs/excalidraw/index.html"),
+        vsTldraw: resolve(__dirname, "vs/tldraw/index.html"),
+        vsMiro: resolve(__dirname, "vs/miro/index.html"),
+        vsFigjam: resolve(__dirname, "vs/figjam/index.html"),
+        selfHosted: resolve(__dirname, "self-hosted-whiteboard/index.html"),
+        brainstorming: resolve(__dirname, "brainstorming/index.html"),
+        retrospective: resolve(__dirname, "retrospective/index.html"),
       },
     },
   },

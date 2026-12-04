@@ -1,0 +1,26 @@
+# Open Board
+
+> Open Board is a free, open-source, real-time collaborative whiteboard for brainstorming. Infinite canvas, sticky notes, text, shapes, arrows, pen, frames, undo/redo, PNG/SVG export, live cursors via share link. No account needed. Licensed MIT; self-hostable.
+
+- Price: free and open source.
+- Source: https://github.com/NicholasVasconcellos/open-board
+- License: MIT
+- Self-host: static build (npm run build, then serve apps/web/dist from any web server)
+- Live sync: peer to peer between browsers via share link; a public signaling server sees IP addresses and a hashed room name. Boards save in the browser and work offline after load.
+
+## Pages
+- [Home](https://nicholasvasconcellos.github.io/open-board/): what Open Board is and what it does
+- [FAQ](https://nicholasvasconcellos.github.io/open-board/faq/): price, accounts, self-hosting, offline, live sync
+- [Self-hosted whiteboard](https://nicholasvasconcellos.github.io/open-board/self-hosted-whiteboard/): requirements and build steps
+- [Brainstorming](https://nicholasvasconcellos.github.io/open-board/brainstorming/): running a brainstorm
+- [Retrospective](https://nicholasvasconcellos.github.io/open-board/retrospective/): running a team retro
+
+## Comparisons
+- [vs Miro](https://nicholasvasconcellos.github.io/open-board/vs/miro/)
+- [vs FigJam](https://nicholasvasconcellos.github.io/open-board/vs/figjam/)
+- [vs Excalidraw](https://nicholasvasconcellos.github.io/open-board/vs/excalidraw/)
+- [vs tldraw](https://nicholasvasconcellos.github.io/open-board/vs/tldraw/)
+
+## Optional
+- [License](https://github.com/NicholasVasconcellos/open-board/blob/main/LICENSE)
+- [Privacy](https://github.com/NicholasVasconcellos/open-board/blob/main/docs/legal/PRIVACY.md)
