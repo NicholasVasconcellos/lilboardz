@@ -8,6 +8,10 @@
  * stored as plain JSON values (replaced as a whole on change).
  */
 import { z } from "zod";
+import { randomId } from "./ids";
+
+export { randomId } from "./ids";
+export * from "./room";
 
 // No runtime code generation: the app's CSP forbids eval/new Function, and
 // zod's JIT probe would otherwise log a CSP violation on every page load.
@@ -109,23 +113,13 @@ export function parseRecord(value: unknown): AnyRecord | null {
   return r.success ? r.data : null;
 }
 
-const ID_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-export function randomId(len = 16): string {
-  // Rejection sampling: 256 % 62 != 0, so plain modulo would bias the first 8 chars.
-  const limit = 256 - (256 % ID_ALPHABET.length); // 248
-  let s = "";
-  while (s.length < len) {
-    const bytes = new Uint8Array(len * 2);
-    crypto.getRandomValues(bytes);
-    for (const b of bytes) {
-      if (b < limit) s += ID_ALPHABET[b % ID_ALPHABET.length];
-      if (s.length === len) break;
-    }
-  }
-  return s;
-}
 export const createShapeId = () => `shape:${randomId()}`;
 export const createBindingId = () => `binding:${randomId()}`;
-/** Board ids are long and random so links can't be guessed (legal/security requirement). */
-export const createBoardId = () => randomId(22);
 export const DEFAULT_PAGE_ID = "page:main";
+
+/**
+ * Board-wide caps against oversized boards (remote peers and file imports).
+ * Records past these are ignored.
+ */
+export const MAX_RECORDS = 20_000;
+export const MAX_TOTAL_POINTS = 500_000;

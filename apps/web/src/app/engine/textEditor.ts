@@ -4,6 +4,7 @@
  * `textarea.value` (never innerHTML).
  */
 import type { ShapeOf, ShapeRecord } from "@open-board/schema";
+import * as Y from "yjs";
 import type { UndoStep } from "../store";
 import type { Box } from "./camera";
 import type { Editor } from "./editor";
@@ -11,9 +12,30 @@ import { boxCenter, rotateAround } from "./geom";
 import { geoLayout, stickyLayout } from "./render";
 import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD } from "./shapes";
 import { layoutText } from "./text";
+import { mapOffset, MAX_SEEN, merge3, pickBase } from "./textMerge";
 import { FONT_FAMILY, FONT_SIZE, GEO_PADDING, LINE_HEIGHT, PALETTE, STICKY_PADDING, STICKY_SIZE } from "./theme";
 
 const MAX_TEXT = 20_000;
+/** Recorded `props` items per edit (exact merge bases). */
+const MAX_ITEMS = 64;
+
+interface ItemId {
+  client: number;
+  clock: number;
+}
+interface PropsItem {
+  id: ItemId;
+  origin: ItemId | null;
+  left: PropsItem | null;
+  content?: { arr?: unknown[] };
+}
+const itemKey = (i: ItemId) => `${i.client}:${i.clock}`;
+/** The text field of a `props` item, if its content hasn't been garbage collected. */
+function propsText(it: PropsItem, f: string): string | undefined {
+  const props = it.content?.arr?.[0];
+  const v = props && typeof props === "object" ? (props as Record<string, unknown>)[f] : undefined;
+  return typeof v === "string" ? v : undefined;
+}
 
 export class TextEditor {
   editingId: string | null = null;
@@ -24,6 +46,14 @@ export class TextEditor {
   private isNew = false;
   private stopping = false;
   private startedAt = 0;
+  /** Versions of the text seen during this edit (ours and remote): fallback merge base candidates. */
+  private seen: string[] = [];
+  /** Text of each `props` write seen during this edit, by Yjs item id: exact merge bases. */
+  private byItem = new Map<string, string>();
+  private composing = false;
+  private remotePending = false;
+  /** We have typing that no remote value has shown back to us yet (matters only when the exact base is unknown). */
+  private dirty = false;
 
   constructor(private editor: Editor, container: HTMLElement) {
     const el = document.createElement("textarea");
@@ -33,6 +63,13 @@ export class TextEditor {
     el.style.display = "none";
     el.addEventListener("input", this.onInput);
     el.addEventListener("keydown", this.onKeyDown);
+    el.addEventListener("compositionstart", () => {
+      this.composing = true;
+    });
+    el.addEventListener("compositionend", () => {
+      this.composing = false;
+      if (this.remotePending) this.remoteChanged();
+    });
     el.addEventListener("blur", () => {
       if (performance.now() - this.startedAt > 200) this.stop();
     });
@@ -62,6 +99,11 @@ export class TextEditor {
     this.step = createdIn ?? this.editor.store.beginStep();
     const props = s.props as Record<string, unknown>;
     this.el.value = String(props[f] ?? "");
+    this.seen = [this.el.value];
+    this.byItem.clear();
+    this.noteItem(id, this.el.value);
+    this.remotePending = false;
+    this.dirty = false;
     this.el.maxLength = f === "name" ? 200 : MAX_TEXT;
     this.el.style.display = "block";
     this.sync();
@@ -106,7 +148,10 @@ export class TextEditor {
     if (!s) return this.stop();
     const f = this.field(s)!;
     const value = this.el.value.slice(0, f === "name" ? 200 : MAX_TEXT);
+    this.remember(value);
+    this.dirty = true;
     this.editor.store.update(id, { props: { [f]: value } }, { merge: this.step });
+    this.noteItem(id, value);
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -138,6 +183,109 @@ export class TextEditor {
       this.start(next.id, false, step);
     }
   };
+
+  /**
+   * The stored text changed under us (another person, or an agent).
+   *
+   * Merge their change with the textarea so neither side loses typing, keep
+   * the caret in place, and write the result back if it differs.
+   *
+   * The merge base is exact when we can get it: every write of the `props`
+   * value is a Yjs map item whose `origin` is the item the writer replaced, so
+   * the text they started from is the one we recorded for that item. Only when
+   * that item is unknown do we guess with pickBase, and then only while we
+   * have typing not yet seen in a remote value; otherwise we take theirs as
+   * is. Writing a guessed merge back with nothing new of ours in it is how two
+   * peers echo each other's conflicts and grow the text. With the exact base,
+   * a merge with nothing new of ours equals their value, so nothing is
+   * written. Conflicts resolve the same way on every peer (merge3).
+   */
+  remoteChanged() {
+    const id = this.editingId;
+    if (!id) return;
+    const s = this.editor.store.getShape(id);
+    if (!s) return; // deleted: sync() stops editing
+    if (this.composing) {
+      // Don't touch the textarea mid-IME composition; merge when it ends.
+      this.remotePending = true;
+      return;
+    }
+    this.remotePending = false;
+    const f = this.field(s)!;
+    const max = f === "name" ? 200 : MAX_TEXT;
+    const remote = String((s.props as Record<string, unknown>)[f] ?? "");
+    const local = this.el.value;
+    const item = this.propsItem(id);
+    this.harvest(item, f);
+    const known = item?.origin ? this.byItem.get(itemKey(item.origin)) ?? this.itemText(item.origin, f) : undefined;
+    if (item) this.byItem.set(itemKey(item.id), remote);
+    let merged: string;
+    if (known !== undefined) merged = merge3(known, local, remote).slice(0, max);
+    else merged = this.dirty ? merge3(pickBase(this.seen, remote), local, remote).slice(0, max) : remote;
+    if (merged === remote) this.dirty = false;
+    this.remember(remote);
+    this.remember(merged);
+    if (merged !== local) {
+      const { selectionStart: a, selectionEnd: b, selectionDirection: dir } = this.el;
+      const focused = document.activeElement === this.el;
+      this.el.value = merged;
+      if (focused) this.el.setSelectionRange(mapOffset(local, merged, a), mapOffset(local, merged, b), dir ?? undefined);
+    }
+    if (merged !== remote) {
+      this.editor.store.update(id, { props: { [f]: merged } }, { merge: this.step });
+      this.noteItem(id, merged);
+    }
+  }
+
+  /** The Yjs map item holding the shape's current `props` (y.js internals: YMap._map, Item.id/origin/left/content). */
+  private propsItem(id: string): PropsItem | null {
+    const ymap = this.editor.store.records.get(id) as unknown as { _map?: Map<string, PropsItem> } | undefined;
+    return ymap?._map?.get("props") ?? null;
+  }
+
+  /**
+   * Record the text of older `props` items that still hold content. A write
+   * that lost a concurrent conflict is deleted as it arrives (no event shows
+   * it), but someone else may have built on it; its content stays readable
+   * until the transaction that brought it ends.
+   */
+  private harvest(item: PropsItem | null, f: string) {
+    let it = item?.left ?? null;
+    for (let n = 0; it && n < 32; n++, it = it.left) {
+      const k = itemKey(it.id);
+      if (this.byItem.has(k)) continue;
+      const v = propsText(it, f);
+      if (v !== undefined) this.byItem.set(k, v);
+    }
+    while (this.byItem.size > MAX_ITEMS) this.byItem.delete(this.byItem.keys().next().value!);
+  }
+
+  /**
+   * Text of a `props` item still in the Yjs store. Items replaced in the
+   * current transaction are not garbage collected until it ends, so this finds
+   * bases that arrived together with the write on top of them.
+   */
+  private itemText(origin: ItemId, f: string): string | undefined {
+    try {
+      return propsText(Y.getItem(this.editor.store.doc.store, Y.createID(origin.client, origin.clock)) as PropsItem, f);
+    } catch {
+      /* not in the store */
+    }
+    return undefined;
+  }
+
+  private noteItem(id: string, text: string) {
+    const item = this.propsItem(id);
+    if (!item) return;
+    this.byItem.set(itemKey(item.id), text);
+    if (this.byItem.size > MAX_ITEMS) this.byItem.delete(this.byItem.keys().next().value!);
+  }
+
+  private remember(v: string) {
+    if (this.seen[this.seen.length - 1] === v) return;
+    this.seen.push(v);
+    if (this.seen.length > MAX_SEEN) this.seen.shift();
+  }
 
   /** Layout of the edit area for a shape, in page units. */
   private area(s: ShapeRecord): { box: Box; rotBox: Box; rotation: number; font: number; align: string; color: string; vpad: number; wrap: boolean } {
