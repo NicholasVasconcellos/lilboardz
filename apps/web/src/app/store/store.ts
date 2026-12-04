@@ -11,7 +11,7 @@
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import {
-  META_MAP, ROOT_MAP, SCHEMA_VERSION, isShape, parseRecord,
+  MAX_RECORDS, MAX_TOTAL_POINTS, META_MAP, ROOT_MAP, SCHEMA_VERSION, isShape, parseRecord,
   type AnyRecord, type BindingRecord, type ShapeRecord,
 } from "@open-board/schema";
 
@@ -68,6 +68,11 @@ export class BoardStore {
   private depth = 0;
   private mergeNext = false;
   private rejectListeners = new Set<(count: number) => void>();
+  private limitListeners = new Set<(count: number) => void>();
+  /** Draw points across all cached records (capped at MAX_TOTAL_POINTS). */
+  private points = 0;
+  /** Remote records left out because the board was full; retried when space frees up. */
+  private overLimit = new Set<string>();
 
   constructor(readonly id: string, opts: StoreOptions = {}) {
     this.doc = opts.doc ?? new Y.Doc();
@@ -77,7 +82,9 @@ export class BoardStore {
       trackedOrigins: new Set([LOCAL_ORIGIN]),
       captureTimeout: Number.MAX_SAFE_INTEGER,
     });
-    for (const [rid, ymap] of this.records) this.readRecord(rid, ymap);
+    let capped = 0;
+    for (const [rid, ymap] of this.records) if (this.readRecord(rid, ymap) === "full") capped++;
+    this.reportLimit(capped);
     this.records.observeDeep(this.onDeep);
     this.meta.observe(() => this.metaListeners.forEach((l) => l()));
 
@@ -190,15 +197,56 @@ export class BoardStore {
     if (n) for (const l of this.rejectListeners) l(n);
   }
 
+  /** Called with the number of records left out because the board hit MAX_RECORDS or MAX_TOTAL_POINTS. */
+  subscribeLimit(l: (count: number) => void) {
+    this.limitListeners.add(l);
+    return () => this.limitListeners.delete(l);
+  }
+
+  private reportLimit(n: number) {
+    if (n) for (const l of this.limitListeners) l(n);
+  }
+
+  /** Total draw points on the board. */
+  get pointCount() {
+    return this.points;
+  }
+
+  /** Would replacing `prev` with `rec` stay within the board caps? */
+  private fits(rec: AnyRecord, prev: AnyRecord | undefined): boolean {
+    if (!prev && this.cache.size >= MAX_RECORDS) return false;
+    const grow = pointsOf(rec) - (prev ? pointsOf(prev) : 0);
+    return grow <= 0 || this.points + grow <= MAX_TOTAL_POINTS;
+  }
+
+  private setCached(id: string, rec: AnyRecord) {
+    const prev = this.cache.get(id);
+    if (prev) this.points -= pointsOf(prev);
+    this.points += pointsOf(rec);
+    this.cache.set(id, rec);
+  }
+
+  private deleteCached(id: string) {
+    const prev = this.cache.get(id);
+    if (!prev) return;
+    this.points -= pointsOf(prev);
+    this.cache.delete(id);
+  }
+
   /** Create or replace records. Invalid records are skipped (and reported). */
   put(records: readonly AnyRecord[], opts?: { merge?: MergeOpt }): number {
     let rejected = 0;
+    let full = 0;
     this.transact(() => {
       for (const rec of records) {
         const valid = parseRecord(rec);
         if (!valid) {
           console.warn("[store] rejected invalid record", rec);
           rejected++;
+          continue;
+        }
+        if (!this.fits(valid, this.cache.get(valid.id))) {
+          full++;
           continue;
         }
         this.notePrev(valid.id);
@@ -209,11 +257,12 @@ export class BoardStore {
           for (const [k, v] of Object.entries(valid)) ymap.set(k, v);
           this.records.set(valid.id, ymap);
         }
-        this.cache.set(valid.id, valid);
+        this.setCached(valid.id, valid);
       }
     }, opts);
     this.reportRejected(rejected);
-    return rejected;
+    this.reportLimit(full);
+    return rejected + full;
   }
 
   update(id: string, patch: RecordPatch, opts?: { merge?: MergeOpt }) {
@@ -223,6 +272,7 @@ export class BoardStore {
   updateMany(patches: ReadonlyArray<readonly [string, RecordPatch]>, opts?: { merge?: MergeOpt }): number {
     if (!patches.length) return 0;
     let rejected = 0;
+    let full = 0;
     this.transact(() => {
       for (const [id, patch] of patches) {
         const cur = this.cache.get(id);
@@ -238,13 +288,18 @@ export class BoardStore {
           rejected++;
           continue;
         }
+        if (!this.fits(valid, cur)) {
+          full++;
+          continue;
+        }
         this.notePrev(id);
         this.writeFields(ymap, valid, cur);
-        this.cache.set(id, valid);
+        this.setCached(id, valid);
       }
     }, opts);
     this.reportRejected(rejected);
-    return rejected;
+    this.reportLimit(full);
+    return rejected + full;
   }
 
   /**
@@ -264,7 +319,7 @@ export class BoardStore {
         if (!this.records.has(id)) continue;
         this.notePrev(id);
         this.records.delete(id);
-        this.cache.delete(id);
+        this.deleteCached(id);
       }
     }, opts);
   }
@@ -303,20 +358,72 @@ export class BoardStore {
     return () => this.listeners.delete(l);
   }
 
-  private readRecord(id: string, ymap: unknown): AnyRecord | null {
+  /**
+   * Read a record from the doc into the cache. "full" means it is valid but the
+   * board is over its caps: it stays out (an existing record keeps its old value).
+   */
+  private readRecord(id: string, ymap: unknown): AnyRecord | null | "full" {
     if (!(ymap instanceof Y.Map)) return null;
     const rec = parseRecord(ymap.toJSON());
-    if (rec && rec.id === id) {
-      this.cache.set(id, rec);
-      return rec;
+    if (!rec || rec.id !== id) return null;
+    if (!this.fits(rec, this.cache.get(id))) {
+      this.overLimit.add(id);
+      return "full";
     }
-    return null;
+    this.overLimit.delete(id);
+    this.setCached(id, rec);
+    return rec;
   }
 
   /** Previous values of records touched by local writes in the current transaction. */
   private localPrev = new Map<string, AnyRecord | null>();
   private notePrev(id: string) {
     if (!this.localPrev.has(id)) this.localPrev.set(id, this.cache.get(id) ?? null);
+  }
+
+  /** Ids left out for the caps in the current transaction (for the toast). */
+  private capped = new Set<string>();
+
+  private readRemote(id: string, change: StoreChange): boolean {
+    const prev = this.cache.get(id);
+    const ymap = this.records.get(id);
+    if (!ymap) this.overLimit.delete(id);
+    const next = ymap ? this.readRecord(id, ymap) : null;
+    if (next === "full") {
+      this.capped.add(id);
+      return false;
+    }
+    if (!next) {
+      if (!prev) return false;
+      this.deleteCached(id);
+      change.removed.add(id);
+      change.prev.set(id, prev);
+      return true;
+    }
+    if (prev) {
+      change.updated.add(id);
+      change.prev.set(id, prev);
+    } else change.added.add(id);
+    return false;
+  }
+
+  /** Space was freed: give each record that didn't fit one more try. */
+  private retrySkipped(change: StoreChange) {
+    for (const id of [...this.overLimit]) {
+      if (change.removed.has(id)) continue;
+      const prev = this.cache.get(id);
+      const r = this.readRecord(id, this.records.get(id));
+      if (r === "full") continue;
+      this.capped.delete(id);
+      if (!r) {
+        this.overLimit.delete(id);
+        continue;
+      }
+      if (prev) {
+        change.updated.add(id);
+        if (!change.prev.has(id)) change.prev.set(id, prev);
+      } else change.added.add(id);
+    }
   }
 
   private onDeep = (events: Y.YEvent<any>[], tr: Y.Transaction) => {
@@ -329,32 +436,28 @@ export class BoardStore {
     const change: StoreChange = {
       added: new Set(), updated: new Set(), removed: new Set(), prev: new Map(), local, origin: tr.origin,
     };
+    let freed = false;
     for (const id of ids) {
       if (local) {
         // Local writes were validated and cached before reaching the doc.
         const prev = this.localPrev.get(id) ?? null;
         const has = this.cache.has(id);
         if (prev) change.prev.set(id, prev);
-        if (!has && prev) change.removed.add(id);
-        else if (has && prev) change.updated.add(id);
+        if (!has && prev) {
+          change.removed.add(id);
+          freed = true;
+        } else if (has && prev) change.updated.add(id);
         else if (has) change.added.add(id);
         continue;
       }
-      const prev = this.cache.get(id);
-      const ymap = this.records.get(id);
-      const next = ymap ? this.readRecord(id, ymap) : null;
-      if (!next) {
-        if (prev) {
-          this.cache.delete(id);
-          change.removed.add(id);
-          change.prev.set(id, prev);
-        }
-      } else if (prev) {
-        change.updated.add(id);
-        change.prev.set(id, prev);
-      } else change.added.add(id);
+      if (this.readRemote(id, change)) freed = true;
     }
     if (local) this.localPrev.clear();
+    if (freed && this.overLimit.size) this.retrySkipped(change);
+    if (this.capped.size) {
+      this.reportLimit(this.capped.size);
+      this.capped.clear();
+    }
     if (change.added.size || change.updated.size || change.removed.size) {
       for (const l of this.listeners) l(change);
     }
@@ -367,5 +470,10 @@ export class BoardStore {
     this.doc.destroy();
     this.listeners.clear();
     this.rejectListeners.clear();
+    this.limitListeners.clear();
   }
+}
+
+function pointsOf(r: AnyRecord): number {
+  return "type" in r && r.type === "draw" ? (r as { props: { points: unknown[] } }).props.points.length : 0;
 }
