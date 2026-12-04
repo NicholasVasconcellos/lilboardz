@@ -17,3 +17,9 @@ describe("schema", () => {
     expect(createBoardId()).toHaveLength(22);
   });
 });
+
+describe("randomId", () => {
+  it("uses only the id alphabet and the requested length", () => {
+    for (let i = 0; i < 200; i++) expect(createBoardId()).toMatch(/^[A-Za-z0-9]{22}$/);
+  });
+});

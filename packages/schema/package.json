@@ -8,5 +8,5 @@
   "exports": { ".": "./src/index.ts" },
   "scripts": { "typecheck": "tsc --noEmit -p .", "test": "vitest run" },
   "dependencies": { "zod": "^4.1.0" },
-  "devDependencies": { "typescript": "^5.9.0", "vitest": "^3.2.0" }
+  "devDependencies": { "typescript": "^5.9.0", "vitest": "^4.1.12" }
 }
