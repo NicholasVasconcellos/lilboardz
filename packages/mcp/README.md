@@ -57,7 +57,7 @@ args = ["CLI", "link", "BOARD_LINK"]
 
 Then ask, for example: *"Summarize the stickies on my board and group them into frames by theme."*
 
-Link-mode options (env): `OPENBOARD_BOARDS` (comma-separated links), `OPENBOARD_SIGNALING` (signaling servers; must match the app), `OPENBOARD_ROOM_PREFIX`, and `OPENBOARD_AI_NAME` (the name collaborators see).
+Link-mode options (env): `OPENBOARD_BOARDS` (comma-separated links), `OPENBOARD_SIGNALING` (signaling servers; must match the app), and `OPENBOARD_AI_NAME` (the name collaborators see). Room names and encryption follow the app's `roomOptions`: the room name is a hash, and the board id is the password, so signaling servers never see the link.
 
 ## Remote connector (self-hosted, `http` mode)
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { WebrtcBackend, boardIdFromLink } from '../src/board/webrtc.js';
+import { WebrtcBackend, boardIdFromLink, defaultRoomOptions } from '../src/board/webrtc.js';
 import { BoardService } from '../src/session.js';
 import { principal } from './helpers.js';
 
@@ -18,7 +18,7 @@ beforeAll(async () => {
   sig = spawn(process.execPath, [new URL('../../../node_modules/y-webrtc/bin/server.js', import.meta.url).pathname], { env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1' }, stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 800));
   // A "browser" peer in another process that already has the board open with one sticky.
-  peer = spawn(process.execPath, [new URL('./fixtures/peer.mjs', import.meta.url).pathname, SIGNAL, BOARD], { stdio: ['ignore', 'pipe', 'ignore'] });
+  peer = spawn(process.execPath, [new URL('./fixtures/peer.mjs', import.meta.url).pathname, SIGNAL, BOARD, (await defaultRoomOptions(BOARD)).roomName], { stdio: ['ignore', 'pipe', 'ignore'] });
   peer.stdout!.on('data', (d: Buffer) => { const lines = d.toString().trim().split('\n'); peerTexts = JSON.parse(lines[lines.length - 1]!); });
   await new Promise((r) => setTimeout(r, 500));
   svc = new BoardService({ backend: new WebrtcBackend({ signaling: [SIGNAL], peerWaitMs: 15_000, idleMs: 1000 }), audit: () => {} });
@@ -26,6 +26,13 @@ beforeAll(async () => {
 afterAll(async () => { await svc?.close(); peer?.kill(); sig?.kill(); });
 
 describe('link mode (peer-to-peer, hosted MVP)', () => {
+  it('derives the same room as the web app: hashed name, board id as password', async () => {
+    const o = await defaultRoomOptions(BOARD);
+    expect(o.roomName).toMatch(/^ob1-[0-9a-f]{64}$/);
+    expect(o.roomName).not.toContain(BOARD);
+    expect(o.password).toBe(BOARD);
+  });
+
   it('parses board links', () => {
     expect(boardIdFromLink(`https://x.github.io/open-board/app/#${BOARD}`)).toBe(BOARD);
     expect(boardIdFromLink(BOARD)).toBe(BOARD);

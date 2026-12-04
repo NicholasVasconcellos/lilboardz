@@ -39,4 +39,4 @@ To verify it:
 `test/hocuspocus.test.ts` contains a working reference `onAuthenticate`.
 
 ## Link mode (current hosted MVP)
-For link mode, the web app must keep the room name, signaling servers and any y-webrtc `password` in sync with the MCP server's options. Best: export them as constants from `@open-board/schema`. Showing peers whose awareness has `user.isAgent: true` with an "AI" badge is a nice touch.
+The MCP server uses the same room derivation as `apps/web/src/sync/room.ts`. It prefers `roomOptions` and `SIGNALING` exported from `@open-board/schema` once they move there, and falls back to an identical copy until then. Peers whose awareness has `user.isAgent: true` are the AI.

@@ -11,17 +11,17 @@ import { createRequire } from 'node:module';
 import type { BoardBackend, BoardHandle, BoardInfo } from './backend.js';
 import type { Principal, Role } from '../auth/principal.js';
 import { BoardError } from '../errors.js';
+import * as S from '@open-board/schema';
 
 const require = createRequire(import.meta.url);
 
 export interface WebrtcBackendOptions {
   /** Board links or ids the user configured; shown by list_boards. */
   boards?: Array<{ id: string; name?: string }>;
+  /** Overrides the signaling servers from roomOptions. */
   signaling?: string[];
-  /** Room name = roomPrefix + board id. Must match the web app. */
-  roomPrefix?: string;
-  /** Optional y-webrtc password (end-to-end encryption between peers). Must match the web app. */
-  password?: (boardId: string) => string | null;
+  /** Room name, password and signaling for a board. Must match the web app; defaults to the app's own roomOptions. */
+  roomOptions?: (boardId: string) => Promise<RoomOptions>;
   /** How long to wait for a peer to send the board before giving up. */
   peerWaitMs?: number;
   idleMs?: number;
@@ -31,8 +31,26 @@ export interface WebrtcBackendOptions {
 
 /** Board ids are 22 random characters (createBoardId). Accept an id or a full /app/#<id> link. */
 export function boardIdFromLink(s: string): string | null {
-  const m = /(?:#|^)([A-Za-z0-9]{16,64})$/.exec(s.trim());
+  const m = /(?:#|^)([A-Za-z0-9]{22})$/.exec(s.trim());
   return m ? m[1]! : null;
+}
+
+export interface RoomOptions { roomName: string; password: string; signaling: string[] }
+export const DEFAULT_SIGNALING = ['wss://y-webrtc-eu.fly.dev'];
+
+/**
+ * Same derivation as the web app (apps/web/src/sync/room.ts): the room name sent to public
+ * signaling servers is a one-way hash, and the board id (never sent) is the y-webrtc password,
+ * which encrypts signaling. Prefers the shared implementation from @open-board/schema when it exists.
+ */
+export async function defaultRoomOptions(boardId: string): Promise<RoomOptions> {
+  const shared = (S as Record<string, unknown>).roomOptions;
+  if (typeof shared === 'function') return (shared as (id: string) => Promise<RoomOptions>)(boardId);
+  if (boardIdFromLink(boardId) !== boardId) throw new BoardError('not_found', 'board not found');
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('open-board:room:v1:' + boardId));
+  const hex = Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+  const sharedSignaling = (S as Record<string, unknown>).SIGNALING;
+  return { roomName: 'ob1-' + hex, password: boardId, signaling: Array.isArray(sharedSignaling) ? (sharedSignaling as string[]) : DEFAULT_SIGNALING };
 }
 
 interface Entry { doc: Y.Doc; provider: { destroy(): void; awareness: { setLocalStateField(k: string, v: unknown): void } }; refs: number; timer?: NodeJS.Timeout; ready: Promise<void> }
@@ -63,9 +81,10 @@ export class WebrtcBackend implements BoardBackend {
       const { WebrtcProvider } = await import('y-webrtc');
       const wrtc = require('@roamhq/wrtc');
       const doc = new Y.Doc();
-      const provider = new WebrtcProvider((this.o.roomPrefix ?? '') + boardId, doc, {
-        signaling: this.o.signaling ?? ['wss://y-webrtc-eu.fly.dev'],
-        password: this.o.password?.(boardId) ?? null,
+      const room = await (this.o.roomOptions ?? defaultRoomOptions)(boardId);
+      const provider = new WebrtcProvider(room.roomName, doc, {
+        signaling: this.o.signaling?.length ? this.o.signaling : room.signaling,
+        password: room.password,
         peerOpts: { wrtc },
         maxConns: 20,
       } as never);

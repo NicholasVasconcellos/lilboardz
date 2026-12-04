@@ -48,8 +48,7 @@ if (cmd === 'link') {
   const links = [...process.argv.slice(3), ...(process.env.OPENBOARD_BOARDS ?? '').split(',')].map((s) => s.trim()).filter(Boolean);
   const backend = new WebrtcBackend({
     boards: links.map((id) => ({ id })),
-    signaling: process.env.OPENBOARD_SIGNALING?.split(',').map((s) => s.trim()).filter(Boolean),
-    roomPrefix: process.env.OPENBOARD_ROOM_PREFIX,
+    signaling: process.env.OPENBOARD_SIGNALING?.split(',').map((s) => s.trim()).filter((s) => /^wss?:\/\//.test(s)),
     displayName: process.env.OPENBOARD_AI_NAME,
   });
   await startStdio(new BoardService({ backend }), { principal: localPrincipal });
