@@ -1,0 +1,175 @@
+/** PNG and SVG export of the selection or the whole board. */
+import type { ShapeRecord } from "@open-board/schema";
+import type { Box, Vec } from "./camera";
+import type { Editor } from "./editor";
+import { boxCenter } from "./geom";
+import {
+  arrowHeadPoints, dashArray, drawOutline, drawShape, geoColors, geoLayout, stickyLayout, textX,
+} from "./render";
+import { textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
+import { layoutText, type TextLayout } from "./text";
+import {
+  FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, PALETTE, STICKY_PADDING, STROKE_WIDTH,
+} from "./theme";
+
+const PAD = 32;
+const MAX_SIDE = 8192;
+const MAX_AREA = 16_000_000;
+
+function exportShapes(editor: Editor, ids?: Iterable<string> | null): ShapeRecord[] {
+  const set = ids ? editor.withDescendants(ids) : new Set(editor.zOrder());
+  return editor.sortByZ(set).map((id) => editor.store.getShape(id)!).filter(Boolean);
+}
+
+function exportBounds(editor: Editor, shapes: ShapeRecord[]): Box | null {
+  if (!shapes.length) return null;
+  const b = editor.contentBounds(shapes.map((s) => s.id))!;
+  // Frame titles sit above the frame.
+  const extra = shapes.some((s) => s.type === "frame") ? 24 : 0;
+  return { x: b.x - PAD, y: b.y - PAD - extra, w: b.w + PAD * 2, h: b.h + PAD * 2 + extra };
+}
+
+export async function exportPng(editor: Editor, ids?: Iterable<string> | null): Promise<Blob | null> {
+  const shapes = exportShapes(editor, ids);
+  const b = exportBounds(editor, shapes);
+  if (!b) return null;
+  let scale = 2;
+  scale = Math.min(scale, MAX_SIDE / b.w, MAX_SIDE / b.h, Math.sqrt(MAX_AREA / (b.w * b.h)));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(b.w * scale));
+  canvas.height = Math.max(1, Math.round(b.h * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(scale, 0, 0, scale, -b.x * scale, -b.y * scale);
+  const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>() };
+  for (const s of shapes) drawShape(ctx, s, env);
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
+}
+
+// ---------------------------------------------------------------------
+/** Characters XML 1.0 forbids (C0 controls except tab/LF/CR, lone surrogates, U+FFFE/FFFF). */
+const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/** Escape text for an SVG/XML attribute or text node. */
+export const esc = (s: string) =>
+  s
+    .replace(XML_INVALID, "")
+    .replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
+const n = (v: number) => (Math.round(v * 100) / 100).toString();
+
+function svgText(l: TextLayout, box: Box, align: string, color: string, vCenter: boolean): string {
+  if (!l.lines.length) return "";
+  const top = vCenter ? box.y + (box.h - l.height) / 2 : box.y;
+  const t = textX(align, box.x, box.w);
+  const anchor = t.align === "center" ? "middle" : t.align === "right" ? "end" : "start";
+  const spans = l.lines
+    .map((line, i) => `<tspan x="${n(t.x)}" y="${n(top + i * l.lineHeight + l.lineHeight / 2)}">${esc(line) || " "}</tspan>`)
+    .join("");
+  return `<text font-size="${n(l.fontSize)}" fill="${color}" text-anchor="${anchor}" dominant-baseline="central" xml:space="preserve">${spans}</text>`;
+}
+
+function rotAttr(g: ShapeGeom): string {
+  if (!g.rotation) return "";
+  const c = boxCenter(g.box);
+  return ` transform="rotate(${n((g.rotation * 180) / Math.PI)} ${n(c.x)} ${n(c.y)})"`;
+}
+
+function dashAttr(dash: string, w: number): string {
+  const d = dashArray(dash, w);
+  return d.length ? ` stroke-dasharray="${d.map(n).join(" ")}"` : "";
+}
+
+function geoPath(s: Extract<ShapeRecord, { type: "geo" }>): string {
+  const { x, y } = s;
+  const { w, h } = s.props;
+  switch (s.props.geo) {
+    case "ellipse":
+      return `<ellipse cx="${n(x + w / 2)}" cy="${n(y + h / 2)}" rx="${n(w / 2)}" ry="${n(h / 2)}"`;
+    case "triangle":
+      return `<polygon points="${n(x + w / 2)},${n(y)} ${n(x + w)},${n(y + h)} ${n(x)},${n(y + h)}"`;
+    case "diamond":
+      return `<polygon points="${n(x + w / 2)},${n(y)} ${n(x + w)},${n(y + h / 2)} ${n(x + w / 2)},${n(y + h)} ${n(x)},${n(y + h / 2)}"`;
+    case "rounded": {
+      const r = Math.min(24, w * 0.2, h * 0.2);
+      return `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${n(r)}"`;
+    }
+    default:
+      return `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"`;
+  }
+}
+
+export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
+  const op = s.opacity < 1 ? ` opacity="${n(s.opacity)}"` : "";
+  const open = `<g${rotAttr(g)}${op}>`;
+  switch (s.type) {
+    case "sticky": {
+      const sw = PALETTE[s.props.color];
+      const { x, y } = s;
+      const { w, h } = s.props;
+      const inner = { x: x + STICKY_PADDING, y: y + STICKY_PADDING, w: w - STICKY_PADDING * 2, h: h - STICKY_PADDING * 2 };
+      return `${open}<rect x="${n(x + 2)}" y="${n(y + 5)}" width="${n(w)}" height="${n(h)}" fill="rgba(40,32,10,0.10)"/>`
+        + `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="${sw.note}"${s.props.color === "white" ? ' stroke="#d8d5cc"' : ""}/>`
+        + (s.props.text ? svgText(stickyLayout(s), inner, s.props.align, sw.noteText, true) : "")
+        + `</g>`;
+    }
+    case "text": {
+      const b = g.box;
+      const c = PALETTE[s.props.color].solid;
+      return `${open}${svgText(textLayoutFor(s), { x: b.x + TEXT_PAD, y: b.y + TEXT_PAD, w: b.w - TEXT_PAD * 2, h: b.h }, s.props.align, c, false)}</g>`;
+    }
+    case "geo": {
+      const c = geoColors(s);
+      const w = STROKE_WIDTH[s.props.size];
+      const inner = { x: s.x + GEO_PADDING, y: s.y + GEO_PADDING, w: s.props.w - GEO_PADDING * 2, h: s.props.h - GEO_PADDING * 2 };
+      return `${open}${geoPath(s)} fill="${c.fill ?? "none"}" stroke="${c.stroke}" stroke-width="${n(w)}" stroke-linejoin="round" stroke-linecap="round"${dashAttr(s.props.dash, w)}/>`
+        + (s.props.text ? svgText(geoLayout(s), inner, s.props.align, c.text, true) : "")
+        + `</g>`;
+    }
+    case "arrow": {
+      const [a, b] = g.outline as [Vec, Vec];
+      const w = STROKE_WIDTH[s.props.size];
+      const color = PALETTE[s.props.color].solid;
+      const head = (tip: Vec, from: Vec, kind: string) => {
+        if (kind === "arrow") {
+          const [p0, p1, p2] = arrowHeadPoints(tip, from, w);
+          return `<polygon points="${n(p1.x)},${n(p1.y)} ${n(p0.x)},${n(p0.y)} ${n(p2.x)},${n(p2.y)}" fill="${color}" stroke="${color}" stroke-width="${n(w)}" stroke-linejoin="round"/>`;
+        }
+        if (kind === "dot") return `<circle cx="${n(tip.x)}" cy="${n(tip.y)}" r="${n(Math.max(4, w * 1.5))}" fill="${color}"/>`;
+        return "";
+      };
+      let label = "";
+      if (s.props.text) {
+        const l = layoutText(s.props.text, FONT_SIZE[s.props.size], 240);
+        const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const box = { x: m.x - l.width / 2, y: m.y - l.height / 2, w: l.width, h: l.height };
+        label = `<rect x="${n(box.x - 4)}" y="${n(box.y - 2)}" width="${n(box.w + 8)}" height="${n(box.h + 4)}" fill="#ffffff"/>` + svgText(l, box, "middle", color, false);
+      }
+      return `${open}<line x1="${n(a.x)}" y1="${n(a.y)}" x2="${n(b.x)}" y2="${n(b.y)}" stroke="${color}" stroke-width="${n(w)}" stroke-linecap="round"${dashAttr(s.props.dash, w)}/>`
+        + head(b, a, s.props.arrowheadEnd) + head(a, b, s.props.arrowheadStart) + label + `</g>`;
+    }
+    case "draw": {
+      const o = drawOutline(s);
+      if (!o.length) return "";
+      const d = "M" + o.map((p) => `${n(p[0]! + s.x)},${n(p[1]! + s.y)}`).join("L") + "Z";
+      const alpha = s.props.isHighlighter ? ` fill-opacity="0.35"` : "";
+      return `${open}<path d="${d}" fill="${PALETTE[s.props.color].solid}"${alpha}/></g>`;
+    }
+    case "frame": {
+      const { x, y } = s;
+      const { w, h } = s.props;
+      return `${open}<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="${FRAME_BG}" stroke="${FRAME_BORDER}"/>`
+        + `<text x="${n(x)}" y="${n(y - 8)}" font-size="13" font-weight="500" fill="${FRAME_LABEL}">${esc(s.props.name || "Frame")}</text></g>`;
+    }
+  }
+}
+
+export function exportSvg(editor: Editor, ids?: Iterable<string> | null): string | null {
+  const shapes = exportShapes(editor, ids);
+  const b = exportBounds(editor, shapes);
+  if (!b) return null;
+  const body = shapes.map((s) => shapeToSvg(s, editor.geom(s))).join("\n");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n(b.x)} ${n(b.y)} ${n(b.w)} ${n(b.h)}" width="${n(b.w)}" height="${n(b.h)}" font-family="${esc(FONT_FAMILY)}">\n`
+    + `<rect x="${n(b.x)}" y="${n(b.y)}" width="${n(b.w)}" height="${n(b.h)}" fill="#ffffff"/>\n${body}\n</svg>`;
+}

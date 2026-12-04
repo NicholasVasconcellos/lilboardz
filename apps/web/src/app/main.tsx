@@ -1,7 +1,5 @@
 import { createRoot } from "react-dom/client";
-
-function App() {
-  return <div>Board app placeholder</div>;
-}
+import { App } from "./ui/App";
+import "./ui/app.css";
 
 createRoot(document.getElementById("root")!).render(<App />);
