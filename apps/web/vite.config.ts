@@ -38,7 +38,7 @@ const securityMeta = {
   ],
 };
 
-// BASE_PATH is "/open-board/" on GitHub Pages, "/" when self-hosted.
+// BASE_PATH defaults to "/" (lilboardz.com custom domain and self-host).
 export default defineConfig({
   base: process.env.BASE_PATH ?? "/",
   plugins: [react(), securityMeta],

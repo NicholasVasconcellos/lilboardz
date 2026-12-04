@@ -2,7 +2,7 @@
 
 Last updated: {LAST_UPDATED}
 
-This policy covers the Lil Boardz site at https://nicholasvasconcellos.github.io/open-board/, run by {OPERATOR} ("we"). If you run your own copy, you are responsible for it and this policy does not apply.
+This policy covers the Lil Boardz site at https://lilboardz.com/, run by {OPERATOR} ("we"). If you run your own copy, you are responsible for it and this policy does not apply.
 
 ## Short version
 - No account. No ads. No analytics. No cookies for tracking.
@@ -16,8 +16,8 @@ This policy covers the Lil Boardz site at https://nicholasvasconcellos.github.io
 
 ## Outside services we use
 - **GitHub Pages** serves the site files. GitHub logs visitor IP addresses for security. See the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
-- **Signaling server** ({SIGNALING_PROVIDER}) helps browsers on the same board find each other. It sees your IP address and the board's room name, and passes connection details between browsers. {If a room password is used, those details are encrypted.} It does not store board content.
-- **STUN servers** ({STUN_PROVIDERS}) tell your browser its public IP address so a direct connection can be made. They see your IP address.
+- **Signaling server** (the public y-webrtc server at `y-webrtc-eu.fly.dev`, run by the Yjs open-source project) helps browsers on the same board find each other. It sees your IP address and a hashed room name, not the board link. The connection details it passes between browsers are encrypted with a key from the board link. It never receives board content.
+- **STUN servers** (Google and Twilio, the WebRTC library's defaults) tell your browser its public IP address so a direct connection can be made. They see your IP address.
 
 We do not sell or share personal data for advertising.
 

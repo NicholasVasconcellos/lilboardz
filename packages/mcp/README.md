@@ -20,7 +20,7 @@ Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Co
 ## Quick start (link mode, hosted app)
 
 ```bash
-git clone https://github.com/NicholasVasconcellos/open-board && cd open-board
+git clone https://github.com/NicholasVasconcellos/lilboardz && cd open-board
 npm install && npm run build -w @open-board/mcp
 # Absolute path to use below:
 echo "$(pwd)/packages/mcp/dist/cli.js"
