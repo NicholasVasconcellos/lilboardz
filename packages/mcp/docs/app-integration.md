@@ -23,6 +23,7 @@ The service token is an HS256 JWT signed with `HKDF(OPENBOARD_SERVICE_SECRET, sa
 
 - `GET /api/internal/mcp/boards?user=<id>` returns `{ boards: [{ id, name, role }] }`
 - `GET /api/internal/mcp/role?user=<id>&board=<id>` returns `{ role: "viewer"|"commenter"|"editor"|"owner"|null }`
+- `GET /api/internal/mcp/revoked?jti=<id>` returns `{ revoked: boolean }`. It is checked for every token that has a `jti`. Unknown ids should return `false`; errors count as revoked.
 
 Always verify `aud`, `iss`, `typ` and `alg`.
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { WebrtcBackend, boardIdFromLink, defaultRoomOptions } from '../src/board/webrtc.js';
+import { WebrtcBackend, boardIdFromLink, defaultRoomOptions, parseSignalingUrls, DEFAULT_SIGNALING } from '../src/board/webrtc.js';
 import { BoardService } from '../src/session.js';
 import { principal } from './helpers.js';
 
@@ -21,7 +21,7 @@ beforeAll(async () => {
   peer = spawn(process.execPath, [new URL('./fixtures/peer.mjs', import.meta.url).pathname, SIGNAL, BOARD, (await defaultRoomOptions(BOARD)).roomName], { stdio: ['ignore', 'pipe', 'ignore'] });
   peer.stdout!.on('data', (d: Buffer) => { const lines = d.toString().trim().split('\n'); peerTexts = JSON.parse(lines[lines.length - 1]!); });
   await new Promise((r) => setTimeout(r, 500));
-  svc = new BoardService({ backend: new WebrtcBackend({ signaling: [SIGNAL], peerWaitMs: 15_000, idleMs: 1000 }), audit: () => {} });
+  svc = new BoardService({ backend: new WebrtcBackend({ boards: [{ id: `https://x.github.io/open-board/app/#${BOARD}` }], signaling: [SIGNAL], peerWaitMs: 15_000, idleMs: 1000 }), audit: () => {} });
 });
 afterAll(async () => { await svc?.close(); peer?.kill(); sig?.kill(); });
 
@@ -50,5 +50,17 @@ describe('link mode (peer-to-peer, hosted MVP)', () => {
 
   it('rejects malformed board ids', async () => {
     await expect(svc.read(principal('local'), 'short', (api) => api.summary())).rejects.toThrow('board not found');
+  });
+
+  it('only joins boards the user configured, unless allowAnyBoard (cross-board injection guard)', async () => {
+    const other = 'ZzZzZzZzZzZzZzZzZzZzZz';
+    await expect(svc.read(principal('local'), other, (api) => api.summary())).rejects.toThrow('board not found');
+    const open = new WebrtcBackend({ allowAnyBoard: true });
+    expect(await open.roleOf(principal('local'), other)).toBe('editor');
+  });
+
+  it('accepts only wss signaling URLs from config', () => {
+    expect(parseSignalingUrls('ws://evil.example,javascript:x')).toEqual(DEFAULT_SIGNALING);
+    expect(parseSignalingUrls('wss://a.example')).toEqual(['wss://a.example']);
   });
 });

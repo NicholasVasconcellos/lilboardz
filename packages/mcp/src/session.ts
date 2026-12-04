@@ -18,6 +18,7 @@ import { ScriptPool, type PoolOptions } from './codemode/pool.js';
 import { DEFAULT_SANDBOX_LIMITS, type SandboxLimits } from './codemode/sandbox.js';
 import type { ScriptJobResult } from './codemode/worker.js';
 import { MAX_DOC_BYTES } from './schema.js';
+import { SnapshotStore } from './snapshots.js';
 
 export const BOARD_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -31,6 +32,10 @@ export interface ServiceOptions {
   audit?: AuditSink;
   sandbox?: Partial<SandboxLimits>;
   pool?: PoolOptions;
+  /** Max shapes MCP may change per board per minute, across all users (stops mass overwrites). */
+  changesPerBoardPerMinute?: number;
+  /** Directory for persisted undo snapshots (optional). */
+  undoDir?: string;
 }
 
 interface UndoEntry { manager: Y.UndoManager; origin: object; doc: Y.Doc }
@@ -44,6 +49,8 @@ export class BoardService {
   private readonly undo = new Map<string, UndoEntry>();
   readonly sandbox: SandboxLimits;
   private readonly pool: ScriptPool;
+  private readonly boardBudget: RateLimiter;
+  private readonly snapshots: SnapshotStore;
 
   constructor(o: ServiceOptions) {
     this.backend = o.backend;
@@ -54,6 +61,9 @@ export class BoardService {
     this.audit = o.audit ?? stderrAudit;
     this.sandbox = { ...DEFAULT_SANDBOX_LIMITS, ...o.sandbox };
     this.pool = new ScriptPool(o.pool);
+    const cpb = o.changesPerBoardPerMinute ?? 5000;
+    this.boardBudget = new RateLimiter(cpb, cpb / 60);
+    this.snapshots = new SnapshotStore(o.undoDir);
   }
 
   async close() { await this.pool.close(); await this.backend.close?.(); }
@@ -113,8 +123,7 @@ export class BoardService {
       if (commit && api.changed.size > 0) {
         const diff = Y.encodeStateAsUpdate(stage, Y.encodeStateVector(h.doc));
         // h.doc may have received remote edits while fn awaited; the diff still applies cleanly (CRDT merge).
-        const u = this.undoFor(p, boardId, h.doc);
-        Y.applyUpdate(h.doc, diff, u.origin);
+        this.commit(p, boardId, h.doc, diff, api.changed);
       }
       stage.destroy();
       return { result, api, committed: commit && api.changed.size > 0 };
@@ -136,9 +145,8 @@ export class BoardService {
       const r = await this.pool.run(p.userId, { state, code, sandbox: this.sandbox, limits: this.limits });
       if (!r.ok || dryRun || !r.diff) return { ...r, diff: undefined, saved: false };
       if (r.deletes > 0) this.requireScope(p, SCOPES.delete);
-      const u = this.undoFor(p, boardId, h.doc);
-      Y.applyUpdate(h.doc, r.diff, u.origin);
-      return { ...r, diff: undefined, saved: true };
+      this.commit(p, boardId, h.doc, r.diff, r.changedIds ?? []);
+      return { ...r, diff: undefined, changedIds: undefined, saved: true };
     } finally { h.release(); }
   }
 
@@ -151,10 +159,29 @@ export class BoardService {
     const h = await this.backend.open(p, boardId);
     try {
       const u = this.undo.get(undoKey(p, boardId));
-      if (!u || u.doc !== h.doc || u.manager.undoStack.length === 0) return false;
-      u.manager.undo();
+      const key = undoKey(p, boardId);
+      if (u && u.doc === h.doc && u.manager.undoStack.length > 0) {
+        u.manager.undo();
+        this.snapshots.pop(key);
+        return true;
+      }
+      // Undo history was lost (restart or reconnect): fall back to the saved before-image.
+      const snap = this.snapshots.pop(key);
+      if (!snap) return false;
+      SnapshotStore.restore(h.doc, snap, { source: 'mcp-undo', userId: p.userId });
       return true;
     } finally { h.release(); }
+  }
+
+  /** Apply a staged diff: budget check, before-image for undo, then one tagged update. */
+  private commit(p: Principal, boardId: string, doc: Y.Doc, diff: Uint8Array, changed: Iterable<string>) {
+    const ids = [...changed];
+    if (!this.boardBudget.take(boardId, ids.length)) {
+      throw new BoardError('rate_limited', 'too many changes to this board in the last minute; wait and retry, or split the work');
+    }
+    this.snapshots.push(undoKey(p, boardId), SnapshotStore.capture(doc, ids));
+    const u = this.undoFor(p, boardId, doc);
+    Y.applyUpdate(doc, diff, u.origin);
   }
 
   private undoFor(p: Principal, boardId: string, doc: Y.Doc): UndoEntry {

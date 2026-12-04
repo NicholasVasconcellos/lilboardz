@@ -13,7 +13,7 @@ import { createVerifier } from './auth/verifier.js';
 import { HocuspocusBackend } from './board/hocuspocus.js';
 import { MemoryBackend } from './board/backend.js';
 import { SCOPES } from './auth/principal.js';
-import { WebrtcBackend } from './board/webrtc.js';
+import { WebrtcBackend, parseSignalingUrls } from './board/webrtc.js';
 
 function env(name: string, fallback?: string): string {
   const v = process.env[name] ?? fallback;
@@ -21,13 +21,19 @@ function env(name: string, fallback?: string): string {
   return v;
 }
 
+let backend_: HocuspocusBackend | undefined;
+function prodBackend() {
+  backend_ ??= new HocuspocusBackend({
+    appUrl: env('OPENBOARD_APP_URL'),
+    syncUrl: env('OPENBOARD_SYNC_URL'),
+    serviceSecret: env('OPENBOARD_SERVICE_SECRET'),
+  });
+  return backend_;
+}
 function prodService() {
   return new BoardService({
-    backend: new HocuspocusBackend({
-      appUrl: env('OPENBOARD_APP_URL'),
-      syncUrl: env('OPENBOARD_SYNC_URL'),
-      serviceSecret: env('OPENBOARD_SERVICE_SECRET'),
-    }),
+    backend: prodBackend(),
+    undoDir: process.env.OPENBOARD_MCP_UNDO_DIR,
     callsPerMinute: Number(process.env.OPENBOARD_MCP_CALLS_PER_MIN ?? 120),
     scriptsPerMinute: Number(process.env.OPENBOARD_MCP_SCRIPTS_PER_MIN ?? 20),
   });
@@ -38,6 +44,9 @@ function verifier() {
     audience: env('OPENBOARD_MCP_URL'),
     jwksUrl: process.env.OPENBOARD_JWKS_URL,
     hs256Secret: process.env.OPENBOARD_DEV_JWT_SECRET,
+    allowDevSecret: process.env.NODE_ENV === 'development',
+    // Personal access tokens can be revoked in the app; ask it (cached briefly).
+    isRevoked: (jti) => prodBackend().isRevoked(jti),
   });
 }
 
@@ -45,10 +54,11 @@ const cmd = process.argv[2] ?? 'link';
 const localPrincipal = { userId: 'local', clientId: 'local', scopes: new Set<string>(Object.values(SCOPES)), expiresAt: 0 };
 if (cmd === 'link') {
   // Board links from args or OPENBOARD_BOARDS (comma separated). Any other link works too when passed as boardId.
-  const links = [...process.argv.slice(3), ...(process.env.OPENBOARD_BOARDS ?? '').split(',')].map((s) => s.trim()).filter(Boolean);
+  const links = [...process.argv.slice(3).filter((a) => !a.startsWith('--')), ...(process.env.OPENBOARD_BOARDS ?? '').split(',')].map((s) => s.trim()).filter(Boolean);
   const backend = new WebrtcBackend({
     boards: links.map((id) => ({ id })),
-    signaling: process.env.OPENBOARD_SIGNALING?.split(',').map((s) => s.trim()).filter((s) => /^wss?:\/\//.test(s)),
+    signaling: process.env.OPENBOARD_SIGNALING ? parseSignalingUrls(process.env.OPENBOARD_SIGNALING) : undefined,
+    allowAnyBoard: process.argv.includes('--allow-any-board') || process.env.OPENBOARD_ALLOW_ANY_BOARD === '1',
     displayName: process.env.OPENBOARD_AI_NAME,
   });
   await startStdio(new BoardService({ backend }), { principal: localPrincipal });

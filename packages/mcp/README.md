@@ -26,7 +26,7 @@ npm install && npm run build -w @open-board/mcp
 echo "$(pwd)/packages/mcp/dist/cli.js"
 ```
 
-Open your board in the browser and keep the tab open. Peer-to-peer boards need at least one person online. Then add the server to your client, replacing `CLI` with the path above and `BOARD_LINK` with your board's link. You can also skip the link and paste it into the chat later.
+Open your board in the browser and keep the tab open. Peer-to-peer boards need at least one person online. Then add the server to your client, replacing `CLI` with the path above and `BOARD_LINK` with your board's link (add more links as extra arguments). For safety the AI can only open the boards you list. Add `--allow-any-board` if you want to paste other links into the chat instead.
 
 **Claude Code**
 ```bash
@@ -57,7 +57,7 @@ args = ["CLI", "link", "BOARD_LINK"]
 
 Then ask, for example: *"Summarize the stickies on my board and group them into frames by theme."*
 
-Link-mode options (env): `OPENBOARD_BOARDS` (comma-separated links), `OPENBOARD_SIGNALING` (signaling servers; must match the app), and `OPENBOARD_AI_NAME` (the name collaborators see). Room names and encryption follow the app's `roomOptions`: the room name is a hash, and the board id is the password, so signaling servers never see the link.
+Link-mode options (env): `OPENBOARD_BOARDS` (comma-separated links), `OPENBOARD_ALLOW_ANY_BOARD=1`, `OPENBOARD_SIGNALING` (wss:// only; must match the app), and `OPENBOARD_AI_NAME` (the name collaborators see). Room names and encryption follow the app's `roomOptions`: the room name is a hash, and the board id is the password, so signaling servers never see the link.
 
 ## Remote connector (self-hosted, `http` mode)
 
@@ -80,6 +80,8 @@ node packages/mcp/dist/cli.js http
 - **Cursor**: `{ "mcpServers": { "open-board": { "url": "https://board.example.com/mcp" } } }`
 - **APIs**: the OpenAI Responses API (`tools: [{ type: "mcp", server_url }]`), the Anthropic Messages API (MCP connector) and Gemini SDKs (MCP sessions) can all call the same URL with a token.
 
+Optional: `OPENBOARD_MCP_UNDO_DIR` keeps undo history across restarts. `OPENBOARD_DEV_JWT_SECRET` (HS256) works only with `NODE_ENV=development`.
+
 Scopes: `board:read`, `board:write`, `board:delete`, `board:script`. A token may also carry a `boards` claim that restricts it to specific board ids. What the app must implement is in [docs/app-integration.md](docs/app-integration.md).
 
 ## Security
@@ -89,7 +91,7 @@ See [docs/security.md](docs/security.md) for the threat model, the controls, and
 ## Development
 
 ```bash
-npm test -w @open-board/mcp        # 50 tests: sandbox escapes, auth, roles, live sync (Hocuspocus and WebRTC)
+npm test -w @open-board/mcp        # 57 tests: sandbox escapes, auth, roles, live sync (Hocuspocus and WebRTC)
 npm run typecheck -w @open-board/mcp
 node packages/mcp/dist/cli.js demo # stdio server with an in-memory board
 ```

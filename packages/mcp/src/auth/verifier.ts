@@ -13,14 +13,16 @@ export interface VerifierOptions {
   /** This MCP server's canonical URL, e.g. https://board.example.com/mcp */
   audience: string;
   jwksUrl?: string;
-  /** Dev only. */
+  /** Dev only: refused unless allowDevSecret is true (the CLI sets it only when NODE_ENV=development). */
   hs256Secret?: string;
+  allowDevSecret?: boolean;
   /** Optional revocation check (e.g. PAT deny-list). Return true when revoked. */
   isRevoked?: (jti: string, payload: JWTPayload) => Promise<boolean>;
 }
 
 export function createVerifier(o: VerifierOptions): OAuthTokenVerifier {
   if (!o.jwksUrl && !o.hs256Secret) throw new Error('set a JWKS URL or (dev only) an HS256 secret');
+  if (!o.jwksUrl && !o.allowDevSecret) throw new Error('HS256 dev secret is only allowed with NODE_ENV=development; use a JWKS URL');
   if (o.hs256Secret && o.hs256Secret.length < 32) throw new Error('HS256 secret must be at least 32 characters');
   const key = o.jwksUrl
     ? createRemoteJWKSet(new URL(o.jwksUrl), { timeoutDuration: 5000, cooldownDuration: 30_000 })

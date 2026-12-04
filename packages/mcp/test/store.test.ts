@@ -115,4 +115,17 @@ describe('performance on big boards (review finding H1)', () => {
     expect(summaryMs).toBeLessThan(500);
     expect(deleteMs).toBeLessThan(1000);
   });
+
+  it('500 updates on a 20k-shape board take under 1 s (security review #2)', () => {
+    const doc = new Y.Doc();
+    const big = new BoardApi(new BoardStore(doc), false, { maxWrites: 20_000, maxDeletes: 10, maxFind: 500 });
+    big.create(Array.from({ length: 20_000 }, (_, i) => ({ type: 'sticky' as const, x: (i % 200) * 210, y: Math.floor(i / 200) * 210 })));
+    const api = new BoardApi(new BoardStore(doc), false);
+    const ids = api.find({ limit: 500 }).shapes.map((s) => s.id);
+    const t = Date.now();
+    api.update(ids.map((id) => ({ id, x: 5, props: { text: 'moved', color: 'red' } })));
+    expect(Date.now() - t).toBeLessThan(1000);
+    expect(api.get(ids[0]!).props).toMatchObject({ text: 'moved', color: 'red' });
+    expect(api.find({ text: 'moved' }).total).toBe(500);
+  });
 });

@@ -22,6 +22,11 @@ export interface WebrtcBackendOptions {
   signaling?: string[];
   /** Room name, password and signaling for a board. Must match the web app; defaults to the app's own roomOptions. */
   roomOptions?: (boardId: string) => Promise<RoomOptions>;
+  /**
+   * Allow boards that weren't configured up front (e.g. a link pasted into chat).
+   * Off by default: text on one board could otherwise steer the model into copying data to another board.
+   */
+  allowAnyBoard?: boolean;
   /** How long to wait for a peer to send the board before giving up. */
   peerWaitMs?: number;
   idleMs?: number;
@@ -37,6 +42,13 @@ export function boardIdFromLink(s: string): string | null {
 
 export interface RoomOptions { roomName: string; password: string; signaling: string[] }
 export const DEFAULT_SIGNALING = ['wss://y-webrtc-eu.fly.dev'];
+
+/** Same rule as the web app: wss:// only, anything else falls back to the default. */
+export function parseSignalingUrls(raw: string | undefined): string[] {
+  if (!raw) return DEFAULT_SIGNALING;
+  const urls = raw.split(',').map((s) => s.trim()).filter((s) => /^wss:\/\/[^\s/?#]+(\/[^\s?#]*)?$/.test(s));
+  return urls.length ? urls : DEFAULT_SIGNALING;
+}
 
 /**
  * Same derivation as the web app (apps/web/src/sync/room.ts): the room name sent to public
@@ -70,7 +82,8 @@ export class WebrtcBackend implements BoardBackend {
   }
 
   async roleOf(_p: Principal, boardId: string): Promise<Role | null> {
-    return boardIdFromLink(boardId) === boardId ? 'editor' : null;
+    if (boardIdFromLink(boardId) !== boardId) return null;
+    return this.o.allowAnyBoard || this.known.has(boardId) ? 'editor' : null;
   }
 
   async open(_p: Principal, boardId: string): Promise<BoardHandle> {

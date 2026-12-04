@@ -70,6 +70,18 @@ export class HocuspocusBackend implements BoardBackend {
       .sign(this.syncKey);
   }
 
+  private revoked = new Map<string, { v: boolean; at: number }>();
+  /** Ask the app whether a token id was revoked. Cached 60 s. Fails closed if the app can't answer. */
+  async isRevoked(jti: string): Promise<boolean> {
+    const hit = this.revoked.get(jti);
+    if (hit && Date.now() - hit.at < 60_000) return hit.v;
+    let v = true;
+    try { v = (await this.api<{ revoked: boolean }>('/api/internal/mcp/revoked', { jti })).revoked !== false; } catch { v = true; }
+    this.revoked.set(jti, { v, at: Date.now() });
+    if (this.revoked.size > 10_000) this.revoked.clear();
+    return v;
+  }
+
   async listBoards(p: Principal) {
     const r = await this.api<{ boards: BoardInfo[] }>('/api/internal/mcp/boards', { user: p.userId });
     return r.boards;

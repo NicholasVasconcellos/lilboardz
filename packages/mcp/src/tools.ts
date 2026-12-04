@@ -96,7 +96,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     svc.requireScope(p, SCOPES.read);
     let boards = await svc.backend.listBoards(p);
     if (p.boards) boards = boards.filter((b) => p.boards!.has(b.id));
-    return ok({ boards: boards.slice(0, 200), note: UNTRUSTED_NOTE });
+    return ok(capped({ boards: boards.slice(0, 200), note: UNTRUSTED_NOTE }));
   }));
 
   server.registerTool('get_board_summary', {
@@ -104,7 +104,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     description: 'Shape counts by type, overall bounds, and frames (id, name, box). Cheap; call this first.',
     inputSchema: z.object({ boardId }),
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, guarded('get_board_summary', async ({ boardId }) => ok(await svc.read(p, boardId, (api) => api.summary()))));
+  }, guarded('get_board_summary', async ({ boardId }) => ok(capped(await svc.read(p, boardId, (api) => api.summary())))));
 
   server.registerTool('find_shapes', {
     title: 'Find shapes',
@@ -120,7 +120,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
       offset: z.number().int().min(0).optional(),
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, guarded('find_shapes', async ({ boardId, ...q }) => ok(await svc.read(p, boardId, (api) => api.find(q)))));
+  }, guarded('find_shapes', async ({ boardId, ...q }) => ok(capped(await svc.read(p, boardId, (api) => api.find(q))))));
 
   server.registerTool('get_shape', {
     title: 'Get shape',

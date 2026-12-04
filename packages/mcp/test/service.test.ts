@@ -2,6 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { setup, principal } from './helpers.js';
 import { BoardStore } from '../src/board/store.js';
 import { SCOPES } from '../src/auth/principal.js';
+import { MemoryBackend } from '../src/board/backend.js';
+import { BoardService } from '../src/session.js';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 describe('BoardService security', () => {
   it('viewer can read but not write; unknown and foreign boards look identical', async () => {
@@ -60,6 +65,29 @@ describe('BoardService security', () => {
     expect(await svc.undoLast(alice, 'b1')).toBe(false);
     expect(await svc.undoLast(principal('carol'), 'b1')).toBe(false);
     await expect(svc.undoLast(principal('alice', [SCOPES.read, SCOPES.write]), 'b1')).rejects.toThrow(/board:delete/);
+  });
+
+  it('per-board change budget stops mass overwrites', async () => {
+    const backend = new MemoryBackend();
+    backend.addBoard('b1', 'B', { alice: 'owner' });
+    const svc = new BoardService({ backend, audit: () => {}, changesPerBoardPerMinute: 100 });
+    await svc.write(principal(), 'b1', (api) => api.stickies(Array(80).fill('x')));
+    await expect(svc.write(principal(), 'b1', (api) => api.stickies(Array(30).fill('y')))).rejects.toThrow(/too many changes/);
+    await svc.close();
+  });
+
+  it('undo still works after a restart, from persisted before-images', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ob-undo-'));
+    const backend = new MemoryBackend();
+    const doc = backend.addBoard('b1', 'B', { alice: 'owner' });
+    const first = new BoardService({ backend, audit: () => {}, undoDir: dir });
+    const { result } = await first.write(principal(), 'b1', (api) => api.stickies(['keep']));
+    await first.write(principal(), 'b1', (api) => { api.update({ id: result[0]!, props: { text: 'overwritten' } }); api.stickies(['new']); });
+    await first.close();
+    const second = new BoardService({ backend, audit: () => {}, undoDir: dir }); // fresh process: no UndoManager
+    expect(await second.undoLast(principal(), 'b1')).toBe(true);
+    expect(new BoardStore(doc).shapes().map((s) => (s.props as { text: string }).text)).toEqual(['keep']);
+    await second.close();
   });
 
   it('rate limits per user', async () => {

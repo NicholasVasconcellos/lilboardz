@@ -24,6 +24,7 @@ export interface ScriptJobResult {
   writes: number;
   deletes: number;
   changed: number;
+  changedIds?: string[];
   diff?: Uint8Array;
 }
 
@@ -39,7 +40,7 @@ export async function runJob(job: ScriptJob): Promise<ScriptJobResult> {
     if (run.ok && api.poisoned) return { ...base, ...counts, ok: false, error: 'limit_exceeded: a limit was hit during the script (even if caught); nothing was saved', logs: run.logs, ms: run.ms, hostCalls: run.hostCalls };
     if (!run.ok) return { ...base, ...counts, ok: false, error: run.error, logs: run.logs, ms: run.ms, hostCalls: run.hostCalls };
     const diff = api.changed.size ? Y.encodeStateAsUpdate(stage, sv) : undefined;
-    return { ...base, ...counts, ok: true, result: run.result, logs: run.logs, ms: run.ms, hostCalls: run.hostCalls, diff };
+    return { ...base, ...counts, ok: true, result: run.result, logs: run.logs, ms: run.ms, hostCalls: run.hostCalls, diff, changedIds: [...api.changed] };
   } catch (e) {
     return { ...base, ok: false, error: e instanceof BoardError ? e.message : 'sandbox error', errorCode: e instanceof BoardError ? e.code : undefined, logs: '', ms: 0, hostCalls: 0 };
   } finally {

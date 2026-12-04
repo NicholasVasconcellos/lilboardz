@@ -22,13 +22,13 @@ async function token(sub = 'alice', scope = ALL.join(' '), aud?: string, opts: {
 
 beforeAll(async () => {
   // Bind first to learn the port, then build the server with the right public URL.
-  const probe = createHttpServer({ publicUrl: 'http://localhost/mcp', issuer: ISSUER, verifier: createVerifier({ issuer: ISSUER, audience: 'http://localhost/mcp', hs256Secret: SECRET }), service: ctx.svc, port: 0, host: '127.0.0.1' });
+  const probe = createHttpServer({ publicUrl: 'http://localhost/mcp', issuer: ISSUER, verifier: createVerifier({ issuer: ISSUER, audience: 'http://localhost/mcp', hs256Secret: SECRET, allowDevSecret: true }), service: ctx.svc, port: 0, host: '127.0.0.1' });
   await probe.listen();
   const port = (probe.server.address() as AddressInfo).port;
   await new Promise<void>((r) => probe.server.close(() => r()));
   base = `http://localhost:${port}`;
   url = `${base}/mcp`;
-  http = createHttpServer({ publicUrl: url, issuer: ISSUER, verifier: createVerifier({ issuer: ISSUER, audience: url, hs256Secret: SECRET }), service: ctx.svc, port, host: '127.0.0.1' });
+  http = createHttpServer({ publicUrl: url, issuer: ISSUER, verifier: createVerifier({ issuer: ISSUER, audience: url, hs256Secret: SECRET, allowDevSecret: true }), service: ctx.svc, port, host: '127.0.0.1' });
   await http.listen();
 });
 afterAll(() => http.close());
@@ -40,6 +40,10 @@ async function client(t: string) {
 }
 
 describe('HTTP transport', () => {
+  it('refuses the HS256 dev secret unless explicitly in development', () => {
+    expect(() => createVerifier({ issuer: ISSUER, audience: url, hs256Secret: SECRET })).toThrow(/development/);
+  });
+
   it('serves protected resource metadata', async () => {
     const r = await fetch(`${base}/.well-known/oauth-protected-resource/mcp`);
     expect(r.status).toBe(200);

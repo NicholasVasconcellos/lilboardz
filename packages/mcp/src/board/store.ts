@@ -39,7 +39,7 @@ const Coord = { min: -WORLD_LIMIT, max: WORLD_LIMIT };
 export class BoardStore {
   readonly records: Y.Map<Y.Map<unknown>>;
   /** Per-instance cache; rebuilt lazily after writes. Instances live for one call. */
-  private cache?: { shapes: ShapeRecord[]; byId: Map<string, ShapeRecord>; byParent: Map<string, ShapeRecord[]> };
+  private cache?: { shapes: ShapeRecord[]; byId: Map<string, ShapeRecord>; byParent: Map<string, ShapeRecord[]>; pos: Map<string, number> };
 
   constructor(readonly doc: Y.Doc, readonly origin: unknown = 'mcp') {
     this.records = doc.getMap(RECORDS_KEY);
@@ -68,10 +68,26 @@ export class BoardStore {
       const list = byParent.get(s.parentId);
       if (list) list.push(s); else byParent.set(s.parentId, [s]);
     }
-    this.cache = { shapes, byId, byParent };
+    const pos = new Map(shapes.map((s, i) => [s.id, i]));
+    this.cache = { shapes, byId, byParent, pos };
     return this.cache;
   }
   private invalidate() { this.cache = undefined; }
+
+  /** Swap one record in the cache when its order and parent didn't change. */
+  private replaceCached(old: ShapeRecord, rec: ShapeRecord) {
+    const c = this.cache;
+    if (!c) return;
+    c.byId.set(rec.id, rec);
+    const swap = (list: ShapeRecord[] | undefined) => {
+      if (!list) return;
+      const i = list.indexOf(old);
+      if (i >= 0) list[i] = rec;
+    };
+    swap(c.byParent.get(rec.parentId));
+    const pos = c.pos.get(rec.id);
+    if (pos !== undefined && c.shapes[pos] === old) c.shapes[pos] = rec; else swap(c.shapes);
+  }
 
   get(id: string): ShapeRecord | undefined { return this.load().byId.get(id); }
   shapes(): ShapeRecord[] { return this.load().shapes; }
@@ -113,7 +129,7 @@ export class BoardStore {
     });
     // Keep the cache warm for bulk creates instead of rebuilding it each time.
     const c = this.load();
-    c.shapes.push(rec); c.byId.set(id, rec);
+    c.pos.set(id, c.shapes.length); c.shapes.push(rec); c.byId.set(id, rec);
     const list = c.byParent.get(parentId); if (list) list.push(rec); else c.byParent.set(parentId, [rec]);
     return rec;
   }
@@ -136,7 +152,8 @@ export class BoardStore {
     if (patch.meta) next.meta = Meta.parse({ ...cur.meta, ...patch.meta });
     const rec = validateRecord({ ...cur, ...next });
     this.transact(() => { for (const [k, v] of Object.entries(next)) m.set(k, v); });
-    this.invalidate();
+    if (next.parentId !== undefined || next.index !== undefined) this.invalidate();
+    else this.replaceCached(cur, rec); // common case (move, restyle, retext): no re-scan of the board
     return rec;
   }
 

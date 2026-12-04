@@ -58,6 +58,8 @@
 
 **Abuse limits**
 - Each user gets 120 calls per minute and 20 scripts per minute (configurable).
+- Each board accepts at most 5,000 changed shapes per minute through MCP, across all users. This stops mass overwrites.
+- Every change saves a before-image, so `undo_last_change` works even after a restart (set `OPENBOARD_MCP_UNDO_DIR` to keep them on disk).
 - The script queue is bounded.
 - Results that carry other people's content are capped at 32 KB.
 
@@ -72,6 +74,8 @@
 ## Link mode (hosted MVP)
 - The trust model matches the app: anyone with the board link can edit the board.
 - Run link mode only as a local process for yourself. Don't expose it as a shared remote server.
+- The AI can open only the boards you list when you start it. Text on one board therefore can't steer it into reading or writing another board. `--allow-any-board` turns this off.
+- Signaling URLs must be `wss://`. Room names are hashed and the board id is the encryption password, the same as in the web app.
 - Data stays peer to peer. The server only joins rooms whose links you give it.
 
 ## Independent review (2026-12-04)
@@ -96,8 +100,19 @@ A separate reviewer agent attacked the code and found no sandbox escape. Every f
   - An eviction race on connecting boards is fixed.
   - Output is capped.
 
+## Security thread review (2026-12-04, PR #3 @ 6167306)
+No sandbox escape found. All 7 items fixed:
+1. `update()` re-scanned the board for every patch, so 500 updates on 5,000 shapes took 8.7 s on the main loop.
+   - Fix: the cached record is now updated in place. Test: 500 updates on 20,000 shapes take under 1 s.
+2. Link mode joined any board id. Now it joins only configured boards, unless the user opts in.
+3. Mass overwrites had no budget.
+   - Fix: a per-board change budget, plus persisted undo before-images.
+4. `find_shapes`, `get_board_summary` and `list_boards` output wasn't capped. Now it is.
+5. Signaling URLs from config could be plain `ws://`. Now only `wss://` is accepted.
+6. The HS256 dev secret only works with `NODE_ENV=development`. Personal access tokens are checked against the app's revocation endpoint (cached 60 s; if the app can't answer, the token counts as revoked).
+7. Vitest is bumped to ^4.1.12, matching main.
+
 ## Known gaps and follow-ups
 - Rate limits and undo history live in one process's memory. Use Redis before running more than one instance.
-- `isRevoked` (a revocation list for personal access tokens) is a hook, but it isn't wired to the app yet.
 - Better: have the app mint sync tokens through token exchange (RFC 8693). Then a compromised MCP host can't impersonate users.
 - A cross-board copy, where text on board B tells the model to copy board A onto B, can't be prevented at the protocol level. Restrict tokens with the `boards` claim, and keep write confirmations on.
