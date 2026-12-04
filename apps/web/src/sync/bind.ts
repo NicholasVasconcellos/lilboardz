@@ -34,12 +34,33 @@ export function bindPresence(editor: Editor, live: LiveSync): () => void {
   // Any pan or zoom of our own ends follow mode.
   off.push(editor.subscribeUserCamera(() => live.follow(null)));
 
+  let lastFollowed: string | null = null;
+  // Cursors, selections and viewports: straight from awareness to the canvas, no React.
+  const onPresence = () => {
+    const peers = live.getPeers();
+    editor.setPeers(peers);
+    // Follow mode: show the followed peer's viewport.
+    const following = live.getStatus().following;
+    const f = following === null ? null : peers.find((p) => p.clientId === following);
+    if (f?.viewport) {
+      const key = JSON.stringify(f.viewport);
+      if (key !== lastFollowed) {
+        lastFollowed = key;
+        editor.showBox(f.viewport);
+      }
+    } else lastFollowed = null;
+  };
+  off.push(live.subscribePresence(onPresence));
+
   let known = new Map<number, string>();
   let first = true;
-  let lastFollowed: string | null = null;
+  let wasFollowing: number | null = null;
   const onLive = () => {
     const st = live.getStatus();
-    editor.setPeers(st.peers);
+    // Done following: our own view is ours again, publish it.
+    if (wasFollowing !== null && st.following === null) sendViewport();
+    wasFollowing = st.following;
+    onPresence();
     // Join / leave toasts (not for the peers already here when we arrived).
     const now = new Map(st.peers.map((p) => [p.clientId, p.user.name]));
     if (!first) {
@@ -48,15 +69,6 @@ export function bindPresence(editor: Editor, live: LiveSync): () => void {
     }
     if (st.peers.length || st.state !== "connecting") first = false;
     known = now;
-    // Follow mode: show the followed peer's viewport.
-    const f = st.following === null ? null : st.peers.find((p) => p.clientId === st.following);
-    if (f?.viewport) {
-      const key = JSON.stringify(f.viewport);
-      if (key !== lastFollowed) {
-        lastFollowed = key;
-        editor.showBox(f.viewport);
-      }
-    } else lastFollowed = null;
   };
   off.push(live.subscribe(onLive));
   onLive();

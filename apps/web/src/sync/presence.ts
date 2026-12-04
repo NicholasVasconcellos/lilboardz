@@ -3,7 +3,8 @@
  * what they have selected and what part of the board they see.
  *
  * Awareness state (JSON, one per client):
- *   { user: { name, color, isAgent? }, cursor: {x,y} | null, selection: string[], viewport: {x,y,w,h} | null }
+ *   { user: { name, color, isAgent? }, cursor: {x,y} | null, selection: string[], viewport: {x,y,w,h} | null,
+ *     following: clientId | null }
  * Cursor and viewport are in page coordinates. Remote states are untrusted:
  * always read them through `readPeer`.
  */
@@ -20,6 +21,8 @@ export interface PresenceState {
   cursor: { x: number; y: number } | null;
   selection: string[];
   viewport: { x: number; y: number; w: number; h: number } | null;
+  /** Client id of the peer this one follows. */
+  following: number | null;
 }
 
 export interface Peer extends PresenceState {
@@ -27,7 +30,9 @@ export interface Peer extends PresenceState {
 }
 
 export const MAX_USER_NAME = 32;
-const MAX_SELECTION = 1000;
+export const MAX_SELECTION = 1000;
+/** Peers read from awareness (and drawn) at most. */
+export const MAX_PEERS = 50;
 const COORD = 1e7;
 
 /** Friendly, readable cursor colors (white label text on each). */
@@ -60,7 +65,9 @@ const HEX = /^#[0-9a-f]{6}$/i;
 export function cleanName(v: unknown): string {
   if (typeof v !== "string") return "";
   // No control or bidi-override characters in names drawn on the canvas.
-  return v.replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, "").trim().slice(0, MAX_USER_NAME);
+  const clean = v.replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, "").trim();
+  // Cut by code points so an emoji or other astral character isn't split in half.
+  return [...clean].slice(0, MAX_USER_NAME).join("").trim();
 }
 
 const USER_KEY = "open-board:user";
@@ -119,18 +126,21 @@ export function readPeer(clientId: number, state: unknown): Peer | null {
   const selection = Array.isArray(s.selection)
     ? s.selection.slice(0, MAX_SELECTION).filter((id): id is string => typeof id === "string" && /^shape:[A-Za-z0-9_-]{6,64}$/.test(id))
     : [];
-  return { clientId, user: { name, color, isAgent: u.isAgent === true }, cursor, selection, viewport };
+  const following = typeof s.following === "number" && Number.isSafeInteger(s.following) ? s.following : null;
+  return { clientId, user: { name, color, isAgent: u.isAgent === true }, cursor, selection, viewport, following };
 }
 
-/** Valid remote peers, sorted by client id (stable avatar order). */
+/** Valid remote peers, sorted by client id (stable avatar order), at most MAX_PEERS. */
 export function readPeers(awareness: Awareness): Peer[] {
+  const states = awareness.getStates();
+  const ids = [...states.keys()].filter((id) => id !== awareness.clientID).sort((a, b) => a - b);
   const out: Peer[] = [];
-  for (const [id, state] of awareness.getStates()) {
-    if (id === awareness.clientID) continue;
-    const p = readPeer(id, state);
+  for (const id of ids) {
+    const p = readPeer(id, states.get(id));
     if (p) out.push(p);
+    if (out.length >= MAX_PEERS) break;
   }
-  return out.sort((a, b) => a.clientId - b.clientId);
+  return out;
 }
 
 export function initials(name: string): string {

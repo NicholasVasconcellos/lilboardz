@@ -160,6 +160,7 @@ body {
 .ob-avatar-btn { padding: 0; border: 0; background: transparent; border-radius: 50%; cursor: pointer; display: inline-flex; }
 .ob-avatar-btn:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
 .ob-avatar-btn[aria-pressed="true"] .ob-avatar { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ob-ink); }
+.ob-avatar-btn:disabled { cursor: default; }
 .ob-avatar {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
   width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fff;

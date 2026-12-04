@@ -8,7 +8,7 @@ import { ResizeInteraction, RotateInteraction, TranslateInteraction } from "../a
 import { parseBoardFile } from "../app/engine/file";
 import { LiveSync } from "./live";
 import { bindPresence } from "./bind";
-import { loadUser, readPeer, readPeers, type PresenceState } from "./presence";
+import { loadUser, MAX_PEERS, readPeer, readPeers, type PresenceState } from "./presence";
 
 const REMOTE = Symbol("remote");
 
@@ -29,14 +29,17 @@ const draw = (id: string, n: number): ShapeOf<"draw"> => ({
   props: { points: Array.from({ length: n }, (_, i) => [i % 100, i % 50, 0.5] as [number, number, number]), color: "black", size: "m", isHighlighter: false, isComplete: true },
 });
 
-const stores: BoardStore[] = [];
-const mk = () => {
-  const s = new BoardStore("b", { persist: false });
-  stores.push(s);
+const storesToDestroy: BoardStore[] = [];
+/** A store; pass a client id to fix how Yjs breaks ties (higher wins a concurrent write). */
+const mk = (clientID?: number) => {
+  const doc = new Y.Doc();
+  if (clientID !== undefined) doc.clientID = clientID;
+  const s = new BoardStore("b", { persist: false, doc });
+  storesToDestroy.push(s);
   return s;
 };
 afterEach(() => {
-  for (const s of stores.splice(0)) s.destroy();
+  for (const s of storesToDestroy.splice(0)) s.destroy();
 });
 
 describe("store sync between two docs", () => {
@@ -110,6 +113,34 @@ describe("board caps", () => {
     const someId = [...b.all()][0]!.id;
     a.delete([someId]);
     expect(b.size).toBe(MAX_RECORDS);
+    // A local delete frees space too, and the newcomer is reported as added.
+    const changes: Array<{ added: string[]; removed: string[] }> = [];
+    b.subscribe((c) => changes.push({ added: [...c.added], removed: [...c.removed] }));
+    const mine = [...b.all()][0]!.id;
+    b.delete([mine]);
+    expect(b.size).toBe(MAX_RECORDS);
+    expect(changes.at(-1)!.removed).toContain(mine);
+    expect(changes.at(-1)!.added).toHaveLength(1);
+  }, 30_000);
+
+  it("retries a capped update after a delete and reports it as updated", () => {
+    const a = mk();
+    const b = mk();
+    connect(a.doc, b.doc);
+    // 10k + 24 x 20k + 9k = 499k points: just under MAX_TOTAL_POINTS.
+    const id = (i: number) => `shape:d${String(i).padStart(8, "0")}`;
+    a.put([draw(id(0), 10_000), ...Array.from({ length: 24 }, (_, i) => draw(id(i + 1), 20_000)), draw(id(25), 9_000)]);
+    expect(b.pointCount).toBe(499_000);
+    expect(MAX_TOTAL_POINTS).toBe(500_000);
+    // Growing one drawing past the total cap: B keeps the old version.
+    const grow = draw(id(0), 20_000);
+    a.doc.transact(() => a.records.get(grow.id)!.set("props", grow.props));
+    expect((b.getShape(grow.id) as ShapeOf<"draw">).props.points.length).toBe(10_000);
+    const updated: string[] = [];
+    b.subscribe((c) => updated.push(...c.updated));
+    b.delete(["shape:d00000001"]);
+    expect((b.getShape(grow.id) as ShapeOf<"draw">).props.points.length).toBe(20_000);
+    expect(updated).toContain(grow.id);
   }, 30_000);
 
   it("caps total draw points", () => {
@@ -146,7 +177,7 @@ describe("board caps", () => {
 
 describe("presence (awareness)", () => {
   const state = (over: Partial<PresenceState> = {}): PresenceState => ({
-    user: { name: "Calm Otter", color: "#3b5bdb" }, cursor: { x: 10, y: 20 }, selection: ["shape:aaaaaa01"], viewport: { x: 0, y: 0, w: 800, h: 600 }, ...over,
+    user: { name: "Calm Otter", color: "#3b5bdb" }, cursor: { x: 10, y: 20 }, selection: ["shape:aaaaaa01"], viewport: { x: 0, y: 0, w: 800, h: 600 }, following: null, ...over,
   });
 
   it("round-trips through the awareness wire format", () => {
@@ -186,6 +217,57 @@ describe("presence (awareness)", () => {
     expect(p.selection.length).toBeLessThanOrEqual(1000);
   });
 
+  it("cuts names by code point and reads at most MAX_PEERS peers", () => {
+    const name = readPeer(1, { user: { name: "😀".repeat(40), color: "#00ff00" } })!.user.name;
+    expect([...name]).toHaveLength(32);
+    expect(name).toBe("😀".repeat(32));
+    const me = new Awareness(new Y.Doc());
+    for (let i = 0; i < MAX_PEERS + 10; i++) {
+      const o = new Awareness(new Y.Doc());
+      o.setLocalState(state());
+      applyAwarenessUpdate(me, encodeAwarenessUpdate(o, [o.clientID]), "remote");
+      o.destroy();
+    }
+    expect(readPeers(me)).toHaveLength(MAX_PEERS);
+    me.destroy();
+  });
+
+  it("keeps cursor moves out of the React status", () => {
+    const st = mk();
+    const live = new LiveSync(st, "AbCdEfGhIjKlMnOpQrStUv", { connect: false, user: { name: "Me", color: "#3b5bdb" } });
+    const other = new Awareness(new Y.Doc());
+    const send = () => applyAwarenessUpdate(live.awareness, encodeAwarenessUpdate(other, [other.clientID]), "remote");
+    other.setLocalState(state());
+    send();
+    let renders = 0;
+    let presence = 0;
+    live.subscribe(() => renders++);
+    live.subscribePresence(() => presence++);
+    const before = live.getStatus();
+    for (let i = 0; i < 20; i++) {
+      other.setLocalStateField("cursor", { x: i, y: i });
+      send();
+    }
+    other.setLocalStateField("selection", ["shape:bbbbbb01"]);
+    send();
+    expect(renders).toBe(0);
+    expect(live.getStatus()).toBe(before);
+    expect(presence).toBe(21);
+    expect(live.getPeers()[0]!.cursor).toEqual({ x: 19, y: 19 });
+    other.setLocalStateField("user", { name: "Renamed", color: "#3b5bdb" });
+    send();
+    expect(renders).toBe(1);
+    // Selections are truncated before comparing, so a long one isn't re-sent.
+    const ids = Array.from({ length: 1500 }, (_, i) => `shape:s${String(i).padStart(8, "0")}`);
+    live.setSelection(ids);
+    const sel = (live.awareness.getLocalState() as PresenceState).selection;
+    expect(sel).toHaveLength(1000);
+    live.setSelection(ids);
+    expect((live.awareness.getLocalState() as PresenceState).selection).toBe(sel);
+    live.destroy();
+    other.destroy();
+  });
+
   it("keeps a random user in storage", () => {
     const mem = new Map<string, string>();
     const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
@@ -208,6 +290,7 @@ beforeAll(() => {
 describe("editing while others edit", () => {
   const editors: Editor[] = [];
   afterEach(() => {
+    delete (document as { activeElement?: unknown }).activeElement;
     for (const e of editors.splice(0)) e.destroy();
   });
   const mkEditor = (store: BoardStore) => {
@@ -219,26 +302,112 @@ describe("editing while others edit", () => {
   };
 
   it("merges a remote text change into the open text box and keeps the caret", () => {
-    const a = mk();
-    const b = mk();
-    connect(a.doc, b.doc);
+    // B's concurrent write wins the tie, so A is the one that merges.
+    const a = mk(1);
+    const b = mk(2);
     const ed = mkEditor(a);
     a.put([sticky("shape:aaaaaa01", "hello world")]);
+    Y.applyUpdate(b.doc, Y.encodeStateAsUpdate(a.doc), REMOTE);
     ed.textEditor.start("shape:aaaaaa01");
     const ta = ed.textEditor.el;
     // A types " there" after "hello" with the caret right after it.
     ta.value = "hello there world";
     ta.setSelectionRange(11, 11);
     ta.dispatchEvent(new Event("input"));
-    // Meanwhile B (who hasn't seen A's typing) writes a stale text with an edit at the start.
+    // Meanwhile B (who hasn't seen A's typing yet) edits the start.
     b.doc.transact(() => {
       const m = b.records.get("shape:aaaaaa01")!;
       m.set("props", { ...(m.get("props") as object), text: "Oh, hello world" });
     }, REMOTE_B);
+    connect(a.doc, b.doc);
+    // A merged during the initial exchange; send that on too.
+    Y.applyUpdate(b.doc, Y.encodeStateAsUpdate(a.doc), REMOTE);
     expect(ta.value).toBe("Oh, hello there world");
     expect(ta.selectionStart).toBe(15);
     expect(a.getShape("shape:aaaaaa01")?.props).toMatchObject({ text: "Oh, hello there world" });
     expect(b.getShape("shape:aaaaaa01")?.props).toMatchObject({ text: "Oh, hello there world" });
+  });
+
+  // Two peers: exact. Three or more can still double a few characters when two
+  // of them merge the same change independently (text is one LWW string).
+  it.each([
+    [2, 1], [2, 2], [2, 3], [3, 1],
+  ])("%i peers typing at the same spot at once converge (seed %i)", (n, seed0) => {
+    // Fixed client ids: Yjs breaks ties by client id, so this keeps runs repeatable.
+    const stores = Array.from({ length: n }, (_, i) => mk(1000 + i));
+    for (const x of stores) for (const y of stores) if (x !== y) Y.applyUpdate(y.doc, Y.encodeStateAsUpdate(x.doc), REMOTE);
+    const eds = stores.map(mkEditor);
+    // Each peer has its own focused text box (separate browsers); one jsdom page has one activeElement.
+    let focused: Element | null = null;
+    Object.defineProperty(document, "activeElement", { configurable: true, get: () => focused });
+    const as = (i: number, fn: () => void) => {
+      focused = eds[i]!.textEditor.el;
+      fn();
+    };
+    // A slow link: per-direction queues, so updates cross on the wire like real latency.
+    const q = new Map<string, Uint8Array[]>();
+    const link = (from: number, to: number) => q.get(`${from}>${to}`) ?? (q.set(`${from}>${to}`, []), q.get(`${from}>${to}`)!);
+    stores.forEach((st, i) =>
+      st.doc.on("update", (u: Uint8Array, o: unknown) => {
+        if (o !== REMOTE) for (let j = 0; j < n; j++) if (j !== i) link(i, j).push(u);
+      }),
+    );
+    const deliver = (from: number, to: number) => {
+      const u = link(from, to).shift();
+      if (u) as(to, () => Y.applyUpdate(stores[to]!.doc, u, REMOTE));
+    };
+    const flush = () => {
+      for (let round = 0; [...q.values()].some((l) => l.length); round++) {
+        if (round > 200) throw new Error("peers keep rewriting the text");
+        for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j) while (link(i, j).length) deliver(i, j);
+      }
+    };
+    stores[0]!.put([sticky("shape:aaaaaa01", "x")]);
+    flush();
+    eds.forEach((ed) => ed.textEditor.start("shape:aaaaaa01"));
+    const type = (i: number, at: number, ch: string) =>
+      as(i, () => {
+        const ta = eds[i]!.textEditor.el;
+        const p = Math.min(at, ta.value.length);
+        ta.value = ta.value.slice(0, p) + ch + ta.value.slice(p);
+        ta.dispatchEvent(new Event("input"));
+      });
+    const text = (st: BoardStore) => (st.getShape("shape:aaaaaa01")?.props as { text: string }).text;
+    // Random interleaving (seeded): everyone types near the same spot while
+    // updates trickle across in every direction.
+    let seed = seed0;
+    const rnd = (k: number) => {
+      // mulberry32
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) % k;
+    };
+    let typed = "x";
+    for (let step = 0; step < 400; step++) {
+      const i = rnd(n);
+      if (rnd(3) === 0) {
+        // A distinct character per keystroke, so lost or doubled typing shows.
+        const ch = String.fromCharCode(0x100 + typed.length);
+        type(i, rnd(4) === 0 ? 99 : 1 + rnd(2), ch);
+        typed += ch;
+      } else deliver(i, (i + 1 + rnd(n - 1)) % n);
+    }
+    flush();
+    const sorted = (v: string) => [...v].sort().join("");
+    for (let i = 0; i < n; i++) {
+      expect(text(stores[i]!)).toBe(text(stores[0]!));
+      expect(eds[i]!.textEditor.el.value).toBe(text(stores[0]!));
+    }
+    // Quiet once everyone agrees: nobody writes again.
+    const before = stores.map((st) => Y.encodeStateVector(st.doc).toString());
+    stores.forEach((_, i) => as(i, () => eds[i]!.textEditor.remoteChanged()));
+    flush();
+    expect(stores.map((st) => Y.encodeStateVector(st.doc).toString())).toEqual(before);
+    if (n === 2) {
+      // Nothing doubled (no growth) and nothing typed was lost.
+      expect(sorted(text(stores[0]!))).toBe(sorted(typed));
+    }
   });
 
   it("stops editing (no crash) when a remote peer deletes the shape", () => {
@@ -305,6 +474,24 @@ describe("editing while others edit", () => {
     expect(v.x + v.w / 2).toBeCloseTo(300, 0);
     expect(v.y + v.h / 2).toBeCloseTo(250, 0);
     ed.zoomStep(1);
+    expect(live.getStatus().following).toBeNull();
+    // While following we don't publish our viewport, and say whom we follow.
+    const mine = () => (live.awareness.getLocalState() as PresenceState);
+    expect(live.follow(other.clientID)).toBe(true);
+    expect(mine().following).toBe(other.clientID);
+    await new Promise((r) => setTimeout(r, 200));
+    const vp = mine().viewport;
+    other.setLocalStateField("viewport", { x: 5000, y: 5000, w: 100, h: 100 });
+    applyAwarenessUpdate(live.awareness, encodeAwarenessUpdate(other, [other.clientID]), "remote");
+    await new Promise((r) => setTimeout(r, 200));
+    expect(mine().viewport).toEqual(vp);
+    // They start following us too (a simultaneous click): we stop.
+    other.setLocalStateField("following", live.awareness.clientID);
+    applyAwarenessUpdate(live.awareness, encodeAwarenessUpdate(other, [other.clientID]), "remote");
+    expect(live.getStatus().following).toBeNull();
+    expect(mine().following).toBeNull();
+    // And we can't follow someone who follows us.
+    expect(live.follow(other.clientID)).toBe(false);
     expect(live.getStatus().following).toBeNull();
     unbind();
     live.destroy();

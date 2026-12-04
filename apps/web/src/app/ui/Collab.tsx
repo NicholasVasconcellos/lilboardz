@@ -1,8 +1,8 @@
 /** Top-bar collaboration chrome: connection status, avatars (follow), share. */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Editor } from "../engine/editor";
-import type { LiveSync, LiveStatus } from "../../sync/live";
-import { cleanName, initials, MAX_USER_NAME, PRESENCE_COLORS, type Peer, type PeerUser } from "../../sync/presence";
+import type { LiveSync, LiveStatus, PeerInfo } from "../../sync/live";
+import { cleanName, initials, MAX_USER_NAME, PRESENCE_COLORS, type PeerUser } from "../../sync/presence";
 
 export function useLive(live: LiveSync): LiveStatus {
   return useSyncExternalStore(live.subscribe, live.getStatus);
@@ -76,15 +76,17 @@ export function Avatars({ live }: { live: LiveSync }) {
   );
 }
 
-function PeerAvatar({ peer, following, live }: { peer: Peer; following: boolean; live: LiveSync }) {
+function PeerAvatar({ peer, following, live }: { peer: PeerInfo; following: boolean; live: LiveSync }) {
   const name = peer.user.isAgent ? `${peer.user.name} (AI)` : peer.user.name;
-  const label = following ? `Stop following ${name}` : `Follow ${name}`;
+  const followsMe = peer.following === live.awareness.clientID;
+  const label = following ? `Stop following ${name}` : followsMe ? `${name} is following you` : `Follow ${name}`;
   return (
     <button
       className="ob-avatar-btn"
       aria-pressed={following}
       aria-label={label}
       title={label}
+      disabled={followsMe && !following}
       onClick={() => live.follow(following ? null : peer.clientId)}
     >
       <Avatar user={peer.user} />

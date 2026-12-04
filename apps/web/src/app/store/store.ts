@@ -381,35 +381,49 @@ export class BoardStore {
     if (!this.localPrev.has(id)) this.localPrev.set(id, this.cache.get(id) ?? null);
   }
 
-  private capped = 0;
+  /** Ids left out for the caps in the current transaction (for the toast). */
+  private capped = new Set<string>();
 
-  private readRemote(id: string, change: StoreChange) {
+  private readRemote(id: string, change: StoreChange): boolean {
     const prev = this.cache.get(id);
     const ymap = this.records.get(id);
     if (!ymap) this.overLimit.delete(id);
     const next = ymap ? this.readRecord(id, ymap) : null;
     if (next === "full") {
-      this.capped++;
-      return;
+      this.capped.add(id);
+      return false;
     }
     if (!next) {
-      if (prev) {
-        this.deleteCached(id);
-        change.removed.add(id);
-        change.prev.set(id, prev);
-        // Space freed: let records that didn't fit before back in.
-        for (const skipped of [...this.overLimit]) {
-          if (skipped !== id && !change.added.has(skipped) && this.cache.size < MAX_RECORDS) {
-            const r = this.readRecord(skipped, this.records.get(skipped));
-            if (r && r !== "full") change.added.add(skipped);
-            else if (!r) this.overLimit.delete(skipped);
-          }
-        }
-      }
-    } else if (prev) {
+      if (!prev) return false;
+      this.deleteCached(id);
+      change.removed.add(id);
+      change.prev.set(id, prev);
+      return true;
+    }
+    if (prev) {
       change.updated.add(id);
       change.prev.set(id, prev);
     } else change.added.add(id);
+    return false;
+  }
+
+  /** Space was freed: give each record that didn't fit one more try. */
+  private retrySkipped(change: StoreChange) {
+    for (const id of [...this.overLimit]) {
+      if (change.removed.has(id)) continue;
+      const prev = this.cache.get(id);
+      const r = this.readRecord(id, this.records.get(id));
+      if (r === "full") continue;
+      this.capped.delete(id);
+      if (!r) {
+        this.overLimit.delete(id);
+        continue;
+      }
+      if (prev) {
+        change.updated.add(id);
+        if (!change.prev.has(id)) change.prev.set(id, prev);
+      } else change.added.add(id);
+    }
   }
 
   private onDeep = (events: Y.YEvent<any>[], tr: Y.Transaction) => {
@@ -422,23 +436,27 @@ export class BoardStore {
     const change: StoreChange = {
       added: new Set(), updated: new Set(), removed: new Set(), prev: new Map(), local, origin: tr.origin,
     };
+    let freed = false;
     for (const id of ids) {
       if (local) {
         // Local writes were validated and cached before reaching the doc.
         const prev = this.localPrev.get(id) ?? null;
         const has = this.cache.has(id);
         if (prev) change.prev.set(id, prev);
-        if (!has && prev) change.removed.add(id);
-        else if (has && prev) change.updated.add(id);
+        if (!has && prev) {
+          change.removed.add(id);
+          freed = true;
+        } else if (has && prev) change.updated.add(id);
         else if (has) change.added.add(id);
         continue;
       }
-      this.readRemote(id, change);
+      if (this.readRemote(id, change)) freed = true;
     }
     if (local) this.localPrev.clear();
-    if (this.capped) {
-      this.reportLimit(this.capped);
-      this.capped = 0;
+    if (freed && this.overLimit.size) this.retrySkipped(change);
+    if (this.capped.size) {
+      this.reportLimit(this.capped.size);
+      this.capped.clear();
     }
     if (change.added.size || change.updated.size || change.removed.size) {
       for (const l of this.listeners) l(change);
