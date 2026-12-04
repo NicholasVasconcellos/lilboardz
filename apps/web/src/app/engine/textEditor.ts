@@ -11,6 +11,7 @@ import { boxCenter, rotateAround } from "./geom";
 import { geoLayout, stickyLayout } from "./render";
 import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD } from "./shapes";
 import { layoutText } from "./text";
+import { mapOffset, merge3, pickBase } from "./textMerge";
 import { FONT_FAMILY, FONT_SIZE, GEO_PADDING, LINE_HEIGHT, PALETTE, STICKY_PADDING, STICKY_SIZE } from "./theme";
 
 const MAX_TEXT = 20_000;
@@ -24,6 +25,10 @@ export class TextEditor {
   private isNew = false;
   private stopping = false;
   private startedAt = 0;
+  /** Versions of the text seen during this edit (ours and remote): merge base candidates. */
+  private seen: string[] = [];
+  private composing = false;
+  private remotePending = false;
 
   constructor(private editor: Editor, container: HTMLElement) {
     const el = document.createElement("textarea");
@@ -33,6 +38,13 @@ export class TextEditor {
     el.style.display = "none";
     el.addEventListener("input", this.onInput);
     el.addEventListener("keydown", this.onKeyDown);
+    el.addEventListener("compositionstart", () => {
+      this.composing = true;
+    });
+    el.addEventListener("compositionend", () => {
+      this.composing = false;
+      if (this.remotePending) this.remoteChanged();
+    });
     el.addEventListener("blur", () => {
       if (performance.now() - this.startedAt > 200) this.stop();
     });
@@ -62,6 +74,8 @@ export class TextEditor {
     this.step = createdIn ?? this.editor.store.beginStep();
     const props = s.props as Record<string, unknown>;
     this.el.value = String(props[f] ?? "");
+    this.seen = [this.el.value];
+    this.remotePending = false;
     this.el.maxLength = f === "name" ? 200 : MAX_TEXT;
     this.el.style.display = "block";
     this.sync();
@@ -106,6 +120,7 @@ export class TextEditor {
     if (!s) return this.stop();
     const f = this.field(s)!;
     const value = this.el.value.slice(0, f === "name" ? 200 : MAX_TEXT);
+    this.remember(value);
     this.editor.store.update(id, { props: { [f]: value } }, { merge: this.step });
   };
 
@@ -138,6 +153,44 @@ export class TextEditor {
       this.start(next.id, false, step);
     }
   };
+
+  /**
+   * The stored text changed under us (another person, or an agent). Merge
+   * their change with what is in the textarea so neither side loses typing,
+   * keep the caret in place, and write the result back if it differs.
+   */
+  remoteChanged() {
+    const id = this.editingId;
+    if (!id) return;
+    const s = this.editor.store.getShape(id);
+    if (!s) return; // deleted: sync() stops editing
+    if (this.composing) {
+      // Don't touch the textarea mid-IME composition; merge when it ends.
+      this.remotePending = true;
+      return;
+    }
+    this.remotePending = false;
+    const f = this.field(s)!;
+    const max = f === "name" ? 200 : MAX_TEXT;
+    const remote = String((s.props as Record<string, unknown>)[f] ?? "");
+    const local = this.el.value;
+    const merged = merge3(pickBase(this.seen, remote), local, remote).slice(0, max);
+    this.remember(remote);
+    this.remember(merged);
+    if (merged !== local) {
+      const { selectionStart: a, selectionEnd: b, selectionDirection: dir } = this.el;
+      const focused = document.activeElement === this.el;
+      this.el.value = merged;
+      if (focused) this.el.setSelectionRange(mapOffset(local, merged, a), mapOffset(local, merged, b), dir ?? undefined);
+    }
+    if (merged !== remote) this.editor.store.update(id, { props: { [f]: merged } }, { merge: this.step });
+  }
+
+  private remember(v: string) {
+    if (this.seen[this.seen.length - 1] === v) return;
+    this.seen.push(v);
+    if (this.seen.length > 64) this.seen.shift();
+  }
 
   /** Layout of the edit area for a shape, in page units. */
   private area(s: ShapeRecord): { box: Box; rotBox: Box; rotation: number; font: number; align: string; color: string; vpad: number; wrap: boolean } {

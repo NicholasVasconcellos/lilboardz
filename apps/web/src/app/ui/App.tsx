@@ -8,6 +8,9 @@ import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, safeFileName, s
 import { StyleBar } from "./StyleBar";
 import { Toolbar } from "./Toolbar";
 import { TopBar, type MenuActions } from "./TopBar";
+import { FollowBanner } from "./Collab";
+import { LiveSync } from "../../sync/live";
+import { bindPresence } from "../../sync/bind";
 import { useUi } from "./useEditor";
 
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
@@ -20,7 +23,7 @@ export function readBoardId(): string {
 }
 
 /** Records waiting to be loaded into a freshly created board (Open file). */
-let pendingImport: { boardId: string; name: string; records: AnyRecord[] } | null = null;
+let pendingImport: { boardId: string; name: string; records: AnyRecord[]; overLimit: number } | null = null;
 
 export function App() {
   const [boardId, setBoardId] = useState(readBoardId);
@@ -36,12 +39,17 @@ function Board({ boardId }: { boardId: string }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [live, setLive] = useState<LiveSync | null>(null);
 
   useEffect(() => {
     let disposed = false;
     const store = new BoardStore(boardId);
     const ed = new Editor(store, stageRef.current!);
+    // Peers connect once the local copy has loaded (see LiveSync).
+    const sync = new LiveSync(store, boardId, { signalingEnv: import.meta.env.VITE_SIGNALING_URLS });
+    const unbind = bindPresence(ed, sync);
     setEditor(ed);
+    setLive(sync);
     const pending = pendingImport?.boardId === boardId ? pendingImport : null;
     if (pending) {
       pendingImport = null;
@@ -53,11 +61,14 @@ function Board({ boardId }: { boardId: string }) {
         });
         store.undoManager.clear();
         ed.zoomToFit();
+        if (pending.overLimit) ed.toast(`This file is too big. ${pending.overLimit} items were left out.`);
       });
     }
-    if (import.meta.env.DEV) (window as unknown as { __editor: Editor }).__editor = ed;
+    if (import.meta.env.DEV) Object.assign(window, { __editor: ed, __live: sync });
     return () => {
       disposed = true;
+      unbind();
+      sync.destroy();
       ed.destroy();
       store.destroy();
     };
@@ -69,7 +80,7 @@ function Board({ boardId }: { boardId: string }) {
     try {
       const parsed = parseBoardFile(await file.text());
       const id = createBoardId();
-      pendingImport = { boardId: id, name: parsed.name, records: parsed.records };
+      pendingImport = { boardId: id, name: parsed.name, records: parsed.records, overLimit: parsed.overLimit };
       location.hash = id;
     } catch (err) {
       editor.toast(err instanceof Error ? err.message : "Can't open this file.");
@@ -119,9 +130,10 @@ function Board({ boardId }: { boardId: string }) {
   return (
     <div className="ob-root">
       <div className="ob-stage" ref={stageRef} />
-      {editor && actions && (
+      {editor && actions && live && (
         <>
-          <TopBar editor={editor} actions={actions} />
+          <TopBar editor={editor} actions={actions} live={live} />
+          <FollowBanner live={live} />
           <StyleBar editor={editor} />
           <Toolbar editor={editor} />
           <EmptyState editor={editor} onOpen={actions.openFile} />

@@ -2,7 +2,9 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseSignalingUrls } from "./src/sync/signaling";
+// Relative source import (not "@open-board/schema"): Vite bundles local files
+// into the config, while a workspace package would be loaded by bare Node.
+import { parseSignalingUrls } from "../../packages/schema/src/room";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**

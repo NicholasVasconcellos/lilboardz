@@ -4,6 +4,8 @@ import type { Editor } from "../engine/editor";
 import { Icon } from "./icons";
 import { useUi } from "./useEditor";
 import { isMac } from "../engine/editor";
+import type { LiveSync } from "../../sync/live";
+import { Avatars, LivePill, ShareButton } from "./Collab";
 
 export interface MenuActions {
   newBoard(): void;
@@ -129,7 +131,7 @@ function Menu({ editor, actions }: { editor: Editor; actions: MenuActions }) {
   );
 }
 
-export function TopBar({ editor, actions }: { editor: Editor; actions: MenuActions }) {
+export function TopBar({ editor, actions, live }: { editor: Editor; actions: MenuActions; live: LiveSync }) {
   const ui = useUi(editor);
   return (
     <>
@@ -139,6 +141,10 @@ export function TopBar({ editor, actions }: { editor: Editor; actions: MenuActio
         <BoardName editor={editor} />
       </div>
       <div className="ob-island ob-topright">
+        <LivePill live={live} />
+        <Avatars live={live} />
+        <ShareButton editor={editor} />
+        <span className="ob-sep" />
         <button className="ob-btn" title={`Undo · ${mod}Z`} aria-label="Undo" disabled={!ui.canUndo} onClick={() => editor.undo()}>
           <Icon name="undo" />
         </button>

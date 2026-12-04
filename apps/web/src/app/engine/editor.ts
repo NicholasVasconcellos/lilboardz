@@ -19,10 +19,11 @@ import { drawDotGrid, drawShape, type RenderEnv } from "./render";
 import { canRotate, computeGeom, hitShape, shapeTouchesBox, type ShapeGeom } from "./shapes";
 import { SpatialIndex } from "./spatial";
 import type { Guide } from "./snapping";
-import { ACCENT, CANVAS_BG, GRID_DOT, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
+import { ACCENT, CANVAS_BG, FONT_FAMILY, GRID_DOT, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
 import { TextEditor } from "./textEditor";
 import * as tools from "./tools";
 import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
+import type { Peer } from "../../sync/presence";
 
 export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "draw" | "eraser" | "frame";
 export type GeoKind = "rectangle" | "ellipse" | "triangle" | "diamond" | "rounded";
@@ -133,6 +134,9 @@ export class Editor {
   private disposers: Array<() => void> = [];
   private uiListeners = new Set<() => void>();
   private cameraListeners = new Set<(c: Camera) => void>();
+  private userCameraListeners = new Set<() => void>();
+  /** Other people on the board: cursors and selections drawn on the overlay. */
+  peers: readonly Peer[] = [];
   private ui: UiState;
   private uiQueued = false;
   private loaded = false;
@@ -164,6 +168,9 @@ export class Editor {
     this.disposers.push(store.subscribeMeta(() => this.emitUi()));
     this.disposers.push(store.subscribeRejected((n) => {
       this.toast(n === 1 ? "One item couldn't be saved." : `${n} items couldn't be saved.`);
+    }));
+    this.disposers.push(store.subscribeLimit((n) => {
+      this.toast(`This board is full. ${n === 1 ? "One item was" : `${n} items were`} left out.`);
     }));
     const um = store.undoManager;
     const onStack = () => this.emitUi();
@@ -202,6 +209,18 @@ export class Editor {
     return () => {
       this.cameraListeners.delete(l);
     };
+  }
+  /** Camera moves not made by follow mode (pan, zoom, fit...). */
+  subscribeUserCamera(l: () => void) {
+    this.userCameraListeners.add(l);
+    return () => {
+      this.userCameraListeners.delete(l);
+    };
+  }
+
+  setPeers(peers: readonly Peer[]) {
+    this.peers = peers;
+    this.requestRender(false);
   }
 
   emitUi() {
@@ -355,7 +374,11 @@ export class Editor {
         }
       }
     }
-    if (this.textEditor.editingId && touched.has(this.textEditor.editingId)) this.textEditor.sync();
+    if (this.textEditor.editingId && touched.has(this.textEditor.editingId)) {
+      // Someone else changed the text being edited: merge it into the textarea.
+      if (!c.local) this.textEditor.remoteChanged();
+      this.textEditor.sync();
+    }
     this.requestRender();
     this.emitUi();
   };
@@ -590,7 +613,7 @@ export class Editor {
   // ===================================================================
   // Camera
   // ===================================================================
-  setCamera(c: Camera) {
+  setCamera(c: Camera, opts: { follow?: boolean } = {}) {
     const z = clampZoom(c.z);
     if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) return;
     this.camera = { x: c.x, y: c.y, z };
@@ -599,6 +622,14 @@ export class Editor {
     this.schedule();
     this.textEditor.sync();
     for (const l of this.cameraListeners) l(this.camera);
+    if (!opts.follow) for (const l of this.userCameraListeners) l();
+  }
+
+  /** Show a page-space box (someone else's viewport) as large as fits. */
+  showBox(b: Box) {
+    const z = clampZoom(Math.min(this.width / b.w, this.height / b.h));
+    const c = boxCenter(b);
+    this.setCamera({ x: this.width / 2 / z - c.x, y: this.height / 2 / z - c.y, z }, { follow: true });
   }
 
   centerOn(p: Vec, z = this.camera.z) {
@@ -778,6 +809,58 @@ export class Editor {
         ctx.stroke();
       }
     }
+    if (this.peers.length) this.renderPeers(ctx, poly);
+  }
+
+  /** Remote selections (outlines in each peer's color) and cursors with name labels. */
+  private renderPeers(ctx: CanvasRenderingContext2D, poly: (pts: Vec[], closed: boolean) => void) {
+    ctx.save();
+    ctx.lineWidth = 2;
+    for (const peer of this.peers) {
+      ctx.strokeStyle = peer.user.color;
+      let n = 0;
+      for (const id of peer.selection) {
+        if (++n > 300) break;
+        const s = this.store.getShape(id);
+        if (!s) continue;
+        const g = this.geom(s);
+        poly(g.closed ? boxCorners(expandBox(g.box, 3 / this.camera.z), g.rotation) : g.outline, g.closed);
+        ctx.stroke();
+      }
+    }
+    ctx.font = `600 12px ${FONT_FAMILY}`;
+    ctx.textBaseline = "middle";
+    for (const peer of this.peers) {
+      if (!peer.cursor) continue;
+      const p = this.pageToScreen(peer.cursor);
+      if (p.x < -40 || p.y < -40 || p.x > this.width + 40 || p.y > this.height + 40) continue;
+      const x = Math.round(p.x);
+      const y = Math.round(p.y);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y + 17);
+      ctx.lineTo(x + 4.5, y + 13);
+      ctx.lineTo(x + 8, y + 20);
+      ctx.lineTo(x + 10.5, y + 19);
+      ctx.lineTo(x + 7.2, y + 12);
+      ctx.lineTo(x + 12.5, y + 12);
+      ctx.closePath();
+      ctx.fillStyle = peer.user.color;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      ctx.fill();
+      ctx.stroke();
+      const label = peer.user.isAgent ? `${peer.user.name} · AI` : peer.user.name;
+      const w = Math.ceil(ctx.measureText(label).width) + 12;
+      const lx = x + 12;
+      const ly = y + 20;
+      ctx.beginPath();
+      ctx.roundRect(lx, ly, w, 20, 6);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(label, lx + 6, ly + 10.5);
+    }
+    ctx.restore();
   }
 
   // ===================================================================
@@ -1396,6 +1479,7 @@ export class Editor {
     this.overlayCanvas.remove();
     this.uiListeners.clear();
     this.cameraListeners.clear();
+    this.userCameraListeners.clear();
   }
 
   // Helpers for interactions
