@@ -3,14 +3,172 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Open Board: free, open-source online whiteboard</title>
-  <meta name="description" content="Free, open-source whiteboard for real-time brainstorming. No account, no paid tier." />
+  <title>Open Board: free, open-source whiteboard</title>
+  <meta name="description" content="A free, open-source whiteboard for brainstorming with your team. Add sticky notes, draw diagrams and work live. Self-host it or use ours." />
+  <link rel="canonical" href="https://nicholasvasconcellos.github.io/open-board/" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/src/site/site.css" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Open Board" />
+  <meta property="og:title" content="Open Board" />
+  <meta property="og:description" content="Free, open-source whiteboard for brainstorming together." />
+  <meta property="og:url" content="https://nicholasvasconcellos.github.io/open-board/" />
+  <meta property="og:image" content="https://nicholasvasconcellos.github.io/open-board/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Open Board: free, open-source whiteboard" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://nicholasvasconcellos.github.io/open-board/#org","name":"Open Board","url":"https://nicholasvasconcellos.github.io/open-board/","logo":"https://nicholasvasconcellos.github.io/open-board/favicon.svg","sameAs":["https://github.com/NicholasVasconcellos/open-board"]},{"@type":["SoftwareApplication","WebApplication"],"@id":"https://nicholasvasconcellos.github.io/open-board/#app","name":"Open Board","description":"Open Board is a free, open-source online whiteboard for real-time brainstorming: infinite canvas, sticky notes, shapes, connectors and live cursors. No paid tier.","url":"https://nicholasvasconcellos.github.io/open-board/","applicationCategory":"BusinessApplication","applicationSubCategory":"Online whiteboard","operatingSystem":"Any (web browser)","browserRequirements":"Modern browser with JavaScript and WebRTC support","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://github.com/NicholasVasconcellos/open-board/blob/main/LICENSE","codeRepository":"https://github.com/NicholasVasconcellos/open-board","dateModified":"2026-12-04","featureList":["Infinite canvas","Sticky notes","Shapes and connectors","Live cursors","Real-time multiplayer","Self-hosting"],"publisher":{"@id":"https://nicholasvasconcellos.github.io/open-board/#org"}},{"@type":"FAQPage","@id":"https://nicholasvasconcellos.github.io/open-board/#faq","mainEntity":[{"@type":"Question","name":"Is Open Board really free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Every feature is free, with no paid plans or user limits."}},{"@type":"Question","name":"Do I need an account?","acceptedAnswer":{"@type":"Answer","text":"No. Start a board and share the link. Anyone with the link can join."}},{"@type":"Question","name":"Is it open source?","acceptedAnswer":{"@type":"Answer","text":"Yes. The code is on GitHub under the MIT license. You can use, change and host it."}},{"@type":"Question","name":"Can I host it myself?","acceptedAnswer":{"@type":"Answer","text":"Yes. Open Board builds to static files. Run npm run build and serve the apps/web/dist folder from any web server."}},{"@type":"Question","name":"Does it work offline?","acceptedAnswer":{"@type":"Answer","text":"Yes. Edits save in your browser and sync when you reconnect."}},{"@type":"Question","name":"Does it work on tablets?","acceptedAnswer":{"@type":"Answer","text":"Yes, in the browser. It supports pen, touch and pinch zoom. There is no native app yet."}},{"@type":"Question","name":"Can I move boards to or from Miro?","acceptedAnswer":{"@type":"Answer","text":"Not yet. Copy and paste between Open Board and Miro is planned."}},{"@type":"Question","name":"Does it have AI features?","acceptedAnswer":{"@type":"Answer","text":"Not yet. Optional AI plugins are planned."}},{"@type":"Question","name":"How do I contribute?","acceptedAnswer":{"@type":"Answer","text":"Open an issue or pull request on GitHub. Start with issues labeled “good first issue”."}}]}]}</script>
 </head>
 <body>
-  <main>
-    <h1>Open Board</h1>
-    <p>Free, open-source whiteboard for brainstorming together. (Placeholder landing page.)</p>
-    <p><a href="./app/">Start a board</a></p>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="./favicon.svg" alt="" width="28" height="28" />Open Board</a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          <li><a href="./#features">Features</a></li>
+          <li><a href="./self-hosted-whiteboard/">Self-host</a></li>
+          <li><a href="./faq/">FAQ</a></li>
+          <li><a href="https://github.com/NicholasVasconcellos/open-board">GitHub</a></li>
+          <li><a href="./app/">Start a board</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div>
+          <h1 id="hero-title">Brainstorm together. Free and open source.</h1>
+          <p class="lead">Open Board is an infinite whiteboard for teams. Add sticky notes, draw diagrams and work live with others. There are no paid plans, and you can host it yourself.</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="./app/">Start a board</a>
+            <a class="btn btn-secondary" href="https://github.com/NicholasVasconcellos/open-board">View on GitHub</a>
+          </div>
+          <p class="note">Free forever. MIT licensed. No account needed.</p>
+        </div>
+        <svg class="hero-art" viewBox="0 0 480 360" role="img" aria-labelledby="hero-art-title">
+          <title id="hero-art-title">A board with sticky notes linked by arrows</title>
+          <defs>
+            <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.4" fill="currentColor" opacity="0.18"/></pattern>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--accent)"/></marker>
+          </defs>
+          <rect x="1" y="1" width="478" height="358" rx="18" fill="var(--surface)" stroke="var(--line)" stroke-width="2"/>
+          <rect x="1" y="1" width="478" height="358" rx="18" fill="url(#dots)" style="color:var(--ink)"/>
+          <g font-family="system-ui, sans-serif" font-size="15" fill="var(--ink)">
+            <rect x="40" y="48" width="120" height="96" rx="6" fill="var(--note-yellow)"/>
+            <text x="54" y="80">Ideas</text>
+            <rect x="290" y="40" width="120" height="96" rx="6" fill="var(--note-blue)" transform="rotate(3 350 88)"/>
+            <text x="306" y="78" transform="rotate(3 350 88)">Questions</text>
+            <rect x="60" y="214" width="120" height="96" rx="6" fill="var(--note-pink)" transform="rotate(-3 120 262)"/>
+            <text x="74" y="250" transform="rotate(-3 120 262)">Risks</text>
+            <rect x="300" y="214" width="120" height="96" rx="6" fill="var(--note-green)"/>
+            <text x="314" y="246">Next steps</text>
+          </g>
+          <path d="M162 96 C 220 80, 240 80, 286 90" fill="none" stroke="var(--accent)" stroke-width="3" marker-end="url(#arrow)"/>
+          <path d="M350 140 L 358 208" fill="none" stroke="var(--accent)" stroke-width="3" marker-end="url(#arrow)"/>
+          <path d="M184 262 L 294 262" fill="none" stroke="var(--accent)" stroke-width="3" stroke-dasharray="6 6" marker-end="url(#arrow)"/>
+        </svg>
+      </div>
+    </section>
+    <section class="why" aria-labelledby="why-title">
+      <div class="wrap">
+        <h2 id="why-title">Why Open Board?</h2>
+        <ul class="grid">
+          <li class="card"><h3>Free, all of it</h3><p>Every feature is free, with no seat limits, paid tiers or locked templates.</p></li>
+          <li class="card"><h3>Open source</h3><p>Read, change and run the code. It builds to static files, so you can host it on any web server.</p></li>
+          <li class="card"><h3>No account</h3><p>Start a board and share the link. Browsers sync peer to peer, and your board stays saved in your browser.</p></li>
+        </ul>
+      </div>
+    </section>
+    <section id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">What can you do with Open Board?</h2>
+        <p class="note">Open Board is in early development. Some features below are still being built.</p>
+        <ul class="grid">
+          <li class="card"><h3>Sticky notes</h3><p>Press Tab to add the next note. Paste a list to make many at once. Sort and group by color, author or tag.</p></li>
+          <li class="card"><h3>Diagrams</h3><p>Shapes, connectors and elbow arrows that re-route when you move things. Alt+arrow adds the next connected shape.</p></li>
+          <li class="card"><h3>Draw and present</h3><p>Pen, highlighter, laser pointer and frames you can present as slides.</p></li>
+          <li class="card"><h3>Work together live</h3><p>See cursors, follow a teammate and comment on anything. Undo only undoes your own changes.</p></li>
+          <li class="card"><h3>Run workshops</h3><p>Timer, anonymous voting, stamps, private mode and “Bring everyone here”.</p></li>
+          <li class="card"><h3>Templates</h3><p>Retro, brainstorm, kanban, user journey, flowchart, SWOT and more. Save your own.</p></li>
+          <li class="card"><h3>Works offline</h3><p>Keep working without a connection. Changes sync when you’re back.</p></li>
+          <li class="card"><h3>Dark mode</h3><p>Every color is tuned for dark mode. Each person picks their own theme.</p></li>
+          <li class="card"><h3>Keyboard and touch</h3><p>Every action has a shortcut. Works on tablets with a pen or fingers.</p></li>
+        </ul>
+      </div>
+    </section>
+    <section id="self-host" aria-labelledby="self-host-title">
+      <div class="wrap">
+        <h2 id="self-host-title">Can I run it myself?</h2>
+        <p class="prose">Yes. Open Board builds to static files. Your boards stay in your browsers and sync between them directly.</p>
+        <pre><code>git clone https://github.com/NicholasVasconcellos/open-board
+cd open-board
+npm install
+npm run build
+# Serve apps/web/dist with any static web server</code></pre>
+        <p><a href="./self-hosted-whiteboard/">Read the self-hosting guide</a></p>
+      </div>
+    </section>
+    <section class="faq" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <h2 id="faq-title">Questions</h2>
+        <dl>
+          <dt>Is Open Board really free?</dt>
+          <dd>Yes. Every feature is free, with no paid plans or user limits.</dd>
+          <dt>Do I need an account?</dt>
+          <dd>No. Start a board and share the link. Anyone with the link can join.</dd>
+          <dt>Is it open source?</dt>
+          <dd>Yes. The code is on GitHub under the MIT license. You can use, change and host it.</dd>
+          <dt>Can I host it myself?</dt>
+          <dd>Yes. Open Board builds to static files. Run npm run build and serve the apps/web/dist folder from any web server.</dd>
+          <dt>Does it work offline?</dt>
+          <dd>Yes. Edits save in your browser and sync when you reconnect.</dd>
+          <dt>Does it work on tablets?</dt>
+          <dd>Yes, in the browser. It supports pen, touch and pinch zoom. There is no native app yet.</dd>
+          <dt>Can I move boards to or from Miro?</dt>
+          <dd>Not yet. Copy and paste between Open Board and Miro is planned.</dd>
+          <dt>Does it have AI features?</dt>
+          <dd>Not yet. Optional AI plugins are planned.</dd>
+          <dt>How do I contribute?</dt>
+          <dd>Open an issue or pull request on GitHub. Start with issues labeled “good first issue”.</dd>
+        </dl>
+        <p><a href="./faq/">All questions</a></p>
+      </div>
+    </section>
+    <section class="cta" aria-labelledby="cta-title">
+      <div class="wrap">
+        <h2 id="cta-title">Start brainstorming</h2>
+        <p>Free and open source, with no setup.</p>
+        <div class="actions"><a class="btn btn-primary" href="./app/">Start a board</a></div>
+      </div>
+    </section>
   </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <p><strong>Open Board.</strong> Free, open-source whiteboard.</p>
+      <nav class="footer-nav" aria-label="Footer">
+        <ul>
+          <li><a href="https://github.com/NicholasVasconcellos/open-board">GitHub</a></li>
+          <li><a href="https://github.com/NicholasVasconcellos/open-board#readme">Docs</a></li>
+          <li><a href="./self-hosted-whiteboard/">Self-host</a></li>
+          <li><a href="https://github.com/NicholasVasconcellos/open-board/blob/main/LICENSE">License (MIT)</a></li>
+          <li><a href="https://github.com/NicholasVasconcellos/open-board/blob/main/docs/legal/PRIVACY.md">Privacy</a></li>
+          <li><a href="https://github.com/NicholasVasconcellos/open-board/blob/main/docs/legal/TERMS.md">Terms</a></li>
+          <li><a href="https://github.com/NicholasVasconcellos/open-board/blob/main/docs/legal/CONTENT_POLICY.md">Content policy</a></li>
+        </ul>
+        <h2>Compare and use cases</h2>
+        <ul>
+          <li><a href="./vs/excalidraw/">vs Excalidraw</a></li>
+          <li><a href="./vs/tldraw/">vs tldraw</a></li>
+          <li><a href="./vs/miro/">vs Miro</a></li>
+          <li><a href="./vs/figjam/">vs FigJam</a></li>
+          <li><a href="./brainstorming/">Brainstorming</a></li>
+          <li><a href="./retrospective/">Retrospectives</a></li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
 </body>
 </html>
