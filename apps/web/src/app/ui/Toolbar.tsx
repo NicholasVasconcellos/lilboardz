@@ -1,0 +1,61 @@
+import type { Editor, GeoKind, ToolId } from "../engine/editor";
+import { Icon } from "./icons";
+import { useUi } from "./useEditor";
+
+const TOOLS: Array<{ id: ToolId; icon: string; label: string; key: string }> = [
+  { id: "select", icon: "select", label: "Select", key: "V" },
+  { id: "hand", icon: "hand", label: "Hand", key: "H" },
+  { id: "sticky", icon: "sticky", label: "Sticky note", key: "N" },
+  { id: "text", icon: "text", label: "Text", key: "T" },
+  { id: "geo", icon: "rectangle", label: "Shape", key: "R" },
+  { id: "arrow", icon: "arrow", label: "Connector", key: "A" },
+  { id: "draw", icon: "draw", label: "Pen", key: "P" },
+  { id: "eraser", icon: "eraser", label: "Eraser", key: "E" },
+  { id: "frame", icon: "frame", label: "Frame", key: "F" },
+];
+
+const GEOS: Array<{ id: GeoKind; label: string; key?: string }> = [
+  { id: "rectangle", label: "Rectangle", key: "R" },
+  { id: "rounded", label: "Rounded rectangle" },
+  { id: "ellipse", label: "Ellipse", key: "O" },
+  { id: "triangle", label: "Triangle" },
+  { id: "diamond", label: "Diamond", key: "D" },
+];
+
+export function Toolbar({ editor }: { editor: Editor }) {
+  const ui = useUi(editor);
+  return (
+    <div className="ob-toolbar-wrap">
+      {ui.tool === "geo" && (
+        <div className="ob-island ob-subbar" role="toolbar" aria-label="Shapes">
+          {GEOS.map((g) => (
+            <button
+              key={g.id}
+              className="ob-btn"
+              aria-pressed={ui.styles.geo === g.id}
+              title={g.key ? `${g.label} · ${g.key}` : g.label}
+              aria-label={g.label}
+              onClick={() => editor.setTool("geo", g.id)}
+            >
+              <Icon name={g.id} />
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="ob-island ob-toolbar" role="toolbar" aria-label="Tools">
+        {TOOLS.map((t) => (
+          <button
+            key={t.id}
+            className="ob-btn"
+            aria-pressed={ui.tool === t.id}
+            title={`${t.label} · ${t.key}`}
+            aria-label={t.label}
+            onClick={() => editor.setTool(t.id, t.id === "geo" ? ui.styles.geo : undefined)}
+          >
+            <Icon name={t.id === "geo" ? ui.styles.geo : t.icon} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

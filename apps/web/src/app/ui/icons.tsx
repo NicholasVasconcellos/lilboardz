@@ -1,0 +1,40 @@
+import type { ReactNode } from "react";
+
+const P: Record<string, ReactNode> = {
+  select: <path d="M6 3.5l12 7.2-5.4 1.3L10 18z" />,
+  hand: (
+    <path d="M8 12.5V6a1.5 1.5 0 013 0v5.5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6a1.5 1.5 0 013 0v7.5c0 3.9-2.6 6.5-6 6.5-2.4 0-3.9-1.1-5.2-3.2L4 13.5a1.5 1.5 0 012.5-1.6L8 14" />
+  ),
+  sticky: <path d="M4.5 4.5h15v9.5l-5.5 5.5H4.5zM14 19.5V14h5.5" />,
+  text: <path d="M5 7V5h14v2M12 5v14M9 19h6" />,
+  rectangle: <rect x="4" y="6" width="16" height="12" rx="1" />,
+  rounded: <rect x="4" y="6" width="16" height="12" rx="4" />,
+  ellipse: <ellipse cx="12" cy="12" rx="8.5" ry="6.5" />,
+  triangle: <path d="M12 4.5l8.5 15h-17z" />,
+  diamond: <path d="M12 3.5l8.5 8.5-8.5 8.5L3.5 12z" />,
+  arrow: <path d="M5 19L19 5M10 5h9v9" />,
+  draw: <path d="M4.5 19.5l1-4L16 5l3 3L8.5 18.5zM14 7l3 3" />,
+  eraser: <path d="M8 20h11M5.6 14.6l8.2-8.2a2 2 0 012.8 0l2 2a2 2 0 010 2.8L12 17.8 9.8 20H9z" />,
+  frame: <path d="M7.5 3.5v17M16.5 3.5v17M3.5 7.5h17M3.5 16.5h17" />,
+  undo: <path d="M9 14L4 9l5-5M4 9h10a5.5 5.5 0 010 11h-3" />,
+  redo: <path d="M15 14l5-5-5-5M20 9H10a5.5 5.5 0 000 11h3" />,
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  minus: <path d="M5 12h14" />,
+  trash: <path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5.5M13.5 11v5.5" />,
+  front: <path d="M9 9h11v11H9zM4 15V4h11" />,
+  back: <path d="M4 4h11v11H4zM9 20h11V9" />,
+  duplicate: <path d="M8 8h12v12H8zM16 4H4v12" />,
+  fit: <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />,
+};
+
+export function Icon({ name, size = 22 }: { name: string; size?: number }) {
+  return (
+    <svg
+      width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"
+    >
+      {P[name]}
+    </svg>
+  );
+}

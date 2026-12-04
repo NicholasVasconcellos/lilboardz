@@ -1,0 +1,207 @@
+/**
+ * Text editing overlay: one <textarea> positioned over the shape with a CSS
+ * transform that follows the camera. Board text only ever goes into
+ * `textarea.value` (never innerHTML).
+ */
+import type { ShapeOf, ShapeRecord } from "@open-board/schema";
+import type { Box } from "./camera";
+import type { Editor } from "./editor";
+import { boxCenter, rotateAround } from "./geom";
+import { geoLayout, stickyLayout } from "./render";
+import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD } from "./shapes";
+import { layoutText } from "./text";
+import { FONT_FAMILY, FONT_SIZE, GEO_PADDING, LINE_HEIGHT, PALETTE, STICKY_PADDING, STICKY_SIZE } from "./theme";
+
+const MAX_TEXT = 20_000;
+
+export class TextEditor {
+  editingId: string | null = null;
+  readonly el: HTMLTextAreaElement;
+  private merge = false;
+  private stopping = false;
+  private startedAt = 0;
+
+  constructor(private editor: Editor, container: HTMLElement) {
+    const el = document.createElement("textarea");
+    el.className = "ob-text-editor";
+    el.spellcheck = true;
+    el.setAttribute("aria-label", "Edit text");
+    el.style.display = "none";
+    el.addEventListener("input", this.onInput);
+    el.addEventListener("keydown", this.onKeyDown);
+    el.addEventListener("blur", () => {
+      if (performance.now() - this.startedAt > 200) this.stop();
+    });
+    container.appendChild(el);
+    this.el = el;
+  }
+
+  private field(s: ShapeRecord): "text" | "name" | null {
+    if (s.type === "frame") return "name";
+    if (s.type === "sticky" || s.type === "text" || s.type === "geo" || s.type === "arrow") return "text";
+    return null;
+  }
+
+  /** Begin editing. `mergeUndo` folds typing into the previous undo step (e.g. just-created shape). */
+  start(id: string, selectAll = false, mergeUndo = false) {
+    const s = this.editor.store.getShape(id);
+    if (!s || s.isLocked) return;
+    const f = this.field(s);
+    if (!f) return;
+    if (this.editingId) this.stop();
+    this.editingId = id;
+    this.startedAt = performance.now();
+    this.merge = mergeUndo;
+    const props = s.props as Record<string, unknown>;
+    this.el.value = String(props[f] ?? "");
+    this.el.maxLength = f === "name" ? 200 : MAX_TEXT;
+    this.el.style.display = "block";
+    this.sync();
+    const focus = () => {
+      if (this.editingId !== id) return;
+      this.el.focus({ preventScroll: true });
+      if (selectAll) this.el.select();
+      else this.el.setSelectionRange(this.el.value.length, this.el.value.length);
+    };
+    focus();
+    // A click that started this edit may still move focus; claim it back.
+    requestAnimationFrame(() => {
+      if (document.activeElement !== this.el) focus();
+    });
+    this.editor.requestRender();
+    this.editor.emitUi();
+  }
+
+  stop() {
+    if (!this.editingId || this.stopping) return;
+    this.stopping = true;
+    const id = this.editingId;
+    this.editingId = null;
+    const s = this.editor.store.getShape(id);
+    if (s?.type === "text" && !s.props.text.trim()) {
+      this.editor.store.delete([id], { merge: true });
+    }
+    this.el.style.display = "none";
+    if (document.activeElement === this.el) this.editor.overlayCanvas.focus({ preventScroll: true });
+    this.stopping = false;
+    this.editor.requestRender();
+    this.editor.emitUi();
+  }
+
+  private onInput = () => {
+    const id = this.editingId;
+    if (!id) return;
+    const s = this.editor.store.getShape(id);
+    if (!s) return this.stop();
+    const f = this.field(s)!;
+    const value = this.el.value.slice(0, f === "name" ? 200 : MAX_TEXT);
+    this.editor.store.update(id, { props: { [f]: value } }, { merge: this.merge });
+    this.merge = true;
+  };
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    e.stopPropagation();
+    const id = this.editingId;
+    const s = id ? this.editor.store.getShape(id) : null;
+    if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
+      e.preventDefault();
+      this.stop();
+      return;
+    }
+    if (e.key === "Enter" && s?.type === "frame") {
+      e.preventDefault();
+      this.stop();
+      return;
+    }
+    if (e.key === "Tab" && s?.type === "sticky") {
+      // Next note to the right (Shift: left), same color.
+      e.preventDefault();
+      this.stop();
+      const g = this.editor.geom(s);
+      const dx = (s.props.w + 20) * (e.shiftKey ? -1 : 1);
+      const c = boxCenter(g.box);
+      const next = this.editor.createSticky({ x: c.x + dx, y: c.y }, s.props.color);
+      this.editor.setSelection([next.id]);
+      this.start(next.id, false, true);
+    }
+  };
+
+  /** Layout of the edit area for a shape, in page units. */
+  private area(s: ShapeRecord): { box: Box; rotBox: Box; rotation: number; font: number; align: string; color: string; vpad: number; wrap: boolean } {
+    const z = this.editor.camera.z;
+    const g = this.editor.geom(s);
+    const rotation = g.rotation;
+    const alignOf = (a: string) => (a === "start" ? "left" : a === "end" ? "right" : "center");
+    switch (s.type) {
+      case "sticky": {
+        const l = stickyLayout(s);
+        const box = { x: s.x + STICKY_PADDING, y: s.y + STICKY_PADDING, w: s.props.w - STICKY_PADDING * 2, h: s.props.h - STICKY_PADDING * 2 };
+        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: PALETTE[s.props.color].noteText, vpad: Math.max(0, (box.h - l.height) / 2), wrap: true };
+      }
+      case "geo": {
+        const l = geoLayout(s);
+        const box = { x: s.x + GEO_PADDING, y: s.y + GEO_PADDING, w: s.props.w - GEO_PADDING * 2, h: s.props.h - GEO_PADDING * 2 };
+        const color = s.props.fill === "solid" && ["black", "blue", "violet", "green", "red", "grey", "pink"].includes(s.props.color) ? "#ffffff" : "#1d1f23";
+        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color, vpad: Math.max(0, (box.h - Math.max(l.height, l.lineHeight)) / 2), wrap: true };
+      }
+      case "text": {
+        const l = textLayoutFor(s);
+        const box = { x: g.box.x + TEXT_PAD, y: g.box.y + TEXT_PAD, w: Math.max(g.box.w - TEXT_PAD * 2, l.fontSize) + (s.props.autoSize ? l.fontSize : 0), h: Math.max(l.height, l.lineHeight) };
+        const c = PALETTE[s.props.color].solid;
+        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: c === "#ffffff" ? "#1d1f23" : c, vpad: 0, wrap: !s.props.autoSize };
+      }
+      case "frame": {
+        const lb = frameLabelBox(s, z);
+        const box = { x: lb.x, y: lb.y, w: Math.max(lb.w, 220 / z), h: lb.h };
+        return { box, rotBox: box, rotation: 0, font: FRAME_LABEL_PX / z, align: "left", color: "#1d1f23", vpad: 0, wrap: false };
+      }
+      case "arrow": {
+        const [a, b] = g.outline as [{ x: number; y: number }, { x: number; y: number }];
+        const fs = FONT_SIZE[s.props.size];
+        const l = layoutText(s.props.text || " ", fs, 240);
+        const w = 240;
+        const box = { x: (a.x + b.x) / 2 - w / 2, y: (a.y + b.y) / 2 - l.height / 2, w, h: Math.max(l.height, l.lineHeight) };
+        return { box, rotBox: box, rotation: 0, font: fs, align: "center", color: PALETTE[s.props.color].solid, vpad: 0, wrap: true };
+      }
+      default: {
+        const box = { x: s.x, y: s.y, w: STICKY_SIZE, h: STICKY_SIZE };
+        return { box, rotBox: box, rotation: 0, font: 16, align: "left", color: "#000", vpad: 0, wrap: true };
+      }
+    }
+  }
+
+  /** Reposition after camera or shape changes. */
+  sync() {
+    if (!this.editingId) return;
+    const s = this.editor.store.getShape(this.editingId);
+    if (!s) {
+      this.stop();
+      return;
+    }
+    const a = this.area(s);
+    const z = this.editor.camera.z;
+    const tl = rotateAround({ x: a.box.x, y: a.box.y }, boxCenter(a.rotBox), a.rotation);
+    const sp = this.editor.pageToScreen(tl);
+    const st = this.el.style;
+    st.transform = `translate(${sp.x}px, ${sp.y}px) rotate(${a.rotation}rad) scale(${z})`;
+    st.width = `${Math.max(1, a.box.w)}px`;
+    st.height = `${Math.max(1, a.box.h)}px`;
+    st.fontSize = `${a.font}px`;
+    st.lineHeight = String(LINE_HEIGHT);
+    st.fontFamily = FONT_FAMILY;
+    st.textAlign = a.align;
+    st.color = a.color;
+    st.paddingTop = `${a.vpad}px`;
+    st.whiteSpace = a.wrap ? "pre-wrap" : "pre";
+    // Keep the caret's text in sync if a remote edit changed it.
+    const f = this.field(s);
+    const v = f ? String((s.props as Record<string, unknown>)[f] ?? "") : "";
+    if (v !== this.el.value && document.activeElement !== this.el) this.el.value = v;
+  }
+
+  destroy() {
+    this.el.remove();
+  }
+}
+
+export type { ShapeOf };

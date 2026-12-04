@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "@open-board/schema": "0.1.0",
+    "perfect-freehand": "^1.2.3",
+    "rbush": "^4.0.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "y-indexeddb": "^9.0.12",
@@ -22,6 +24,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "@types/rbush": "^4.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.0.0",

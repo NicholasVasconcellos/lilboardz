@@ -1,0 +1,685 @@
+/** Pointer interactions for each tool. Each drag is one undo step. */
+import { DEFAULT_PAGE_ID, type ShapeOf, type ShapeRecord } from "@open-board/schema";
+import type { RecordPatch } from "../store";
+import type { Box, Vec } from "./camera";
+import type { Editor, HandleId, Interaction, PointerInfo } from "./editor";
+import { boundsOfPoints, boxCenter, dist, rotateAround, unionBoxes } from "./geom";
+import { snapBox } from "./snapping";
+import { STICKY_SIZE, FONT_SIZE, LINE_HEIGHT } from "./theme";
+
+const SNAP_PX = 8;
+const dragThreshold = (e: PointerInfo) => (e.pointerType === "touch" ? 6 : 4);
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Undo the current interaction's writes without leaving a redo entry. */
+function rollback(editor: Editor) {
+  editor.store.undo();
+  editor.store.undoManager.redoStack.pop();
+}
+
+// ---------------------------------------------------------------------
+export class PanInteraction implements Interaction {
+  private last: Vec;
+  constructor(private editor: Editor, start: PointerInfo) {
+    this.last = start.screen;
+  }
+  move(e: PointerInfo) {
+    const { editor } = this;
+    const c = editor.camera;
+    editor.setCamera({ x: c.x + (e.screen.x - this.last.x) / c.z, y: c.y + (e.screen.y - this.last.y) / c.z, z: c.z });
+    this.last = e.screen;
+  }
+  up() {}
+  cancel() {}
+}
+
+// ---------------------------------------------------------------------
+/** Waits for the drag threshold, then hands off to another interaction. */
+export class PointingInteraction implements Interaction {
+  inner: Interaction | null = null;
+  constructor(
+    private editor: Editor,
+    private start: PointerInfo,
+    private onDrag: (start: PointerInfo) => Interaction | null,
+    private onClick: (e: PointerInfo) => void,
+  ) {}
+  move(e: PointerInfo) {
+    if (!this.inner) {
+      if (dist(e.screen, this.start.screen) < dragThreshold(e)) return;
+      this.inner = this.onDrag(this.start);
+      this.editor.hoverId = null;
+    }
+    this.inner?.move(e);
+  }
+  up(e: PointerInfo) {
+    if (this.inner) this.inner.up(e);
+    else this.onClick(e);
+  }
+  cancel() {
+    this.inner?.cancel();
+  }
+}
+
+// ---------------------------------------------------------------------
+export class TranslateInteraction implements Interaction {
+  private ids: Set<string>;
+  private topLevel: Set<string>;
+  private start = new Map<string, Vec>();
+  private initBounds: Box | null;
+  private changed = false;
+  private large: boolean;
+  private snapTargets: Box[] | null = null;
+  private delta: Vec = { x: 0, y: 0 };
+
+  constructor(private editor: Editor, private origin: PointerInfo) {
+    const { store } = editor;
+    this.topLevel = new Set([...editor.selection].filter((id) => !store.getShape(id)?.isLocked));
+    this.ids = editor.withDescendants(this.topLevel);
+    const boxes: Box[] = [];
+    for (const id of this.ids) {
+      const s = store.getShape(id)!;
+      this.start.set(id, { x: s.x, y: s.y });
+      if (s.type !== "arrow") boxes.push(boundsOfPoints(editor.geom(s).outline));
+    }
+    this.initBounds = unionBoxes(boxes);
+    this.large = this.ids.size > 150;
+    // Arrows moved without their targets let go of them.
+    const unbind: string[] = [];
+    const freeze: Array<[string, RecordPatch]> = [];
+    for (const id of this.ids) {
+      const s = store.getShape(id);
+      if (s?.type !== "arrow") continue;
+      const [a, b] = editor.geom(s).outline as [Vec, Vec];
+      const props: Record<string, unknown> = {};
+      for (const bnd of editor.bindingsOf(id)) {
+        if (this.ids.has(bnd.toId)) continue;
+        const p = bnd.terminal === "start" ? a : b;
+        props[bnd.terminal] = { x: p.x - s.x, y: p.y - s.y };
+        unbind.push(bnd.id);
+      }
+      if (Object.keys(props).length) freeze.push([id, { props }]);
+    }
+    if (unbind.length) {
+      store.transact(() => {
+        store.updateMany(freeze);
+        store.delete(unbind);
+      });
+      this.changed = true;
+    }
+  }
+
+  private targets(): Box[] {
+    if (this.snapTargets) return this.snapTargets;
+    const { editor } = this;
+    const out: Box[] = [];
+    for (const id of editor.spatial.query(editor.viewport)) {
+      if (this.ids.has(id)) continue;
+      const s = editor.store.getShape(id);
+      if (!s || s.type === "arrow" || s.type === "draw") continue;
+      out.push(boundsOfPoints(editor.geom(s).outline));
+      if (out.length > 2000) break;
+    }
+    return (this.snapTargets = out);
+  }
+
+  move(e: PointerInfo) {
+    const { editor } = this;
+    let dx = e.page.x - this.origin.page.x;
+    let dy = e.page.y - this.origin.page.y;
+    if (e.shift) {
+      if (Math.abs(dx) > Math.abs(dy)) dy = 0;
+      else dx = 0;
+    }
+    editor.guides = [];
+    if (!e.mod && this.initBounds) {
+      const b = this.initBounds;
+      const snap = snapBox({ x: b.x + dx, y: b.y + dy, w: b.w, h: b.h }, this.targets(), SNAP_PX / editor.camera.z);
+      dx += snap.dx;
+      dy += snap.dy;
+      editor.guides = snap.guides;
+    }
+    this.delta = { x: dx, y: dy };
+    if (this.large) {
+      editor.transient = { ids: this.ids, dx, dy };
+      editor.requestRender();
+      return;
+    }
+    this.apply(dx, dy);
+  }
+
+  private apply(dx: number, dy: number) {
+    const patches: Array<[string, RecordPatch]> = [];
+    for (const [id, p] of this.start) patches.push([id, { x: p.x + dx, y: p.y + dy }]);
+    this.editor.store.updateMany(patches, { merge: this.changed });
+    this.changed = true;
+  }
+
+  up() {
+    const { editor } = this;
+    if (this.large) {
+      editor.transient = null;
+      this.apply(this.delta.x, this.delta.y);
+    }
+    // Reparent moved shapes into (or out of) frames.
+    const patches: Array<[string, RecordPatch]> = [];
+    for (const id of this.topLevel) {
+      const s = editor.store.getShape(id);
+      // Frames stay on the page; children moving with their frame keep their parent.
+      if (!s || s.type === "frame" || this.ids.has(s.parentId)) continue;
+      const g = editor.geom(s);
+      const frame = editor.frameAt(boxCenter(g.box), this.ids);
+      const parentId = frame?.id ?? DEFAULT_PAGE_ID;
+      if (parentId !== s.parentId) patches.push([id, { parentId }]);
+    }
+    if (patches.length) editor.store.updateMany(patches, { merge: this.changed });
+    editor.guides = [];
+  }
+
+  cancel() {
+    this.editor.transient = null;
+    this.editor.guides = [];
+    if (this.changed) rollback(this.editor);
+  }
+}
+
+// ---------------------------------------------------------------------
+interface Snap {
+  rec: ShapeRecord;
+  box: Box;
+  rotation: number;
+  outline: Vec[];
+}
+
+function snapshot(editor: Editor): Snap[] {
+  return editor.selectedShapes().filter((s) => !s.isLocked).map((rec) => {
+    const g = editor.geom(rec);
+    return { rec, box: g.box, rotation: g.rotation, outline: g.outline };
+  });
+}
+
+/** Patch that places a shape's pre-rotation box at `nb` (w/h already scaled). */
+function placePatch(snap: Snap, nb: Box, flipX: boolean, flipY: boolean, rotation?: number): RecordPatch {
+  const { rec, box } = snap;
+  const w = Math.max(1, nb.w);
+  const h = Math.max(1, nb.h);
+  const extra: RecordPatch = rotation === undefined ? {} : { rotation };
+  switch (rec.type) {
+    case "sticky":
+    case "geo":
+    case "frame":
+      return { ...extra, x: nb.x, y: nb.y, props: { w, h } };
+    case "text":
+      return { ...extra, x: nb.x, y: nb.y + (nb.h - box.h) / 2, props: { w, autoSize: false } };
+    case "draw": {
+      const points = rec.props.points.map(([px, py, pr]) => {
+        let u = box.w ? (rec.x + px - box.x) / box.w : 0.5;
+        let v = box.h ? (rec.y + py - box.y) / box.h : 0.5;
+        if (flipX) u = 1 - u;
+        if (flipY) v = 1 - v;
+        return [round2(u * (box.w ? w : 0)), round2(v * (box.h ? h : 0)), pr] as [number, number, number];
+      });
+      return { ...extra, x: nb.x, y: nb.y, props: { points } };
+    }
+    case "arrow":
+      return {};
+  }
+}
+
+export class ResizeInteraction implements Interaction {
+  private snaps: Snap[];
+  private frame: { box: Box; rotation: number };
+  private changed = false;
+  constructor(private editor: Editor, private handle: HandleId) {
+    const f = editor.selectionFrame()!;
+    this.frame = { box: f.box, rotation: f.rotation };
+    this.snaps = snapshot(editor);
+  }
+
+  move(e: PointerInfo) {
+    const { box, rotation } = this.frame;
+    const C = boxCenter(box);
+    const p = rotateAround(e.page, C, -rotation);
+    const h = this.handle;
+    const hasW = h.includes("w"), hasE = h.includes("e"), hasN = h.includes("n"), hasS = h.includes("s");
+    const ax = hasW ? box.x + box.w : box.x;
+    const ex = hasW ? box.x : box.x + box.w;
+    const ay = hasN ? box.y + box.h : box.y;
+    const ey = hasN ? box.y : box.y + box.h;
+    let sx = hasW || hasE ? (box.w ? (p.x - ax) / (ex - ax) : 1) : 1;
+    let sy = hasN || hasS ? (box.h ? (p.y - ay) / (ey - ay) : 1) : 1;
+    const corner = (hasW || hasE) && (hasN || hasS);
+    const keepAspect = corner && e.shift;
+    if (keepAspect) {
+      const s = Math.max(Math.abs(sx), Math.abs(sy));
+      sx = Math.sign(sx || 1) * s;
+      sy = Math.sign(sy || 1) * s;
+    }
+    const minS = 1 / Math.max(box.w, box.h, 1);
+    if (Math.abs(sx) < minS) sx = minS * Math.sign(sx || 1);
+    if (Math.abs(sy) < minS) sy = minS * Math.sign(sy || 1);
+    const X = (x: number) => ax + (x - ax) * sx;
+    const Y = (y: number) => ay + (y - ay) * sy;
+    const patches: Array<[string, RecordPatch]> = [];
+    if (this.snaps.length === 1) {
+      const snap = this.snaps[0]!;
+      const x0 = X(box.x), x1 = X(box.x + box.w), y0 = Y(box.y), y1 = Y(box.y + box.h);
+      const nbLocal = { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) };
+      const cp = rotateAround(boxCenter(nbLocal), C, rotation);
+      const nb = { x: cp.x - nbLocal.w / 2, y: cp.y - nbLocal.h / 2, w: nbLocal.w, h: nbLocal.h };
+      patches.push([snap.rec.id, placePatch(snap, nb, sx < 0, sy < 0)]);
+    } else {
+      for (const snap of this.snaps) {
+        if (snap.rec.type === "arrow") {
+          const [a, b] = snap.outline as [Vec, Vec];
+          const na = { x: X(a.x), y: Y(a.y) };
+          const nbp = { x: X(b.x), y: Y(b.y) };
+          patches.push([snap.rec.id, { x: na.x, y: na.y, props: { start: { x: 0, y: 0 }, end: { x: nbp.x - na.x, y: nbp.y - na.y } } }]);
+          continue;
+        }
+        const c = boxCenter(snap.box);
+        const nc = { x: X(c.x), y: Y(c.y) };
+        const w = snap.box.w * Math.abs(sx);
+        const hh = snap.box.h * Math.abs(sy);
+        patches.push([snap.rec.id, placePatch(snap, { x: nc.x - w / 2, y: nc.y - hh / 2, w, h: hh }, sx < 0, sy < 0)]);
+      }
+    }
+    this.editor.store.updateMany(patches, { merge: this.changed });
+    this.changed = true;
+  }
+  up() {}
+  cancel() {
+    if (this.changed) rollback(this.editor);
+  }
+}
+
+// ---------------------------------------------------------------------
+export class RotateInteraction implements Interaction {
+  private snaps: Snap[];
+  private C: Vec;
+  private a0: number;
+  private r0: number;
+  private changed = false;
+  constructor(private editor: Editor, start: PointerInfo) {
+    const f = editor.selectionFrame()!;
+    this.C = boxCenter(f.box);
+    this.r0 = f.rotation;
+    this.a0 = Math.atan2(start.page.y - this.C.y, start.page.x - this.C.x);
+    this.snaps = snapshot(editor);
+  }
+  move(e: PointerInfo) {
+    let delta = Math.atan2(e.page.y - this.C.y, e.page.x - this.C.x) - this.a0;
+    if (e.shift) {
+      const step = Math.PI / 12;
+      delta = Math.round((this.r0 + delta) / step) * step - this.r0;
+    }
+    const patches: Array<[string, RecordPatch]> = [];
+    for (const snap of this.snaps) {
+      const { rec } = snap;
+      if (rec.type === "arrow") {
+        const [a, b] = snap.outline as [Vec, Vec];
+        const na = rotateAround(a, this.C, delta);
+        const nb = rotateAround(b, this.C, delta);
+        patches.push([rec.id, { x: na.x, y: na.y, props: { start: { x: 0, y: 0 }, end: { x: nb.x - na.x, y: nb.y - na.y } } }]);
+        continue;
+      }
+      const c = boxCenter(snap.box);
+      const nc = rotateAround(c, this.C, delta);
+      const patch: RecordPatch = { x: rec.x + nc.x - c.x, y: rec.y + nc.y - c.y };
+      if (rec.type !== "frame") {
+        let r = (rec.rotation + delta) % (Math.PI * 2);
+        if (Math.abs(r) < 1e-9) r = 0;
+        patch.rotation = r;
+      }
+      patches.push([rec.id, patch]);
+    }
+    this.editor.store.updateMany(patches, { merge: this.changed });
+    this.changed = true;
+  }
+  up() {}
+  cancel() {
+    if (this.changed) rollback(this.editor);
+  }
+}
+
+// ---------------------------------------------------------------------
+/** Shared logic for moving an arrow terminal with binding. */
+function setArrowTerminal(editor: Editor, arrowId: string, terminal: "start" | "end", p: Vec, allowBind: boolean, merge: boolean) {
+  const { store } = editor;
+  const arrow = store.getShape(arrowId);
+  if (arrow?.type !== "arrow") return;
+  const target = allowBind ? editor.bindableAt(p, arrowId) : null;
+  editor.bindHintId = target?.id ?? null;
+  const existing = editor.bindingsOf(arrowId).find((b) => b.terminal === terminal);
+  store.transact(() => {
+    store.update(arrowId, { props: { [terminal]: { x: p.x - arrow.x, y: p.y - arrow.y } } }, { merge });
+    if (existing && existing.toId !== target?.id) store.delete([existing.id], { merge: true });
+    if (target && existing?.toId !== target.id) store.put([editor.makeBinding(arrowId, terminal, target.id)], { merge: true });
+  }, { merge });
+}
+
+export class ArrowHandleInteraction implements Interaction {
+  private changed = false;
+  constructor(private editor: Editor, private arrowId: string, private terminal: "start" | "end") {}
+  move(e: PointerInfo) {
+    setArrowTerminal(this.editor, this.arrowId, this.terminal, e.page, !e.mod, this.changed);
+    this.changed = true;
+  }
+  up() {
+    this.editor.bindHintId = null;
+  }
+  cancel() {
+    this.editor.bindHintId = null;
+    if (this.changed) rollback(this.editor);
+  }
+}
+
+export class ArrowCreateInteraction implements Interaction {
+  private arrowId: string | null = null;
+  constructor(private editor: Editor, private start: PointerInfo) {}
+
+  private create(endPage: Vec) {
+    const { editor } = this;
+    const { styles } = editor;
+    const p = this.start.page;
+    const arrow: ShapeOf<"arrow"> = {
+      ...editor.baseShape(p.x, p.y),
+      type: "arrow",
+      props: {
+        start: { x: 0, y: 0 }, end: { x: endPage.x - p.x, y: endPage.y - p.y }, bend: 0,
+        color: styles.color, dash: styles.dash, size: styles.size, arrowheadStart: "none", arrowheadEnd: "arrow", text: "",
+      },
+    };
+    const target = this.start.mod ? null : editor.bindableAt(p);
+    editor.store.transact(() => {
+      editor.store.put([arrow]);
+      if (target) editor.store.put([editor.makeBinding(arrow.id, "start", target.id)]);
+    });
+    this.arrowId = arrow.id;
+  }
+
+  move(e: PointerInfo) {
+    if (!this.arrowId) {
+      if (dist(e.screen, this.start.screen) < dragThreshold(e)) return;
+      this.create(e.page);
+    }
+    setArrowTerminal(this.editor, this.arrowId!, "end", e.page, !e.mod, true);
+  }
+
+  up() {
+    const { editor } = this;
+    editor.bindHintId = null;
+    if (!this.arrowId) {
+      const p = this.start.page;
+      this.create({ x: p.x + 160 / Math.max(editor.camera.z, 0.5), y: p.y });
+    }
+    const id = this.arrowId!;
+    editor.setTool("select");
+    editor.setSelection([id]);
+  }
+
+  cancel() {
+    this.editor.bindHintId = null;
+    if (this.arrowId) rollback(this.editor);
+  }
+}
+
+// ---------------------------------------------------------------------
+export class DrawInteraction implements Interaction {
+  private id: string;
+  private origin: Vec;
+  private points: Array<[number, number, number]>;
+  constructor(private editor: Editor, start: PointerInfo) {
+    this.origin = start.page;
+    this.points = [[0, 0, start.pressure]];
+    const { styles } = editor;
+    const shape: ShapeOf<"draw"> = {
+      ...editor.baseShape(start.page.x, start.page.y),
+      type: "draw",
+      props: { points: [...this.points], color: styles.color, size: styles.size, isHighlighter: false, isComplete: false },
+    };
+    this.id = shape.id;
+    editor.store.put([shape]);
+  }
+  move(e: PointerInfo) {
+    const pts = e.coalesced.length ? e.coalesced : [e.page];
+    const minD = 0.75 / this.editor.camera.z;
+    if (e.shift) {
+      const first = this.points[0]!;
+      this.points = [first, [round2(e.page.x - this.origin.x), round2(e.page.y - this.origin.y), e.pressure]];
+    } else {
+      for (const p of pts) {
+        const last = this.points[this.points.length - 1]!;
+        const x = round2(p.x - this.origin.x);
+        const y = round2(p.y - this.origin.y);
+        if (Math.hypot(x - last[0], y - last[1]) < minD) continue;
+        if (this.points.length >= 19_999) break;
+        this.points.push([x, y, e.pressure]);
+      }
+    }
+    this.editor.store.update(this.id, { props: { points: [...this.points] } }, { merge: true });
+  }
+  up() {
+    // Normalize so points start at the shape's top-left.
+    let minX = Infinity, minY = Infinity;
+    for (const [x, y] of this.points) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+    }
+    const points = this.points.map(([x, y, p]) => [round2(x - minX), round2(y - minY), p] as [number, number, number]);
+    this.editor.store.update(
+      this.id,
+      { x: this.origin.x + minX, y: this.origin.y + minY, props: { points, isComplete: true } },
+      { merge: true },
+    );
+  }
+  cancel() {
+    rollback(this.editor);
+  }
+}
+
+// ---------------------------------------------------------------------
+export class EraseInteraction implements Interaction {
+  private last: Vec;
+  constructor(private editor: Editor, start: PointerInfo) {
+    this.last = start.page;
+    this.hit(start.page);
+  }
+  private hit(p: Vec) {
+    const s = this.editor.getShapeAt(p, { margin: 6 });
+    if (s && !this.editor.faded.has(s.id)) {
+      this.editor.faded.add(s.id);
+      this.editor.requestRender();
+    }
+  }
+  move(e: PointerInfo) {
+    // Sample along the segment so fast swipes don't skip shapes.
+    const step = 6 / this.editor.camera.z;
+    const d = dist(this.last, e.page);
+    const n = Math.max(1, Math.ceil(d / step));
+    for (let i = 1; i <= n; i++) {
+      this.hit({ x: this.last.x + ((e.page.x - this.last.x) * i) / n, y: this.last.y + ((e.page.y - this.last.y) * i) / n });
+    }
+    this.last = e.page;
+  }
+  up() {
+    const ids = [...this.editor.faded];
+    this.editor.faded.clear();
+    this.editor.deleteShapes(ids);
+  }
+  cancel() {
+    this.editor.faded.clear();
+    this.editor.requestRender();
+  }
+}
+
+// ---------------------------------------------------------------------
+export class MarqueeInteraction implements Interaction {
+  private initial: Set<string>;
+  constructor(private editor: Editor, private start: PointerInfo) {
+    this.initial = start.shift ? new Set(editor.selection) : new Set();
+  }
+  move(e: PointerInfo) {
+    const a = this.start.page;
+    const b = e.page;
+    const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+    this.editor.marquee = box;
+    this.editor.setSelection([...this.initial, ...this.editor.shapesInBox(box)]);
+  }
+  up() {
+    this.editor.marquee = null;
+  }
+  cancel() {
+    this.editor.marquee = null;
+    this.editor.setSelection(this.initial);
+  }
+}
+
+// ---------------------------------------------------------------------
+type BoxTool = "sticky" | "text" | "geo" | "frame";
+
+export class CreateBoxInteraction implements Interaction {
+  private id: string | null = null;
+  constructor(private editor: Editor, private start: PointerInfo, private kind: BoxTool) {}
+
+  private boxFrom(e: PointerInfo): Box {
+    const a = this.start.page;
+    let w = Math.abs(e.page.x - a.x);
+    let h = Math.abs(e.page.y - a.y);
+    if (e.shift) w = h = Math.max(w, h);
+    const x = e.page.x < a.x ? a.x - w : a.x;
+    const y = e.page.y < a.y ? a.y - h : a.y;
+    return { x, y, w: Math.max(1, w), h: Math.max(1, h) };
+  }
+
+  private make(b: Box, dragged: boolean): ShapeRecord {
+    const { editor } = this;
+    const { styles } = editor;
+    const base = editor.baseShape(b.x, b.y);
+    switch (this.kind) {
+      case "sticky":
+        return { ...base, type: "sticky", props: { w: STICKY_SIZE, h: STICKY_SIZE, color: styles.stickyColor, size: "m", align: "middle", text: "" } };
+      case "text":
+        return { ...base, type: "text", props: { w: Math.max(b.w, 20), color: styles.color, size: styles.size, align: "start", autoSize: !dragged, text: "" } };
+      case "geo":
+        return {
+          ...base, type: "geo",
+          props: { w: b.w, h: b.h, geo: styles.geo, color: styles.color, fill: styles.fill, dash: styles.dash, size: styles.size, align: "middle", text: "" },
+        };
+      case "frame":
+        return { ...base, index: editor.indexBelow(1)[0]!, type: "frame", props: { w: b.w, h: b.h, name: "Frame" } };
+    }
+  }
+
+  move(e: PointerInfo) {
+    if (this.kind === "sticky") return;
+    if (!this.id) {
+      if (dist(e.screen, this.start.screen) < dragThreshold(e)) return;
+      const s = this.make(this.boxFrom(e), true);
+      this.id = s.id;
+      this.editor.store.put([s]);
+      return;
+    }
+    const b = this.boxFrom(e);
+    const props: Record<string, unknown> = this.kind === "text" ? { w: Math.max(20, b.w) } : { w: b.w, h: b.h };
+    this.editor.store.update(this.id, { x: b.x, y: b.y, props }, { merge: true });
+  }
+
+  up() {
+    const { editor } = this;
+    const p = this.start.page;
+    let created = this.id ? editor.store.getShape(this.id) : null;
+    if (!created) {
+      const z = editor.camera.z;
+      let b: Box;
+      if (this.kind === "sticky") b = { x: p.x - STICKY_SIZE / 2, y: p.y - STICKY_SIZE / 2, w: STICKY_SIZE, h: STICKY_SIZE };
+      else if (this.kind === "text") {
+        const lh = FONT_SIZE[editor.styles.size] * LINE_HEIGHT;
+        b = { x: p.x, y: p.y - lh / 2 - 4, w: 20, h: lh };
+      } else if (this.kind === "frame") {
+        const w = 640 / Math.max(z, 0.5), h = 400 / Math.max(z, 0.5);
+        b = { x: p.x - w / 2, y: p.y - h / 2, w, h };
+      } else {
+        const square = editor.styles.geo !== "rectangle" && editor.styles.geo !== "rounded";
+        const w = square ? 140 : 180, h = square ? 140 : 110;
+        b = { x: p.x - w / 2, y: p.y - h / 2, w, h };
+      }
+      created = this.make(b, false);
+      editor.store.put([created]);
+    }
+    const id = created.id;
+    editor.setTool("select");
+    if (this.kind === "frame") {
+      const f = editor.store.getShape(id);
+      if (f?.type === "frame") {
+        const box = editor.geom(f).box;
+        const patches: Array<[string, RecordPatch]> = [];
+        for (const sid of editor.spatial.query(box)) {
+          const s = editor.store.getShape(sid);
+          if (!s || s.type === "frame" || s.id === id || s.parentId !== DEFAULT_PAGE_ID) continue;
+          const b = editor.geom(s).bounds;
+          if (b.x >= box.x && b.y >= box.y && b.x + b.w <= box.x + box.w && b.y + b.h <= box.y + box.h) patches.push([sid, { parentId: id }]);
+        }
+        if (patches.length) editor.store.updateMany(patches, { merge: true });
+      }
+    } else if (this.kind !== "geo") {
+      const parent = editor.frameAt(p, new Set([id]));
+      if (parent) editor.store.update(id, { parentId: parent.id }, { merge: true });
+    }
+    editor.setSelection([id]);
+    if (this.kind === "sticky" || this.kind === "text") editor.textEditor.start(id, false, true);
+  }
+
+  cancel() {
+    if (this.id) rollback(this.editor);
+  }
+}
+
+// ---------------------------------------------------------------------
+export function startInteraction(editor: Editor, e: PointerInfo): Interaction | null {
+  switch (editor.tool) {
+    case "select":
+      return startSelect(editor, e);
+    case "sticky":
+    case "text":
+    case "geo":
+    case "frame":
+      return new CreateBoxInteraction(editor, e, editor.tool);
+    case "arrow":
+      return new ArrowCreateInteraction(editor, e);
+    case "draw":
+      return new DrawInteraction(editor, e);
+    case "eraser":
+      return new EraseInteraction(editor, e);
+    default:
+      return null;
+  }
+}
+
+function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
+  const handle = editor.handleAt(e.screen, e.pointerType === "touch");
+  if (handle) {
+    const make = (): Interaction => {
+      if (handle === "rotate") return new RotateInteraction(editor, e);
+      if (handle === "start" || handle === "end") return new ArrowHandleInteraction(editor, [...editor.selection][0]!, handle);
+      return new ResizeInteraction(editor, handle);
+    };
+    return new PointingInteraction(editor, e, make, () => {});
+  }
+  const hit = editor.getShapeAt(e.page);
+  if (hit) {
+    const wasSelected = editor.selection.has(hit.id);
+    if (e.shift) {
+      if (!wasSelected) editor.setSelection([...editor.selection, hit.id]);
+    } else if (!wasSelected) editor.setSelection([hit.id]);
+    return new PointingInteraction(
+      editor, e,
+      (start) => new TranslateInteraction(editor, start),
+      () => {
+        if (e.shift && wasSelected) editor.setSelection([...editor.selection].filter((id) => id !== hit.id));
+        else if (!e.shift) editor.setSelection([hit.id]);
+      },
+    );
+  }
+  if (!e.shift) editor.setSelection([]);
+  return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {});
+}
