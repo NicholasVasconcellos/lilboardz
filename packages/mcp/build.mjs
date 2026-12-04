@@ -2,7 +2,7 @@
 import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url)));
-const external = Object.keys(pkg.dependencies).filter((d) => d !== '@open-board/schema');
+const external = [...Object.keys(pkg.dependencies), ...Object.keys(pkg.optionalDependencies ?? {})].filter((d) => d !== '@open-board/schema');
 await build({
   entryPoints: { cli: 'src/cli.ts', index: 'src/index.ts', worker: 'src/codemode/worker.ts' },
   outdir: 'dist', bundle: true, platform: 'node', format: 'esm', target: 'node22',

@@ -102,6 +102,10 @@ describe('HTTP transport', () => {
     const script = await c.callTool({ name: 'run_board_script', arguments: { boardId: 'b1', code: `return board.find({text:'from mcp'}).total` } });
     expect((script.structuredContent as { result: number }).result).toBe(1);
     expect(new BoardStore(ctx.doc).shapes().some((s) => (s.props as { text?: string }).text === 'from MCP')).toBe(true);
+    // Audit lines carry a hashed board label, never the raw id (it's the secret in link mode).
+    const logged = (ctx.audit as Array<{ board?: string }>).map((e) => e.board).filter(Boolean);
+    expect(logged.length).toBeGreaterThan(0);
+    expect(logged.every((b) => /^b_[0-9a-f]{12}$/.test(b!) && b !== "b1")).toBe(true);
     await c.close();
   });
 

@@ -92,6 +92,7 @@ export function validateRecord(rec: unknown): S.ShapeRecord {
   return S.ShapeRecord.parse(rec);
 }
 export const parseRecord = S.parseRecord;
+export const BindingRecord = S.BindingRecord;
 export const createShapeId = S.createShapeId;
 export const createBindingId = S.createBindingId;
 

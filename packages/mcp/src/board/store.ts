@@ -8,7 +8,7 @@ import * as Y from 'yjs';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
   DEFAULT_PAGE, MAX_SHAPES_PER_BOARD, MAX_TOTAL_POINTS, Meta, ParentId, RECORDS_KEY, SHAPE_TYPES, WORLD_LIMIT,
-  createBindingId, createShapeId, parsePartialProps, parseProps, parseRecord, validateRecord,
+  BindingRecord, createBindingId, createShapeId, parsePartialProps, parseProps, parseRecord, validateRecord,
   type ShapeRecord, type ShapeType,
 } from '../schema.js';
 import { BoardError } from '../errors.js';
@@ -207,7 +207,8 @@ export class BoardStore {
       for (const [terminal, target] of [['start', fromId], ['end', toId]] as const) {
         const id = createBindingId();
         const m = new Y.Map<unknown>();
-        for (const [k, v] of Object.entries({ type: 'arrow', fromId: arrow.id, toId: target, terminal, normalizedAnchor: { x: 0.5, y: 0.5 }, isPrecise: false })) m.set(k, v);
+        const rec = BindingRecord.parse({ id, type: 'arrow', fromId: arrow.id, toId: target, terminal, normalizedAnchor: { x: 0.5, y: 0.5 }, isPrecise: false });
+        for (const [k, v] of Object.entries(rec)) if (k !== 'id') m.set(k, v);
         this.records.set(id, m);
       }
     });

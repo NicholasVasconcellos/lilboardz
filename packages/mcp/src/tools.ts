@@ -12,6 +12,7 @@ import { ShapeTypeEnum, SHAPE_TYPES } from './schema.js';
 import { zodMessage } from './codemode/sandbox.js';
 import { BOARD_API_DTS } from './codemode/typings.js';
 import { boardIdFromLink } from './board/webrtc.js';
+import { auditBoardId } from './audit.js';
 
 export const SERVER_INFO = { name: 'open-board', version: '0.1.0' };
 
@@ -75,7 +76,8 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     // Accept a pasted board link as well as a bare id.
     const args = a as { boardId?: string };
     if (typeof args?.boardId === 'string') args.boardId = boardIdFromLink(args.boardId) ?? args.boardId;
-    const board = args?.boardId;
+    // Audit logs get a short hash, never the id: in link mode the board id is the secret.
+    const board = args?.boardId ? auditBoardId(args.boardId) : undefined;
     try {
       const r = await fn(a);
       svc.log(p, tool, board, !r.isError, { ms: Date.now() - t0 });

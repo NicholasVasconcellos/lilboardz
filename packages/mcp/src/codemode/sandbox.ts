@@ -89,10 +89,17 @@ export async function runScript(code: string, methods: HostMethods, limits: Sand
     // console.log -> captured, size-capped
     const consoleObj = ctx.newObject(); handles.push(consoleObj);
     const log = ctx.newFunction('log', (...args) => {
-      const line = args.map((h) => {
-        const v = ctx.dump(h);
-        return typeof v === 'string' ? v : safeStringify(v);
-      }).join(' ') + '\n';
+      // Check the cap before dumping: dumping a huge value is the expensive part.
+      if (logsFull) return;
+      const parts: string[] = [];
+      let size = logs.length;
+      for (const h of args) {
+        const v = ctx.typeof(h) === 'string' ? ctx.getString(h) : safeStringify(ctx.dump(h));
+        parts.push(v);
+        size += v.length + 1;
+        if (size > limits.maxLogBytes) break;
+      }
+      const line = parts.join(' ') + '\n';
       if (logs.length + line.length > limits.maxLogBytes) {
         if (!logsFull) logs += '…[log truncated]\n';
         logsFull = true;

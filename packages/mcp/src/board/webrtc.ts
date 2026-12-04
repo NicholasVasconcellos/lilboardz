@@ -48,7 +48,15 @@ export const parseSignalingUrls = S.parseSignalingUrls;
 /** The app's own room derivation: hashed room name, board id as the encryption password. */
 export const defaultRoomOptions = (boardId: string): Promise<RoomOptions> => S.roomOptions(boardId);
 
-interface Entry { doc: Y.Doc; provider: { destroy(): void; awareness: { setLocalStateField(k: string, v: unknown): void } }; refs: number; timer?: NodeJS.Timeout; ready: Promise<void> }
+interface Provider { destroy(): void; on(ev: 'synced', fn: (e: { synced: boolean }) => void): void; awareness: { setLocalStateField(k: string, v: unknown): void } }
+interface Entry { doc: Y.Doc; provider?: Provider; refs: number; timer?: NodeJS.Timeout; ready: Promise<void> }
+
+/** The native WebRTC module is an optional dependency, only needed in link mode. */
+function loadWrtc(): unknown {
+  try { return require('@roamhq/wrtc'); } catch {
+    throw new BoardError('unavailable', 'link mode needs the optional package @roamhq/wrtc. Run: npm install @roamhq/wrtc');
+  }
+}
 
 export class WebrtcBackend implements BoardBackend {
   private open_ = new Map<string, Entry>();
@@ -72,29 +80,13 @@ export class WebrtcBackend implements BoardBackend {
   async open(_p: Principal, boardId: string): Promise<BoardHandle> {
     let e = this.open_.get(boardId);
     if (!e) {
-      // Loaded lazily: the native WebRTC module is only needed in link mode.
-      // ESM import on purpose: require() would load yjs's CJS build, a second Yjs instance.
-      const { WebrtcProvider } = await import('y-webrtc');
-      const wrtc = require('@roamhq/wrtc');
-      const doc = new Y.Doc();
-      const room = await (this.o.roomOptions ?? defaultRoomOptions)(boardId);
-      const provider = new WebrtcProvider(room.roomName, doc, {
-        signaling: this.o.signaling?.length ? this.o.signaling : room.signaling,
-        password: room.password,
-        peerOpts: { wrtc },
-        maxConns: 20,
-      } as never);
-      provider.awareness.setLocalStateField('user', { name: this.o.displayName ?? 'AI assistant', color: '#7c3aed', isAgent: true });
-      const ready = new Promise<void>((resolve, reject) => {
-        const t = setTimeout(() => reject(new BoardError('unavailable', 'no one has this board open right now. Open the board in your browser, then try again.')), this.o.peerWaitMs ?? 8000);
-        const done = () => { clearTimeout(t); resolve(); };
-        // Ready once a peer has sent us the board's contents.
-        doc.once('update', () => setTimeout(done, 300));
-      });
-      e = { doc, provider, refs: 0, ready };
-      this.open_.set(boardId, e);
+      // Register synchronously, before any await, so concurrent opens share one provider.
+      const entry: Entry = { doc: new Y.Doc(), refs: 0, ready: Promise.resolve() };
+      entry.ready = this.connect(boardId, entry);
+      e = entry;
+      this.open_.set(boardId, entry);
       this.known.set(boardId, this.known.get(boardId) ?? boardId.slice(0, 6));
-      try { await ready; } catch (err) { this.drop(boardId); throw err; }
+      entry.ready.catch(() => { if (this.open_.get(boardId) === entry) this.drop(boardId); });
     }
     await e.ready;
     if (e.timer) { clearTimeout(e.timer); e.timer = undefined; }
@@ -110,11 +102,32 @@ export class WebrtcBackend implements BoardBackend {
     };
   }
 
+  private async connect(boardId: string, entry: Entry): Promise<void> {
+    // ESM import on purpose: require() would load yjs's CJS build, a second Yjs instance.
+    const { WebrtcProvider } = await import('y-webrtc');
+    const wrtc = loadWrtc();
+    const room = await (this.o.roomOptions ?? defaultRoomOptions)(boardId);
+    if (this.open_.get(boardId) !== entry) throw new BoardError('unavailable', 'board connection closed');
+    const provider = new WebrtcProvider(room.roomName, entry.doc, {
+      signaling: this.o.signaling?.length ? this.o.signaling : room.signaling,
+      password: room.password,
+      peerOpts: { wrtc },
+      maxConns: 20,
+    } as never) as unknown as Provider;
+    entry.provider = provider;
+    provider.awareness.setLocalStateField('user', { name: this.o.displayName ?? 'AI assistant', color: '#7c3aed', isAgent: true });
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new BoardError('unavailable', 'no one has this board open right now. Open the board in your browser, then try again.')), this.o.peerWaitMs ?? 8000);
+      // Ready when a peer finished the initial sync. Works for empty boards too (no doc update needed).
+      provider.on('synced', (ev: { synced: boolean }) => { if (ev.synced) { clearTimeout(t); resolve(); } });
+    });
+  }
+
   private drop(id: string) {
     const e = this.open_.get(id);
     if (!e) return;
     if (e.timer) clearTimeout(e.timer);
-    e.provider.destroy(); e.doc.destroy();
+    e.provider?.destroy(); e.doc.destroy();
     this.open_.delete(id);
   }
   async close() { for (const id of [...this.open_.keys()]) this.drop(id); }
