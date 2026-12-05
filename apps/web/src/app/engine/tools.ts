@@ -5,7 +5,7 @@ import { DEFAULT_PAGE_ID, type ShapeOf, type ShapeRecord } from "@open-board/sch
 import type { RecordPatch, UndoStep } from "../store";
 import type { Box, Vec } from "./camera";
 import type { Editor, HandleId, Interaction, PointerInfo } from "./editor";
-import { bendFromDrag, midpointAnchorNear, slideAnchor } from "./arrows";
+import { bendFromDrag, midpointAnchorNear, newArrowProps, slideAnchor } from "./arrows";
 import { boundsOfPoints, boxCenter, dist, distToPolyline, rotateAround, unionBoxes } from "./geom";
 import { snapBox } from "./snapping";
 import { keepsAspect } from "./shapes";
@@ -433,11 +433,7 @@ export class ArrowCreateInteraction implements Interaction {
     const arrow: ShapeOf<"arrow"> = {
       ...editor.baseShape(p.x, p.y),
       type: "arrow",
-      props: {
-        start: { x: 0, y: 0 }, end: { x: endPage.x - p.x, y: endPage.y - p.y }, bend: 0,
-        color: styles.color, dash: styles.dash, size: styles.size, kind: styles.kind,
-        arrowheadStart: styles.arrowheadStart, arrowheadEnd: styles.arrowheadEnd, text: "",
-      },
+      props: newArrowProps(styles, { x: endPage.x - p.x, y: endPage.y - p.y }),
     };
     const target = this.start.mod ? null : editor.bindableAt(p);
     editor.store.transact(() => {
@@ -771,21 +767,21 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
     const unit = expandGroups(editor, [hit.id]);
     const wasSelected = editor.selection.has(hit.id);
     if (e.shift) {
-      if (!wasSelected) editor.setSelection([...editor.selection, ...unit]);
-    } else if (!wasSelected) editor.setSelection(unit);
+      if (!wasSelected) editor.setSelection([...editor.selection, ...unit], { ordered: editor.selectionOrdered });
+    } else if (!wasSelected) editor.setSelection(unit, { ordered: true });
     return new PointingInteraction(
       editor, e,
       (start) => new TranslateInteraction(editor, start),
       () => {
-        if (e.shift && wasSelected) editor.setSelection([...editor.selection].filter((id) => !unit.includes(id)));
-        else if (!e.shift) editor.setSelection(unit);
+        if (e.shift && wasSelected) editor.setSelection([...editor.selection].filter((id) => !unit.includes(id)), { ordered: editor.selectionOrdered });
+        else if (!e.shift) editor.setSelection(unit, { ordered: true });
       },
     );
   }
   // Locked shapes: a click selects (to unlock or restyle), but never drags.
   const locked = editor.getShapeAt(e.page, { includeLocked: true });
   if (locked) {
-    editor.setSelection(e.shift ? [...editor.selection, locked.id] : [locked.id]);
+    editor.setSelection(e.shift ? [...editor.selection, locked.id] : [locked.id], { ordered: e.shift ? editor.selectionOrdered : true });
     return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {});
   }
   if (!e.shift) editor.setSelection([]);

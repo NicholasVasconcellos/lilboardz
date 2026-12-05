@@ -152,6 +152,15 @@ describe("quick-create", () => {
     expect(ed.store.shapes().length).toBe(1);
   });
 
+  it("quickCreate arrow follows the current styles", () => {
+    const ed = mk();
+    ed.store.put([geo("shape:aaaaaa01")]);
+    Object.assign(ed.styles, { kind: "elbow", color: "green", dash: "dashed", arrowheadStart: "dot" });
+    ed.quickCreate("shape:aaaaaa01", "right");
+    const arrow = ed.store.shapes().find((x) => x.type === "arrow")!;
+    expect(arrow.props).toMatchObject({ kind: "elbow", color: "green", dash: "dashed", arrowheadStart: "dot", arrowheadEnd: "arrow" });
+  });
+
   it("skips past shapes already in the way", () => {
     const ed = mk();
     ed.store.put([geo("shape:aaaaaa01"), geo("shape:aaaaaa02", 180)]);
