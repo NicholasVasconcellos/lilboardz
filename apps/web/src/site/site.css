@@ -230,3 +230,14 @@ tbody th { font-weight: 600; }
 @media (prefers-reduced-motion: no-preference) {
   .btn { transition: background-color 0.15s, filter 0.15s; }
 }
+
+/* Shortcuts page */
+.shortcuts kbd {
+  display: inline-block; white-space: nowrap; font: 0.85em ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 1px 6px; border: 1px solid currentColor; border-bottom-width: 2px; border-radius: 5px; opacity: 0.85;
+}
+.shortcuts .when { font-weight: normal; opacity: 0.7; font-size: 0.9em; }
+@media print {
+  .site-header, .site-footer, .skip-link { display: none; }
+  .shortcuts section { break-inside: avoid; }
+}
