@@ -1,0 +1,30 @@
+/* Activity area (join page and participant panel). --ob-* tokens only; 44 px targets. */
+.ob-join-kind { margin: 12px 0; }
+.ob-join-options { display: flex; flex-direction: column; gap: 8px; }
+.ob-join-option,
+.ob-join-btn {
+  min-height: 44px; min-width: 44px; padding: 10px 16px;
+  border: 1px solid var(--ob-line); border-radius: var(--ob-radius, 12px);
+  background: var(--ob-panel); color: var(--ob-ink);
+  font: inherit; font-size: 16px; font-weight: 600; text-align: start; cursor: pointer;
+  touch-action: manipulation;
+}
+.ob-join-option[aria-pressed="true"] { border-color: var(--ob-accent); background: var(--ob-accent-soft); box-shadow: inset 0 0 0 1px var(--ob-accent); }
+.ob-join-btn { display: block; width: 100%; text-align: center; margin-top: 12px; }
+.ob-join-primary { background: var(--ob-accent); border-color: var(--ob-accent); color: var(--ob-on-accent); }
+.ob-join-btn:disabled, .ob-join-option:disabled { opacity: 0.55; cursor: not-allowed; }
+.ob-join-option:focus-visible, .ob-join-btn:focus-visible, .ob-join-link:focus-visible {
+  outline: 3px solid var(--ob-accent); outline-offset: 2px;
+}
+.ob-join-link {
+  min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--ob-accent);
+  font: inherit; text-decoration: underline; cursor: pointer;
+}
+.ob-join-line { color: var(--ob-ink); margin: 8px 0; overflow-wrap: anywhere; }
+.ob-join-warn { font-weight: 600; }
+.ob-join-error { color: var(--ob-ink); font-weight: 600; margin: 8px 0; }
+.ob-join-check { color: var(--ob-accent); }
+.ob-join-results-box { margin-top: 16px; }
+.ob-join-results { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.ob-join-results li { display: flex; justify-content: space-between; gap: 12px; overflow-wrap: anywhere; }
+.ob-join-count { font-variant-numeric: tabular-nums; font-weight: 700; }
