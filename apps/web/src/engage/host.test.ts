@@ -211,6 +211,20 @@ describe("EngageHost bridge", () => {
     expect(t.host.getView().activities[0]!.state).toBe("draft");
   });
 
+  it("hide, show and reset work on a closed card from an earlier session", () => {
+    const t = mk();
+    const id = insertActivity(t.editor, "test")!;
+    const old: ActivitySnapshot = { session: "oldSession", rev: 0, state: "closed", hidden: false, respondents: 2, data: { counts: [2, 0, 0] } };
+    t.store.setResults(id, old);
+    t.host.setHidden(id, true);
+    expect(t.results(id)).toEqual({ ...old, hidden: true });
+    t.host.setHidden(id, false);
+    expect(t.results(id)).toEqual(old);
+    t.host.reset(id);
+    expect(t.results(id)).toBeNull();
+    expect(t.host.getView().activities[0]!.state).toBe("draft");
+  });
+
   it("undo on the host never touches results", async () => {
     const t = mk();
     const id = insertActivity(t.editor, "test")!;

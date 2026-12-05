@@ -228,6 +228,19 @@ describe('engage tools', () => {
       expect(new BoardStore(doc).get(id)).toBeDefined();
     });
 
+    it('export_stickies works from the stored snapshot when the session room is unreachable', async () => {
+      const { alice, card, backend } = await ctx();
+      const id = await card();
+      await alice('activity', { id, action: 'start' });
+      await alice('respond_activity', { id, response: { pick: 1 } });
+      await alice('activity', { id, action: 'stop' });
+      const { BoardError } = await import('../src/errors.js');
+      (backend as { openEngage?: unknown }).openEngage = async () => { throw new BoardError('unavailable', 'no one is connected'); };
+      const ex = await alice('activity', { id, action: 'export_stickies' });
+      expect(ex.error).toBeUndefined();
+      expect(ex.data.exported.stickies).toBe(3);
+    });
+
     it('export_stickies respects the per-board change budget', async () => {
       const { alice, card } = await ctx({ changesPerBoardPerMinute: 3 });
       const id = await card();

@@ -7,7 +7,7 @@ import * as Y from "yjs";
 import { ROOT_MAP } from "../index";
 import { byCodeUnit } from "./aggregate";
 import type { EngageDoc, SnapshotOpts } from "./doc";
-import { isBackground, parseDef, publicDef } from "./registry";
+import { getKind, isBackground, parseDef, publicDef } from "./registry";
 import { ActivitySnapshot, type StoredDef } from "./types";
 
 /** Origin for bridge writes to the board doc. Not tracked by undo managers. */
@@ -68,6 +68,12 @@ export function enforceOneOpen(engage: EngageDoc, now = Date.now()): void {
   for (const a of open) if (a.id !== keep.id) engage.close(a.id, now);
 }
 
+/** The `revealed` flag `EngageDoc.snapshot` would write (only kinds with `toPublic` carry it), without aggregating. */
+function revealedFlag(pub: { def: unknown; revealed: boolean }): boolean {
+  const d = parseDef(pub.def);
+  return d && getKind(d.kind)?.toPublic ? pub.revealed : false;
+}
+
 /**
  * Engage to board: the snapshot to store for one activity, or undefined for "leave as is".
  * A closed activity whose board snapshot is already closed for the same session and
@@ -91,7 +97,7 @@ export function nextSnapshot(
     current.state === "closed" &&
     current.session === s.id &&
     current.rev === pub.revision &&
-    (current.revealed ?? false) === (engage.snapshot(id, opts)?.revealed ?? false)
+    (current.revealed ?? false) === revealedFlag(pub)
   ) {
     if (current.hidden === pub.hideResults) return undefined;
     return { ...current, hidden: pub.hideResults };

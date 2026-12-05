@@ -972,7 +972,12 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
   }, guarded('activity', async ({ boardId, id, action, payload }) => {
     if (action === 'export_stickies') {
       // Refresh the card's snapshot from a live session first, then a staged, budgeted, undoable write.
-      await svc.engage(p, boardId, 'write', (ctx) => { ctx.board().activityCard(id); });
+      // Export needs no live session: when the session's room can't be reached, use the stored snapshot.
+      try {
+        await svc.engage(p, boardId, 'write', (ctx) => { ctx.board().activityCard(id); });
+      } catch (e) {
+        if (!(e instanceof BoardError && e.code === 'unavailable')) throw e;
+      }
       const { result } = await svc.write(p, boardId, (api) => ({ exported: api.exportActivity(id), activity: api.activityView(id) }));
       return ok({ activity: result.activity, exported: result.exported });
     }

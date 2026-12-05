@@ -387,11 +387,29 @@ export class EngageHost implements EngageHostApi {
     this.withEngage((e) => e.close(shapeId));
   }
 
+  /** Results on the card from a session that is not the live one (the engage doc has nothing to change). */
+  private oldResults(shapeId: string): ActivitySnapshot | null {
+    const r = this.card(shapeId)?.results ?? null;
+    return r && r.session !== this.link?.sessionId ? r : null;
+  }
+
   setHidden(shapeId: string, hidden: boolean) {
+    const old = this.oldResults(shapeId);
+    if (old) {
+      // Closed card from an earlier session: the board snapshot is the record.
+      if (old.hidden !== hidden) this.editor.store.setResults(shapeId, { ...old, hidden });
+      return;
+    }
     this.withEngage((e) => e.setHidden(shapeId, hidden));
   }
 
   reset(shapeId: string) {
+    if (this.oldResults(shapeId)) {
+      this.clearTimers(shapeId);
+      this.editor.store.setResults(shapeId, null);
+      this.noticed.delete(shapeId);
+      return;
+    }
     this.withEngage((e) => {
       const pub = e.activity(shapeId);
       if (pub?.state === "open") return; // only when stopped
