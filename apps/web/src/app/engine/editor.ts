@@ -1,3 +1,4 @@
+import { getShapeDef, hasShape } from "@open-board/shapes";
 /**
  * Editor: framework-free canvas engine. Owns the camera, selection, tools,
  * spatial index and rendering. React chrome talks to it through
@@ -19,14 +20,18 @@ import { drawDotGrid, drawShape, type RenderEnv } from "./render";
 import { computeGeom, hitShape, shapeTouchesBox, type ShapeGeom } from "./shapes";
 import { SpatialIndex } from "./spatial";
 import type { Guide } from "./snapping";
-import { ACCENT, CANVAS_BG, FONT_FAMILY, GRID_DOT, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
+import { ACCENT, CANVAS_BG, FONT_FAMILY, GRID_DOT, PALETTE, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
 import { TextEditor } from "./textEditor";
 import * as tools from "./tools";
 import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
 import type { Peer } from "../../sync/presence";
 
+/** DataTransfer type for dragging a shape from the shapes panel onto the board. */
+export const SHAPE_DRAG_TYPE = "application/x-lilboardz-shape";
+
 export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "draw" | "eraser" | "frame";
-export type GeoKind = "rectangle" | "ellipse" | "triangle" | "diamond" | "rounded";
+/** Shape kind id from the shape registry (@open-board/shapes). */
+export type GeoKind = string;
 export type FillKind = "none" | "semi" | "solid" | "white";
 export type DashKind = "solid" | "dashed" | "dotted";
 export type { ArrowKind, Arrowhead } from "@open-board/schema";
@@ -201,6 +206,7 @@ export class Editor {
       um.off("stack-item-popped", onStack);
     });
     this.attachInput();
+    this.attachShapeDrop();
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(container);
     this.disposers.push(() => ro.disconnect());
@@ -1163,6 +1169,65 @@ export class Editor {
       index: index ?? this.indexAbove(1)[0]!,
       x, y, rotation: 0, opacity: 1, isLocked: false, meta: {},
     };
+  }
+
+  /** Place a geo shape centered on a page point (shapes panel click/drop). Selects it. */
+  createGeo(geo: GeoKind, center: Vec, opts: { color?: ColorName; fill?: FillKind } = {}): ShapeOf<"geo"> {
+    const [w, h] = getShapeDef(geo).size ?? [160, 110];
+    const s: ShapeOf<"geo"> = {
+      ...this.baseShape(center.x - w / 2, center.y - h / 2),
+      type: "geo",
+      props: {
+        w, h, geo, color: opts.color ?? this.styles.color, fill: opts.fill ?? this.styles.fill,
+        dash: this.styles.dash, size: this.styles.size, align: "middle", text: "",
+      },
+    };
+    const frame = this.frameAt(center, new Set());
+    if (frame) s.parentId = frame.id;
+    this.store.put([s]);
+    this.setTool("select");
+    this.setSelection([s.id]);
+    return s;
+  }
+
+  /** Center of the visible board area, in page space. */
+  viewCenter(): Vec {
+    return this.screenToPage({ x: this.width / 2, y: this.height / 2 });
+  }
+
+  /** Shapes dragged in from the shapes panel (see SHAPE_DRAG_TYPE). */
+  private attachShapeDrop() {
+    const el = this.container;
+    const over = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes(SHAPE_DRAG_TYPE)) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }
+    };
+    const drop = (e: DragEvent) => {
+      const raw = e.dataTransfer?.getData(SHAPE_DRAG_TYPE);
+      if (!raw) return;
+      e.preventDefault();
+      let d: { geo?: unknown; color?: unknown; fill?: unknown };
+      try {
+        d = JSON.parse(raw) as typeof d;
+      } catch {
+        return;
+      }
+      if (typeof d.geo !== "string" || !hasShape(d.geo)) return;
+      const r = el.getBoundingClientRect();
+      const p = this.screenToPage({ x: e.clientX - r.left, y: e.clientY - r.top });
+      const color = typeof d.color === "string" && d.color in PALETTE ? (d.color as ColorName) : undefined;
+      const fill = d.fill === "none" || d.fill === "semi" || d.fill === "solid" || d.fill === "white" ? d.fill : undefined;
+      this.createGeo(d.geo, p, { color, fill });
+      this.overlayCanvas.focus();
+    };
+    el.addEventListener("dragover", over);
+    el.addEventListener("drop", drop);
+    this.disposers.push(() => {
+      el.removeEventListener("dragover", over);
+      el.removeEventListener("drop", drop);
+    });
   }
 
   createSticky(center: Vec, color = this.styles.stickyColor): ShapeOf<"sticky"> {

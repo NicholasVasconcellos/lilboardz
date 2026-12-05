@@ -1,7 +1,8 @@
 import type { ShapeRecord, ShapeOf } from "@open-board/schema";
+import { hitOutline } from "@open-board/shapes";
 import type { Box, Vec } from "./camera";
 import {
-  boundsOfPoints, boxCenter, boxContainsPoint, boxCorners, distToPolyline, ellipsePolygon,
+  boundsOfPoints, boxCenter, boxContainsPoint, boxCorners, distToPolyline,
   pointInPolygon, polyIntersectsBox, rotateAround,
 } from "./geom";
 import { arrowRoute } from "./arrows";
@@ -46,20 +47,9 @@ export function drawPoints(s: ShapeOf<"draw">): Vec[] {
   return s.props.points.map(([x, y]) => ({ x: s.x + x, y: s.y + y }));
 }
 
+/** Page-space outline of a geo shape (from the shape registry). */
 export function geoPolygon(geo: string, b: Box): Vec[] {
-  switch (geo) {
-    case "ellipse":
-      return ellipsePolygon(b);
-    case "triangle":
-      return [{ x: b.x + b.w / 2, y: b.y }, { x: b.x + b.w, y: b.y + b.h }, { x: b.x, y: b.y + b.h }];
-    case "diamond":
-      return [
-        { x: b.x + b.w / 2, y: b.y }, { x: b.x + b.w, y: b.y + b.h / 2 },
-        { x: b.x + b.w / 2, y: b.y + b.h }, { x: b.x, y: b.y + b.h / 2 },
-      ];
-    default:
-      return boxCorners(b);
-  }
+  return hitOutline(geo, b.w, b.h).map((p) => ({ x: b.x + p.x, y: b.y + p.y }));
 }
 
 function strokePad(s: ShapeRecord): number {

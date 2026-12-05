@@ -7,6 +7,7 @@ import { exportPng, exportSvg } from "../engine/export";
 import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, safeFileName, serializeBoard } from "../engine/file";
 import { StyleBar } from "./StyleBar";
 import { Toolbar } from "./Toolbar";
+import { ShapesPanel } from "./ShapesPanel";
 import { TopBar, type MenuActions } from "./TopBar";
 import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
@@ -136,6 +137,7 @@ function Board({ boardId }: { boardId: string }) {
           <FollowBanner live={live} />
           <StyleBar editor={editor} />
           <Toolbar editor={editor} />
+          <ShapesPanel editor={editor} />
           <EmptyState editor={editor} onOpen={actions.openFile} />
           <Toast editor={editor} />
         </>

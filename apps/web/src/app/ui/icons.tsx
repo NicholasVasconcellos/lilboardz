@@ -29,6 +29,7 @@ const P: Record<string, ReactNode> = {
   "line-straight": <path d="M5 19L19 5" />,
   "line-elbow": <path d="M5 19h7V5h7" />,
   "line-curved": <path d="M5 19C5 9 13 5 19 5" />,
+  shapes: <path d="M4 4h7v7H4zM17.5 4.2l3.3 6.3h-6.6zM17.5 13.5a3.5 3.5 0 110 7 3.5 3.5 0 010-7zM7.5 13l3.5 3.5-3.5 3.5L4 16.5z" />,
   reverse: <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,
 };
 

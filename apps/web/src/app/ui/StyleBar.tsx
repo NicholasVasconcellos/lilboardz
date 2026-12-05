@@ -1,3 +1,5 @@
+import { getShapeDef } from "@open-board/shapes";
+import { ShapeIcon } from "./ShapeIcon";
 import { keepCanvasFocus } from "./Toolbar";
 import type { Arrowhead, ArrowKind, DashKind, Editor, FillKind, GeoKind } from "../engine/editor";
 import { COLOR_ORDER, PALETTE, type ColorName, type SizeName } from "../engine/theme";
@@ -84,9 +86,9 @@ export function StyleBar({ editor }: { editor: Editor }) {
       )}
       {has("geo") && sel && (
         <div className="ob-group" role="group" aria-label="Shape">
-          {GEOS.map((g) => (
-            <button key={g} className="ob-btn ob-btn-sm" aria-pressed={geo === g} aria-label={g} title={g} onClick={() => editor.setStyle("geo", g)}>
-              <Icon name={g} size={18} />
+          {(geo && !GEOS.includes(geo) ? [...GEOS, geo] : GEOS).map((g) => (
+            <button key={g} className="ob-btn ob-btn-sm" aria-pressed={geo === g} aria-label={getShapeDef(g).label} title={getShapeDef(g).label} onClick={() => editor.setStyle("geo", g)}>
+              <ShapeIcon geo={g} size={18} />
             </button>
           ))}
         </div>

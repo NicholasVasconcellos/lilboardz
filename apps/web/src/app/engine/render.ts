@@ -1,6 +1,7 @@
 import getStroke from "perfect-freehand";
 import type { ShapeOf, ShapeRecord } from "@open-board/schema";
 import type { Box, Vec } from "./camera";
+import { shapeParts, trace } from "@open-board/shapes";
 import { polylineMid } from "./arrows";
 import { boxCenter } from "./geom";
 import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
@@ -29,8 +30,26 @@ export function stickyLayout(s: ShapeOf<"sticky">): TextLayout {
   );
 }
 
+/** Page-space label box of a geo shape: the shape's text area minus padding. */
+export function geoTextBox(s: ShapeOf<"geo">): Box {
+  const t = shapeParts(s.props.geo, s.props.w, s.props.h).text;
+  if (t.y >= s.props.h) {
+    // Label under the shape: grows downward from just below it.
+    const l = layoutText(s.props.text, FONT_SIZE[s.props.size], t.w);
+    return { x: s.x + t.x, y: s.y + t.y, w: t.w, h: Math.max(l.height, l.lineHeight) };
+  }
+  const pad = Math.min(GEO_PADDING, t.w / 4, t.h / 4);
+  return { x: s.x + t.x + pad, y: s.y + t.y + pad, w: Math.max(1, t.w - pad * 2), h: Math.max(1, t.h - pad * 2) };
+}
+
+function geoTextWidth(s: ShapeOf<"geo">): number {
+  const t = shapeParts(s.props.geo, s.props.w, s.props.h).text;
+  if (t.y >= s.props.h) return t.w;
+  return Math.max(1, t.w - Math.min(GEO_PADDING, t.w / 4, t.h / 4) * 2);
+}
+
 export function geoLayout(s: ShapeOf<"geo">): TextLayout {
-  return layoutText(s.props.text, FONT_SIZE[s.props.size], Math.max(1, s.props.w - GEO_PADDING * 2));
+  return layoutText(s.props.text, FONT_SIZE[s.props.size], geoTextWidth(s));
 }
 
 function luminance(hex: string): number {
@@ -45,6 +64,9 @@ export const readableOn = (bg: string) => (luminance(bg) > 0.4 ? "#1d1f23" : "#f
 
 export function geoColors(s: ShapeOf<"geo">) {
   const sw = PALETTE[s.props.color];
+  const parts = shapeParts(s.props.geo, s.props.w, s.props.h);
+  // Open shapes have no fill; labels under the shape sit on the board.
+  if (parts.def.open || parts.text.y >= s.props.h) return { fill: null, stroke: s.props.color === "white" ? "#c9c6bd" : sw.solid, text: "#1d1f23" };
   const fill = s.props.fill === "solid" ? sw.solid : s.props.fill === "semi" ? sw.semi : s.props.fill === "white" ? "#ffffff" : null;
   const stroke = s.props.color === "white" ? "#c9c6bd" : sw.solid;
   const text = s.props.fill === "solid" ? readableOn(sw.solid) : s.props.color === "white" ? "#1d1f23" : "#1d1f23";
@@ -151,30 +173,61 @@ function drawLines(
 }
 
 export function traceGeo(ctx: CanvasRenderingContext2D | Path2D, s: ShapeOf<"geo">) {
-  const { x, y } = s;
-  const { w, h } = s.props;
-  switch (s.props.geo) {
-    case "ellipse":
-      ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
-      break;
-    case "triangle":
-      ctx.moveTo(x + w / 2, y);
-      ctx.lineTo(x + w, y + h);
-      ctx.lineTo(x, y + h);
-      ctx.closePath();
-      break;
-    case "diamond":
-      ctx.moveTo(x + w / 2, y);
-      ctx.lineTo(x + w, y + h / 2);
-      ctx.lineTo(x + w / 2, y + h);
-      ctx.lineTo(x, y + h / 2);
-      ctx.closePath();
-      break;
-    case "rounded":
-      ctx.roundRect(x, y, w, h, Math.min(24, w * 0.2, h * 0.2));
-      break;
-    default:
-      ctx.rect(x, y, w, h);
+  trace(ctx, shapeParts(s.props.geo, s.props.w, s.props.h).body, s.x, s.y);
+}
+
+/** Draw a geo shape's outline, details and ink (shared by canvas render and PNG export). */
+function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number) {
+  const c = geoColors(s);
+  const sw = STROKE_WIDTH[s.props.size];
+  const parts = shapeParts(s.props.geo, s.props.w, s.props.h);
+  const { def } = parts;
+  ctx.lineWidth = sw;
+  ctx.strokeStyle = c.stroke;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  const dash = def.dash ?? s.props.dash;
+  const fill = def.open ? null : c.fill;
+  const strokeBody = () => {
+    if (dash !== "solid" && z > 0.25) ctx.setLineDash(dashArray(dash, sw));
+    ctx.stroke();
+    ctx.setLineDash([]);
+  };
+  if (def.layered) {
+    // Back-to-front: each subpath gets its own fill and stroke.
+    let start = 0;
+    const b = parts.body;
+    for (let i = 0; i <= b.length; i++) {
+      if (i === b.length || (i > start && b[i]![0] === "M")) {
+        ctx.beginPath();
+        trace(ctx, b.slice(start, i), s.x, s.y);
+        if (fill) {
+          ctx.fillStyle = fill;
+          ctx.fill();
+        }
+        strokeBody();
+        start = i;
+      }
+    }
+  } else {
+    ctx.beginPath();
+    trace(ctx, parts.body, s.x, s.y);
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    strokeBody();
+  }
+  if (parts.ink.length) {
+    ctx.beginPath();
+    trace(ctx, parts.ink, s.x, s.y);
+    ctx.fillStyle = c.stroke;
+    ctx.fill("evenodd");
+  }
+  if (parts.lines.length) {
+    ctx.beginPath();
+    trace(ctx, parts.lines, s.x, s.y);
+    ctx.stroke();
   }
 }
 
@@ -219,24 +272,9 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       break;
     }
     case "geo": {
-      const c = geoColors(s);
-      const sw = STROKE_WIDTH[s.props.size];
-      ctx.beginPath();
-      traceGeo(ctx, s);
-      if (c.fill) {
-        ctx.fillStyle = c.fill;
-        ctx.fill();
-      }
-      ctx.lineWidth = sw;
-      ctx.strokeStyle = c.stroke;
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
-      if (s.props.dash !== "solid" && z > 0.25) ctx.setLineDash(dashArray(s.props.dash, sw));
-      ctx.stroke();
-      ctx.setLineDash([]);
+      paintGeo(ctx, s, z);
       if (s.props.text && env.editingId !== s.id) {
-        const inner = { x: s.x + GEO_PADDING, y: s.y + GEO_PADDING, w: s.props.w - GEO_PADDING * 2, h: s.props.h - GEO_PADDING * 2 };
-        drawLines(ctx, geoLayout(s), inner, s.props.align, c.text, z, true);
+        drawLines(ctx, geoLayout(s), geoTextBox(s), s.props.align, geoColors(s).text, z, true);
       }
       break;
     }

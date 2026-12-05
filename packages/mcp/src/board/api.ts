@@ -5,7 +5,7 @@
  */
 import { BoardStore, bounds, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
-import { SHAPE_TYPES, type ShapeRecord, type ShapeType } from '../schema.js';
+import { SHAPE_TYPES, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 
 export interface Limits {
   /** Max created + updated shapes per call or script. */
@@ -146,6 +146,11 @@ export class BoardApi {
     const a = this.store.connect(fromId, toId, props);
     this.changed.add(a.id);
     return a.id;
+  }
+
+  /** Available geo shape kinds (no board access). */
+  shapeKinds(q: { query?: string; category?: string } = {}): ShapeKind[] {
+    return shapeKinds({ query: typeof q.query === 'string' ? q.query.slice(0, 200) : undefined, category: typeof q.category === 'string' ? q.category : undefined });
   }
 
   /** Bulk-create stickies in a grid. One sticky per text. */

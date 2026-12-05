@@ -10,11 +10,11 @@ import type { UndoStep } from "../store";
 import type { Box } from "./camera";
 import type { Editor } from "./editor";
 import { boxCenter, rotateAround } from "./geom";
-import { geoLayout, stickyLayout } from "./render";
+import { geoColors, geoLayout, geoTextBox, stickyLayout } from "./render";
 import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD } from "./shapes";
 import { layoutText } from "./text";
 import { mapOffset, MAX_SEEN, merge3, pickBase } from "./textMerge";
-import { FONT_FAMILY, FONT_SIZE, GEO_PADDING, LINE_HEIGHT, PALETTE, STICKY_PADDING, STICKY_SIZE } from "./theme";
+import { FONT_FAMILY, FONT_SIZE, LINE_HEIGHT, PALETTE, STICKY_PADDING, STICKY_SIZE } from "./theme";
 
 const MAX_TEXT = 20_000;
 /** Recorded `props` items per edit (exact merge bases). */
@@ -302,8 +302,8 @@ export class TextEditor {
       }
       case "geo": {
         const l = geoLayout(s);
-        const box = { x: s.x + GEO_PADDING, y: s.y + GEO_PADDING, w: s.props.w - GEO_PADDING * 2, h: s.props.h - GEO_PADDING * 2 };
-        const color = s.props.fill === "solid" && ["black", "blue", "violet", "green", "red", "grey", "pink"].includes(s.props.color) ? "#ffffff" : "#1d1f23";
+        const box = geoTextBox(s);
+        const color = geoColors(s).text;
         return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color, vpad: Math.max(0, (box.h - Math.max(l.height, l.lineHeight)) / 2), wrap: true };
       }
       case "text": {
