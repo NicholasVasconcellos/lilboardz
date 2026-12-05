@@ -108,7 +108,7 @@ function ViewerChip({ session }: { session: BoardSession }) {
   );
 }
 
-function PresenterBar({ session, editor, recorder }: { session: BoardSession; editor: Editor; recorder: ScreenRecorder }) {
+export function PresenterBar({ session, editor, recorder }: { session: BoardSession; editor: Editor; recorder: ScreenRecorder }) {
   useSession(session);
   const slides = session.slides();
   const i = session.slideIndex();
@@ -190,8 +190,10 @@ function CaptureControls({ editor, recorder }: { editor: Editor; recorder: Scree
           aria-label="Record sound"
           title={recording ? "Sound can be changed before recording starts" : sound ? "Sound on: records tab audio and your mic" : "Sound off: video only"}
           aria-pressed={sound}
-          disabled={recording}
+          // aria-disabled, not disabled: the tooltip still shows while recording.
+          aria-disabled={recording || undefined}
           onClick={() => {
+            if (recording) return;
             writeSound(!sound);
             setSound(!sound);
           }}
