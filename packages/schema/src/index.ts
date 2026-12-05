@@ -12,6 +12,7 @@ import { randomId } from "./ids";
 
 export { randomId } from "./ids";
 export * from "./room";
+export * from "./library";
 
 // No runtime code generation: the app's CSP forbids eval/new Function, and
 // zod's JIT probe would otherwise log a CSP violation on every page load.

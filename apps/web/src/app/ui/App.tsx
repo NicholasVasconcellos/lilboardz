@@ -12,6 +12,9 @@ import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
 import { useUi } from "./useEditor";
+import { Sidebar } from "./Sidebar";
+import { library } from "../store/library";
+import { touchBoard } from "@open-board/schema";
 
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
@@ -32,10 +35,42 @@ export function App() {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  return <Board key={boardId} boardId={boardId} />;
+  // Lives outside Board so it stays open when switching boards.
+  const [sidebar, setSidebar] = useState(false);
+  return <Board key={boardId} boardId={boardId} sidebar={sidebar} setSidebar={setSidebar} />;
 }
 
-function Board({ boardId }: { boardId: string }) {
+/**
+ * Keep this board in the local library. A new board is listed once it has content or a name,
+ * so visiting /app/ doesn't leave a trail of empty boards. Name changes keep the list current.
+ */
+function trackInLibrary(store: BoardStore, boardId: string): () => void {
+  const lib = library();
+  let offs: Array<() => void> = [];
+  const sync = () => {
+    const name = store.getName();
+    const known = lib.get().boards.some((b) => b.id === boardId);
+    if (!known && store.size === 0 && !name) return false;
+    lib.update((l) => touchBoard(l, boardId, { name }));
+    return true;
+  };
+  void store.whenLoaded.then(() => {
+    if (store.doc.isDestroyed) return;
+    if (sync()) {
+      offs.push(store.subscribeMeta(() => sync()));
+      return;
+    }
+    const once = () => {
+      if (!sync()) return;
+      offs.forEach((o) => o());
+      offs = [store.subscribeMeta(() => sync())];
+    };
+    offs.push(store.subscribe(once), store.subscribeMeta(once));
+  });
+  return () => offs.forEach((o) => o());
+}
+
+function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boolean; setSidebar: (open: boolean) => void }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -48,6 +83,7 @@ function Board({ boardId }: { boardId: string }) {
     // Peers connect once the local copy has loaded (see LiveSync).
     const sync = new LiveSync(store, boardId, { signalingEnv: import.meta.env.VITE_SIGNALING_URLS });
     const unbind = bindPresence(ed, sync);
+    const untrack = trackInLibrary(store, boardId);
     setEditor(ed);
     setLive(sync);
     const pending = pendingImport?.boardId === boardId ? pendingImport : null;
@@ -67,6 +103,7 @@ function Board({ boardId }: { boardId: string }) {
     if (import.meta.env.DEV) Object.assign(window, { __editor: ed, __live: sync });
     return () => {
       disposed = true;
+      untrack();
       unbind();
       sync.destroy();
       ed.destroy();
@@ -128,11 +165,14 @@ function Board({ boardId }: { boardId: string }) {
   }, [actions]);
 
   return (
-    <div className="ob-root">
+    <div className={sidebar ? "ob-root ob-has-sidebar" : "ob-root"}>
       <div className="ob-stage" ref={stageRef} />
       {editor && actions && live && (
         <>
-          <TopBar editor={editor} actions={actions} live={live} />
+          <TopBar editor={editor} actions={actions} live={live} sidebarOpen={sidebar} onToggleSidebar={() => setSidebar(!sidebar)} />
+          {sidebar && (
+            <Sidebar editor={editor} live={live} boardId={boardId} onClose={() => setSidebar(false)} onNewBoard={actions.newBoard} />
+          )}
           <FollowBanner live={live} />
           <StyleBar editor={editor} />
           <Toolbar editor={editor} />
