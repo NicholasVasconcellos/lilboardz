@@ -14,5 +14,8 @@ export * from "./wordcloudLayout";
 export * from "./ranking";
 export * from "./points";
 export * from "./scale";
+export * from "./media";
+export * from "./pin";
+export * from "./mediaSync";
 import "./kinds";
 export { Reaction, REACTION_EMOJIS, type ReactionEmoji, MAX_REACTIONS } from "../collab";

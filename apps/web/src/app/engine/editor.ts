@@ -9,6 +9,7 @@ import {
   createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape, parseRecord, sanitizeSvg,
   type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
+import { attachPinMedia } from "../../engage/kinds/pin/boardImages";
 import { onIconLoaded } from "./iconImages";
 import type { BoardStore, RecordPatch, StoreChange } from "../store";
 import {
@@ -294,6 +295,7 @@ export class Editor {
       um.off("stack-item-popped", onStack);
     });
     this.disposers.push(onIconLoaded(() => this.requestRender()));
+    this.disposers.push(attachPinMedia({ doc: store.doc, render: () => this.requestRender(), editor: this }));
     this.attachInput();
     this.attachShapeDrop();
     let grid = this.prefs.get().grid;

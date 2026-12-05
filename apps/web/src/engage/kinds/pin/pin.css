@@ -1,0 +1,74 @@
+/* Pin on image (join page, participant panel, editor). --ob-* tokens only; 44 px targets. */
+.ob-pin { display: flex; flex-direction: column; gap: 8px; }
+.ob-pin-stage {
+  position: relative; width: 100%; max-height: 60dvh; margin: 0 auto; overflow: hidden;
+  touch-action: none; user-select: none; -webkit-user-select: none; background: #ffffff;
+  border: 1px solid var(--ob-line); border-radius: 8px; cursor: crosshair;
+}
+.ob-pin-stage:focus-visible { outline: 3px solid var(--ob-accent); outline-offset: 2px; }
+.ob-pin-layer { position: absolute; inset: 0; transform-origin: 0 0; }
+.ob-pin-img { display: block; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.ob-pin-over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ob-pin-other { fill: #6b7280; fill-opacity: 0.7; stroke: #ffffff; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.ob-pin-heat { fill: var(--ob-accent); }
+.ob-pin-correct { fill: none; stroke: #16a34a; stroke-width: 2.5; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; }
+.ob-pin-gridline line { stroke: #ffffff; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.ob-pin-gridline { filter: drop-shadow(0 0 1px rgba(0,0,0,0.6)); }
+.ob-pin-gridlabel {
+  position: absolute; margin: 3px; padding: 0 4px; font-size: 11px; font-weight: 700;
+  background: rgba(255,255,255,0.85); color: #1d1f23; border-radius: 4px; pointer-events: none;
+}
+.ob-pin-pin {
+  position: absolute; width: 44px; height: 44px; margin: -44px 0 0 -22px; padding: 0;
+  border: 0; background: none; cursor: grab; touch-action: none;
+}
+.ob-pin-pin:focus-visible { outline: 3px solid var(--ob-accent); outline-offset: -6px; border-radius: 50%; }
+.ob-pin-head {
+  position: absolute; left: 50%; bottom: 8px; width: 26px; height: 26px; margin-left: -13px;
+  display: grid; place-items: center; font-size: 12px; font-weight: 700; line-height: 1; color: var(--ob-on-accent);
+  background: var(--ob-accent); border: 2px solid #ffffff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,0.35);
+}
+.ob-pin-head::after {
+  content: ""; position: absolute; left: 50%; top: 100%; margin-left: -5px;
+  border: 5px solid transparent; border-top: 8px solid #ffffff; border-bottom: 0;
+}
+.ob-pin-head::before {
+  content: ""; position: absolute; left: 50%; top: calc(100% - 1px); margin-left: -3px; z-index: 1;
+  border: 3px solid transparent; border-top: 6px solid var(--ob-accent); border-bottom: 0;
+}
+.ob-pin-dragging { cursor: grabbing; }
+.ob-pin-cross {
+  position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; pointer-events: none;
+  border: 2px solid var(--ob-accent); border-radius: 50%; box-shadow: 0 0 0 2px #ffffff;
+}
+.ob-pin-tools { display: flex; align-items: center; gap: 8px; }
+.ob-pin-tools .ob-join-btn { width: auto; margin: 0; min-width: 44px; }
+.ob-pin-counter { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ob-pin-shake { animation: ob-pin-shake 0.3s; }
+@keyframes ob-pin-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+@media (prefers-reduced-motion: reduce) { .ob-pin-shake { animation: none; } }
+.ob-pin-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ob-pin-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ob-pin-table { border-collapse: separate; border-spacing: 4px; width: 100%; }
+.ob-pin-sq {
+  width: 100%; min-width: 44px; min-height: 44px; border: 1px solid var(--ob-line); border-radius: 8px;
+  background: var(--ob-panel); color: var(--ob-ink); font: inherit; font-weight: 600;
+}
+.ob-pin-sq[aria-pressed="true"] { background: var(--ob-accent); border-color: var(--ob-accent); color: var(--ob-on-accent); }
+.ob-pin-sq:focus-visible { outline: 3px solid var(--ob-accent); outline-offset: 2px; }
+.ob-pin-wait {
+  display: grid; place-items: center; width: 100%; max-height: 60dvh; padding: 16px; text-align: center;
+  background: var(--ob-panel); border: 1px dashed var(--ob-line); border-radius: 8px; color: var(--ob-muted);
+}
+.ob-pin-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Editor: picture preview with draggable areas. */
+.ob-pin-area-box { position: relative; width: 100%; background: #ffffff; border: 1px solid var(--ob-line); border-radius: 6px; overflow: hidden; touch-action: none; }
+.ob-pin-area-box img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.ob-pin-area { position: absolute; border: 2px dashed #16a34a; box-shadow: 0 0 0 2px #ffffff; cursor: move; }
+.ob-pin-area-ellipse { border-radius: 50%; }
+.ob-pin-area:focus-visible { outline: 3px solid var(--ob-accent); }
+.ob-pin-area-label { position: absolute; left: 2px; top: 0; font-size: 11px; font-weight: 700; color: #16a34a; }
+.ob-pin-area-handle { position: absolute; right: -8px; bottom: -8px; width: 16px; height: 16px; background: #16a34a; border: 2px solid #ffffff; border-radius: 50%; cursor: nwse-resize; }
+.ob-pin-picture-btns { flex-wrap: wrap; gap: 6px; }
+.ob-pin-count { min-width: 2ch; text-align: center; font-weight: 700; }

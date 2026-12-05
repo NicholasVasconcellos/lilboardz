@@ -9,6 +9,7 @@ import { byCodeUnit } from "./aggregate";
 import type { EngageDoc, SnapshotOpts } from "./doc";
 import { getKind, isBackground, parseDef, publicDef } from "./registry";
 import { ActivitySnapshot, type StoredDef } from "./types";
+import { syncMedia } from "./mediaSync";
 
 /** Origin for bridge writes to the board doc. Not tracked by undo managers. */
 export const BRIDGE_ORIGIN = { source: "engage-bridge" } as const;
@@ -152,6 +153,7 @@ export function writeResults(doc: Y.Doc, id: string, snap: ActivitySnapshot | nu
 export function bridgeOnce(board: Y.Doc, engage: EngageDoc, opts?: { now?: number; origin?: unknown }): string[] {
   const view = boardViewOf(board);
   syncDefs(view, engage, opts?.now);
+  syncMedia(board, engage, (id) => view.activity(id)?.def);
   const changed: string[] = [];
   for (const { id } of engage.activities()) {
     const card = view.activity(id);

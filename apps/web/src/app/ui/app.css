@@ -1050,6 +1050,7 @@ html .ob-root :is(.ob-menu, .ob-pop, .ob-cm, .ob-picker, .ob-dialog, .ob-welcome
 .ob-engage-danger { background: var(--ob-panel); border-color: currentColor; color: var(--ob-ink); font-weight: 650; }
 .ob-engage-danger:hover { background: var(--ob-hover); }
 .ob-engage-editor .ob-engage-q { width: 100%; height: auto; resize: vertical; font: inherit; }
+.ob-engage-editor { overflow-y: auto; min-height: 0; }
 .ob-engage-error { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ob-ink); }
 .ob-engage-warn { margin: 0; padding: 8px; border-radius: 8px; background: var(--ob-accent-soft); color: var(--ob-ink); font-size: 12.5px; }
 .ob-engage-scrim {
