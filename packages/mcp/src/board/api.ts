@@ -5,7 +5,7 @@
  */
 import { BoardStore, bounds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
-import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, type ShapeRecord, type ShapeType } from '../schema.js';
+import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
 import { DEFAULT_THEME_ID, getTheme, THEMES, themePatch, type ThemeDefaults } from '@open-board/schema';
 
@@ -319,6 +319,11 @@ export class BoardApi {
     const a = this.store.connect(fromId, toId, props);
     this.changed.add(a.id);
     return a.id;
+  }
+
+  /** Available geo shape kinds (no board access). */
+  shapeKinds(q: { query?: string; category?: string } = {}): ShapeKind[] {
+    return shapeKinds({ query: typeof q.query === 'string' ? q.query.slice(0, 200) : undefined, category: typeof q.category === 'string' ? q.category : undefined });
   }
 
   /** Flip arrows' direction by swapping their start and end heads (same as the app's Reverse button). */

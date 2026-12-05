@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { starBoard, touchBoard } from "@open-board/schema";
-import { LIBRARY_KEY, LocalLibrary } from "./library";
+import { LEGACY_RECENT_KEY, LIBRARY_KEY, LocalLibrary, migrateRecent } from "./library";
 
 function memStorage() {
   const m = new Map<string, string>();
@@ -31,5 +31,22 @@ describe("LocalLibrary", () => {
     const s = memStorage();
     s.m.set(LIBRARY_KEY, "{not json");
     expect(new LocalLibrary(s).get().boards).toEqual([]);
+  });
+});
+
+describe("legacy recent list migration", () => {
+  it("folds ob:recent into the library once and removes it", () => {
+    const s = memStorage();
+    const removed: string[] = [];
+    const st = { ...s, removeItem: (k: string) => { removed.push(k); s.m.delete(k); } };
+    s.m.set(LEGACY_RECENT_KEY, JSON.stringify([
+      { id: "AbCdEfGhIjKlMnOpQrStUv", name: "Old board", icon: "🚀", at: 5 },
+      { id: "javascript:alert(1)", name: "x", at: 9 },
+      "junk",
+    ]));
+    const lib = new LocalLibrary(st);
+    expect(lib.get().boards).toMatchObject([{ id: "AbCdEfGhIjKlMnOpQrStUv", name: "Old board", icon: "🚀", openedAt: 5 }]);
+    expect(removed).toEqual([LEGACY_RECENT_KEY]);
+    expect(migrateRecent(lib.get(), "not json")).toBe(lib.get());
   });
 });

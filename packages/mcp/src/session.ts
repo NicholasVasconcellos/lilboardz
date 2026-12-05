@@ -181,7 +181,7 @@ export class BoardService {
       boards: boards.map((b) => {
         const pref = prefs.get(b.id);
         return {
-          id: b.id, name: pref?.name || cleanLibraryName(b.name), starred: pref?.starred ?? false,
+          id: b.id, name: pref?.name || cleanLibraryName(b.name), icon: pref?.icon ?? '', starred: pref?.starred ?? false,
           spaceId: pref?.spaceId ?? null, createdAt: pref?.createdAt ?? 0, openedAt: pref?.openedAt ?? 0,
         };
       }),
