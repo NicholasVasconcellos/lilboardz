@@ -79,7 +79,7 @@ body {
   outline: 2px solid var(--ob-accent); outline-offset: 1px;
 }
 .ob-btn[aria-pressed="true"] { background: var(--ob-accent-soft); color: var(--ob-accent); }
-.ob-btn:disabled { opacity: 0.35; cursor: default; background: transparent; }
+.ob-btn:disabled, .ob-btn[aria-disabled="true"] { opacity: 0.35; cursor: default; background: transparent; }
 .ob-btn-sm { min-width: 36px; height: 36px; padding: 0 6px; }
 .ob-text-btn { font-size: 13px; font-weight: 550; }
 .ob-zoom { min-width: 58px; font-variant-numeric: tabular-nums; font-size: 13px; }
