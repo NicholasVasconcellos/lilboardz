@@ -32,7 +32,7 @@ export const COLORS = [
 export const Color = z.enum(COLORS);
 export const Size = z.enum(["s", "m", "l", "xl"]);
 export const Align = z.enum(["start", "middle", "end"]);
-export const Fill = z.enum(["none", "semi", "solid"]);
+export const Fill = z.enum(["none", "semi", "solid", "white"]);
 export const Dash = z.enum(["solid", "dashed", "dotted"]);
 export const Geo = z.enum(["rectangle", "ellipse", "triangle", "diamond", "rounded"]);
 
@@ -66,10 +66,16 @@ export const GeoProps = z.object({
   align: Align, text: z.string().max(MAX_TEXT),
 });
 export const Point = z.object({ x: coord, y: coord });
+export const ArrowKind = z.enum(["straight", "elbow", "curved"]);
+export type ArrowKind = z.infer<typeof ArrowKind>;
+export const Arrowhead = z.enum(["none", "arrow", "dot"]);
+export type Arrowhead = z.infer<typeof Arrowhead>;
 export const ArrowProps = z.object({
   start: Point, end: Point, bend: finite, color: Color, dash: Dash, size: Size,
-  arrowheadStart: z.enum(["none", "arrow", "dot"]),
-  arrowheadEnd: z.enum(["none", "arrow", "dot"]),
+  /** Line route. Optional so older records stay valid; missing = "straight". */
+  kind: ArrowKind.optional(),
+  arrowheadStart: Arrowhead,
+  arrowheadEnd: Arrowhead,
   text: z.string().max(MAX_TEXT),
 });
 export const DrawProps = z.object({

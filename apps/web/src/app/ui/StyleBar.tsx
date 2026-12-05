@@ -1,10 +1,11 @@
 import { keepCanvasFocus } from "./Toolbar";
-import type { DashKind, Editor, FillKind, GeoKind } from "../engine/editor";
+import type { Arrowhead, ArrowKind, DashKind, Editor, FillKind, GeoKind } from "../engine/editor";
 import { COLOR_ORDER, PALETTE, type ColorName, type SizeName } from "../engine/theme";
 import { Icon } from "./icons";
 import { useUi } from "./useEditor";
 
 const FILLS: Array<{ id: FillKind; label: string }> = [
+  { id: "white", label: "White" },
   { id: "none", label: "None" },
   { id: "semi", label: "Light" },
   { id: "solid", label: "Solid" },
@@ -15,6 +16,28 @@ const DASHES: Array<{ id: DashKind; label: string }> = [
   { id: "dotted", label: "Dotted" },
 ];
 const SIZES: SizeName[] = ["s", "m", "l", "xl"];
+const SIZE_LABEL: Record<SizeName, string> = { s: "Thin", m: "Medium", l: "Thick", xl: "Extra thick" };
+const ROUTES: Array<{ id: ArrowKind; label: string }> = [
+  { id: "straight", label: "Straight line" },
+  { id: "elbow", label: "Elbow line" },
+  { id: "curved", label: "Curved line" },
+];
+const HEADS: Array<{ id: Arrowhead; label: string }> = [
+  { id: "none", label: "None" },
+  { id: "arrow", label: "Arrow" },
+  { id: "dot", label: "Dot" },
+];
+
+/** Line with a head drawn at the right end (mirrored for the start end). */
+function HeadIcon({ head, atStart }: { head: Arrowhead; atStart: boolean }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" style={atStart ? { transform: "scaleX(-1)" } : undefined}>
+      <line x1="3" y1="11" x2={head === "none" ? 19 : 16} y2="11" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      {head === "arrow" && <path d="M13 6.5L19.5 11 13 15.5z" fill="currentColor" />}
+      {head === "dot" && <circle cx="17" cy="11" r="3" fill="currentColor" />}
+    </svg>
+  );
+}
 const GEOS: GeoKind[] = ["rectangle", "rounded", "ellipse", "triangle", "diamond"];
 
 const COLOR_LABEL: Record<ColorName, string> = {
@@ -37,6 +60,10 @@ export function StyleBar({ editor }: { editor: Editor }) {
   const dash = sel ? sel.dash : ui.styles.dash;
   const size = sel ? sel.size : ui.styles.size;
   const geo = sel ? sel.geo : ui.styles.geo;
+  const kind = sel ? sel.kind : ui.styles.kind;
+  const headStart = sel ? sel.arrowheadStart : ui.styles.arrowheadStart;
+  const headEnd = sel ? sel.arrowheadEnd : ui.styles.arrowheadEnd;
+  const arrowsOnly = types.every((t) => t === "arrow");
 
   return (
     <div className="ob-island ob-stylebar" role="toolbar" aria-label="Style" onMouseDown={keepCanvasFocus}>
@@ -64,6 +91,38 @@ export function StyleBar({ editor }: { editor: Editor }) {
           ))}
         </div>
       )}
+      {arrowsOnly && (
+        <>
+          <div className="ob-group" role="group" aria-label="Line style">
+            {ROUTES.map((r) => (
+              <button key={r.id} className="ob-btn ob-btn-sm" aria-pressed={kind === r.id} aria-label={r.label} title={r.label} onClick={() => editor.setStyle("kind", r.id)}>
+                <Icon name={`line-${r.id}`} size={18} />
+              </button>
+            ))}
+          </div>
+          <div className="ob-group" role="group" aria-label="Start arrowhead">
+            {HEADS.map((h) => (
+              <button key={h.id} className="ob-btn ob-btn-sm" aria-pressed={headStart === h.id} aria-label={`Start: ${h.label}`} title={`Start: ${h.label}`} onClick={() => editor.setStyle("arrowheadStart", h.id)}>
+                <HeadIcon head={h.id} atStart />
+              </button>
+            ))}
+          </div>
+          <div className="ob-group" role="group" aria-label="End arrowhead">
+            {HEADS.map((h) => (
+              <button key={h.id} className="ob-btn ob-btn-sm" aria-pressed={headEnd === h.id} aria-label={`End: ${h.label}`} title={`End: ${h.label}`} onClick={() => editor.setStyle("arrowheadEnd", h.id)}>
+                <HeadIcon head={h.id} atStart={false} />
+              </button>
+            ))}
+          </div>
+          {sel && (
+            <div className="ob-group" role="group" aria-label="Direction">
+              <button className="ob-btn ob-btn-sm" aria-label="Reverse direction" title="Reverse direction" onClick={() => editor.reverseArrows()}>
+                <Icon name="reverse" size={18} />
+              </button>
+            </div>
+          )}
+        </>
+      )}
       {has("geo") && (
         <div className="ob-group" role="group" aria-label="Fill">
           {FILLS.map((f) => (
@@ -86,12 +145,20 @@ export function StyleBar({ editor }: { editor: Editor }) {
         </div>
       )}
       {has("geo", "arrow", "draw", "text", "sticky") && (
-        <div className="ob-group" role="group" aria-label="Size">
-          {SIZES.map((s) => (
-            <button key={s} className="ob-btn ob-btn-sm ob-text-btn" aria-pressed={size === s} onClick={() => editor.setStyle("size", s)}>
-              {s.toUpperCase()}
-            </button>
-          ))}
+        <div className="ob-group" role="group" aria-label={arrowsOnly ? "Thickness" : "Size"}>
+          {SIZES.map((s, i) =>
+            arrowsOnly ? (
+              <button key={s} className="ob-btn ob-btn-sm" aria-pressed={size === s} aria-label={SIZE_LABEL[s]} title={SIZE_LABEL[s]} onClick={() => editor.setStyle("size", s)}>
+                <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+                  <line x1="4" y1="11" x2="18" y2="11" stroke="currentColor" strokeWidth={1.5 + i * 1.5} strokeLinecap="round" />
+                </svg>
+              </button>
+            ) : (
+              <button key={s} className="ob-btn ob-btn-sm ob-text-btn" aria-pressed={size === s} onClick={() => editor.setStyle("size", s)}>
+                {s.toUpperCase()}
+              </button>
+            ),
+          )}
         </div>
       )}
       {sel && (

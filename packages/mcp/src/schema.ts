@@ -31,7 +31,7 @@ export const ParentId = z.union([z.literal(DEFAULT_PAGE), S.ShapeId]);
 const DEFAULTS: Record<ShapeType, Record<string, unknown>> = {
   sticky: { w: 200, h: 200, color: 'yellow', size: 'm', align: 'middle', text: '' },
   text: { w: 200, color: 'black', size: 'm', align: 'start', autoSize: true, text: '' },
-  geo: { w: 160, h: 100, geo: 'rectangle', color: 'black', fill: 'none', dash: 'solid', size: 'm', align: 'middle', text: '' },
+  geo: { w: 160, h: 100, geo: 'rectangle', color: 'black', fill: 'white', dash: 'solid', size: 'm', align: 'middle', text: '' },
   arrow: { start: { x: 0, y: 0 }, end: { x: 100, y: 0 }, bend: 0, color: 'black', dash: 'solid', size: 'm', arrowheadStart: 'none', arrowheadEnd: 'arrow', text: '' },
   draw: { color: 'black', size: 'm', isHighlighter: false, isComplete: true },
   frame: { w: 800, h: 600, name: 'Frame' },

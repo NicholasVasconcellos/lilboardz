@@ -8,9 +8,9 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 // props (all optional; size:'s'|'m'|'l'|'xl'; align:'start'|'middle'|'end'):
 //  sticky {text,color='yellow',size,align,w=200,h=200}
 //  text   {text,color,size,align,w,autoSize}
-//  geo    {geo:'rectangle'|'rounded'|'ellipse'|'triangle'|'diamond',text,color,fill:'none'|'semi'|'solid',dash:'solid'|'dashed'|'dotted',size,align,w=160,h=100}
+//  geo    {geo:'rectangle'|'rounded'|'ellipse'|'triangle'|'diamond',text,color,fill:'none'|'semi'|'solid'|'white',dash:'solid'|'dashed'|'dotted',size,align,w=160,h=100}
 //  frame  {name,w=800,h=600}
-//  arrow  {start:{x,y},end:{x,y},bend,text,color,dash,size,arrowheadStart,arrowheadEnd:'none'|'arrow'|'dot'}
+//  arrow  {start:{x,y},end:{x,y},bend,kind:'straight'|'elbow'|'curved',text,color,dash,size,arrowheadStart,arrowheadEnd:'none'|'arrow'|'dot'}
 //  draw   {points:[x,y][],color,size,isHighlighter}
 declare const board: {
   summary(): {shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};

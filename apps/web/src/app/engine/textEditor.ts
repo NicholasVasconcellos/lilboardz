@@ -3,6 +3,7 @@
  * transform that follows the camera. Board text only ever goes into
  * `textarea.value` (never innerHTML).
  */
+import { polylineMid } from "./arrows";
 import type { ShapeOf, ShapeRecord } from "@open-board/schema";
 import * as Y from "yjs";
 import type { UndoStep } from "../store";
@@ -317,11 +318,11 @@ export class TextEditor {
         return { box, rotBox: box, rotation: 0, font: FRAME_LABEL_PX / z, align: "left", color: "#1d1f23", vpad: 0, wrap: false };
       }
       case "arrow": {
-        const [a, b] = g.outline as [{ x: number; y: number }, { x: number; y: number }];
+        const m = polylineMid(g.path ?? g.outline);
         const fs = FONT_SIZE[s.props.size];
         const l = layoutText(s.props.text || " ", fs, 240);
         const w = 240;
-        const box = { x: (a.x + b.x) / 2 - w / 2, y: (a.y + b.y) / 2 - l.height / 2, w, h: Math.max(l.height, l.lineHeight) };
+        const box = { x: m.x - w / 2, y: m.y - l.height / 2, w, h: Math.max(l.height, l.lineHeight) };
         return { box, rotBox: box, rotation: 0, font: fs, align: "center", color: PALETTE[s.props.color].solid, vpad: 0, wrap: true };
       }
       default: {

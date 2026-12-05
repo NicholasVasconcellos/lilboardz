@@ -1,4 +1,5 @@
 /** PNG and SVG export of the selection or the whole board. */
+import { polylineMid } from "./arrows";
 import type { ShapeRecord } from "@open-board/schema";
 import type { Box, Vec } from "./camera";
 import type { Editor } from "./editor";
@@ -128,7 +129,9 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
         + `</g>`;
     }
     case "arrow": {
-      const [a, b] = g.outline as [Vec, Vec];
+      const route = g.path ?? g.outline;
+      const a = route[0]!;
+      const b = route[route.length - 1]!;
       const w = STROKE_WIDTH[s.props.size];
       const color = PALETTE[s.props.color].solid;
       const head = (tip: Vec, from: Vec, kind: string) => {
@@ -142,12 +145,13 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       let label = "";
       if (s.props.text) {
         const l = layoutText(s.props.text, FONT_SIZE[s.props.size], 240);
-        const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const m = polylineMid(route);
         const box = { x: m.x - l.width / 2, y: m.y - l.height / 2, w: l.width, h: l.height };
         label = `<rect x="${n(box.x - 4)}" y="${n(box.y - 2)}" width="${n(box.w + 8)}" height="${n(box.h + 4)}" fill="#ffffff"/>` + svgText(l, box, "middle", color, false);
       }
-      return `${open}<line x1="${n(a.x)}" y1="${n(a.y)}" x2="${n(b.x)}" y2="${n(b.y)}" stroke="${color}" stroke-width="${n(w)}" stroke-linecap="round"${dashAttr(s.props.dash, w)}/>`
-        + head(b, a, s.props.arrowheadEnd) + head(a, b, s.props.arrowheadStart) + label + `</g>`;
+      const pts = route.map((p) => `${n(p.x)},${n(p.y)}`).join(" ");
+      return `${open}<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="${n(w)}" stroke-linecap="round" stroke-linejoin="round"${dashAttr(s.props.dash, w)}/>`
+        + head(b, route[route.length - 2]!, s.props.arrowheadEnd) + head(a, route[1]!, s.props.arrowheadStart) + label + `</g>`;
     }
     case "draw": {
       const o = drawOutline(s);

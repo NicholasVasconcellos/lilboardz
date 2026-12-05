@@ -295,55 +295,6 @@ export class ResizeInteraction implements Interaction {
 }
 
 // ---------------------------------------------------------------------
-export class RotateInteraction implements Interaction {
-  private snaps: Snap[];
-  private C: Vec;
-  private a0: number;
-  private r0: number;
-  private step: UndoStep;
-  constructor(private editor: Editor, start: PointerInfo) {
-    this.step = editor.store.beginStep();
-    const f = editor.selectionFrame()!;
-    this.C = boxCenter(f.box);
-    this.r0 = f.rotation;
-    this.a0 = Math.atan2(start.page.y - this.C.y, start.page.x - this.C.x);
-    this.snaps = snapshot(editor);
-  }
-  move(e: PointerInfo) {
-    let delta = Math.atan2(e.page.y - this.C.y, e.page.x - this.C.x) - this.a0;
-    if (e.shift) {
-      const step = Math.PI / 12;
-      delta = Math.round((this.r0 + delta) / step) * step - this.r0;
-    }
-    const patches: Array<[string, RecordPatch]> = [];
-    for (const snap of this.snaps) {
-      const { rec } = snap;
-      if (rec.type === "arrow") {
-        const [a, b] = snap.outline as [Vec, Vec];
-        const na = rotateAround(a, this.C, delta);
-        const nb = rotateAround(b, this.C, delta);
-        patches.push([rec.id, { x: na.x, y: na.y, props: { start: { x: 0, y: 0 }, end: { x: nb.x - na.x, y: nb.y - na.y } } }]);
-        continue;
-      }
-      const c = boxCenter(snap.box);
-      const nc = rotateAround(c, this.C, delta);
-      const patch: RecordPatch = { x: rec.x + nc.x - c.x, y: rec.y + nc.y - c.y };
-      if (rec.type !== "frame") {
-        let r = (rec.rotation + delta) % (Math.PI * 2);
-        if (Math.abs(r) < 1e-9) r = 0;
-        patch.rotation = r;
-      }
-      patches.push([rec.id, patch]);
-    }
-    this.editor.store.updateMany(patches, { merge: this.step });
-  }
-  up() {}
-  cancel() {
-    rollback(this.editor, this.step);
-  }
-}
-
-// ---------------------------------------------------------------------
 /** Shared logic for moving an arrow terminal with binding. */
 function setArrowTerminal(editor: Editor, arrowId: string, terminal: "start" | "end", p: Vec, allowBind: boolean, step: UndoStep) {
   const { store } = editor;
@@ -392,7 +343,8 @@ export class ArrowCreateInteraction implements Interaction {
       type: "arrow",
       props: {
         start: { x: 0, y: 0 }, end: { x: endPage.x - p.x, y: endPage.y - p.y }, bend: 0,
-        color: styles.color, dash: styles.dash, size: styles.size, arrowheadStart: "none", arrowheadEnd: "arrow", text: "",
+        color: styles.color, dash: styles.dash, size: styles.size, kind: styles.kind,
+        arrowheadStart: styles.arrowheadStart, arrowheadEnd: styles.arrowheadEnd, text: "",
       },
     };
     const target = this.start.mod ? null : editor.bindableAt(p);
@@ -667,10 +619,20 @@ export function startInteraction(editor: Editor, e: PointerInfo): Interaction | 
 }
 
 function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
+  const dot = editor.quickDotAt(e.screen, e.pointerType === "touch");
+  if (dot) {
+    // Click: add a linked copy. Drag: draw a connector from the shape's edge.
+    const src = editor.store.getShape(dot.id);
+    const edge = src ? editor.quickEdgePoint(src, dot.dir) : e.page;
+    return new PointingInteraction(
+      editor, e,
+      (start) => new ArrowCreateInteraction(editor, { ...start, page: edge, mod: false }),
+      () => editor.quickCreate(dot.id, dot.dir),
+    );
+  }
   const handle = editor.handleAt(e.screen, e.pointerType === "touch");
   if (handle) {
     const make = (): Interaction => {
-      if (handle === "rotate") return new RotateInteraction(editor, e);
       if (handle === "start" || handle === "end") return new ArrowHandleInteraction(editor, [...editor.selection][0]!, handle);
       return new ResizeInteraction(editor, handle);
     };
