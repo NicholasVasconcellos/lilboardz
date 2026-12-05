@@ -20,7 +20,7 @@ export interface SectionProps {
 }
 
 /** Gap between the selection and the bar, in screen px. */
-const GAP = 14;
+const GAP = 40; // room for link/comment badges above the shape
 /** Keep clear of the top bar. */
 const TOP_SAFE = 64;
 

@@ -2,7 +2,7 @@
  * Building blocks for the floating context toolbar. Sections (text, shape,
  * arrow, ...) compose these; keep them dumb and styling-only.
  */
-import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { COLOR_ORDER, PALETTE, type ColorName } from "../../engine/theme";
 import { keepCanvasFocus } from "../Toolbar";
 
@@ -92,6 +92,20 @@ export function Popover({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [p.isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Keep the panel on screen: open upward near the bottom, shift left near the right edge.
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (!p.isOpen || !el) return;
+    el.style.removeProperty("bottom");
+    el.style.removeProperty("top");
+    el.style.removeProperty("left");
+    const r = el.getBoundingClientRect();
+    if (r.bottom > window.innerHeight - 8) {
+      el.style.top = "auto";
+      el.style.bottom = "calc(100% + 10px)";
+    }
+    if (r.right > window.innerWidth - 8) el.style.left = `${-4 - (r.right - window.innerWidth + 8)}px`;
+  });
   return (
     <div className="ob-cb-pop-wrap">
       <BarButton label={label} onClick={p.toggle} hasPopup expanded={p.isOpen} wide={wide}>

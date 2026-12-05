@@ -229,6 +229,25 @@ frame (wrap ids in a new frame; optional name, padding) | front | back (z-order)
     return ok(result);
   }));
 
+  server.registerTool('comment_on_shape', {
+    title: 'Comment on a shape',
+    description: `Add a comment to a shape (visible to people in the comment panel), or delete one with deleteCommentId. Read comments with get_shape (meta.comments) or board.comments(id). ${UNTRUSTED_NOTE}`,
+    inputSchema: z.object({
+      boardId, shapeId: z.string(),
+      text: z.string().min(1).max(2000).optional(),
+      deleteCommentId: z.string().max(64).optional(),
+    }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, guarded('comment_on_shape', async ({ boardId, shapeId, text, deleteCommentId }) => {
+    if (!text && !deleteCommentId) throw new BoardError('invalid_input', 'give text or deleteCommentId');
+    const { result } = await svc.write(p, boardId, (api) => {
+      if (deleteCommentId) api.uncomment(shapeId, deleteCommentId);
+      return text ? api.comment(shapeId, text) : null;
+    });
+    return ok(result ? { commentId: result } : { deleted: deleteCommentId });
+  }));
+
   server.registerTool('run_board_script', {
     title: 'Run board script (code mode)',
     description: `Run JavaScript against one board in a sandbox (no network, files or timers; ${sandboxLimits.timeoutMs / 1000}s, ${sandboxLimits.maxHostCalls} board calls max).

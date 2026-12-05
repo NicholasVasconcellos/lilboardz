@@ -167,3 +167,54 @@ describe("quick-create", () => {
     expect(ed.quickTarget()).toBeNull();
   });
 });
+
+describe("context toolbar commands", () => {
+  it("setProps writes text styling and undefined clears it", () => {
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa1", "a1")]);
+    ed.setSelection(["shape:aaaaaa1"]);
+    ed.setProps({ bold: true, font: "serif", textColor: "red" }, ["sticky", "text", "geo"]);
+    let p = ed.store.getShape("shape:aaaaaa1")!.props as Record<string, unknown>;
+    expect(p).toMatchObject({ bold: true, font: "serif", textColor: "red" });
+    ed.setProps({ textColor: undefined });
+    p = ed.store.getShape("shape:aaaaaa1")!.props as Record<string, unknown>;
+    expect("textColor" in p).toBe(false);
+  });
+
+  it("convertSelection keeps id, text and style; sticky -> star -> text", () => {
+    const ed = mk();
+    const s = sticky("shape:aaaaaa2", "a1");
+    s.props.text = "hello";
+    ed.store.put([{ ...s, props: { ...s.props, bold: true } }]);
+    ed.setSelection([s.id]);
+    ed.convertSelection("star");
+    let r = ed.store.getShape(s.id)!;
+    expect(r.type).toBe("geo");
+    expect(r.props).toMatchObject({ geo: "star", text: "hello", bold: true });
+    ed.convertSelection("text");
+    r = ed.store.getShape(s.id)!;
+    expect(r.type).toBe("text");
+    expect(r.props).toMatchObject({ text: "hello", bold: true });
+  });
+
+  it("locked shapes are selectable by click but not moved, and setProps skips them", () => {
+    const ed = mk();
+    ed.store.put([{ ...sticky("shape:aaaaaa3", "a1"), isLocked: true }]);
+    expect(ed.getShapeAt({ x: 100, y: 100 })).toBeNull();
+    expect(ed.getShapeAt({ x: 100, y: 100 }, { includeLocked: true })?.id).toBe("shape:aaaaaa3");
+    ed.setSelection(["shape:aaaaaa3"]);
+    ed.setProps({ bold: true });
+    expect((ed.store.getShape("shape:aaaaaa3")!.props as Record<string, unknown>).bold).toBeUndefined();
+    ed.setLocked(false);
+    expect(ed.store.getShape("shape:aaaaaa3")!.isLocked).toBe(false);
+  });
+
+  it("comments round-trip through meta", () => {
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa4", "a1")]);
+    ed.setComments("shape:aaaaaa4", [{ id: "c1", text: "hi", author: "Me", at: 1 }]);
+    expect(ed.store.getShape("shape:aaaaaa4")!.meta.comments).toHaveLength(1);
+    ed.setComments("shape:aaaaaa4", []);
+    expect("comments" in ed.store.getShape("shape:aaaaaa4")!.meta).toBe(false);
+  });
+});

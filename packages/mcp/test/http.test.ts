@@ -91,7 +91,7 @@ describe('HTTP transport', () => {
   it('modern client: lists tools and edits a board end to end', async () => {
     const c = await client(await token());
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'get_board_summary', 'find_shapes', 'get_shape', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'add_next_shape', 'organize_shapes', 'run_board_script', 'undo_last_change']);
+    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'get_board_summary', 'find_shapes', 'get_shape', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'add_next_shape', 'organize_shapes', 'comment_on_shape', 'run_board_script', 'undo_last_change']);
     expect(tools.find((t) => t.name === 'find_shapes')?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === 'delete_shapes')?.annotations?.destructiveHint).toBe(true);
 
@@ -106,6 +106,10 @@ describe('HTTP transport', () => {
     expect(locked.isError).toBeFalsy();
     expect(new BoardStore(ctx.doc).get(ids[0]!)?.isLocked).toBe(true);
     expect(new BoardStore(ctx.doc).shapes().some((s) => (s.props as { text?: string }).text === 'from MCP')).toBe(true);
+    const newId = (created.structuredContent as { ids: string[] }).ids[0]!;
+    const commented = await c.callTool({ name: 'comment_on_shape', arguments: { boardId: 'b1', shapeId: newId, text: 'nice' } });
+    expect(commented.isError).toBeFalsy();
+    expect(JSON.stringify(new BoardStore(ctx.doc).get(newId)?.meta)).toContain('nice');
     // Audit lines carry a hashed board label, never the raw id (it's the secret in link mode).
     const logged = (ctx.audit as Array<{ board?: string }>).map((e) => e.board).filter(Boolean);
     expect(logged.length).toBeGreaterThan(0);

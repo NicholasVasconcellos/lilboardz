@@ -5,7 +5,8 @@
  */
 import { BoardStore, bounds, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
-import { SHAPE_TYPES, createShapeId, type ShapeRecord, type ShapeType } from '../schema.js';
+import { MAX_COMMENTS, parseComments, SHAPE_TYPES, createShapeId, type ShapeRecord, type ShapeType } from '../schema.js';
+import { randomId } from '@open-board/schema';
 
 export interface Limits {
   /** Max created + updated shapes per call or script. */
@@ -21,7 +22,7 @@ export const DEFAULT_LIMITS: Limits = { maxWrites: 2000, maxDeletes: 200, maxFin
 export interface ShapeSummary {
   id: string; type: string; x: number; y: number; w: number; h: number;
   text?: string; color?: string; parentId?: string; geo?: string; name?: string;
-  locked?: true; groupId?: string;
+  locked?: true; groupId?: string; link?: string; comments?: number;
 }
 
 export type AlignKind = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
@@ -191,6 +192,36 @@ export class BoardApi {
     return { id: id!, arrow };
   }
 
+  /** Comments on a shape, oldest first. Comment text is user content. */
+  comments(id: string): Array<{ id: string; text: string; author: string; at: string }> {
+    return parseComments(this.get(id).meta).map((c) => ({ id: c.id, text: c.text, author: c.author, at: new Date(c.at).toISOString() }));
+  }
+
+  /** Add a comment to a shape; returns the comment id. */
+  comment(id: string, text: string, author = 'AI agent'): string {
+    this.spend(1);
+    const t = String(text ?? '').trim();
+    if (!t) throw new BoardError('invalid_input', 'comment text is empty');
+    if (t.length > 2000) throw new BoardError('invalid_input', 'comments are limited to 2000 characters');
+    const list = parseComments(this.get(id).meta);
+    if (list.length >= MAX_COMMENTS) throw new BoardError('limit_exceeded', `max ${MAX_COMMENTS} comments per shape`);
+    const c = { id: randomId(), text: t, author: String(author).slice(0, 80), at: Date.now() };
+    this.store.setComments(id, [...list, c]);
+    this.changed.add(id);
+    return c.id;
+  }
+
+  /** Delete one comment from a shape. */
+  uncomment(id: string, commentId: string): boolean {
+    this.spend(1);
+    const list = parseComments(this.get(id).meta);
+    const next = list.filter((c) => c.id !== commentId);
+    if (next.length === list.length) throw new BoardError('not_found', `comment ${commentId} not found on ${id}`);
+    this.store.setComments(id, next);
+    this.changed.add(id);
+    return true;
+  }
+
   /** Bulk-create stickies in a grid. One sticky per text. */
   stickies(texts: string[], opts: { x?: number; y?: number; cols?: number; gap?: number; color?: string; parentId?: string } = {}): string[] {
     if (!Array.isArray(texts)) throw new BoardError('invalid_input', 'texts must be an array of strings');
@@ -331,6 +362,9 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (s.isLocked) o.locked = true;
   const g = groupOf(s);
   if (g) o.groupId = g;
+  if (typeof p.link === 'string' && p.link) o.link = p.link;
+  const n = parseComments(s.meta).length;
+  if (n) o.comments = n;
   return o;
 }
 
