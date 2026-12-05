@@ -116,7 +116,8 @@ export class Editor {
   interaction: Interaction | null = null;
   spaceHeld = false;
 
-  tool: ToolId = "select";
+  /** Boards open with the Shape tool on; it returns to Select after one shape. */
+  tool: ToolId = "geo";
   styles: Styles = { color: "black", stickyColor: "yellow", fill: "white", dash: "solid", size: "m", geo: "rectangle" };
 
   private geomCache = new Map<string, { rec: ShapeRecord; geom: ShapeGeom }>();

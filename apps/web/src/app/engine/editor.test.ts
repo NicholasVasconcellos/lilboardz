@@ -157,6 +157,8 @@ describe("quick-create", () => {
 
   it("shows dots for a single selected shape and none for text", () => {
     const ed = mk();
+    expect(ed.tool).toBe("geo"); // boards open in the Shape tool
+    ed.setTool("select");
     ed.store.put([geo("shape:aaaaaa01")]);
     ed.setSelection(["shape:aaaaaa01"]);
     expect(ed.quickTarget()?.id).toBe("shape:aaaaaa01");
