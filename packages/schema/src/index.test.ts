@@ -26,10 +26,29 @@ describe("randomId", () => {
 
 import { BOARD_ICONS, MAX_BOARD_NAME, parseBoardIcon, parseBoardName } from "./index";
 describe("board meta", () => {
-  it("accepts only listed icons", () => {
-    expect(parseBoardIcon(BOARD_ICONS[0])).toBe(BOARD_ICONS[0]);
-    expect(parseBoardIcon("<img>")).toBe("");
-    expect(parseBoardIcon(42)).toBe("");
+  it("accepts only listed icon ids", () => {
+    for (const id of BOARD_ICONS) {
+      expect(id).toMatch(/^[a-z]{2,16}$/);
+      expect(parseBoardIcon(id)).toBe(id);
+    }
+    expect(new Set(BOARD_ICONS).size).toBe(40);
+    for (const bad of ["<img>", 42, "constructor", "toString", "__proto__", "Rocket", "", null, undefined]) {
+      expect(parseBoardIcon(bad), String(bad)).toBe("");
+    }
+  });
+  it("maps emoji stored by older versions to ids", () => {
+    const legacy = [
+      "💡", "🧠", "🎯", "🚀", "📌", "📝", "📋", "📊", "📈", "🗺️",
+      "🧩", "🛠️", "⚙️", "🔍", "🧪", "🎨", "✏️", "📚", "🗂️", "📅",
+      "✅", "⭐", "🔥", "🌱", "🌍", "🏠", "💬", "🤝", "❤️", "🎉",
+      "🐛", "🔒", "💰", "🛒", "🎵", "🎮", "☕", "🍕", "⚡", "🌈",
+    ];
+    const ids = legacy.map((e) => parseBoardIcon(e));
+    expect(ids).toEqual([...BOARD_ICONS]);
+    expect(new Set(ids).size).toBe(40);
+    for (const e of legacy) expect(parseBoardIcon(e.replace(/\uFE0F/g, "")), e).toBe(parseBoardIcon(e));
+    expect(parseBoardIcon("❤")).toBe("heart");
+    expect(parseBoardIcon("⭐\uFE0F")).toBe("star");
   });
   it("caps names", () => {
     expect(parseBoardName("x".repeat(MAX_BOARD_NAME + 5))).toHaveLength(MAX_BOARD_NAME);
@@ -54,5 +73,29 @@ describe("emoji and gif shapes", () => {
     for (const bad of ["https://evil.example/x.gif", "../x", "a/b", "abc"]) expect(gif(bad), bad).toBeNull();
     expect(gifMediaUrl("3o7TKSjRrfIPjeiVyM")).toBe("https://i.giphy.com/media/3o7TKSjRrfIPjeiVyM/giphy.mp4");
     expect(() => gifMediaUrl("x/../../y")).toThrow();
+  });
+});
+
+describe("icon background and outline", () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z" fill="currentColor"/></svg>';
+  const icon = (extra: Record<string, unknown> = {}) => parseRecord({
+    id: createShapeId(), type: "icon", parentId: "page:main", index: "a1",
+    x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 64, h: 64, svg, name: "box", color: "black", ...extra },
+  });
+  it("parses an icon without the new fields", () => {
+    const r = icon();
+    expect(r).not.toBeNull();
+    expect(r && "props" in r && (r.props as Record<string, unknown>).fill).toBeUndefined();
+  });
+  it("parses fill, fillColor and strokeColor", () => {
+    const r = icon({ fill: "solid", fillColor: "white", strokeColor: "red" });
+    expect(r).not.toBeNull();
+    expect(r && "props" in r ? r.props : null).toMatchObject({ fill: "solid", fillColor: "white", strokeColor: "red" });
+  });
+  it("rejects a bad fill or color", () => {
+    expect(icon({ fill: "glow" })).toBeNull();
+    expect(icon({ fillColor: "#fff" })).toBeNull();
+    expect(icon({ strokeColor: "chartreuse" })).toBeNull();
   });
 });

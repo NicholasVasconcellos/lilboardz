@@ -55,7 +55,7 @@ export const glass: BoardTheme = {
   geo: {
     radius: 12,
     shadow: { color: "rgba(40, 52, 100, 0.10)", x: 0, y: 6, blur: 18 },
-    glass: { alpha: 0.34, solidAlpha: 0.62, blur: 12, sheen: 0.3, highlight: "rgba(255, 255, 255, 0.75)" },
+    glass: { alpha: 0.34, blur: 12, sheen: 0.3, highlight: "rgba(255, 255, 255, 0.75)" },
   },
   frame: {
     radius: 18,

@@ -4,6 +4,7 @@ import { BOARD_ICONS, type BoardIcon } from "@open-board/schema";
 import { APP_NAME, LICENSE, REPO_URL } from "../../config";
 import type { Editor } from "../engine/editor";
 import { Icon } from "./icons";
+import { BoardIconGlyph, boardIconLabel } from "./boardIcons";
 import { useUi } from "./useEditor";
 import { isMac } from "../engine/editor";
 import type { LiveSync } from "../../sync/live";
@@ -129,10 +130,10 @@ function IconPicker({ editor }: { editor: Editor }) {
     <div className="ob-menu-wrap" ref={ref}>
       <button
         className="ob-btn ob-btn-sm ob-icon-btn" aria-haspopup="dialog" aria-expanded={open}
-        aria-label={icon ? `Board icon ${icon}. Change icon` : "Add board icon"} title={icon ? "Change icon" : "Add icon"}
+        aria-label={icon ? `Board icon: ${boardIconLabel(icon)}. Change icon` : "Add board icon"} title={icon ? "Change icon" : "Add icon"}
         onClick={() => setOpen(!open)}
       >
-        {icon ? <span className="ob-board-icon" aria-hidden="true">{icon}</span> : <Icon name="smile" />}
+        {icon ? <BoardIconGlyph id={icon} /> : <Icon name="smile" />}
       </button>
       {open && (
         <div className="ob-island ob-pop ob-icon-pop" role="dialog" aria-label="Board icon">
@@ -150,8 +151,11 @@ function IconPicker({ editor }: { editor: Editor }) {
             }}
           >
             {BOARD_ICONS.map((v) => (
-              <button key={v} className="ob-icon-cell" aria-pressed={v === icon} aria-label={v} onClick={() => pick(v)}>
-                {v}
+              <button
+                key={v} className="ob-icon-cell" aria-pressed={v === icon} aria-label={boardIconLabel(v)} title={boardIconLabel(v)}
+                onClick={() => pick(v)}
+              >
+                <BoardIconGlyph id={v} />
               </button>
             ))}
           </div>

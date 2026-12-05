@@ -289,7 +289,7 @@ export const hasEffects = (t: SurfaceToken) => !!(t.shadow || t.gradient || t.be
 export interface SurfaceOpts {
   /** Allow the frosted backdrop blur (off while dragging many shapes). Default true. */
   frost?: boolean;
-  /** Glass tint alpha override (e.g. `solidAlpha` for solid geo fills). */
+  /** Glass tint alpha override (1 for solid geo fills, which stay opaque). */
   alpha?: number;
 }
 
@@ -484,13 +484,14 @@ function fillGlass(
     ctx.restore();
   }
   // 2. Frost: blur what is behind.
+  const alpha = opts.alpha ?? glass.alpha;
   const blur = glass.blur ?? 0;
-  if (blur > 0 && fx && opts.frost !== false && zoom >= GLASS_BLUR_MIN_ZOOM && glassBudget > 0) {
+  if (alpha < 1 && blur > 0 && fx && opts.frost !== false && zoom >= GLASS_BLUR_MIN_ZOOM && glassBudget > 0) {
     if (frost(ctx, path, box, blur)) glassBudget--;
   }
   // 3. Tint.
   ctx.save();
-  ctx.globalAlpha *= opts.alpha ?? glass.alpha;
+  ctx.globalAlpha *= alpha;
   ctx.fillStyle = surfacePaint(ctx, box, fill, tok, fx);
   ctx.fill(path);
   ctx.restore();

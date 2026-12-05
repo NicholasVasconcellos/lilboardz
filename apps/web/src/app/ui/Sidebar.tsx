@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  createBoardId, createSpace, deleteSpace, displayName, moveBoard, queryBoards, removeBoard,
+  createBoardId, createSpace, deleteSpace, displayName, moveBoard, parseBoardIcon, queryBoards, removeBoard,
   renameBoard, renameSpace, starBoard, type LibraryBoard, type Space,
 } from "@open-board/schema";
 import { APP_NAME } from "../../config";
@@ -14,6 +14,7 @@ import type { LiveSync } from "../../sync/live";
 import { cleanName, MAX_USER_NAME } from "../../sync/presence";
 import { Avatar, useLive } from "./Collab";
 import { Icon } from "./icons";
+import { BoardIconGlyph } from "./boardIcons";
 import { markFreshBoard } from "./themePrefs";
 
 /**
@@ -102,6 +103,7 @@ function BoardRow({ board, current, spaces, editor }: { board: LibraryBoard; cur
   }, [menu]);
 
   const name = displayName(board);
+  const icon = parseBoardIcon(board.icon);
   const rename = (v: string | null) => {
     setRenaming(false);
     if (v === null || v.trim() === board.name) return;
@@ -128,7 +130,9 @@ function BoardRow({ board, current, spaces, editor }: { board: LibraryBoard; cur
         <InlineEdit value={board.name} label="Board name" onDone={rename} />
       ) : (
         <a className="ob-side-link" href={`#${board.id}`} title={name}>
-          <span className="ob-side-board-icon" aria-hidden="true">{board.icon || "▢"}</span>
+          <span className="ob-side-board-icon" aria-hidden="true">
+            {icon ? <BoardIconGlyph id={icon} size={18} /> : <Icon name="board" size={18} />}
+          </span>
           <span className="ob-side-board-name">{name}</span>
         </a>
       )}

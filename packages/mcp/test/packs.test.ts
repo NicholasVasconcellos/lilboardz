@@ -77,6 +77,23 @@ describe('shape packs over MCP', () => {
     expect(found).toMatchObject({ shapes: [{ type: 'icon', name: 'Database', pack: 'demo/database' }] });
   });
 
+  it('adds pack shapes with a background box and outline', async () => {
+    const r = data(await c.callTool({ name: 'add_pack_shapes', arguments: { boardId: 'b1', shapes: [
+      { pack: 'demo', id: 'server', x: 0, y: 0, fill: 'solid', fillColor: 'white', strokeColor: 'red' },
+      { pack: 'demo', id: 'server', x: 100, y: 0 },
+    ] } }));
+    const [withBg, plain] = r.ids as string[];
+    const store = new BoardStore(doc);
+    expect(store.get(withBg!)!.props).toMatchObject({ fill: 'solid', fillColor: 'white', strokeColor: 'red' });
+    const p = store.get(plain!)!.props as Record<string, unknown>;
+    expect('fill' in p || 'fillColor' in p || 'strokeColor' in p).toBe(false);
+    const found = data(await c.callTool({ name: 'find_shapes', arguments: { boardId: 'b1', ids: [withBg, plain] } }));
+    const summaries = found.shapes as Array<{ id: string; fill?: string }>;
+    expect(summaries.find((x) => x.id === withBg)?.fill).toBe('solid');
+    expect(summaries.find((x) => x.id === plain)?.fill).toBeUndefined();
+    expect(text(await c.callTool({ name: 'add_pack_shapes', arguments: { boardId: 'b1', shapes: [{ pack: 'demo', id: 'server', x: 0, y: 0, fillColor: 'chartreuse' }] } }))).toMatch(/invalid|fillColor/i);
+  });
+
   it('unknown pack or shape is a clear error', async () => {
     expect(text(await c.callTool({ name: 'add_pack_shapes', arguments: { boardId: 'b1', shapes: [{ pack: 'demo', id: 'nope', x: 0, y: 0 }] } }))).toContain('not_found');
     expect(text(await c.callTool({ name: 'search_pack_shapes', arguments: { query: 'x', packId: 'nope' } }))).toContain('not_found');

@@ -7,7 +7,7 @@ import type { Box, Vec } from "./camera";
 import type { Editor } from "./editor";
 import { boxCenter } from "./geom";
 import {
-  arrowHeadPoints, dashArray, drawOutline, drawShape, geoColors, geoGlassAlpha, geoLayout, geoStrokeWidth, geoTextBox, geoVisibleFill, readableOn, stickyLayout, textPaint, textX,
+  arrowHeadPoints, dashArray, drawOutline, drawShape, geoColors, geoGlassAlpha, geoLayout, geoStrokeWidth, geoTextBox, geoVisibleFill, iconBackground, readableOn, stickyLayout, textPaint, textX,
   geoParts,
 } from "./render";
 import { textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
@@ -202,11 +202,16 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
     case "icon": {
       // Embedded as an image: the icon's SVG stays isolated from the exported document.
       const href = esc(svgDataUrl(tintSvg(s.props.svg, iconColor(s))));
+      const bg = iconBackground(s);
+      const box = bg.fill || bg.stroke
+        ? `<rect x="${n(s.x)}" y="${n(s.y)}" width="${n(s.props.w)}" height="${n(s.props.h)}" rx="${n(bg.radius)}" fill="${bg.fill ? esc(bg.fill) : "none"}"` +
+          (bg.stroke ? ` stroke="${esc(bg.stroke)}" stroke-width="${n(bg.width)}"` : "") + "/>"
+        : "";
       const { flipX, flipY } = s.props;
       const mirror = flipX || flipY
         ? ` transform="translate(${n(flipX ? 2 * s.x + s.props.w : 0)} ${n(flipY ? 2 * s.y + s.props.h : 0)}) scale(${flipX ? -1 : 1} ${flipY ? -1 : 1})"`
         : "";
-      return `${open}<image${mirror} x="${n(s.x)}" y="${n(s.y)}" width="${n(s.props.w)}" height="${n(s.props.h)}" preserveAspectRatio="none" href="${href}"/></g>`;
+      return `${open}${box}<image${mirror} x="${n(s.x)}" y="${n(s.y)}" width="${n(s.props.w)}" height="${n(s.props.h)}" preserveAspectRatio="none" href="${href}"/></g>`;
     }
     case "emoji": {
       const { w, h, emoji, sticker } = s.props;

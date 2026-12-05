@@ -296,7 +296,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('update_shapes', {
     title: 'Update shapes',
-    description: 'Move, restyle, re-parent, reorder or edit text of up to 500 shapes. Only listed fields change. Arrows: props.kind (straight|elbow|curved), bend (curve offset or elbow shift, px), arrowheadStart/End; swap the two heads to reverse. Locked shapes must be unlocked first (isLocked:false), except to group (meta.groupId), reorder (order) or move into a frame (parentId).',
+    description: 'Move, restyle, re-parent, reorder or edit text of up to 500 shapes. Only listed fields change. Arrows: props.kind (straight|elbow|curved), bend (curve offset or elbow shift, px), arrowheadStart/End; swap the two heads to reverse. Icons: props.fill (none|semi|solid|white) and fillColor put an opaque rounded background behind the icon, strokeColor outlines it (null clears). Locked shapes must be unlocked first (isLocked:false), except to group (meta.groupId), reorder (order) or move into a frame (parentId).',
     inputSchema: z.object({ boardId, updates: z.array(shapePatch).min(1).max(500) }),
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -455,7 +455,7 @@ flip_horizontal | flip_vertical (mirror across the combined center; text isn't m
 
   server.registerTool('update_board', {
     title: 'Rename board / set icon',
-    description: `Change the board's name and/or the icon shown before it in the app's top bar. Pass icon "" to remove it. Icons: ${BOARD_ICONS.join(' ')}`,
+    description: `Change the board's name and/or the icon shown before it in the app's top bar. Pass icon "" to remove it. Icons (ids, not emoji): ${BOARD_ICONS.join(' ')}`,
     inputSchema: z.object({
       boardId,
       name: z.string().max(MAX_BOARD_NAME).optional(),
@@ -564,7 +564,7 @@ Example: const {shapes}=board.find({type:'sticky',text:'bug'}); board.update(sha
 
   server.registerTool('add_pack_shapes', {
     title: 'Add pack shapes',
-    description: 'Place up to 200 shapes from shape packs on a board, as icon shapes. x,y = top-left. Size defaults to the pack size (small icons 64px). color recolors single-color shapes. Returns new ids (connect them with connect_shapes).',
+    description: 'Place up to 200 shapes from shape packs on a board, as icon shapes. x,y = top-left. Size defaults to the pack size (small icons 64px). color recolors single-color shapes. fill/fillColor put an opaque rounded background behind the icon; strokeColor outlines it. Returns new ids (connect them with connect_shapes).',
     inputSchema: z.object({
       boardId,
       shapes: z.array(z.object({
@@ -572,6 +572,9 @@ Example: const {shapes}=board.find({type:'sticky',text:'bug'}); board.update(sha
         x: z.number(), y: z.number(),
         w: z.number().positive().max(10_000).optional(), h: z.number().positive().max(10_000).optional(),
         color: z.enum(COLORS).optional(),
+        fill: z.enum(['none', 'semi', 'solid', 'white']).optional().describe('Background box behind the icon (default none)'),
+        fillColor: z.enum(COLORS).optional().describe('Background color (default white)'),
+        strokeColor: z.enum(COLORS).optional().describe('Outline color of the background box'),
         parentId: z.string().optional().describe('Frame id to place the shape in'),
       })).min(1).max(200),
     }),
@@ -587,7 +590,10 @@ Example: const {shapes}=board.find({type:'sticky',text:'bug'}); board.update(sha
       const h = s.h ?? (s.w ? (s.w * shape.h) / shape.w : size.h);
       inputs.push({
         type: 'icon' as const, x: s.x, y: s.y, parentId: s.parentId,
-        props: { svg: shape.svg, name: shape.name.slice(0, 200), color: s.color ?? 'black', w, h, pack: pack.id, shape: shape.id },
+        props: {
+          svg: shape.svg, name: shape.name.slice(0, 200), color: s.color ?? 'black', w, h, pack: pack.id, shape: shape.id,
+          ...(s.fill ? { fill: s.fill } : {}), ...(s.fillColor ? { fillColor: s.fillColor } : {}), ...(s.strokeColor ? { strokeColor: s.strokeColor } : {}),
+        },
       });
     }
     const { result } = await svc.write(p, boardId, (api) => api.create(inputs));

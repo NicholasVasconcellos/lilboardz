@@ -210,6 +210,27 @@ describe("context toolbar commands", () => {
   });
 });
 
+describe("icon background", () => {
+  it("setProps sets fill and fillColor in one undo step and selectionStyle reflects it", async () => {
+    const ed = mk();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z" fill="currentColor"/></svg>';
+    const icon: ShapeOf<"icon"> = {
+      id: "shape:icon001", type: "icon", parentId: "page:main", index: "a1", x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+      props: { w: 64, h: 64, svg, name: "box", color: "black" },
+    };
+    ed.store.put([icon]);
+    ed.setSelection([icon.id]);
+    ed.setProps({ fill: "solid", fillColor: "blue" }, ["icon"]);
+    expect(ed.store.getShape(icon.id)!.props).toMatchObject({ fill: "solid", fillColor: "blue" });
+    await Promise.resolve();
+    expect(ed.getUi().selectionStyle!.props.fill).toBe("solid");
+    ed.undo();
+    const p = ed.store.getShape(icon.id)!.props as Record<string, unknown>;
+    expect("fill" in p).toBe(false);
+    expect("fillColor" in p).toBe(false);
+  });
+});
+
 describe("insertMedia (emoji / sticker / GIF picker)", () => {
   it("places an emoji at the viewport center, selects it and fans out repeats", () => {
     const ed = mk();

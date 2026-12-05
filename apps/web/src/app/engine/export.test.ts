@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { classic, getTheme, type ShapeOf } from "@open-board/schema";
+import { classic, getTheme, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import { esc, glassDefs, shapeToSvg } from "./export";
 import type { ShapeGeom } from "./shapes";
 import { setActiveTheme } from "./theme";
@@ -50,5 +50,25 @@ describe("SVG glass", () => {
     setActiveTheme(classic);
     expect(shapeToSvg(sticky, g)).not.toContain("fill-opacity");
     expect(glassDefs()).toBe("");
+  });
+});
+
+describe("icon export", () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z" fill="currentColor"/></svg>';
+  const icon = (extra: Record<string, unknown> = {}) => ({
+    id: "shape:i", typeName: "shape", type: "icon", parentId: "page:main", index: "a1",
+    x: 10, y: 20, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 64, h: 64, svg, name: "box", color: "black", ...extra },
+  }) as ShapeRecord;
+  const geom = { box: { x: 10, y: 20, w: 64, h: 64 }, bounds: { x: 10, y: 20, w: 64, h: 64 }, rotation: 0, outline: [], closed: true };
+
+  it("draws the background box before the image", () => {
+    const out = shapeToSvg(icon({ fill: "solid", fillColor: "white", strokeColor: "red" }), geom);
+    expect(out).toMatch(/<rect [^>]*rx="[\d.]+"[^>]*stroke="[^"]+"[^>]*\/><image /);
+    expect(out.indexOf("<rect")).toBeLessThan(out.indexOf("<image"));
+  });
+
+  it("has no box without fill or outline", () => {
+    expect(shapeToSvg(icon(), geom)).not.toContain("<rect");
   });
 });

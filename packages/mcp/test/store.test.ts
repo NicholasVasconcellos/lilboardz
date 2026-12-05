@@ -56,6 +56,20 @@ describe('BoardApi', () => {
     expect(api.get(id!).props).toMatchObject({ geo: 'diamond', color: 'blue', text: 'y' });
   });
 
+  it('icon background: update sets fill and strokeColor, null clears, unknown props are rejected', () => {
+    const { doc, api } = fresh();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z" fill="currentColor"/></svg>';
+    const [id] = api.create({ type: 'icon', props: { svg, name: 'box' } });
+    api.update({ id: id!, props: { fill: 'solid', fillColor: 'yellow', strokeColor: 'blue' } });
+    expect(api.get(id!).props).toMatchObject({ fill: 'solid', fillColor: 'yellow', strokeColor: 'blue' });
+    const m = doc.getMap('records').get(id!) as Y.Map<unknown>;
+    expect(parseRecord({ id, ...m.toJSON() })).not.toBeNull();
+    api.update({ id: id!, props: { strokeColor: null } });
+    expect('strokeColor' in api.get(id!).props).toBe(false);
+    expect(() => api.update({ id: id!, props: { fillColor: 'neon' } })).toThrow();
+    expect(() => api.update({ id: id!, props: { background: 'red' } })).toThrow();
+  });
+
   it('rejects bad input', () => {
     const { api } = fresh();
     expect(() => api.create({ type: 'sticky', props: { color: 'neon' } })).toThrow();
@@ -224,15 +238,26 @@ describe('board info (name and icon)', () => {
   it('reads and writes the same meta map the app uses', () => {
     const { doc, api } = fresh();
     expect(api.info()).toEqual({ name: '', icon: '' });
-    expect(api.setInfo({ name: '  Sprint retro ', icon: '🚀' })).toEqual({ name: 'Sprint retro', icon: '🚀' });
+    expect(api.setInfo({ name: '  Sprint retro ', icon: 'rocket' })).toEqual({ name: 'Sprint retro', icon: 'rocket' });
     const meta = doc.getMap('meta');
     expect(meta.get('name')).toBe('Sprint retro');
-    expect(meta.get('icon')).toBe('🚀');
-    expect(api.summary()).toMatchObject({ name: 'Sprint retro', icon: '🚀', shapeCount: 0 });
+    expect(meta.get('icon')).toBe('rocket');
+    expect(api.summary()).toMatchObject({ name: 'Sprint retro', icon: 'rocket', shapeCount: 0 });
     expect(api.changed.has('board:meta')).toBe(true);
     api.setInfo({ icon: '' });
     expect(meta.has('icon')).toBe(false);
     expect(api.info().name).toBe('Sprint retro');
+  });
+
+  it('reads legacy emoji as ids and stores legacy input as the id', () => {
+    const { doc, api } = fresh();
+    const meta = doc.getMap('meta');
+    meta.set('icon', '🎯');
+    expect(api.info().icon).toBe('target');
+    expect(meta.get('icon')).toBe('🎯'); // no rewrite on read
+    expect(api.setInfo({ icon: '💡' })).toMatchObject({ icon: 'bulb' });
+    expect(meta.get('icon')).toBe('bulb');
+    expect(() => api.setInfo({ icon: 'constructor' })).toThrow(/icon/);
   });
 
   it('rejects bad names and icons; ignores junk written by others', () => {

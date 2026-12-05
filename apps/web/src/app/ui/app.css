@@ -420,7 +420,7 @@ body {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px;
   border: 0; background: transparent; color: var(--ob-ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer; border-radius: 8px;
 }
-.ob-side-board-icon { flex: none; width: 20px; text-align: center; font-size: 15px; color: var(--ob-muted); }
+.ob-side-board-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; color: var(--ob-muted); }
 .ob-side-board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ob-side-icon {
   flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; padding: 0 6px;
@@ -605,12 +605,11 @@ body {
 .ob-radio { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid #a9a59c; }
 [aria-checked="true"] > .ob-radio { border-color: var(--ob-accent); box-shadow: inset 0 0 0 3px #fff; background: var(--ob-accent); }
 
-.ob-icon-btn { font-size: 20px; }
-.ob-board-icon { font-size: 20px; line-height: 1; }
 .ob-pop.ob-icon-pop { left: -4px; right: auto; width: 316px; }
 .ob-icon-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
 .ob-icon-cell {
-  height: 34px; border: 0; border-radius: 8px; background: transparent; font-size: 19px; cursor: pointer;
+  display: grid; place-items: center; height: 34px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--ob-ink); cursor: pointer;
 }
 .ob-icon-cell:hover { background: var(--ob-hover); }
 .ob-icon-cell[aria-pressed="true"] { background: var(--ob-accent-soft); box-shadow: inset 0 0 0 2px var(--ob-accent); }

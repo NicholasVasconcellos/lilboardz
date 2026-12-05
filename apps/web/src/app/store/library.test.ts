@@ -45,7 +45,7 @@ describe("legacy recent list migration", () => {
       "junk",
     ]));
     const lib = new LocalLibrary(st);
-    expect(lib.get().boards).toMatchObject([{ id: "AbCdEfGhIjKlMnOpQrStUv", name: "Old board", icon: "🚀", openedAt: 5 }]);
+    expect(lib.get().boards).toMatchObject([{ id: "AbCdEfGhIjKlMnOpQrStUv", name: "Old board", icon: "rocket", openedAt: 5 }]);
     expect(removed).toEqual([LEGACY_RECENT_KEY]);
     expect(migrateRecent(lib.get(), "not json")).toBe(lib.get());
   });

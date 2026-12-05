@@ -74,8 +74,10 @@ export class BoardStore {
       if (name.length > MAX_BOARD_NAME) throw new BoardError('invalid_input', `name is limited to ${MAX_BOARD_NAME} characters`);
     }
     if (patch.icon !== undefined) {
-      if (patch.icon !== '' && !parseBoardIcon(patch.icon)) throw new BoardError('invalid_input', `icon must be "" or one of: ${BOARD_ICONS.join(' ')}`);
-      icon = patch.icon as string;
+      // Ids are canonical; emoji from older clients are accepted and stored as their id.
+      const next = patch.icon === '' ? '' : parseBoardIcon(patch.icon);
+      if (patch.icon !== '' && !next) throw new BoardError('invalid_input', `icon must be "" or one of: ${BOARD_ICONS.join(' ')}`);
+      icon = next;
     }
     if (name === cur.name && icon === cur.icon) return false;
     this.transact(() => {
