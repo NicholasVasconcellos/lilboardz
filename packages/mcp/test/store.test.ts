@@ -26,6 +26,29 @@ describe('BoardApi', () => {
     expect(api.find().total).toBe(1);
   });
 
+  it('emoji, sticker and gif shapes: defaults, search, validation', () => {
+    const { doc, api } = fresh();
+    const [e, st, g] = api.create([
+      { type: 'emoji', props: { emoji: '👋🏽' } },
+      { type: 'emoji', x: 120, props: { emoji: '🎉', sticker: true, w: 160, h: 160 } },
+      { type: 'gif', x: 400, props: { gifId: '3o7TKSjRrfIPjeiVyM', alt: 'party cat' } },
+    ]);
+    expect(api.get(e!).props).toEqual({ w: 96, h: 96, emoji: '👋🏽', sticker: false });
+    expect(api.get(g!).props).toMatchObject({ provider: 'giphy', gifId: '3o7TKSjRrfIPjeiVyM', w: 240, h: 180 });
+    for (const id of [e, st, g]) expect(parseRecord({ id, ...(doc.getMap('records').get(id!) as Y.Map<unknown>).toJSON() })).not.toBeNull();
+    expect(api.find({ text: '🎉' }).shapes.map((s) => s.id)).toEqual([st]);
+    expect(api.find({ text: 'party' }).shapes[0]).toMatchObject({ id: g, type: 'gif', text: 'party cat' });
+    expect(api.find({ type: 'emoji' }).shapes[0]).toMatchObject({ emoji: '👋🏽' });
+    expect(api.summary().counts).toMatchObject({ emoji: 2, gif: 1 });
+    // Only real emoji; GIFs only by id, never a URL.
+    expect(() => api.create({ type: 'emoji', props: { emoji: 'hello' } })).toThrow();
+    expect(() => api.create({ type: 'emoji' })).toThrow();
+    expect(() => api.create({ type: 'gif', props: { gifId: 'https://evil.example/a.gif' } })).toThrow();
+    expect(() => api.create({ type: 'gif', props: { gifId: 'abcd1234', provider: 'tenor' } })).toThrow();
+    api.update({ id: e!, props: { emoji: '👋🏿' } });
+    expect(api.get(e!).props).toMatchObject({ emoji: '👋🏿' });
+  });
+
   it('partial update changes only listed props', () => {
     const { api } = fresh();
     const [id] = api.create({ type: 'geo', props: { geo: 'diamond', color: 'blue', text: 'x' } });
@@ -194,5 +217,35 @@ describe('text styling, new shapes, links and comments', () => {
     expect(api.find({ ids: [id!] }).shapes[0]).toMatchObject({ comments: 1 });
     expect(() => api.comment({ shapeId: id!, text: '   ' })).toThrow(/empty/);
     expect(() => new BoardApi(api.store, true).comment({ shapeId: id!, text: 'no' })).toThrow();
+  });
+});
+
+describe('board info (name and icon)', () => {
+  it('reads and writes the same meta map the app uses', () => {
+    const { doc, api } = fresh();
+    expect(api.info()).toEqual({ name: '', icon: '' });
+    expect(api.setInfo({ name: '  Sprint retro ', icon: '🚀' })).toEqual({ name: 'Sprint retro', icon: '🚀' });
+    const meta = doc.getMap('meta');
+    expect(meta.get('name')).toBe('Sprint retro');
+    expect(meta.get('icon')).toBe('🚀');
+    expect(api.summary()).toMatchObject({ name: 'Sprint retro', icon: '🚀', shapeCount: 0 });
+    expect(api.changed.has('board:meta')).toBe(true);
+    api.setInfo({ icon: '' });
+    expect(meta.has('icon')).toBe(false);
+    expect(api.info().name).toBe('Sprint retro');
+  });
+
+  it('rejects bad names and icons; ignores junk written by others', () => {
+    const { doc, api } = fresh();
+    expect(() => api.setInfo({ icon: '<img src=x>' })).toThrow(/icon/);
+    expect(() => api.setInfo({ name: 'x'.repeat(201) })).toThrow(/200/);
+    expect(() => api.setInfo({ name: 5 as never })).toThrow(/string/);
+    doc.getMap('meta').set('icon', 'javascript:');
+    expect(api.info().icon).toBe('');
+  });
+
+  it('read-only calls cannot rename', () => {
+    const doc = new Y.Doc();
+    expect(() => new BoardApi(new BoardStore(doc), true).setInfo({ name: 'x' })).toThrow(/read-only/);
   });
 });

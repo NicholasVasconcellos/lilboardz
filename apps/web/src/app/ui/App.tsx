@@ -20,6 +20,11 @@ import { library } from "../store/library";
 import { touchBoard } from "@open-board/schema";
 import { CommentStore } from "../comments/store";
 import { CommentsLayer } from "./Comments";
+import { Minimap } from "./Minimap";
+import { ShortcutsDialog } from "./Shortcuts";
+import { usePrefs } from "./TopBar";
+import { recentBoards } from "../prefs/recent";
+import type { BoardIcon } from "@open-board/schema";
 
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
@@ -31,7 +36,7 @@ export function readBoardId(): string {
 }
 
 /** Records waiting to be loaded into a freshly created board (Open file). */
-let pendingImport: { boardId: string; name: string; records: AnyRecord[]; overLimit: number } | null = null;
+let pendingImport: { boardId: string; name: string; icon?: BoardIcon | ""; records: AnyRecord[]; overLimit: number } | null = null;
 
 export function App() {
   const [boardId, setBoardId] = useState(readBoardId);
@@ -102,6 +107,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         store.transact(() => {
           store.put(pending.records);
           if (pending.name) store.setName(pending.name);
+          if (pending.icon) store.setIcon(pending.icon);
         });
         store.undoManager.clear();
         ed.zoomToFit();
@@ -117,10 +123,20 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         history.replaceState(null, "", `${location.pathname}${location.hash}`);
       });
     }
+    // Remember this board in the local boards list; keep its name and icon fresh.
+    const remember = (touch: boolean) => recentBoards.upsert({ id: boardId, name: store.getName(), icon: store.getIcon() }, touch);
+    let ready = false;
+    void store.whenLoaded.then(() => {
+      if (disposed) return;
+      ready = true;
+      remember(true);
+    });
+    const offMeta = store.subscribeMeta(() => ready && remember(false));
     if (import.meta.env.DEV) Object.assign(window, { __editor: ed, __live: sync });
     return () => {
       disposed = true;
       untrack();
+      offMeta();
       unbind();
       cms.destroy();
       sync.destroy();
@@ -142,6 +158,9 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     }
   }, [editor]);
 
+  const [shortcuts, setShortcuts] = useState(false);
+  const p = usePrefs();
+
   const actions = useMemo<MenuActions | null>(() => {
     if (!editor) return null;
     const { store } = editor;
@@ -151,6 +170,13 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       newBoard: () => {
         location.hash = createBoardId();
       },
+      duplicateBoard: () => {
+        const id = createBoardId();
+        const records = [...store.all()];
+        pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0 };
+        location.hash = id;
+      },
+      showShortcuts: () => setShortcuts(true),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
         const json = serializeBoard(store.getName(), store.all());
@@ -180,10 +206,15 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     };
   }, [editor]);
 
-  // Ctrl/Cmd+S saves the native file.
+  // Ctrl/Cmd+S saves the native file; "?" lists shortcuts.
   useEffect(() => {
-    if (!actions) return;
+    if (!actions || !editor) return;
     const on = (e: KeyboardEvent) => {
+      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && editor.isCanvasTarget(e.target)) {
+        e.preventDefault();
+        setShortcuts(true);
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         actions.saveFile();
@@ -191,14 +222,16 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [actions]);
+  }, [actions, editor]);
+
+  const rootClass = ["ob-root", sidebar && "ob-has-sidebar", p.reducedMotion && "ob-reduce-motion", p.highContrast && "ob-high-contrast"].filter(Boolean).join(" ");
 
   return (
-    <div className={sidebar ? "ob-root ob-has-sidebar" : "ob-root"}>
+    <div className={rootClass}>
       <div className="ob-stage" ref={stageRef} />
       {editor && actions && live && comments && (
         <>
-          <TopBar editor={editor} actions={actions} live={live} sidebarOpen={sidebar} onToggleSidebar={() => setSidebar(!sidebar)} />
+          <TopBar editor={editor} actions={actions} live={live} boardId={boardId} sidebar={{ open: sidebar, toggle: () => setSidebar(!sidebar) }} />
           {sidebar && (
             <Sidebar editor={editor} live={live} boardId={boardId} onClose={() => setSidebar(false)} onNewBoard={actions.newBoard} />
           )}
@@ -210,6 +243,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <EmptyState editor={editor} onOpen={actions.openFile} />
           {contextActions && <ContextMenu editor={editor} actions={contextActions} />}
           <Toast editor={editor} />
+          {p.minimap && <Minimap editor={editor} />}
+          {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
         </>
       )}
       <input

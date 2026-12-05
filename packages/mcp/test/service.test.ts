@@ -104,3 +104,22 @@ describe('BoardService security', () => {
     await expect(svc.read(p, 'b1', (api) => api.summary())).rejects.toThrow(/expired/);
   });
 });
+
+describe('board info through the service', () => {
+  it('rename commits, and undo_last_change reverts it', async () => {
+    const { svc, doc } = setup();
+    const p = principal();
+    await svc.write(p, 'b1', (api) => api.setInfo({ name: 'Plan', icon: '🎯' }));
+    expect(doc.getMap('meta').get('name')).toBe('Plan');
+    expect(await svc.undoLast(p, 'b1')).toBe(true);
+    expect(doc.getMap('meta').get('name')).toBeUndefined();
+    expect(doc.getMap('meta').get('icon')).toBeUndefined();
+  });
+
+  it('scripts can read and set board info', async () => {
+    const { svc, doc } = setup();
+    const r = await svc.script(principal(), 'b1', `board.setInfo({name:'From script', icon:'💡'}); return board.summary().name`);
+    expect(r.result).toBe('From script');
+    expect(doc.getMap('meta').get('icon')).toBe('💡');
+  });
+});

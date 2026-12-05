@@ -3,7 +3,7 @@
  * Synchronous on purpose: a whole script runs against a staged copy of the doc and
  * commits as one change, or not at all.
  */
-import { BoardStore, bounds, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
+import { BoardStore, bounds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
@@ -22,7 +22,7 @@ export const DEFAULT_LIMITS: Limits = { maxWrites: 2000, maxDeletes: 200, maxFin
 /** Compact shape view: what the model usually needs, in few tokens. */
 export interface ShapeSummary {
   id: string; type: string; x: number; y: number; w: number; h: number;
-  text?: string; color?: string; parentId?: string; geo?: string; name?: string;
+  text?: string; emoji?: string; color?: string; parentId?: string; geo?: string; name?: string;
   locked?: true; groupId?: string; link?: string;
   /** Open comment threads pinned to this shape. */
   comments?: number;
@@ -47,6 +47,8 @@ const NEXT_STEP: Record<string, [number, number]> = { top: [0, -1], right: [1, 0
 /** Same gap the app's quick-create uses. */
 const NEXT_GAP = 80;
 const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/** Marker in `changed` for a board name/icon change (not a record id). */
+export const BOARD_META_ID = 'board:meta';
 
 export class BoardApi {
   writes = 0;
@@ -80,6 +82,7 @@ export class BoardApi {
       children: this.store.children(f.id).length,
     }));
     return {
+      ...this.store.info(),
       shapeCount: shapes.length,
       counts,
       bounds: shapes.length ? round({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }) : null,
@@ -157,6 +160,11 @@ export class BoardApi {
     return { threads: hits.slice(offset, offset + limit).map((t) => viewThread(t)), total: hits.length, nextOffset: offset + limit < hits.length ? offset + limit : null };
   }
 
+  /** Board name and icon. */
+  info(): BoardInfo {
+    return this.store.info();
+  }
+
   // ---------------- writes ----------------
 
   /** Start a comment thread pinned to a shape (top-right corner, moves with it) or at a board point. */
@@ -203,6 +211,13 @@ export class BoardApi {
     this.deletes += gone.length;
     for (const k of gone) this.changed.add(k);
     return gone;
+  }
+
+  /** Rename the board and/or set its icon ("" removes the icon). */
+  setInfo(patch: { name?: string; icon?: string }): BoardInfo {
+    this.spend(1);
+    if (this.store.setInfo(patch ?? {})) this.changed.add(BOARD_META_ID);
+    return this.store.info();
   }
 
   create(input: ShapeInput | ShapeInput[]): string[] {
@@ -406,6 +421,8 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   const o: ShapeSummary = { id: s.id, type: s.type, ...b };
   const text = String(p.text ?? '');
   if (text) o.text = text.length > 280 ? text.slice(0, 280) + '…' : text;
+  if (typeof p.emoji === 'string') o.emoji = p.emoji;
+  if (s.type === 'gif' && typeof p.alt === 'string' && p.alt) o.text = p.alt;
   if (typeof p.color === 'string') o.color = p.color;
   if (typeof p.geo === 'string') o.geo = p.geo;
   if (s.type === 'frame') o.name = String(p.name ?? '');
@@ -428,7 +445,7 @@ function union(list: Bounds[]): Bounds {
 }
 function searchText(s: ShapeRecord): string {
   const p = s.props as Record<string, unknown>;
-  return [p.text, p.name].filter((v) => typeof v === 'string').join(' ');
+  return [p.text, p.name, p.emoji, p.alt].filter((v) => typeof v === 'string').join(' ');
 }
 function intersects(a: Bounds, b: Bounds) {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;

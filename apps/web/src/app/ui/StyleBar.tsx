@@ -54,7 +54,8 @@ export function StyleBar({ editor }: { editor: Editor }) {
   const sel = ui.selectionStyle;
   const types = sel ? sel.types : TOOL_TYPE[ui.tool] ? [TOOL_TYPE[ui.tool]!] : [];
   if (!types.length) return null;
-  const onlyFrames = types.every((t) => t === "frame");
+  // Frames, emoji and GIFs have no color.
+  const onlyFrames = types.every((t) => t === "frame" || t === "emoji" || t === "gif");
   const has = (...t: string[]) => types.some((x) => t.includes(x));
   const stickyOnly = types.every((t) => t === "sticky");
   const color = sel ? sel.color : stickyOnly ? ui.styles.stickyColor : ui.styles.color;

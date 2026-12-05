@@ -1,9 +1,9 @@
 /** TypeScript-style description of the `board` object, shown to the model in the run_board_script tool. Keep it short. */
 export const BOARD_API_DTS = `// Global \`board\` (sync; await optional). World px; x,y = top-left. One page; frames hold shapes.
 type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'light-green'|'grey'|'black'|'white';
-type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame';
+type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'emoji'|'gif';
 type Box={x:number,y:number,w:number,h:number};
-type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true,groupId?:string,link?:string,comments?:number};
+type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,emoji?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true,groupId?:string,link?:string,comments?:number};
 type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?:number,isLocked?:boolean,props?:object,meta?:object};
 // props (all optional; size:'s'|'m'|'l'|'xl'; align:'start'|'middle'|'end'):
 //  sticky {text,color='yellow'(paper),size,align,w=200,h=200,...TextStyle}
@@ -15,8 +15,10 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 //  frame  {name,w=800,h=600}
 //  arrow  {start:{x,y},end:{x,y},bend,kind:'straight'|'elbow'|'curved',text,color,dash,size,arrowheadStart,arrowheadEnd:'none'|'arrow'|'dot'}
 //  draw   {points:[x,y][],color,size,isHighlighter}
+//  emoji  {emoji:'🎉' (one emoji, skin tones/ZWJ ok),sticker:boolean=false /*white die-cut look*/,w=96,h=96}
+//  gif    {gifId:'<GIPHY media id>',alt,w=240,h=180,provider:'giphy'} // id only, never a URL
 declare const board: {
-  summary(): {shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
+  summary(): {name:string,icon:string,shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
   find(q?:{type?:Type|Type[],parentId?:string,text?:string,within?:Box,ids?:string[],limit?:number/*<=500*/,offset?:number}):{shapes:Shape[],total:number,nextOffset:number|null};
   get(id:string): object;                 // full record
   connections(shapeId?:string): {id,from?,to?,label?}[];
@@ -41,6 +43,8 @@ declare const board: {
   reply(threadId:string,text:string): string;
   resolveComment(threadId:string,resolved?:boolean/*default true*/): string;
   deleteComment(id:string): string[];     // thread (with replies) or one reply
+  info(): {name:string,icon:string};
+  setInfo(p:{name?:string,icon?:string/*emoji from update_board's list, '' removes*/}): {name:string,icon:string};
 };
 // console.log output and the return value (JSON) come back to you.
 // All writes save together only if the script finishes without throwing and without hitting a limit.`;
