@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { MAX_TOTAL_SVG_BYTES, META_MAP, ROOT_MAP, sanitizeSvg, type ShapeOf } from "@open-board/schema";
+import { createVersion, listVersions, restorePlan } from "@open-board/schema/versions";
 import { BoardStore, type StoreChange } from "./store";
 
 const sticky = (id: string, over: Partial<ShapeOf<"sticky">> = {}): ShapeOf<"sticky"> => ({
@@ -202,4 +203,103 @@ describe("BoardStore undo steps", () => {
     s.put([icon(fit + 10)]);
     expect(s.has(icon(fit + 10).id)).toBe(false);
   }, 30_000);
+});
+
+describe("BoardStore version restore", () => {
+  const me = { key: "user-a", name: "Ana", color: "#3b5bdb" };
+  const content = (s: BoardStore) => ({ meta: s.metaSnapshot(), records: [...s.all()] });
+
+  it("restores in one undo step, and undo brings the board back", () => {
+    const s = mk();
+    s.put([sticky("shape:aaaaaa01"), sticky("shape:aaaaaa02")]);
+    s.setName("Before");
+    const target = content(s);
+    s.update("shape:aaaaaa01", { x: 99 });
+    s.delete(["shape:aaaaaa02"]);
+    s.put([sticky("shape:aaaaaa03")]);
+    s.setName("After");
+    const before = s.undoManager.undoStack.length;
+    const plan = restorePlan(s.all(), s.metaSnapshot(), target);
+    expect(plan).toMatchObject({ added: 1, updated: 1, removed: 1 });
+    expect(s.restore(plan)).toBe(0);
+    expect(s.undoManager.undoStack.length).toBe(before + 1);
+    expect(s.getShape("shape:aaaaaa01")?.x).toBe(0);
+    expect(s.has("shape:aaaaaa02")).toBe(true);
+    expect(s.has("shape:aaaaaa03")).toBe(false);
+    expect(s.getName()).toBe("Before");
+    s.undo();
+    expect(s.getShape("shape:aaaaaa01")?.x).toBe(99);
+    expect(s.has("shape:aaaaaa02")).toBe(false);
+    expect(s.has("shape:aaaaaa03")).toBe(true);
+    expect(s.getName()).toBe("After");
+  });
+
+  it("keeps the versions map when the restore is undone", () => {
+    const s = mk();
+    s.put([sticky("shape:aaaaaa01")]);
+    const target = content(s);
+    s.update("shape:aaaaaa01", { x: 5 });
+    s.restore(restorePlan(s.all(), s.metaSnapshot(), target));
+    const r = createVersion(s.doc, { by: me, kind: "restore", content: content(s) });
+    expect(r.ok).toBe(true);
+    s.undo();
+    expect(s.getShape("shape:aaaaaa01")?.x).toBe(5);
+    expect(listVersions(s.doc)).toHaveLength(1);
+  });
+
+  it("raw puts don't tag private-mode items; hidden private records survive a restore", () => {
+    const s = mk();
+    const other = { session: "sess-1", key: "user-b" };
+    s.put([sticky("shape:aaaaaa01")]);
+    const target = content(s);
+    s.put([sticky("shape:hidden01", { meta: { private: other } })]);
+    s.privateTag = { session: "sess-1", key: "user-a" };
+    s.update("shape:aaaaaa01", { x: 40 });
+    // Snapshots hold the full board, hidden items included; restoring one keeps their tag as stored.
+    const withHidden = content(s);
+    s.restore(restorePlan(s.all(), s.metaSnapshot(), target));
+    expect(s.has("shape:hidden01")).toBe(false);
+    s.restore(restorePlan(s.all(), s.metaSnapshot(), withHidden));
+    expect((s.getShape("shape:hidden01")?.meta as { private?: unknown }).private).toEqual(other);
+    s.put([sticky("shape:aaaaaa09")], { raw: true });
+    expect((s.getShape("shape:aaaaaa09")?.meta as { private?: unknown }).private).toBeUndefined();
+    s.put([sticky("shape:aaaaaa10")]);
+    expect((s.getShape("shape:aaaaaa10")?.meta as { private?: unknown }).private).toEqual(s.privateTag);
+  });
+
+  it("restores board meta, including a theme that was removed", () => {
+    const s = mk();
+    s.setIcon("bulb");
+    const target = content(s);
+    expect(target.meta.theme).toBeUndefined();
+    s.setThemeId("midnight");
+    s.setIcon("");
+    s.setName("New name");
+    expect(s.metaSnapshot().theme).toBe("midnight");
+    s.restore(restorePlan(s.all(), s.metaSnapshot(), target));
+    expect(s.getThemeId()).toBeUndefined();
+    expect(s.getIcon()).toBe("bulb");
+    expect(s.getName()).toBe("");
+  });
+
+  it("a remote peer converges after a restore", () => {
+    const s = mk();
+    const peer = new BoardStore("peer", { persist: false });
+    const sync = () => {
+      Y.applyUpdate(peer.doc, Y.encodeStateAsUpdate(s.doc, Y.encodeStateVector(peer.doc)), "remote");
+      Y.applyUpdate(s.doc, Y.encodeStateAsUpdate(peer.doc, Y.encodeStateVector(s.doc)), "remote");
+    };
+    s.put([sticky("shape:aaaaaa01"), sticky("shape:aaaaaa02")]);
+    const target = content(s);
+    sync();
+    peer.update("shape:aaaaaa01", { x: 300 });
+    peer.put([sticky("shape:aaaaaa03")]);
+    sync();
+    s.restore(restorePlan(s.all(), s.metaSnapshot(), target));
+    sync();
+    const ids = (b: BoardStore) => [...b.all()].map((r) => r.id).sort();
+    expect(ids(peer)).toEqual(ids(s));
+    expect(peer.getShape("shape:aaaaaa01")?.x).toBe(0);
+    peer.destroy();
+  });
 });

@@ -3,7 +3,7 @@
 Lets AI assistants read and edit Lil Boardz boards through the [Model Context Protocol](https://modelcontextprotocol.io).
 Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Code Copilot, Codex, Windsurf and any other MCP client.
 
-- **44 tools**: `list_boards`, `rename_board`, `star_board`, `list_spaces`, `create_space`, `rename_space`, `delete_space`, `move_board_to_space`, `get_board_summary`, `find_shapes`, `get_shape`, `list_shape_kinds`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `add_next_shape`, `organize_shapes`, `list_comments`, `add_comment`, `reply_comment`, `resolve_comment`, `move_comment`, `delete_comment`, `update_board`, `list_themes`, `set_board_theme`, `apply_theme_to_shapes`, `run_board_script`, `list_shape_packs`, `search_pack_shapes`, `add_pack_shapes`, `import_shape_pack`, `undo_last_change`, plus live-session tools:
+- **49 tools**: `list_boards`, `rename_board`, `star_board`, `list_spaces`, `create_space`, `rename_space`, `delete_space`, `move_board_to_space`, `get_board_summary`, `find_shapes`, `get_shape`, `list_shape_kinds`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `add_next_shape`, `organize_shapes`, `list_comments`, `add_comment`, `reply_comment`, `resolve_comment`, `move_comment`, `delete_comment`, `update_board`, `list_themes`, `set_board_theme`, `apply_theme_to_shapes`, `run_board_script`, `list_shape_packs`, `search_pack_shapes`, `add_pack_shapes`, `import_shape_pack`, `undo_last_change`, version history tools (below), plus live-session tools:
   - `get_session`: timer (with time left), presentation (current frame, slide n of total), vote (results, voter count, the AI's own ballot), poll (options with votes, `open`/`ended`, time left, `yourChoice`), `privateMode` `{active, by?, startedAt?}`, `privateHiddenCount` (shapes made in the current private session, any author), `boardNote` `{text, by, at}` and recent chat (`chatLimit`, default 20, max 100).
   - `send_chat_message` `{text}` and `send_reaction` `{emoji}` (👍 ❤️ 🔥 🤯 🎉 👋; 🎉 or `"celebrate"` throws confetti).
   - `timer` `{action: start|pause|resume|add|stop, minutes?}`.
@@ -15,6 +15,15 @@ Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Co
   - `set_board_note` `{text}`: replaces the shared board note (max 10000 chars, last writer wins; `""` clears).
 
   Session actions appear live for everyone as from the AI assistant (`OPENBOARD_AI_NAME` sets the name). They need `board:write` and editor access, and `undo_last_change` does not revert them. They are not available in code mode.
+
+- **Version history** (saved inside the board, shared with everyone on it; the app keeps the last 30 unnamed and 40 named versions, about 6 MB in all):
+  - `list_versions` `{namedOnly?, limit? (1-100, default 50)}` → `{versions, total, limits, note}`. Each version: `{id, at, kind (auto|manual|before-restore|restore), name?, by, editors?, records, bytes, restoredFrom?}`. Authors are shown as their peers claimed them.
+  - `get_version` `{versionId, find?}` → `{version, summary, diff: {added, updated, removed, boardInfo}, shapes?, note}`. `diff` is what `restore_version` would change; `find` takes the `find_shapes` query and searches the version. The board is untouched.
+  - `save_version` `{name (1-80)}` → `{id, at, name}`: a named version of the board as it is now.
+  - `rename_version` `{versionId, name (0-80)}` → `{id, name}`: `""` removes the name, so the version can be pruned.
+  - `restore_version` `{versionId, dryRun?}` → `{restored, dryRun, added, updated, removed, beforeVersionId?, newVersionId?, warning?}`. Puts back shapes, connections, board name, icon and theme; comments and session state stay. Saves the current board as a `before-restore` version first and the result as a `restore` version, all in one atomic change that `undo_last_change` reverts (the versions stay). Needs `board:delete`.
+
+  Save and rename share a limit of 10 per board per minute; restores 3 per board per minute (dry runs don't count) and charge at most 1,000 to the board's change budget. Saving and naming versions write the board directly and are not undone by `undo_last_change`. In code mode, `board.versions()` and `board.version(id, find?)` are read-only.
 
 - Geo shapes cover basic, flowchart and BPMN kinds (`list_shape_kinds`).
 - Per-device app preferences (mouse or trackpad, snapping, grid, minimap, alerts, reduced motion, high contrast) live in the browser's localStorage, not on the board, so there is nothing for an agent to read or change.

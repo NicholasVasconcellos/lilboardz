@@ -18,11 +18,14 @@ import { auditBoardId } from './audit.js';
 import { defaultSize } from './packs.js';
 import { COLORS } from './schema.js';
 import { bounds } from './board/store.js';
-import { summarize, themeInfo, type BoardApi } from './board/api.js';
+import { saveFailure, summarize, themeInfo, versionView, type BoardApi } from './board/api.js';
+import {
+  MAX_NAMED_VERSIONS, MAX_UNNAMED_VERSIONS, MAX_VERSION_NAME, MAX_VERSIONS_LISTED, createVersion, docContent, renameVersion,
+} from '@open-board/schema/versions';
 import {
   CELEBRATE, MAX_CHAT, MAX_CHAT_TEXT, MAX_NOTE_TEXT, PRIVATE_META_KEY, PrivateTag, MAX_VOTE_TITLE, MAX_VOTES_PER_PERSON, MAX_TIMER_MS, REACTION_EMOJIS,
   MAX_POLL_MS, MAX_POLL_OPTION, MAX_POLL_OPTIONS, MAX_POLL_QUESTION, MIN_POLL_MS, MIN_POLL_OPTIONS,
-  frameOrder, pollOpen, timerRemaining, type Author, type CollabDoc, type Presentation, type Timer,
+  cleanText, frameOrder, pollOpen, timerRemaining, type Author, type CollabDoc, type Presentation, type Timer,
 } from '@open-board/schema/collab';
 
 export const SERVER_INFO = { name: 'open-board', version: '0.1.0' };
@@ -33,7 +36,7 @@ const INSTRUCTIONS = `Lil Boardz: read and edit collaborative whiteboards.
 Start with list_boards, then get_board_summary. Organize boards with star_board, spaces (list_spaces, create_space, move_board_to_space) and rename_board. Use find_shapes to look things up (paged, compact). list_comments shows comment threads; add_comment pins feedback to a shape; move_comment moves a thread you started. Themes: list_themes, set_board_theme (board look + defaults for new shapes), apply_theme_to_shapes. Text: omit props.font to use the theme's font (set one to override; null restores the theme font); omit props.fontSize so sticky and shape text auto-fits its box (a number fixes the size; null returns to auto-fit).
 For many edits in one go, prefer run_board_script: one script, one atomic change, far fewer tokens.
 For icons (UML, Kubernetes, brand logos, general icons) use search_pack_shapes then add_pack_shapes; import_shape_pack adds your own SVG set.
-Every change you make can be reverted with undo_last_change. ${UNTRUSTED_NOTE}
+Every change you make can be reverted with undo_last_change. Version history: list_versions, get_version (preview + diff), save_version (named snapshot), rename_version, restore_version (dryRun first; saves the current board as a version before restoring). ${UNTRUSTED_NOTE}
 Live session: get_session shows the timer, presentation, vote, poll, private mode, board note and recent chat. Use send_chat_message,
 send_reaction, timer, voting, poll, presentation, private_mode and set_board_note to facilitate. Session actions are seen live by everyone and are not undoable.`;
 
@@ -681,6 +684,97 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     scopeChallenge: needs(SCOPES.delete),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, guarded('undo_last_change', async ({ boardId }) => ok({ undone: await svc.undoLast(p, boardId) })));
+
+  // ---------------- version history (saved inside the board, shared with everyone on it) ----------------
+
+  const versionId = z.string().min(1).max(64).describe('Version id from list_versions');
+  const VERSION_NOTE = `Versions are saved inside the board and shared with everyone on it. Keeps the last ${MAX_UNNAMED_VERSIONS} unnamed and ${MAX_NAMED_VERSIONS} named versions. Names and authors are as other people's apps claimed them. ${UNTRUSTED_NOTE}`;
+
+  server.registerTool('list_versions', {
+    title: 'List versions',
+    description: `Saved versions of the board (version history), newest first: id, at, kind (auto, manual, before-restore, restore), name, by, editors, records. namedOnly keeps named ones. ${VERSION_NOTE}`,
+    inputSchema: z.object({
+      boardId,
+      namedOnly: z.boolean().optional(),
+      limit: z.number().int().min(1).max(MAX_VERSIONS_LISTED).optional().describe('Default 50'),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, guarded('list_versions', async ({ boardId, namedOnly, limit }) => ok(capped({
+    ...(await svc.read(p, boardId, (api) => api.versions({ namedOnly, limit }))),
+    note: VERSION_NOTE,
+  }))));
+
+  server.registerTool('get_version', {
+    title: 'Get version',
+    description: `Look at one saved version without changing the board: its summary (like get_board_summary), diff (what restore_version would add, update and remove), and with find, its shapes (same query as find_shapes). ${UNTRUSTED_NOTE}`,
+    inputSchema: z.object({
+      boardId, versionId,
+      find: z.object({
+        type: z.union([ShapeTypeEnum, z.array(ShapeTypeEnum)]).optional(),
+        parentId: z.string().optional(),
+        text: z.string().max(200).optional(),
+        within: box.optional(),
+        ids: z.array(z.string()).max(500).optional(),
+        limit: z.number().int().min(1).max(500).optional(),
+        offset: z.number().int().min(0).optional(),
+      }).optional().describe('Also return the version\'s shapes matching this query (as find_shapes)'),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, guarded('get_version', async ({ boardId, versionId, find }) => ok(capped({
+    ...(await svc.read(p, boardId, (api) => api.version(versionId, find))),
+    note: UNTRUSTED_NOTE,
+  }))));
+
+  server.registerTool('save_version', {
+    title: 'Save version',
+    description: `Save the board as it is now as a named version everyone can see in version history (kept until its name is removed; ${MAX_NAMED_VERSIONS} named at most). Name: 1-${MAX_VERSION_NAME} characters.`,
+    inputSchema: z.object({ boardId, name: z.string().min(1).max(MAX_VERSION_NAME) }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, guarded('save_version', async ({ boardId, name }) => {
+    const clean = cleanText(name, MAX_VERSION_NAME);
+    if (!clean) throw new BoardError('invalid_input', 'name is empty');
+    return ok(await svc.versions(p, boardId, 'write', (doc, me, origin) => {
+      const r = createVersion(doc, { by: me, kind: 'manual', name: clean, content: docContent(doc) }, origin);
+      if (!r.ok) throw new BoardError('limit_exceeded', `version not saved: ${saveFailure(r)}`);
+      return { id: r.header.id, at: new Date(r.header.at).toISOString(), name: r.header.name };
+    }));
+  }));
+
+  server.registerTool('rename_version', {
+    title: 'Rename version',
+    description: `Name or rename a saved version (named versions are kept; ${MAX_NAMED_VERSIONS} at most). name "" removes the name, so the version can be pruned like an autosave.`,
+    inputSchema: z.object({ boardId, versionId, name: z.string().max(MAX_VERSION_NAME) }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, guarded('rename_version', async ({ boardId, versionId, name }) => {
+    const clean = cleanText(name, MAX_VERSION_NAME);
+    if (name.trim() && !clean) throw new BoardError('invalid_input', 'name is empty after removing control characters');
+    return ok(await svc.versions(p, boardId, 'write', (doc, me, origin) => {
+      const r = renameVersion(doc, versionId, clean, origin);
+      if (!r.ok) {
+        if (r.reason === 'not_found') throw new BoardError('not_found', 'version not found');
+        throw new BoardError('limit_exceeded', `${MAX_NAMED_VERSIONS} named versions is the limit; remove a name from an old one first`);
+      }
+      return { id: r.header.id, name: r.header.name ?? null, version: versionView(r.header, me.key) };
+    }));
+  }));
+
+  server.registerTool('restore_version', {
+    title: 'Restore version',
+    description: 'Put the whole board back as it was in a saved version (shapes, connections, board name, icon and theme; comments and session state stay). Everyone sees the change. The current board is saved as a "before-restore" version first and the result as a "restore" version, and undo_last_change reverts it. Call with dryRun:true first and confirm with the user. Limited to 3 restores per board per minute.',
+    inputSchema: z.object({ boardId, versionId, dryRun: z.boolean().optional().describe('Report what would change, save nothing') }),
+    scopeChallenge: needs(SCOPES.delete),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  }, guarded('restore_version', async ({ boardId, versionId, dryRun }) => {
+    // Restores delete shapes the version doesn't have, so they need the delete scope, dry run or not.
+    svc.requireScope(p, SCOPES.delete);
+    const me = svc.agentAuthor(p);
+    const { result } = await svc.write(p, boardId, (api) => api.restoreVersion(versionId, me, { dryRun: dryRun === true }), {
+      commit: dryRun !== true, maxCost: 1000, restore: true, markEditor: false,
+    });
+    return ok(result);
+  }));
 
   server.registerTool('get_session', {
     title: 'Get live session',

@@ -328,6 +328,13 @@ describe("restore", () => {
     expect([same.puts.length, same.deletes.length, same.meta]).toEqual([0, 0, null]);
     expect(restorePlan([], { name: "Old", icon: "", theme: "classic" }, target).meta).toEqual({ name: "Old", icon: "" });
   });
+  it("docContent reads records stored without an id field (older MCP writes)", () => {
+    const c = content([sticky("aaaaaa")]);
+    const doc = contentToDoc(c);
+    (doc.getMap<Y.Map<unknown>>(ROOT_MAP).get("shape:aaaaaa") as Y.Map<unknown>).delete("id");
+    expect(docContent(doc).records.map((r) => r.id)).toEqual(["shape:aaaaaa"]);
+  });
+
   it("applyRestore and contentToDoc round trip through docContent", () => {
     const c: VersionContent = { meta: { name: "V", icon: "bug", theme: "classic" }, records: [sticky("aaaaaa"), sticky("bbbbbb"), binding("cccccc", "aaaaaa", "bbbbbb")] };
     const v = contentToDoc(c);

@@ -6,6 +6,7 @@
 - Hosting: GitHub Pages, custom domain lilboardz.com, base path `/` (static only; CNAME in apps/web/public). Landing `/` must not load the canvas bundle. Board app at `/app/`, board id in URL hash: `/app/#<boardId>`.
 - Data: Yjs. Layout and record schema in `packages/schema` (zod). Root map `records`: id -> Y.Map of flat record fields; `props`/`meta` stored as whole JSON values. Validate remote records with `parseRecord` before use.
 - Comments: separate root map `comments` (`packages/schema/src/comments.ts`), plain JSON per thread/message, validated with `parseCommentValue`. Not on the shape undo stack, not in the board file.
+- Version history: root map `versions` (`packages/schema/src/versions.ts`, import `@open-board/schema/versions` so yjs/fflate stay out of the main entry): `h:`/`d:`/`e:` keys, outside the undo scope, untrusted (zod headers, bounded inflate, `collectRecords`). Web: `apps/web/src/app/versions/history.ts` (autosave, restore) and `ui/VersionHistory.tsx` (read-only preview; live editor suspended). Restore = before-restore version + one undo step + restore version.
 - Every new board feature must also be exposed in the MCP server (`packages/mcp`: BoardApi, tools, script typings) with tests.
 - Sync (free): y-indexeddb local-first + y-webrtc for live peers. Hocuspocus server is optional self-host, later.
 - Icon/pack SVG: clean with `sanitizeSvg` (`packages/schema/src/svg.ts`), draw only as an image (img/canvas/`<image href=data:>`), never inline. Bundled packs: `scripts/build-packs.ts`, permissive licenses only (docs/shape-packs.md).

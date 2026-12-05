@@ -129,7 +129,8 @@ export class BoardStore {
     this.cache = { shapes, byId, byParent, pos };
     return this.cache;
   }
-  private invalidate() { this.cache = undefined; this.points = undefined; this.svgBytes = undefined; }
+  /** Drop cached reads (after raw Yjs writes to the doc). */
+  invalidate() { this.cache = undefined; this.points = undefined; this.svgBytes = undefined; }
 
   /** Total ink points on the board must stay under the app's MAX_TOTAL_POINTS. */
   private points?: number;
@@ -208,7 +209,7 @@ export class BoardStore {
     });
     this.transact(() => {
       const m = new Y.Map<unknown>();
-      for (const [k, v] of Object.entries(rec)) if (k !== 'id') m.set(k, v);
+      for (const [k, v] of Object.entries(rec)) m.set(k, v);
       this.records.set(id, m);
     });
     // Keep the cache warm for bulk creates instead of rebuilding it each time.
@@ -295,7 +296,7 @@ export class BoardStore {
         const id = createBindingId();
         const m = new Y.Map<unknown>();
         const rec = BindingRecord.parse({ id, type: 'arrow', fromId: arrow.id, toId: target, terminal, normalizedAnchor: anchors[terminal], isPrecise: true });
-        for (const [k, v] of Object.entries(rec)) if (k !== 'id') m.set(k, v);
+        for (const [k, v] of Object.entries(rec)) m.set(k, v);
         this.records.set(id, m);
       }
     });

@@ -10,6 +10,7 @@
  */
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
+import type { RestorePlan, VersionMeta } from "@open-board/schema/versions";
 import {
   MAX_BOARD_NAME, MAX_RECORDS, MAX_TOTAL_POINTS, MAX_TOTAL_SVG_BYTES, META_MAP, ROOT_MAP, SCHEMA_VERSION, THEME_META_KEY, ThemeId, isShape, parseRecord,
   parseBoardIcon, parseBoardName, type AnyRecord, type BoardIcon, type BindingRecord, type ShapeRecord,
@@ -165,6 +166,13 @@ export class BoardStore {
     if (!ThemeId.safeParse(id).success) return;
     this.transact(() => this.meta.set(THEME_META_KEY, id));
   }
+  /** Name, icon and theme, as saved in a version. */
+  metaSnapshot(): VersionMeta {
+    const meta: VersionMeta = { name: this.getName(), icon: this.getIcon() };
+    const theme = this.getThemeId();
+    if (theme) meta.theme = theme;
+    return meta;
+  }
   subscribeMeta(l: () => void) {
     this.metaListeners.add(l);
     return () => this.metaListeners.delete(l);
@@ -282,8 +290,11 @@ export class BoardStore {
     return { ...rec, meta: { ...meta, private: tag } } as AnyRecord;
   }
 
-  /** Create or replace records. Invalid records are skipped (and reported). */
-  put(records: readonly AnyRecord[], opts?: { merge?: MergeOpt }): number {
+  /**
+   * Create or replace records. Invalid records are skipped (and reported).
+   * `raw` writes records as given: no private-mode tag (version restore).
+   */
+  put(records: readonly AnyRecord[], opts?: { merge?: MergeOpt; raw?: boolean }): number {
     let rejected = 0;
     let full = 0;
     this.transact(() => {
@@ -300,7 +311,7 @@ export class BoardStore {
         }
         this.notePrev(valid.id);
         const existing = this.records.get(valid.id);
-        const tagged = this.tagPrivate(valid, existing ? this.cache.get(valid.id) : undefined);
+        const tagged = opts?.raw ? valid : this.tagPrivate(valid, existing ? this.cache.get(valid.id) : undefined);
         if (existing) this.writeFields(existing, tagged, this.cache.get(valid.id));
         else {
           const ymap = new Y.Map<unknown>();
@@ -374,6 +385,31 @@ export class BoardStore {
     }, opts);
   }
 
+  /**
+   * Apply a version restore plan as one local transaction (one undo step):
+   * deletes, then raw puts, then board meta. Returns the records left out (invalid or over the caps).
+   */
+  restore(plan: RestorePlan): number {
+    let left = 0;
+    this.transact(() => {
+      this.delete(plan.deletes);
+      if (plan.puts.length) left = this.put(plan.puts, { raw: true });
+      const m = plan.meta;
+      if (m) {
+        if (m.name !== this.getName()) this.meta.set("name", m.name.slice(0, MAX_NAME));
+        if (m.icon !== this.getIcon()) {
+          if (m.icon) this.meta.set("icon", m.icon);
+          else this.meta.delete("icon");
+        }
+        if ((m.theme ?? "") !== (this.getThemeId() ?? "")) {
+          if (m.theme && ThemeId.safeParse(m.theme).success) this.meta.set(THEME_META_KEY, m.theme);
+          else this.meta.delete(THEME_META_KEY);
+        }
+      }
+    });
+    return left;
+  }
+
   private writeFields(ymap: Y.Map<unknown>, rec: AnyRecord, prev?: AnyRecord) {
     const p = prev as Record<string, unknown> | undefined;
     for (const [k, v] of Object.entries(rec)) {
@@ -414,7 +450,8 @@ export class BoardStore {
    */
   private readRecord(id: string, ymap: unknown): AnyRecord | null | "full" {
     if (!(ymap instanceof Y.Map)) return null;
-    const rec = parseRecord(ymap.toJSON());
+    // Older MCP writes left out `id`; the map key is the id then.
+    const rec = parseRecord({ id, ...ymap.toJSON() });
     if (!rec || rec.id !== id) return null;
     if (!this.fits(rec, this.cache.get(id))) {
       this.overLimit.add(id);

@@ -274,7 +274,8 @@ export function docContent(doc: Y.Doc): VersionContent {
   const raw: unknown[] = [];
   for (const [id, ymap] of doc.getMap<unknown>(ROOT_MAP)) {
     if (!(ymap instanceof Y.Map)) continue;
-    const r = ymap.toJSON() as { id?: unknown };
+    // Older MCP writes left out `id`; the map key is the id then.
+    const r = { id, ...ymap.toJSON() } as { id?: unknown };
     if (r.id === id) raw.push(r);
   }
   const m = doc.getMap<unknown>(META_MAP);
