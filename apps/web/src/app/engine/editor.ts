@@ -36,6 +36,7 @@ import type { Peer } from "../../sync/presence";
 import { safeLinkHref } from "../../security/links";
 import { cardState } from "@open-board/schema/engage";
 import { drawActivityHover, NO_ENGAGE, type EngageCardContext } from "./activityCard";
+import { canvasKinds } from "../../engage/kinds/canvas";
 
 /** A record without the activity `results` field (copies, pastes, duplicates). */
 export function withoutResults<T extends AnyRecord>(r: T): T {
@@ -1168,7 +1169,7 @@ export class Editor {
   // ===================================================================
   /** Live engage session info the cards draw with. Set by EngageHost; never stored on cards. */
   engageCard: EngageCardContext = NO_ENGAGE;
-  /** Page point under the mouse while it is over an activity card (hover detail). */
+  /** Screen point under the mouse while it is over an activity card with hover detail (page point is derived at draw time, so pan and zoom stay right). */
   cardPointer: Vec | null = null;
   setEngageCard(c: EngageCardContext) {
     const cur = this.engageCard;
@@ -1240,7 +1241,9 @@ export class Editor {
     const o = this.pageToScreen({ x: 0, y: 0 });
     ctx.save();
     ctx.setTransform(this.dpr * z, 0, 0, this.dpr * z, this.dpr * o.x, this.dpr * o.y);
-    drawActivityHover(ctx, s, { zoom: z, engage: this.engageCard }, pt!);
+    const page = this.screenToPage(pt!);
+    if (this.getShapeAt(page)?.id !== s.id) return;
+    drawActivityHover(ctx, s, { zoom: z, engage: this.engageCard }, page);
     ctx.restore();
   }
 
@@ -2113,7 +2116,13 @@ export class Editor {
     on(el, "pointermove", this.onPointerMove);
     on(el, "pointerup", this.onPointerUp);
     on(el, "pointercancel", this.onPointerCancel);
-    on(el, "pointerleave", () => this.setPlaceAt(null));
+    on(el, "pointerleave", () => {
+      this.setPlaceAt(null);
+      if (this.cardPointer) {
+        this.cardPointer = null;
+        this.requestRender(false);
+      }
+    });
     on(el, "contextmenu", this.onContextMenu);
     on(this.container, "wheel", this.onWheel, { passive: false });
     on(this.container, "gesturestart", this.onGesture, { passive: false } as AddEventListenerOptions);
@@ -2216,7 +2225,8 @@ export class Editor {
         this.requestRender(false);
       }
       // Activity cards may show detail under the pointer (overlay only).
-      const onCard = shown && this.store.getShape(shown)?.type === "activity" ? info.page : null;
+      const hs = shown ? this.store.getShape(shown) : undefined;
+      const onCard = hs?.type === "activity" && canvasKinds.get((hs.props.def as { kind?: unknown }).kind)?.drawHover ? info.screen : null;
       if (onCard || this.cardPointer) {
         this.cardPointer = onCard;
         this.requestRender(false);

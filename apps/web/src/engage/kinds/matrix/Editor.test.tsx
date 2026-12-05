@@ -77,6 +77,18 @@ describe("MatrixEditor", () => {
     expect(m.el.textContent).toContain("Name both axes");
   });
 
+  it("changing axes warns about earlier answers; labels edited while asking close the prompt", () => {
+    const m = mount();
+    expect(m.el.textContent).not.toContain("used the old axes");
+    select(m.el.querySelector("#ob-mx-preset")!, "risk");
+    expect(m.el.textContent).toContain("used the old axes");
+    type(m.input("Top left quadrant label"), "Mine");
+    select(m.el.querySelector("#ob-mx-preset")!, "alignment");
+    expect(m.el.textContent).toContain("Replace your axis");
+    type(m.input("Top right quadrant label"), "Also mine");
+    expect(m.el.textContent).not.toContain("Replace your axis");
+  });
+
   it("toggles", () => {
     const m = mount();
     const boxes = m.el.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');

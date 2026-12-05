@@ -173,7 +173,10 @@ export const MatrixInput = z.object({
   xAxis: axisInput.optional().describe("{ name, low?, high? }: horizontal axis, low on the left. Overrides the preset"),
   yAxis: axisInput.optional().describe("{ name, low?, high? }: vertical axis, low at the bottom. Overrides the preset"),
   quadrants: z
-    .union([MatrixQuadrants, z.object({ topLeft: quadIn, topRight: quadIn, bottomLeft: quadIn, bottomRight: quadIn }).partial()])
+    .union([
+      z.strictObject({ topLeft: quadIn, topRight: quadIn, bottomLeft: quadIn, bottomRight: quadIn }).partial(),
+      z.strictObject({ tl: quadIn, tr: quadIn, bl: quadIn, br: quadIn }).partial(),
+    ])
     .optional()
     .describe("Quadrant labels { topLeft, topRight, bottomLeft, bottomRight }; empty string = none. Default from the preset"),
   showSpread: z.boolean().optional().describe("Keep up to 50 individual placements per item for hover (default true)"),
@@ -211,7 +214,9 @@ export function matrixDefFrom(input: MatrixInput): MatrixDef {
   const y = cleanAxis(yIn, base.y);
   if (!x.name || !y.name) throw new Error("axis names can't be empty");
   const qi = input.quadrants ?? {};
-  const q = "tl" in qi ? { topLeft: qi.tl, topRight: qi.tr, bottomLeft: qi.bl, bottomRight: qi.br } : qi;
+  const q = "tl" in qi || "tr" in qi || "bl" in qi || "br" in qi
+    ? { topLeft: (qi as Partial<MatrixQuadrants>).tl, topRight: (qi as Partial<MatrixQuadrants>).tr, bottomLeft: (qi as Partial<MatrixQuadrants>).bl, bottomRight: (qi as Partial<MatrixQuadrants>).br }
+    : (qi as { topLeft?: string; topRight?: string; bottomLeft?: string; bottomRight?: string });
   const qc = (v: string | undefined, d: string) => (v === undefined ? d : cleanText(v, MATRIX_MAX_QUADRANT));
   const quadrants: MatrixQuadrants = {
     tl: qc(q.topLeft, base.quadrants.tl),

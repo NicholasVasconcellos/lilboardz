@@ -18,6 +18,12 @@ const GUTTER = 34; // left of the plot: rotated Y axis name and end labels
 const X_LABELS = 34; // under the plot
 const MIN_SIDE = 60;
 const n2 = (v: number) => (Math.round(v * 100) / 100).toString();
+/** SVG has no maxWidth: cut by an average 12 px glyph width so legend columns don't overlap. */
+const fitChars = (t: string, w: number) => {
+  const max = Math.max(1, Math.floor(w / 6.5));
+  const cps = [...t];
+  return cps.length <= max ? t : cps.slice(0, Math.max(1, max - 1)).join("") + "…";
+};
 const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
 
 export interface LegendRow {
@@ -43,7 +49,8 @@ export interface MatrixCardLayout {
   markers: Marker[];
 }
 
-const swatch = (c: MatrixItem["color"]) => PALETTE[c]?.solid ?? "#888888";
+/** Item color from the board theme (phones use the classic palette; the number keeps them matched). */
+const swatch = (c: MatrixItem["color"]) => PALETTE[c]?.solid ?? PALETTE.grey.solid;
 
 /** Pure layout for a body box. */
 export function matrixCardLayout(def: MatrixDef, results: MatrixResults | null, env: Pick<CardEnv, "x" | "y" | "w" | "h">): MatrixCardLayout {
@@ -74,7 +81,8 @@ export function matrixCardLayout(def: MatrixDef, results: MatrixResults | null, 
   const raw = matrixRows(def, results)
     .filter((row) => row.r)
     .map(({ item, index, r }) => ({ item, index, r: r!, ...toPx(plot, r!.x!, r!.y!) }));
-  const markers = fanOut(raw, plot);
+  // Markers that would cover each other's number fan out on a circle of one marker radius.
+  const markers = fanOut(raw, plot, MARKER_R, MARKER_R);
   return { plot, rows, more, moreAt, markers };
 }
 
@@ -270,7 +278,7 @@ export const matrixCard: KindCanvasUI<MatrixDef, MatrixResults> = {
     for (const m of L.markers) out += dot(m, MARKER_R);
     for (const row of L.rows) {
       out += dot({ item: row.item, index: row.index, x: row.x + 8, y: row.y + ROW_H / 2 }, 7);
-      out += t(row.item.text, row.x + 20, row.y + ROW_H / 2, 12, env.ink, "start");
+      out += t(fitChars(row.item.text, row.w - 26), row.x + 20, row.y + ROW_H / 2, 12, env.ink, "start");
     }
     if (L.moreAt) out += t(`+${L.more} more`, L.moreAt.x + 4, L.moreAt.y + ROW_H / 2, 12, env.muted, "start");
     return out;

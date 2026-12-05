@@ -31,7 +31,8 @@ export const MX = {
 
 type Places = Map<string, [number, number]>;
 
-export const itemColor = (c: MatrixItem["color"]) => classic.palette[c]?.solid ?? "#888888";
+/** Phones use the classic palette (the board may be themed); the item number keeps them matched. */
+export const itemColor = (c: MatrixItem["color"]) => classic.palette[c]?.solid ?? classic.palette.grey.solid;
 
 function placesFrom(def: MatrixDef, v: MatrixResponse | null): Places {
   const ids = new Set(def.items.map((i) => i.id));

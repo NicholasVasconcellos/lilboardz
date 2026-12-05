@@ -61,6 +61,12 @@ describe("matrix card layout", () => {
     const r2 = res(d, [["a", [["dark01", 10, 90]]]]);
     expect(matrixCardLayout(d, r2, env()).markers).toHaveLength(1);
   });
+  it("near markers (closer than a marker radius) fan out at least a radius apart", () => {
+    const d = def();
+    const L = matrixCardLayout(d, res(d, [["a", [["dark01", 50, 50], ["offl01", 51, 51]]]]), env());
+    const [a, b] = L.markers;
+    expect(Math.hypot(a!.x - b!.x, a!.y - b!.y)).toBeGreaterThanOrEqual(MARKER_R);
+  });
   it("hit: marker, legend row, elsewhere", () => {
     const d = def();
     const L = matrixCardLayout(d, res(d, [["a", [["dark01", 10, 90]]]]), env());

@@ -84,7 +84,13 @@ export function MatrixEditor({ def, onChange }: { def: MatrixDef; onChange(def: 
   };
   const edit = (patch: Partial<Form>) => update({ ...form, ...patch });
   // Editing any axis or quadrant text marks the form custom (the texts stay).
-  const editLabels = (patch: Partial<Form>) => update({ ...form, ...patch, preset: "custom" });
+  const editLabels = (patch: Partial<Form>) => {
+    setAsk(null); // a pending "replace?" would overwrite this edit
+    update({ ...form, ...patch, preset: "custom" });
+  };
+  // Axes as first shown: answers given before a change used them.
+  const [mountAxes] = useState(() => JSON.stringify([def.x, def.y, def.quadrants]));
+  const axesChanged = JSON.stringify([form.x, form.y, form.quadrants]) !== mountAxes;
   const applyPreset = (p: MatrixPresetId) => {
     setAsk(null);
     update({ ...form, preset: p, ...matrixPreset(p) });
@@ -107,15 +113,15 @@ export function MatrixEditor({ def, onChange }: { def: MatrixDef; onChange(def: 
   const axisFields = (k: "x" | "y", label: string) => (
     <fieldset className="ob-mx-ed-axis">
       <legend className="ob-pop-label">{label}</legend>
-      <input className="ob-input" aria-label={`${label} name`} maxLength={MATRIX_MAX_AXIS_NAME * 2} value={form[k].name} onChange={(e) => editLabels({ [k]: { ...form[k], name: e.target.value } })} />
+      <input className="ob-input" aria-label={`${label} name`} maxLength={MATRIX_MAX_AXIS_NAME} value={form[k].name} onChange={(e) => editLabels({ [k]: { ...form[k], name: e.target.value } })} />
       <div className="ob-row ob-mx-ed-ends">
-        <input className="ob-input" aria-label={`${label} low end`} placeholder="Low end" value={form[k].low} onChange={(e) => editLabels({ [k]: { ...form[k], low: e.target.value } })} />
-        <input className="ob-input" aria-label={`${label} high end`} placeholder="High end" value={form[k].high} onChange={(e) => editLabels({ [k]: { ...form[k], high: e.target.value } })} />
+        <input className="ob-input" aria-label={`${label} low end`} placeholder="Low end" maxLength={MATRIX_MAX_AXIS_END} value={form[k].low} onChange={(e) => editLabels({ [k]: { ...form[k], low: e.target.value } })} />
+        <input className="ob-input" aria-label={`${label} high end`} placeholder="High end" maxLength={MATRIX_MAX_AXIS_END} value={form[k].high} onChange={(e) => editLabels({ [k]: { ...form[k], high: e.target.value } })} />
       </div>
     </fieldset>
   );
   const quad = (k: keyof Form["quadrants"], label: string) => (
-    <input className="ob-input" aria-label={`${label} quadrant label`} placeholder={label} value={form.quadrants[k]} onChange={(e) => editLabels({ quadrants: { ...form.quadrants, [k]: e.target.value } })} />
+    <input className="ob-input" aria-label={`${label} quadrant label`} placeholder={label} maxLength={MATRIX_MAX_QUADRANT} value={form.quadrants[k]} onChange={(e) => editLabels({ quadrants: { ...form.quadrants, [k]: e.target.value } })} />
   );
 
   return (
@@ -146,6 +152,9 @@ export function MatrixEditor({ def, onChange }: { def: MatrixDef; onChange(def: 
           {quad("br", "Bottom right")}
         </div>
       </fieldset>
+      {axesChanged && (
+        <p className="ob-engage-warn" role="note">If people already answered, they used the old axes. Reset to clear their answers.</p>
+      )}
       <fieldset>
         <legend className="ob-pop-label">Items</legend>
         <ol className="ob-mx-ed-items">
@@ -159,7 +168,7 @@ export function MatrixEditor({ def, onChange }: { def: MatrixDef; onChange(def: 
               >
                 {COLORS.map((c) => <option key={c} value={c}>{COLOR_LABEL(c)}</option>)}
               </select>
-              <input className="ob-input" aria-label={`Item ${i + 1}`} value={it.text} onChange={(e) => setItem(i, { text: e.target.value })} />
+              <input className="ob-input" aria-label={`Item ${i + 1}`} maxLength={MATRIX_MAX_ITEM_TEXT} value={it.text} onChange={(e) => setItem(i, { text: e.target.value })} />
               <button type="button" className="ob-pill" aria-label={`Move item ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
               <button type="button" className="ob-pill" aria-label={`Move item ${i + 1} down`} disabled={i === form.items.length - 1} onClick={() => move(i, 1)}>↓</button>
               <button type="button" className="ob-pill" aria-label={`Remove item ${i + 1}`} onClick={() => edit({ items: form.items.filter((_, j) => j !== i) })}>×</button>

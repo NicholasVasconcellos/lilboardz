@@ -293,6 +293,9 @@ export function drawActivityHover(ctx: CanvasRenderingContext2D, s: ShapeOf<"act
   const b = layoutActivity(box, m.title).body;
   if (b.h <= 8 || point.x < b.x || point.x > b.x + b.w || point.y < b.y || point.y > b.y + b.h) return false;
   ctx.save();
+  ctx.beginPath();
+  ctx.rect(b.x, b.y, b.w, b.h);
+  ctx.clip();
   try {
     return m.body.ui.drawHover(ctx, m.body.def, m.body.data, cardEnv(b, o.zoom), point);
   } catch {

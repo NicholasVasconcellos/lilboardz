@@ -4,7 +4,7 @@ import "./kinds";
 import { csvCell } from "./csv";
 import {
   MATRIX_EXPORT_MAX_RECORDS, MATRIX_ITEM_COLORS, MATRIX_MAX_SPREAD, MATRIX_PRESETS, MATRIX_PRESET_TABLE, MatrixDef,
-  MatrixResponse, MatrixResults, matrixAggregate, matrixCheck, matrixCsvRows, matrixDefFrom, matrixDefaults,
+  MatrixInput, MatrixResponse, MatrixResults, matrixAggregate, matrixCheck, matrixCsvRows, matrixDefFrom, matrixDefaults,
   matrixExportPlan, matrixExportRows, matrixKind, matrixPreset, matrixQuadrant, matrixSummary,
   type MatrixDef as Def, type MatrixResponse as Resp,
 } from "./matrix";
@@ -72,6 +72,11 @@ describe("matrixDefFrom", () => {
   it("throws on no items and custom without axis names", () => {
     expect(() => matrixDefFrom({ kind: "matrix", title: "Q", items: ["", " "] })).toThrow(/1 to 10 items/);
     expect(() => matrixDefFrom({ kind: "matrix", title: "Q", items: ["a"], preset: "custom" })).toThrow(/xAxis.name/);
+  });
+  it("quadrants in stored or friendly spelling; unknown keys are refused", () => {
+    expect(MatrixInput.parse({ kind: "matrix", title: "Q", items: ["a"], quadrants: { tl: "Mine" } }).quadrants).toEqual({ tl: "Mine" });
+    expect(matrixDefFrom({ kind: "matrix", title: "Q", items: ["a"], quadrants: { tl: "Mine" } }).quadrants.tl).toBe("Mine");
+    expect(MatrixInput.safeParse({ kind: "matrix", title: "Q", items: ["a"], quadrants: { nope: "x" } }).success).toBe(false);
   });
   it("keeps valid given ids", () => {
     const d = matrixDefFrom({ kind: "matrix", title: "Q", items: [{ id: "keep01", text: "a" }, { id: "keep01", text: "b" }] });
