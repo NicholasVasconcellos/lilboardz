@@ -12,7 +12,7 @@ import { Awareness } from "y-protocols/awareness";
 import { randomId, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import {
   BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, enforceOneOpen, getKind,
-  nextSnapshot, parseDef, peersOf, publishedFor, syncDefs, type ActivitySnapshot, type BoardView, type EngageLink, type Reaction,
+  boardMedia, cleanupBoardMedia, engageMedia, nextSnapshot, parseDef, peersOf, publishedFor, startBlocker, syncDefs, syncMedia, type ActivitySnapshot, type BoardView, type EngageLink, type Reaction,
   type StoredDef,
 } from "@open-board/schema/engage";
 import type { Editor } from "../app/engine/editor";
@@ -25,6 +25,7 @@ import { countParticipants } from "./awareness";
 import { exportCsv, exportStickies } from "./export";
 import { joinUrl } from "./qr";
 import { cleanupSeen, engageDbName, noteSeen, readAutostart, writeAutostart } from "./storage";
+import { watchPendingCaptures } from "./kinds/pin/pending";
 
 export interface EngageHostOptions {
   /** Attach y-webrtc (default true). Tests pass false. */
@@ -107,7 +108,11 @@ export class EngageHost implements EngageHostApi {
     cleanupSeen({ keep: session.collab.engage()?.engageId ?? null });
     this.onCollab();
     void editor.store.whenLoaded.then(() => {
-      if (!this.destroyed) this.onCollab();
+      if (this.destroyed) return;
+      // Pin pictures no card references (undo stack is empty at load).
+      cleanupBoardMedia(editor.store.doc);
+      this.offs.push(watchPendingCaptures(editor));
+      this.onCollab();
     });
   }
 
@@ -248,6 +253,16 @@ export class EngageHost implements EngageHostApi {
     // "Answer here" in this tab reuses this doc (one provider per room per tab).
     conn.offs.push(shareEngageDoc(engageId, doc));
     conn.offs.push(engage.subscribe(() => this.onEngage(conn)));
+    {
+      // Pin pictures: bytes may arrive after the def (board peers), or a participant may tamper.
+      const onMedia = () => {
+        if (this.active(conn)) this.syncMedia(conn);
+      };
+      const bm = boardMedia(this.editor.store.doc), em = engageMedia(doc);
+      bm.observe(onMedia);
+      em.observe(onMedia);
+      conn.offs.push(() => (bm.unobserve(onMedia), em.unobserve(onMedia)));
+    }
     conn.offs.push(engage.onReaction((r) => this.gotReaction(conn, r)));
     const onAw = () => this.onAwareness(conn);
     awareness.on("change", onAw);
@@ -412,6 +427,10 @@ export class EngageHost implements EngageHostApi {
     const card = this.card(shapeId);
     const def = card && parseDef(card.props.def);
     if (!card || !def || !def.title.trim()) return;
+    if (startBlocker(this.editor.store.doc, card.props.def)) {
+      this.editor.toast("Add a picture first.");
+      return;
+    }
     if (!this.link) await this.startSession();
     const e = await this.ensureHost();
     const c = this.conn;
@@ -468,6 +487,12 @@ export class EngageHost implements EngageHostApi {
   reveal(shapeId: string) {
     const card = this.card(shapeId);
     if (!card) return;
+    const def = card.props.def as StoredDef;
+    if (def.kind === "pin") {
+      // Pin: the board def is the source of truth; the bridge republishes with the areas.
+      this.editor.store.update(shapeId, { props: { def: { ...def, revealCorrect: true } } });
+      return;
+    }
     this.withEngage((e) => e.setRevealed(shapeId, true, card.props.def as StoredDef));
   }
 
@@ -533,6 +558,7 @@ export class EngageHost implements EngageHostApi {
       return;
     }
     enforceOneOpen(c.engage);
+    this.syncMedia(c);
     for (const { id, pub } of c.engage.activities()) {
       const prev = this.prevState.get(id);
       this.prevState.set(id, pub.state);
@@ -555,6 +581,11 @@ export class EngageHost implements EngageHostApi {
     }
   }
   private lastSession = "";
+
+  /** The pin picture on devices follows the current pin activity (plan 11, 7). */
+  private syncMedia(c: Conn) {
+    syncMedia(this.editor.store.doc, c.engage, (id) => this.card(id)?.props.def);
+  }
 
   /** Throttle with leading and trailing edge per activity. */
   private schedule(c: Conn, id: string) {
@@ -627,6 +658,7 @@ export class EngageHost implements EngageHostApi {
     if (c && this.active(c) && ch.origin !== BRIDGE_ORIGIN) {
       // Rules 2 and 9: republish edited defs, remove published activities whose card is gone.
       syncDefs(this.boardView(), c.engage);
+      this.syncMedia(c);
       this.repairOrphans(c);
     }
     this.changed();

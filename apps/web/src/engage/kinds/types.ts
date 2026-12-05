@@ -6,7 +6,15 @@
  */
 import type React from "react";
 
+/** Media in the engage doc (pin pictures): raw values, the reader checks them. */
+export interface EngageMediaSource {
+  get(id: string): unknown;
+  subscribe(l: () => void): () => void;
+}
+
 export interface ParticipantProps<D = any, R = any> {
+  /** Engage doc media (optional: only kinds with pictures read it). */
+  media?: EngageMediaSource;
   def: D;
   /** Current value (null = nothing valid yet). */
   value: R | null;
@@ -18,7 +26,7 @@ export interface ParticipantProps<D = any, R = any> {
 export interface KindJoinUI<D = any, R = any, S = any> {
   kind: string;
   Participant: React.FC<ParticipantProps<D, R>>;
-  ParticipantResults?: React.FC<{ def: D; results: S }>;
+  ParticipantResults?: React.FC<{ def: D; results: S; media?: EngageMediaSource; mine?: R | null }>;
 }
 
 export interface CardEnv {
@@ -44,12 +52,23 @@ export interface KindCanvasUI<D = any, S = any> {
   summary(def: D, results: S | null): string;
 }
 
+/** What a kind's editor form may know about its card (optional; older forms ignore it). */
+export interface KindEditorCtx {
+  cardId: string;
+  state: "draft" | "open" | "closed";
+  respondents: number;
+  /** Clear all answers (only when stopped). */
+  reset(): void;
+  /** Ask the user to confirm (app dialog). */
+  confirm(message: string, confirmLabel: string, onConfirm: () => void): void;
+}
+
 export interface KindEditorUI<D = any> {
   kind: string;
   icon: React.ReactNode;
   description: string;
   /** Fields below the common ones. */
-  Editor: React.FC<{ def: D; onChange(def: D): void }>;
+  Editor: React.FC<{ def: D; onChange(def: D): void; ctx?: KindEditorCtx }>;
 }
 
 /** A tiny keyed registry. register() returns unregister. */

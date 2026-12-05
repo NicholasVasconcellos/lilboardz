@@ -15,6 +15,7 @@ import { Awareness } from "y-protocols/awareness";
 import { WebrtcProvider } from "y-webrtc";
 import { IndexeddbPersistence } from "y-indexeddb";
 import {
+  ENGAGE_MEDIA_MAP,
   EngageAwareness,
   EngageDoc,
   getKind,
@@ -25,6 +26,7 @@ import {
   type ResponseEnvelope,
 } from "@open-board/schema/engage";
 import { engageRoomOptions } from "../sync/room";
+import type { EngageMediaSource } from "../engage/kinds/types";
 import { PRESENCE_COLORS } from "../sync/presence";
 import { localEngageDoc } from "../engage/localDocs";
 import {
@@ -137,6 +139,8 @@ const navOnline = () => typeof navigator === "undefined" || navigator.onLine !==
 export class ParticipantClient {
   readonly doc: Y.Doc;
   readonly engage: EngageDoc;
+  /** Engage doc media (pin pictures), read only. */
+  readonly media: EngageMediaSource;
   readonly awareness: Awareness;
   readonly key: string;
   readonly color: string;
@@ -191,6 +195,15 @@ export class ParticipantClient {
     this.connectMode = opts.connect !== false && !inTab;
     this.random = opts.random ?? Math.random;
     this.engage = new EngageDoc(this.doc, this);
+    const mediaMap = this.doc.getMap<unknown>(ENGAGE_MEDIA_MAP);
+    this.media = {
+      get: (id) => mediaMap.get(id),
+      subscribe: (l) => {
+        const on = () => l();
+        mediaMap.observe(on);
+        return () => mediaMap.unobserve(on);
+      },
+    };
     this.key = participantKey(engageId, this.storage);
     this.color = colorForKey(this.key);
     this.persistName = opts.name === undefined;

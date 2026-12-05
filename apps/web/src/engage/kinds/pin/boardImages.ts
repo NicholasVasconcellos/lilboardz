@@ -1,0 +1,118 @@
+/**
+ * Decoded pin pictures for the board canvas (plan 11, 9 "pinMedia"). Bytes come from the board
+ * doc's `engageMedia` map and are checked with `checkMedia` before a Blob is made; the picture
+ * is drawn from a `blob:` URL (CSP img-src already allows blob:).
+ *
+ * The editor attaches its board doc once (`attachPinMedia`), so card drawers and the pin editor
+ * form, which only get a def, can reach the bytes.
+ */
+import type * as Y from "yjs";
+import type { Editor } from "../../../app/engine/editor";
+import { boardMedia, mediaBytes, type PinImageRef } from "@open-board/schema/engage";
+
+/** Decoded pictures kept (each at most 1280 x 1280). */
+const MAX_CACHED = 12;
+
+interface Entry {
+  img: HTMLImageElement;
+  url: string;
+}
+const cache = new Map<string, Entry>();
+const listeners = new Set<() => void>();
+let doc: Y.Doc | null = null;
+
+export interface PinBoardHost {
+  doc: Y.Doc;
+  /** Redraw the canvas. */
+  render(): void;
+  /** The board editor (captures of frames and the selection). */
+  editor?: Editor;
+}
+let host: PinBoardHost | null = null;
+
+/** The board doc the pin pictures come from. Returns detach. */
+export function attachPinMedia(h: PinBoardHost): () => void {
+  host = h;
+  doc = h.doc;
+  const map = boardMedia(h.doc);
+  const onMap = () => {
+    // A picture arrived or changed: drop failed or stale entries and redraw.
+    for (const [id, e] of cache) if (!map.has(id)) drop(id, e);
+    h.render();
+  };
+  map.observe(onMap);
+  const off = onPinImageLoaded(() => h.render());
+  return () => {
+    map.unobserve(onMap);
+    off();
+    if (host === h) {
+      host = null;
+      doc = null;
+      for (const [id, e] of cache) drop(id, e);
+    }
+  };
+}
+
+/** The attached board doc (pin editor form: uploads and captures write here). */
+export function pinBoardDoc(): Y.Doc | null {
+  return doc;
+}
+
+export function onPinImageLoaded(l: () => void): () => void {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+function drop(id: string, e: Entry) {
+  cache.delete(id);
+  if (typeof URL !== "undefined" && URL.revokeObjectURL) URL.revokeObjectURL(e.url);
+}
+
+/** The board's verified bytes for a ref, or null. */
+export function pinBytes(ref: PinImageRef | null | undefined): Uint8Array | null {
+  return doc ? mediaBytes(boardMedia(doc), ref) : null;
+}
+
+/** "ready" with the image, "loading", or "missing" (no valid bytes on the board). */
+export function pinImage(ref: PinImageRef | null | undefined): { state: "ready"; img: HTMLImageElement } | { state: "loading" | "missing" } {
+  if (!ref) return { state: "missing" };
+  let e = cache.get(ref.id);
+  if (!e) {
+    const bytes = pinBytes(ref);
+    if (!bytes || typeof Image === "undefined" || typeof URL === "undefined" || !URL.createObjectURL) return { state: "missing" };
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: ref.mime }));
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => listeners.forEach((l) => l());
+    img.src = url;
+    e = { img, url };
+    cache.set(ref.id, e);
+    while (cache.size > MAX_CACHED) {
+      const [k, v] = cache.entries().next().value!;
+      drop(k, v);
+    }
+  } else {
+    cache.delete(ref.id);
+    cache.set(ref.id, e);
+  }
+  return e.img.complete && e.img.naturalWidth > 0 ? { state: "ready", img: e.img } : { state: "loading" };
+}
+
+/** Wait until every pin picture in the list can be drawn (PNG export, capture). */
+export async function preloadPinImages(shapes: Iterable<{ type: string; props?: unknown }>): Promise<void> {
+  const waits: Array<Promise<unknown>> = [];
+  for (const s of shapes) {
+    if (s.type !== "activity") continue;
+    const def = (s.props as { def?: { kind?: string; image?: PinImageRef | null } } | undefined)?.def;
+    if (def?.kind !== "pin" || !def.image) continue;
+    pinImage(def.image);
+    const e = cache.get(def.image.id);
+    if (e && !e.img.complete) waits.push(e.img.decode().catch(() => undefined));
+  }
+  await Promise.all(waits);
+}
+
+/** The editor-like object capture needs (set by the editor; tests set a fake). */
+export function pinHost(): PinBoardHost | null {
+  return host;
+}
