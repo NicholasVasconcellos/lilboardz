@@ -71,16 +71,8 @@ export function RankingParticipant({ def, value, onChange, disabled, seed }: Par
   const report = useRef(onChange);
   report.current = onChange;
 
-  // Republished def: keep the order by id; removed items drop out, new ones go to the pool.
   const idsKey = def.items.map((i) => i.id).join(",");
   const lastIds = useRef(idsKey);
-  useEffect(() => {
-    if (lastIds.current === idsKey) return;
-    lastIds.current = idsKey;
-    setPicked(null);
-    setOrder((o) => reconcileOrder(o, def));
-    setNotice(RANK_COPY.changed);
-  }, [idsKey, def]);
 
   const complete = order.length > 0 && (def.allowPartial || order.length === n);
   useEffect(() => {
@@ -88,7 +80,7 @@ export function RankingParticipant({ def, value, onChange, disabled, seed }: Par
     saveDraft(seed, order);
   }, [order, complete, seed]);
 
-  const { preview, dragging, handleProps } = useReorder({
+  const { preview, dragging, handleProps, cancel } = useReorder({
     order,
     enabled: !disabled,
     listRef,
@@ -97,6 +89,19 @@ export function RankingParticipant({ def, value, onChange, disabled, seed }: Par
       setSay(RANK_COPY.moved(text.get(id) ?? "", to + 1, n));
     },
   });
+
+  // Republished def: keep the order by id; removed items drop out, new ones go to the pool.
+  // A drag in progress is cancelled so its stale order is never committed.
+  const cancelDrag = useRef(cancel);
+  cancelDrag.current = cancel;
+  useEffect(() => {
+    if (lastIds.current === idsKey) return;
+    lastIds.current = idsKey;
+    cancelDrag.current();
+    setPicked(null);
+    setOrder((o) => reconcileOrder(o, def));
+    setNotice(RANK_COPY.changed);
+  }, [idsKey, def]);
 
   useLayoutEffect(() => {
     const f = focus.current;

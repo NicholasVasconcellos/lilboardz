@@ -187,6 +187,27 @@ describe("RankingParticipant", () => {
     expect(m.ranked()).toEqual(["1. Team size", "2. Budget", "3. Scope"]);
   });
 
+  it("def change mid-drag cancels the drag; the drop never restores a removed item", () => {
+    const m = mount(mkDef(), { value: { order: ["A", "B", "C"] } });
+    const rows = [...m.host.querySelectorAll<HTMLElement>("[data-rank-id]")];
+    rows.forEach((el, i) => (el.getBoundingClientRect = () => ({ top: i * 50, height: 50, bottom: i * 50 + 50, left: 0, right: 100, width: 100, x: 0, y: i * 50, toJSON() {} }) as DOMRect));
+    const handle = m.btn("Reorder Budget")!;
+    const ev = (type: string, y: number) => {
+      const e = new MouseEvent(type, { bubbles: true, clientY: y, button: 0 });
+      Object.defineProperty(e, "pointerId", { value: 3 });
+      act(() => {
+        handle.dispatchEvent(e);
+      });
+    };
+    ev("pointerdown", 25);
+    ev("pointermove", 90);
+    m.rerenderDef(mkDef({ items: [{ id: "A", text: "Budget" }, { id: "C", text: "Scope" }] }));
+    expect(m.ranked()).toEqual(["1. Budget", "2. Scope"]);
+    ev("pointerup", 90);
+    expect(m.ranked()).toEqual(["1. Budget", "2. Scope"]);
+    expect(m.last()).toEqual({ order: ["A", "C"] });
+  });
+
   describe("touch long-press", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
