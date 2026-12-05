@@ -43,9 +43,14 @@ export function stickyLayout(s: ShapeOf<"sticky">): TextLayout {
   );
 }
 
+/** Geometry of a geo shape at its size, mirrored by its flipX / flipY. */
+export function geoParts(s: ShapeOf<"geo">) {
+  return shapeParts(s.props.geo, s.props.w, s.props.h, !!s.props.flipX, !!s.props.flipY);
+}
+
 /** Page-space label box of a geo shape: the shape's text area minus padding. */
 export function geoTextBox(s: ShapeOf<"geo">): Box {
-  const t = shapeParts(s.props.geo, s.props.w, s.props.h).text;
+  const t = geoParts(s).text;
   if (t.y >= s.props.h) {
     // Label under the shape: grows downward from just below it.
     const l = layoutText(s.props.text, fontSizeOf("geo", s.props), t.w, textStyleOf(s.props));
@@ -56,7 +61,7 @@ export function geoTextBox(s: ShapeOf<"geo">): Box {
 }
 
 function geoTextWidth(s: ShapeOf<"geo">): number {
-  const t = shapeParts(s.props.geo, s.props.w, s.props.h).text;
+  const t = geoParts(s).text;
   if (t.y >= s.props.h) return t.w;
   return Math.max(1, t.w - Math.min(GEO_PADDING, t.w / 4, t.h / 4) * 2);
 }
@@ -95,7 +100,7 @@ function geoFill(s: ShapeOf<"geo">, fw: { solid: string; semi: string }): string
 export function geoColors(s: ShapeOf<"geo">) {
   const sw = PALETTE[s.props.color];
   const fw = PALETTE[(s.props.fillColor ?? s.props.color) as ColorName];
-  const parts = shapeParts(s.props.geo, s.props.w, s.props.h);
+  const parts = geoParts(s);
   // Open shapes have no fill; labels under the shape sit on the board.
   if (parts.def.open || parts.text.y >= s.props.h) return { fill: parts.def.open ? null : geoFill(s, fw), stroke: s.props.color === "white" ? OUTLINE : sw.solid, text: INK };
   const fill = geoFill(s, fw);
@@ -273,14 +278,14 @@ function drawBadges(ctx: CanvasRenderingContext2D, s: ShapeRecord, box: Box, zoo
 }
 
 export function traceGeo(ctx: CanvasRenderingContext2D | Path2D, s: ShapeOf<"geo">) {
-  trace(ctx, shapeParts(s.props.geo, s.props.w, s.props.h).body, s.x, s.y);
+  trace(ctx, geoParts(s).body, s.x, s.y);
 }
 
 /** Draw a geo shape's outline, details and ink (shared by canvas render and PNG export). */
 function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number) {
   const c = geoColors(s);
   const sw = geoStrokeWidth(s);
-  const parts = shapeParts(s.props.geo, s.props.w, s.props.h);
+  const parts = geoParts(s);
   const { def } = parts;
   ctx.lineWidth = sw;
   ctx.strokeStyle = c.stroke;
@@ -357,9 +362,9 @@ export function geoSurfacePath(s: ShapeOf<"geo">, tok: SurfaceToken): Path2D {
   if (wob && geo === "ellipse") return cachedPath(`ellipse|${s.id}|${b.x}|${b.y}|${b.w}|${b.h}|${wob}`, () => wobblePath(ellipseRing(b), wob, s.id, true));
   if (wob) {
     // Straight-edged single outlines (diamond, hexagon, star...) get organic edges too.
-    const key = `geo|${geo}|${s.id}|${b.x}|${b.y}|${b.w}|${b.h}|${wob}`;
+    const key = `geo|${geo}|${s.id}|${b.x}|${b.y}|${b.w}|${b.h}|${wob}|${s.props.flipX ? 1 : 0}${s.props.flipY ? 1 : 0}`;
     return cachedPath(key, () => {
-      const body = shapeParts(geo, b.w, b.h).body;
+      const body = geoParts(s).body;
       if (body.filter((o) => o[0] === "M").length === 1 && body.every((o) => o[0] === "M" || o[0] === "L" || o[0] === "Z")) {
         const pts = body.filter((o) => o[0] !== "Z").map((o) => ({ x: (o[1] as number) + b.x, y: (o[2] as number) + b.y }));
         if (pts.length >= 3) return wobblePath(densify(pts, 24), wob, s.id, true);
@@ -491,7 +496,13 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       const { x, y } = s;
       const { w, h } = s.props;
       const img = iconImage(s.props.svg, iconColor(s));
-      if (img) ctx.drawImage(img, x, y, w, h);
+      if (img && (s.props.flipX || s.props.flipY)) {
+        ctx.save();
+        ctx.translate(x + w / 2, y + h / 2);
+        ctx.scale(s.props.flipX ? -1 : 1, s.props.flipY ? -1 : 1);
+        ctx.drawImage(img, -w / 2, -h / 2, w, h);
+        ctx.restore();
+      } else if (img) ctx.drawImage(img, x, y, w, h);
       else {
         // Still decoding: a soft placeholder so the shape is visible and clickable.
         ctx.fillStyle = "rgba(29, 31, 35, 0.06)";

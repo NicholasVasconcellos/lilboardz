@@ -35,5 +35,8 @@ export function hostMethods(api: BoardApi): HostMethods {
     align: (ids, kind) => api.align(ids as string[], kind as Parameters<BoardApi['align']>[1]),
     distribute: (ids, axis) => api.distribute(ids as string[], axis as 'x' | 'y'),
     frame: (ids, o) => api.frame(ids as string[], (o ?? {}) as Parameters<BoardApi['frame']>[1]),
+    rotate: (ids, deg) => api.rotate(ids as string[], deg as number),
+    setRotation: (ids, deg) => api.setRotation(ids as string[], deg as number),
+    flip: (ids, axis) => api.flip(ids as string[], axis as 'horizontal' | 'vertical'),
   };
 }

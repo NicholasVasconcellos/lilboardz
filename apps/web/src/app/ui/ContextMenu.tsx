@@ -77,6 +77,7 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
         { label: "Distribute vertically", keys: ["alt", "shift", "V"], disabled: n < 3, run: () => cmd.distribute(editor, "y") },
       ],
     },
+    rotateMenu(editor),
     "sep",
   );
   if (cmd.isSingleGroup(editor)) entries.push({ label: "Ungroup", keys: ["mod", "shift", "G"], run: () => cmd.ungroup(editor) });
@@ -92,6 +93,29 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
     { label: "Export to CSV (Excel)", run: actions.exportCsv },
   );
   return entries;
+}
+
+/** Rotate and flip. Frames and locked shapes don't turn. */
+function rotateMenu(editor: Editor): Item {
+  const items = editor.turnable();
+  const none = !items.length;
+  const upright = items.every(({ rec }) => rec.type === "arrow" || !rec.rotation);
+  return {
+    label: "Rotate & flip",
+    disabled: none,
+    submenu: [
+      { label: "Rotate 90° right", keys: ["shift", "R"], run: () => editor.rotateSelection(90) },
+      { label: "Rotate 90° left", keys: ["alt", "shift", "R"], run: () => editor.rotateSelection(-90) },
+      { label: "Rotate 180°", run: () => editor.rotateSelection(180) },
+      { label: "Rotate 45° right", run: () => editor.rotateSelection(45) },
+      { label: "Rotate 45° left", run: () => editor.rotateSelection(-45) },
+      { label: "Rotate freely…", run: () => editor.startFreeRotate() },
+      { label: "Reset rotation", disabled: upright, run: () => editor.setRotation(0) },
+      "sep",
+      { label: "Flip horizontal", keys: ["shift", "H"], run: () => editor.flipSelection("horizontal") },
+      { label: "Flip vertical", keys: ["shift", "V"], run: () => editor.flipSelection("vertical") },
+    ],
+  };
 }
 
 function canvasEntries(editor: Editor, page: { x: number; y: number }, refresh: () => void): Entry[] {

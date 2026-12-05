@@ -43,6 +43,10 @@ export interface ShapeSummary {
   /** Icons: "packId/shapeId" they came from. */
   pack?: string;
   locked?: true; groupId?: string; link?: string;
+  /** Own rotation in degrees, clockwise (missing = upright). */
+  rotation?: number;
+  /** Mirrored drawing (geo shapes and icons). */
+  flipX?: true; flipY?: true;
   /** Open comment threads pinned to this shape. */
   comments?: number;
 }
@@ -469,6 +473,88 @@ export class BoardApi {
     return frameId!;
   }
 
+  // ---------------- rotate & flip (the app's right-click "Rotate & flip") ----------------
+
+  /**
+   * Turn shapes by `degrees` (clockwise) around the center of all of them, like the app.
+   * Frames and locked shapes are skipped. Returns changed ids.
+   */
+  rotate(ids: string[], degrees: number): string[] {
+    const d = num(degrees, 'degrees');
+    const items = this.turnable(ids);
+    const pivot = pivotOf(items);
+    const t = d * DEG;
+    return this.update(items.map((s): ShapePatch => {
+      if (s.type === 'arrow') {
+        const [a, b] = arrowEnds(s);
+        return arrowPatch(s.id, rot(a, pivot, t), rot(b, pivot, t));
+      }
+      const c = mid(bounds(s));
+      const nc = rot(c, pivot, t);
+      return { id: s.id, x: s.x + nc.x - c.x, y: s.y + nc.y - c.y, rotation: normRad(s.rotation + t) };
+    }));
+  }
+
+  /** Set each shape's own rotation to `degrees` (0 = upright); centers stay put. Skips frames, arrows, locked. */
+  setRotation(ids: string[], degrees: number): string[] {
+    const r = normRad(num(degrees, 'degrees') * DEG);
+    return this.update(this.turnable(ids).filter((s) => s.type !== 'arrow').map((s) => ({ id: s.id, rotation: r })));
+  }
+
+  /**
+   * Mirror shapes left-right (horizontal) or top-bottom (vertical) across their combined
+   * center, like the app. Geo shapes and icons mirror their drawing (props.flipX / flipY),
+   * pen strokes their points, arrows their ends; text is never mirrored.
+   */
+  flip(ids: string[], axis: 'horizontal' | 'vertical'): string[] {
+    if (axis !== 'horizontal' && axis !== 'vertical') throw new BoardError('invalid_input', 'axis must be horizontal or vertical');
+    const h = axis === 'horizontal';
+    const items = this.turnable(ids);
+    const pivot = pivotOf(items);
+    const mirror = (p: Pt): Pt => (h ? { x: 2 * pivot.x - p.x, y: p.y } : { x: p.x, y: 2 * pivot.y - p.y });
+    const flipped = new Set<string>();
+    const out = this.update(items.map((s): ShapePatch => {
+      const p = s.props as Record<string, unknown>;
+      if (s.type === 'arrow') {
+        const [a, b] = arrowEnds(s);
+        const patch = arrowPatch(s.id, mirror(a), mirror(b));
+        const bend = Number(p.bend ?? 0), dx = b.x - a.x, dy = b.y - a.y;
+        if (p.kind === 'curved') patch.props!.bend = -(bend !== 0 ? bend : Math.hypot(dx, dy) * 0.25);
+        else if (p.kind === 'elbow' && (Math.abs(dx) >= Math.abs(dy)) === h) patch.props!.bend = -bend;
+        return patch;
+      }
+      flipped.add(s.id);
+      const c = mid(bounds(s));
+      const nc = mirror(c);
+      const patch: ShapePatch = { id: s.id, x: s.x + nc.x - c.x, y: s.y + nc.y - c.y };
+      if (s.rotation) patch.rotation = normRad(-s.rotation);
+      if (s.type === 'geo' || s.type === 'icon') {
+        const key = h ? 'flipX' : 'flipY';
+        patch.props = { [key]: p[key] ? null : true };
+      } else if (s.type === 'draw') {
+        const lc = { x: c.x - s.x, y: c.y - s.y };
+        patch.props = {
+          points: (p.points as Array<[number, number, number]>).map(([x, y, pr]) => (h ? [2 * lc.x - x, y, pr] : [x, 2 * lc.y - y, pr])),
+        };
+      }
+      return patch;
+    }));
+    // Bound arrow ends keep pointing at the same spot on a flipped shape.
+    for (const b of this.store.bindings()) {
+      if (!flipped.has(b.toId)) continue;
+      const a = b.normalizedAnchor;
+      this.store.setAnchor(b.id, h ? { x: 1 - a.x, y: a.y } : { x: a.x, y: 1 - a.y });
+    }
+    return out;
+  }
+
+  /** Shapes rotate/flip change: frames and locked shapes are skipped; at least one must remain. */
+  private turnable(ids: string[]): ShapeRecord[] {
+    const list = this.uniqueIds(ids, 1).map((id) => this.get(id)).filter((s) => !s.isLocked && s.type !== 'frame');
+    if (!list.length) throw new BoardError('invalid_input', 'nothing to turn: frames and locked shapes don\'t rotate or flip');
+    return list;
+  }
+
   private uniqueIds(ids: string[], min: number): string[] {
     if (!Array.isArray(ids)) throw new BoardError('invalid_input', 'ids must be an array');
     const list = [...new Set(ids.map(String))];
@@ -504,10 +590,53 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (s.type === 'icon' && typeof p.pack === 'string') o.pack = `${p.pack}/${String(p.shape ?? '')}`;
   if (!s.parentId.startsWith('page:')) o.parentId = s.parentId;
   if (s.isLocked) o.locked = true;
+  if (s.rotation && s.type !== 'arrow' && s.type !== 'frame') o.rotation = Math.round((normRad(s.rotation) / DEG) * 100) / 100;
+  if (p.flipX === true) o.flipX = true;
+  if (p.flipY === true) o.flipY = true;
   const g = groupOf(s);
   if (g) o.groupId = g;
   if (typeof p.link === 'string' && p.link) o.link = p.link;
   return o;
+}
+
+interface Pt { x: number; y: number }
+const DEG = Math.PI / 180;
+const TAU = Math.PI * 2;
+function num(n: unknown, name: string): number {
+  if (typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 1e6) throw new BoardError('invalid_input', `${name} must be a finite number`);
+  return n;
+}
+/** Radians in [0, 2π); exact 45° steps stay exact (same as the app). */
+function normRad(r: number): number {
+  let out = ((r % TAU) + TAU) % TAU;
+  const k = Math.round(out / (Math.PI / 4));
+  if (Math.abs(out - (k * Math.PI) / 4) < 1e-9) out = ((k * Math.PI) / 4) % TAU;
+  return out;
+}
+const mid = (b: Bounds): Pt => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+function rot(p: Pt, c: Pt, r: number): Pt {
+  const cos = Math.cos(r), sin = Math.sin(r), dx = p.x - c.x, dy = p.y - c.y;
+  return { x: c.x + dx * cos - dy * sin, y: c.y + dx * sin + dy * cos };
+}
+function arrowEnds(s: ShapeRecord): [Pt, Pt] {
+  const p = s.props as { start: Pt; end: Pt };
+  return [{ x: s.x + p.start.x, y: s.y + p.start.y }, { x: s.x + p.end.x, y: s.y + p.end.y }];
+}
+function arrowPatch(id: string, a: Pt, b: Pt): ShapePatch {
+  return { id, x: a.x, y: a.y, props: { start: { x: 0, y: 0 }, end: { x: b.x - a.x, y: b.y - a.y } } };
+}
+/** Center of the shapes' combined (rotated) outline: the app's selection frame. */
+function pivotOf(list: ShapeRecord[]): Pt {
+  const pts: Pt[] = [];
+  for (const s of list) {
+    if (s.type === 'arrow') { pts.push(...arrowEnds(s)); continue; }
+    const b = bounds(s), c = mid(b);
+    for (const p of [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y }, { x: b.x + b.w, y: b.y + b.h }, { x: b.x, y: b.y + b.h }]) {
+      pts.push(s.rotation ? rot(p, c, s.rotation) : p);
+    }
+  }
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
 }
 
 function groupOf(s: ShapeRecord): string | null {

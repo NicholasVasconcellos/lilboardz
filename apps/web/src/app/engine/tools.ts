@@ -9,6 +9,7 @@ import { bendFromDrag } from "./arrows";
 import { boundsOfPoints, boxCenter, dist, rotateAround, unionBoxes } from "./geom";
 import { snapBox } from "./snapping";
 import { keepsAspect } from "./shapes";
+import { normalizeRotation, pivotOf, rotatePatches, snapAngle, type Turnable } from "./transform";
 import { STICKY_SIZE, FONT_SIZE, LINE_HEIGHT, themeFont, geoStrokeDefault } from "./theme";
 
 const SNAP_PX = 8;
@@ -184,6 +185,44 @@ export class TranslateInteraction implements Interaction {
   cancel() {
     this.editor.transient = null;
     this.editor.guides = [];
+    rollback(this.editor, this.step);
+  }
+}
+
+// ---------------------------------------------------------------------
+/**
+ * Free rotate (from the right-click menu): no button held, the selection follows the
+ * pointer around its center. Snaps to every 45° (Shift: every 15°). A click commits
+ * (the editor calls up()), Esc cancels.
+ */
+export class FreeRotateInteraction implements Interaction {
+  readonly pivot: Vec;
+  pointer: Vec;
+  /** Shown angle: the shape's own rotation (one shape) or the turn so far (several). */
+  angle: number;
+  private items: Turnable[];
+  private base: number;
+  private a0: number;
+  private step: UndoStep;
+  constructor(private editor: Editor, at: Vec) {
+    this.step = editor.store.beginStep();
+    this.items = editor.turnable();
+    this.pivot = pivotOf(this.items);
+    this.base = this.items.length === 1 ? this.items[0]!.rec.rotation : 0;
+    this.angle = normalizeRotation(this.base);
+    // Start from where the pointer is, so nothing jumps until it moves.
+    this.pointer = dist(at, this.pivot) > 1 ? at : { x: this.pivot.x + 100, y: this.pivot.y };
+    this.a0 = Math.atan2(this.pointer.y - this.pivot.y, this.pointer.x - this.pivot.x);
+  }
+  move(e: PointerInfo) {
+    this.pointer = e.page;
+    const a = Math.atan2(e.page.y - this.pivot.y, e.page.x - this.pivot.x);
+    const target = snapAngle(this.base + a - this.a0, { fine: e.shift });
+    this.angle = normalizeRotation(target);
+    this.editor.store.updateMany(rotatePatches(this.items, target - this.base, this.pivot), { merge: this.step });
+  }
+  up(_e?: PointerInfo) {}
+  cancel() {
     rollback(this.editor, this.step);
   }
 }

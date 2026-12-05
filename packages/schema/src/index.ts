@@ -104,6 +104,9 @@ export const GeoProps = z.object({
   fillColor: Color.optional(),
   /** Border width in page px (0 = no border); defaults to the size preset. */
   strokeWidth: finite.min(0).max(40).optional(),
+  /** Mirrored left-right / top-bottom inside its box (text is not mirrored). */
+  flipX: z.boolean().optional(),
+  flipY: z.boolean().optional(),
 });
 export const Point = z.object({ x: coord, y: coord });
 export const ArrowKind = z.enum(["straight", "elbow", "curved"]);
@@ -135,6 +138,9 @@ export const IconProps = z.object({
   /** Where it came from (pack id / shape id), for search and swapping. */
   pack: z.string().max(100).optional(),
   shape: z.string().max(100).optional(),
+  /** Mirrored left-right / top-bottom inside its box. */
+  flipX: z.boolean().optional(),
+  flipY: z.boolean().optional(),
 });
 
 /**
