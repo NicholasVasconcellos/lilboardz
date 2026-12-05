@@ -125,7 +125,9 @@ export class BoardService {
     this.packs = o.packs instanceof PackSource ? o.packs : new PackSource(o.packs);
     this.agentName = o.agentName?.trim().slice(0, 64) || 'AI assistant';
     this.library = new LibraryStore(o.libraryDir);
-    this.appUrl = (o.appUrl?.trim() || 'https://lilboardz.com').replace(/\/+$/, '');
+    let url = o.appUrl?.trim() || 'https://lilboardz.com';
+    while (url.endsWith('/')) url = url.slice(0, -1);
+    this.appUrl = url;
   }
 
   /** How this principal's AI shows up in chat, votes and reactions. The key is stable per user and client, and reveals neither. */

@@ -103,7 +103,7 @@ describe("join page html", () => {
 
   it("has noindex and no inline script", () => {
     expect(html).toMatch(/<meta name="robots" content="noindex"\s*\/?>/);
-    const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+    const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
     expect(scripts.length).toBe(1);
     for (const [, attrs, body] of scripts) {
       expect(attrs).toMatch(/\bsrc="\/src\/join\/main\.tsx"/);
