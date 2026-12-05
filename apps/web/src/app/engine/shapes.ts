@@ -4,6 +4,7 @@ import {
   boundsOfPoints, boxCenter, boxContainsPoint, boxCorners, distToPolyline, ellipsePolygon,
   pointInPolygon, polyIntersectsBox, rotateAround,
 } from "./geom";
+import { arrowRoute } from "./arrows";
 import { layoutText, measure } from "./text";
 import { DRAW_SIZE, FONT_SIZE, STROKE_WIDTH } from "./theme";
 
@@ -14,6 +15,8 @@ export interface ShapeGeom {
   /** Page-space outline (rotated). Closed polygon unless `closed` is false. */
   outline: Vec[];
   closed: boolean;
+  /** Arrows only: the drawn route (outline holds just the two ends). */
+  path?: Vec[];
   /** Axis-aligned page bounds of the outline (plus stroke). */
   bounds: Box;
 }
@@ -77,6 +80,7 @@ export function computeGeom(s: ShapeRecord, resolveArrow: ArrowResolver): ShapeG
   let box: Box;
   let outline: Vec[];
   let closed = true;
+  let path: Vec[] | undefined;
   const rotation = s.type === "arrow" || s.type === "frame" ? 0 : s.rotation;
   switch (s.type) {
     case "sticky":
@@ -95,8 +99,9 @@ export function computeGeom(s: ShapeRecord, resolveArrow: ArrowResolver): ShapeG
     case "arrow": {
       const { a, b } = resolveArrow(s);
       outline = [a, b];
+      path = arrowRoute(s.props.kind, a, b, s.props.bend);
       closed = false;
-      box = boundsOfPoints(outline);
+      box = boundsOfPoints(path);
       break;
     }
     case "draw": {
@@ -111,9 +116,9 @@ export function computeGeom(s: ShapeRecord, resolveArrow: ArrowResolver): ShapeG
     outline = outline.map((p) => rotateAround(p, c, rotation));
   }
   const pad = strokePad(s);
-  const ob = boundsOfPoints(outline);
+  const ob = boundsOfPoints(path ?? outline);
   const bounds = { x: ob.x - pad, y: ob.y - pad, w: ob.w + pad * 2, h: ob.h + pad * 2 };
-  return { box, rotation, outline, closed, bounds };
+  return path ? { box, rotation, outline, closed, bounds, path } : { box, rotation, outline, closed, bounds };
 }
 
 /** Frame title, kept at constant screen size. */
@@ -129,7 +134,7 @@ export function hitShape(s: ShapeRecord, g: ShapeGeom, p: Vec, margin: number, z
     case "frame":
       return boxContainsPoint(frameLabelBox(s, zoom), p) || distToPolyline(p, g.outline, true) <= margin;
     case "arrow":
-      return distToPolyline(p, g.outline) <= margin + STROKE_WIDTH[s.props.size] / 2;
+      return distToPolyline(p, g.path ?? g.outline) <= margin + STROKE_WIDTH[s.props.size] / 2;
     case "draw":
       return distToPolyline(p, g.outline) <= margin + DRAW_SIZE[s.props.size] / 2;
     default:
@@ -142,7 +147,7 @@ export function shapeTouchesBox(s: ShapeRecord, g: ShapeGeom, b: Box): boolean {
   if (s.type === "frame") {
     return g.box.x >= b.x && g.box.y >= b.y && g.box.x + g.box.w <= b.x + b.w && g.box.y + g.box.h <= b.y + b.h;
   }
-  return polyIntersectsBox(g.outline, b, g.closed);
+  return polyIntersectsBox(g.path ?? g.outline, b, g.closed);
 }
 
 export const canRotate = (s: ShapeRecord) => s.type !== "frame" && s.type !== "arrow";

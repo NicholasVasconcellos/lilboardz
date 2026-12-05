@@ -26,6 +26,10 @@ const P: Record<string, ReactNode> = {
   back: <path d="M4 4h11v11H4zM9 20h11V9" />,
   duplicate: <path d="M8 8h12v12H8zM16 4H4v12" />,
   fit: <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />,
+  "line-straight": <path d="M5 19L19 5" />,
+  "line-elbow": <path d="M5 19h7V5h7" />,
+  "line-curved": <path d="M5 19C5 9 13 5 19 5" />,
+  reverse: <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,
 };
 
 export function Icon({ name, size = 22 }: { name: string; size?: number }) {
