@@ -8,11 +8,11 @@ import { McpServer, type CallToolResult, type ScopeChallengeHandler } from '@mod
 import type { BoardService, EngageContext } from './session.js';
 import {
   PIN_RESULTS_NOTE, PinResults, pinResultsView, startBlocker,
-  MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, fullResultsOf, getKind, listKinds, parseDef, publishedFor, readSnapshot, cardState,
+  MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, closeActivity, fullResultsOf, getKind, mustResetFirst, listKinds, parseDef, publishedFor, readSnapshot, cardState,
   QA_MAX_TEXT, QA_MAX_QUESTIONS, QA_OPS, qaAsk, qaVote, qaWithdraw, qaLive, qaList,
   type ActivityKind, type ActivitySnapshot, type EngageDoc,
 } from '@open-board/schema/engage';
-import { resultsOf, type ActivityView } from './board/api.js';
+import { resultsOf, shapeOut, type ActivityView } from './board/api.js';
 import type { Principal } from './auth/principal.js';
 import { SCOPES } from './auth/principal.js';
 import { BoardError } from './errors.js';
@@ -220,7 +220,9 @@ function engageSessionView(ctx: EngageContext) {
 
 const kindLine = (k: ActivityKind) => `${k.kind} (${k.label}), e.g. ${JSON.stringify(k.examples.def)}`;
 const QA_RESPONSE_HELP = `qa: {"action":"ask","text":"...","anonymous"?:true} (returns questionId and status live or pending; up to maxPerPerson open questions, ${QA_MAX_QUESTIONS} per Q&A) or {"action":"upvote","questionId":"...","on"?:false} (one vote per person, not on your own) or {"action":"withdraw","questionId":"..."}`;
-const responseLine = (k: ActivityKind) => k.kind === 'qa' ? QA_RESPONSE_HELP : `${k.kind}: ${k.examples.responses.slice(0, 3).map((r) => JSON.stringify(r)).join(' or ')}${k.keys === 'multi' ? ' (one per itemId)' : ''}`;
+const responseLine = (k: ActivityKind) => k.kind === 'qa' ? QA_RESPONSE_HELP : !k.examples.responses.length
+  ? `${k.kind}: nothing to answer`
+  : `${k.kind}: ${k.examples.responses.slice(0, 3).map((r) => JSON.stringify(r)).join(' or ')}${k.keys === 'multi' ? ' (one per itemId)' : ''}${k.fillResponse ? ' (time fields are optional: measured from the start)' : ''}${!k.canChange ? ' (final: cannot be changed)' : ''}`;
 const QA_OP_HELP = `For qa cards: payload { op: ${QA_OPS.join(' | ')}, questionId } (approve, hide, answer, restore, highlight need questionId; next shows the top live question; answer_next marks the shown one answered and shows the next; stamp_live before turning moderation on keeps live questions live). Works after stop too; returns the questions.`;
 
 /** A model's answer in the kind's friendlier MCP shape (`responseInput`), converted to the stored response. */
@@ -395,7 +397,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     const shape = api.get(id);
     // Elbow connectors: the points they're drawn through (segment k runs route[k] -> route[k+1]).
     const route = shape.type === 'arrow' && (shape.props as { kind?: string }).kind === 'elbow' ? api.connectorRoute(id) : undefined;
-    return { shape, connections: api.connections(id).slice(0, 100), ...(route ? { route } : {}) };
+    return { shape: shapeOut(shape), connections: api.connections(id).slice(0, 100), ...(route ? { route } : {}) };
   })))));
 
   server.registerTool('list_shape_kinds', {
@@ -1068,7 +1070,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('activity', {
     title: 'Run activity',
-    description: `Control an activity card by its shape id. start (starts a session first when none is live and returns joinUrl; reopens a stopped card of this session; clears results from an earlier session; stops any other running card), stop, hide_results, show_results (what the audience sees; you still read results), reset (stopped cards only: clears all answers, back to draft; cannot be undone), export_stickies (results as a frame of stickies right of the card; undoable), reveal (kinds with hidden answers, e.g. quiz: show them; pin: same as reveal_correct), kind_op (kind-specific facilitator op: payload { op, ... }; wordcloud: { op:'hide'|'unhide'|'unmerge', words:[...] } or { op:'merge', from:[...], into }, undoable, works on drafts, hidden words stay hidden when sent again; open-ended: { op: "hide_answer" | "show_answer", answerId }, works while open or stopped). Pin on image only: reveal_correct / hide_correct (show or hide the correct area on the card and on phones; once shown, phones have it), set_display with display dots|heatmap (card view). A pin card starts only with a picture (image_missing otherwise). ${QA_OP_HELP}`,
+    description: `Control an activity card by its shape id. start (starts a session first when none is live and returns joinUrl; reopens a stopped card of this session; clears results from an earlier session; stops any other running card), stop, hide_results, show_results (what the audience sees; you still read results), reset (stopped cards only: clears all answers, back to draft; cannot be undone; a quiz must be reset before it can run again; a leaderboard has no reset or hide: it sums the revealed quizzes of the session), export_stickies (results as a frame of stickies right of the card; undoable), reveal (kinds with hidden answers, e.g. quiz, after stop: show the correct answers and scores; a timed quiz stops by itself when time runs out; pin: same as reveal_correct), kind_op (kind-specific facilitator op: payload { op, ... }; wordcloud: { op:'hide'|'unhide'|'unmerge', words:[...] } or { op:'merge', from:[...], into }, undoable, works on drafts, hidden words stay hidden when sent again; open-ended: { op: "hide_answer" | "show_answer", answerId }, works while open or stopped). Pin on image only: reveal_correct / hide_correct (show or hide the correct area on the card and on phones; once shown, phones have it), set_display with display dots|heatmap (card view). A pin card starts only with a picture (image_missing otherwise). ${QA_OP_HELP}`,
     inputSchema: z.object({
       boardId,
       id: z.string().max(80).describe('Activity card shape id'),
@@ -1133,12 +1135,18 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
       const def = (card.props as { def: Record<string, unknown> }).def as { kind: string } & Record<string, unknown>;
       const kind = getKind(def.kind);
       if (action === 'start') {
-        if (!parseDef(def)) throw new BoardError('invalid_input', 'this card\'s definition is not valid here (unknown kind or bad fields); edit it first');
+        const parsed = parseDef(def);
+        if (!parsed) throw new BoardError('invalid_input', 'this card\'s definition is not valid here (unknown kind or bad fields); edit it first');
+        const why = kind?.ready?.(parsed);
+        if (why) throw new BoardError('invalid_input', `not ready to start: ${why}`);
         const blocked = startBlocker(ctx.board().store.doc, def);
         if (blocked) throw new BoardError('invalid_input', blocked);
         const engage = ctx.engage ?? await ctx.start(ctx.board().info().name);
         const snap = readSnapshot(card.results);
         if (snap && snap.session !== ctx.link?.sessionId) ctx.setResults(id, null);
+        else if (mustResetFirst(engage, id, !!snap)) {
+          throw new BoardError('invalid_input', 'this activity cannot be reopened; reset it first, then start it again');
+        }
         engage.open(id, publishedFor(def, engage.activity(id)?.revealed ?? false));
         ctx.bridge();
         return { activity: activityViewOf(ctx, id), joinUrl: ctx.joinUrl() };
@@ -1148,10 +1156,11 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
       switch (action) {
         case 'stop':
           if (!engage || !pub) throw new BoardError('invalid_input', 'activity is not running in a live session');
-          engage.close(id);
+          closeActivity(engage, id, def);
           break;
         case 'hide_results':
         case 'show_results': {
+          if (kind?.noControls?.includes('hide')) throw new BoardError('invalid_input', `${kind.label} has no hidden results`);
           const hidden = action === 'hide_results';
           if (engage && pub) engage.setHidden(id, hidden);
           else {
@@ -1162,6 +1171,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
           break;
         }
         case 'reset':
+          if (kind?.noControls?.includes('reset')) throw new BoardError('invalid_input', `${kind.label} cannot be reset; reset its source activities instead`);
           if (engage && pub) {
             if (pub.state === 'open') throw new BoardError('invalid_input', 'stop the activity first');
             engage.reset(id);
@@ -1171,6 +1181,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
         case 'reveal':
           if (!kind?.toPublic) throw new BoardError('invalid_input', 'this activity kind has nothing to reveal');
           if (!engage || !pub) throw new BoardError('invalid_input', 'start the activity first');
+          if (pub.state === 'open') throw new BoardError('invalid_input', 'stop the activity first');
           engage.setRevealed(id, true, def);
           break;
         case 'kind_op':
@@ -1202,6 +1213,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, guarded('respond_activity', async ({ boardId, id, response, itemId, retract }) => ok(await svc.engage(p, boardId, 'write', (ctx) => {
     const card = ctx.board().activityCard(id);
+    ctx.bridge(); // a timed activity that ran out closes before this answer
     const engage = ctx.engage;
     const pub = engage?.activity(id);
     // qa: { action: ask | upvote | withdraw }. A raw { t: "q", text } with itemId takes the generic path.
@@ -1224,8 +1236,14 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     else if (retract) engage.retract(id, ctx.me.key, itemId);
     else {
       if (response === undefined) throw new BoardError('invalid_input', 'response is required');
+      const d = parseDef((card.props as { def: unknown }).def);
+      if (kind && !kind.canChange && !kind.respondOp && engage.myResponses(id, ctx.me.key).length) throw new BoardError('invalid_input', 'already answered');
       if (kind?.respondOp) extra = kind.respondOp(engage, id, ctx.me.key, response, who, Date.now(), itemId);
-      else engage.respond(id, ctx.me.key, kindResponse(pub.def, response), who, { itemId });
+      else {
+        const input = kindResponse(pub.def, response);
+        const filled = d && kind?.fillResponse ? kind.fillResponse(d, input, { openedAt: pub.openedAt, now: Date.now() }) : input;
+        engage.respond(id, ctx.me.key, filled, who, { itemId });
+      }
     }
     ctx.bridge();
     const def = (card.props as { def: unknown }).def;
@@ -1248,7 +1266,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     const raw = (card.props as { def: Record<string, unknown> }).def;
     const def = parseDef(raw);
     const snap = ctx.liveSnapshot(id);
-    const out: Record<string, unknown> = { activity: activityViewOf(ctx, id, snap), def: def ?? raw, ...resultsOf(raw, snap) };
+    const out: Record<string, unknown> = { activity: activityViewOf(ctx, id, snap), def: def ?? raw, ...resultsOf(raw, snap, ctx.me.key) };
     if (def?.kind === 'pin') {
       const r = PinResults.safeParse(out.results);
       if (r.success) out.pinResults = pinResultsView(r.data);

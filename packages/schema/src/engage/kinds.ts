@@ -12,6 +12,7 @@ import { openKind } from "./open";
 import { scaleKind } from "./scale";
 import { qaKind } from "./qa";
 import { pinKind } from "./pin";
+import { leaderboardKind, quizKind } from "./quiz";
 
 const PRODUCTION_KINDS: ActivityKind[] = [
   choiceKind,
@@ -23,6 +24,8 @@ const PRODUCTION_KINDS: ActivityKind[] = [
   scaleKind,
   qaKind,
   pinKind,
+  quizKind,
+  leaderboardKind,
 ];
 
 for (const k of PRODUCTION_KINDS) registerKind(k);

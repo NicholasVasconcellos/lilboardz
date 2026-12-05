@@ -12,7 +12,7 @@ import { CollabDoc, type Author } from '@open-board/schema/collab';
 import { BoardApi, DEFAULT_LIMITS, type Limits } from './board/api.js';
 import { BoardStore } from './board/store.js';
 import type { BoardBackend, EngageHandle } from './board/backend.js';
-import { EngageDoc, boardViewOf, nextSnapshot, peersOf, syncDefs, syncMedia, writeResults, type ActivitySnapshot, type EngageLink } from '@open-board/schema/engage';
+import { EngageDoc, boardViewOf, closeOverdue, nextSnapshot, peersOf, stampActivity, syncDefs, syncMedia, writeResults, type ActivitySnapshot, type EngageLink } from '@open-board/schema/engage';
 import { createEngageId, randomId } from '@open-board/schema';
 import { ROLE_RANK, SCOPES, type Principal, type Role } from './auth/principal.js';
 import { BoardError } from './errors.js';
@@ -245,6 +245,10 @@ export class BoardService {
         if (!engage || !canWrite) return [];
         const view = boardViewOf(h.doc);
         syncDefs(view, engage);
+        // Timed and stamped kinds (quiz): no background timers here, so close what ran out by the
+        // wall clock and stamp new answers with their claimed time (this call did not see the open).
+        closeOverdue(engage, view);
+        for (const { id, pub } of engage.activities()) if (pub.state === 'open') stampActivity(engage, id, view.activity(id)?.def);
         syncMedia(h.doc, engage, (id) => view.activity(id)?.def);
         const changed: string[] = [];
         for (const { id, pub } of engage.activities()) {

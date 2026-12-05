@@ -18,6 +18,7 @@ import {
   ENGAGE_MEDIA_MAP,
   EngageAwareness,
   EngageDoc,
+  engagePeers,
   getKind,
   isBackground,
   parseDef,
@@ -69,6 +70,12 @@ export interface CurrentActivity {
   revision: number;
   canChange: boolean;
   multi: boolean;
+  /** PublishedActivity.openedAt (host clock). */
+  openedAt: number;
+  /** Kinds with hidden answers: the host revealed them. */
+  revealed: boolean;
+  /** This open phase was already running in the first session state this page saw (joined mid-question). */
+  late: boolean;
 }
 
 export interface ParticipantView {
@@ -170,6 +177,9 @@ export class ParticipantClient {
   private revisions = new Map<string, number>();
   private restarts = 0;
   private reactionsSent: number[] = [];
+  /** A session state (waiting or an activity) was seen: later opens are seen live. */
+  private observed = false;
+  private late = new Map<string, boolean>();
 
   // host watchdog
   private lastHostAt = Date.now();
@@ -311,9 +321,19 @@ export class ParticipantClient {
           revision: pub.revision,
           canChange: kind?.canChange ?? false,
           multi: kind?.keys === "multi",
+          openedAt: pub.openedAt,
+          revealed: pub.revealed,
+          late: false,
         };
+        const tag = `${current.id}|${current.revision}|${current.openedAt}`;
+        if (!this.late.has(tag)) {
+          if (this.late.size > 200) this.late.clear();
+          this.late.set(tag, pub.state === "open" && !this.observed);
+        }
+        current.late = this.late.get(tag)!;
         phase = pub.state === "open" ? "activity" : "closed";
       }
+      this.observed = true;
     }
     if (current) {
       const prev = this.revisions.get(current.id);
@@ -360,14 +380,16 @@ export class ParticipantClient {
       this.resultsKey = "";
       return null;
     }
-    const key = `${cur.id}|${cur.revision}|${cur.state}`;
+    const key = `${cur.id}|${cur.revision}|${cur.state}|${cur.revealed}`;
     const now = Date.now();
     if (key !== this.resultsKey || now - this.resultsAt >= RESULTS_THROTTLE_MS) {
       clearTimeout(this.resultsTimer);
       this.resultsTimer = 0;
       this.resultsKey = key;
       this.resultsAt = now;
-      this.results = this.engage.snapshot(cur.id);
+      // Kinds whose results come from other activities (leaderboard) read them from this doc.
+      const derived = !!getKind(cur.kind)?.derive;
+      this.results = this.engage.snapshot(cur.id, derived ? { peers: engagePeers(this.engage, cur.id) } : undefined);
     } else if (!this.resultsTimer) {
       this.resultsTimer = setTimeout(() => {
         this.resultsTimer = 0;

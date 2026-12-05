@@ -9,6 +9,7 @@ import { wordcloudEditor } from "./wordcloud/Editor";
 import { pointsEditor } from "./points/Editor";
 import { qaEditor } from "./qa/Editor";
 import { pinEditor } from "./pin/Editor";
+import { leaderboardEditor, quizEditor } from "./quiz/Editor";
 
 export const editorKinds = makeUiRegistry<KindEditorUI>();
 
@@ -22,5 +23,7 @@ const KINDS: KindEditorUI[] = [
   scaleEditor,
   qaEditor,
   pinEditor,
+  quizEditor,
+  leaderboardEditor,
 ];
 for (const k of KINDS) editorKinds.register(k);

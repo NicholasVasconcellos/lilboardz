@@ -170,8 +170,9 @@ export class EngageDoc {
     const old = this.activity(id);
     const parsed = parseDef(def);
     const background = isBackground(def);
+    // Reopening starts a new open phase: openedAt is the time of this open (timed kinds count from it).
     const pub: PublishedActivity = old
-      ? { ...old, def, state: "open", closedAt: null }
+      ? { ...old, def, state: "open", openedAt: old.state === "open" ? old.openedAt : now, closedAt: null }
       : {
           def,
           state: "open",
@@ -229,9 +230,12 @@ export class EngageDoc {
     const pub = this.activity(id);
     if (!pub) return;
     if (pub.state === "open") throw new Error("stop the activity first");
+    // Not revealed any more: a kind with `toPublic` goes back to its redacted def.
+    const pd = parseDef(pub.def);
+    const def = pd ? publicDef(pd, false) : pub.def;
     this.tx(() => {
       this.deleteKeys(id);
-      this.activitiesMap.set(id, { ...pub, revision: Math.min(MAX_REVISION, pub.revision + 1), revealed: false });
+      this.activitiesMap.set(id, { ...pub, def, revision: Math.min(MAX_REVISION, pub.revision + 1), revealed: false });
     });
   }
   /** Card deleted from the board. */
@@ -282,6 +286,27 @@ export class EngageDoc {
         p,
       ),
     );
+  }
+
+  // ---- bridge stamps (plan 08) ----
+  /**
+   * Write a kind's stamp entries for one activity. Keys are relative to `${id}|`; the first
+   * segment must be one of the kind's `reservedKeys` (never `mod`), every segment KEY. Keys
+   * that already exist are left alone (first stamp is final). Returns the number written.
+   */
+  writeStamps(id: string, kind: ActivityKind, writes: Array<{ key: string; value: unknown }>): number {
+    const reserved = new Set(kind.reservedKeys ?? []);
+    const ok = writes.filter(({ key, value }) => {
+      const parts = key.split("|");
+      if (!reserved.has(parts[0]!) || parts[0] === MOD_SEGMENT || !parts.every((p) => KEY.test(p))) return false;
+      if ((JSON.stringify(value) ?? "").length > MAX_RESPONSE_BYTES) return false;
+      return !this.responses.has(`${id}|${key}`);
+    });
+    if (!ok.length) return 0;
+    this.tx(() => {
+      for (const { key, value } of ok) this.responses.set(`${id}|${key}`, value);
+    });
+    return ok.length;
   }
 
   // ---- responses ----
@@ -388,6 +413,7 @@ export class EngageDoc {
         sessionId: s.id,
         extra: c.extra,
         full: opts?.full,
+        openedAt: pub.openedAt,
         hidden: pub.hideResults,
       };
       try {
@@ -420,4 +446,20 @@ export class EngageDoc {
     });
     return r;
   }
+}
+
+/**
+ * Peers for `derive` on a device that has only the engage doc (join page): published activities
+ * and their aggregates. Lives here, not in bridge.ts, so the join entry doesn't pull in the
+ * board schema.
+ */
+export function engagePeers(engage: EngageDoc, exceptId: string): NonNullable<SnapshotOpts["peers"]> {
+  const out: NonNullable<SnapshotOpts["peers"]> = [];
+  for (const { id, pub } of engage.activities()) {
+    if (id === exceptId) continue;
+    const d = parseDef(pub.def);
+    if (!d || getKind(d.kind)?.derive) continue;
+    out.push({ def: d, results: engage.snapshot(id)?.data ?? null });
+  }
+  return out;
 }

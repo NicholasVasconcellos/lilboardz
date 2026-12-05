@@ -11,8 +11,8 @@ import { WebrtcProvider } from "y-webrtc";
 import { Awareness } from "y-protocols/awareness";
 import { randomId, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import {
-  BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, enforceOneOpen, fullResultsOf, getKind,
-  boardMedia, cleanupBoardMedia, engageMedia, nextSnapshot, parseDef, peersOf, publishedFor, startBlocker, syncDefs, syncMedia, type ActivitySnapshot, type BoardView, type EngageLink, type Reaction,
+  BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, closeActivity, enforceOneOpen, fullResultsOf, getKind,
+  boardMedia, cleanupBoardMedia, engageMedia, mustResetFirst, nextSnapshot, parseDef, peersOf, publishedFor, stampActivity, startBlocker, syncDefs, syncMedia, type ActivitySnapshot, type BoardView, type EngageLink, type Reaction,
   type StoredDef,
 } from "@open-board/schema/engage";
 import type { Editor } from "../app/engine/editor";
@@ -45,6 +45,23 @@ export const PARTICIPANTS_MS = 1000;
 export const SESSION_WAIT_MS = 10_000;
 /** Reactions shown per second at most (the rest are dropped). */
 export const MAX_REACTIONS_PER_SEC = 10;
+/** Card countdown repaint while a timed activity is open. */
+export const TICK_MS = 1000;
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+const mono = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+/** Monotonic clock for one open phase of a stamped or timed activity (plan 08, 5.1). */
+interface OpenClock {
+  /** `${revision}|${openedAt}` of the open phase. */
+  tag: string;
+  /** mono() when this tab saw it open, or null when it was already open (cold bridge). */
+  seenAt: number | null;
+  /** mono() when this tab first saw this phase. */
+  firstAt: number;
+  arrivals: Map<string, number>;
+  timer: ReturnType<typeof setTimeout> | undefined;
+}
+
 export const CAP_NOTICE = `This activity reached ${MAX_RESPONDENTS} participants. More answers are not counted.`;
 
 interface Conn {
@@ -89,6 +106,8 @@ export class EngageHost implements EngageHostApi {
   private countTimer: ReturnType<typeof setTimeout> | undefined;
   private countDirty = false;
   private reactionTimes: number[] = [];
+  private clocks = new Map<string, OpenClock>();
+  private tickTimer: ReturnType<typeof setInterval> | undefined;
 
   // presentation hook
   private slideFrame: string | null = null;
@@ -183,6 +202,7 @@ export class EngageHost implements EngageHostApi {
         presenterCanAnswer: def?.presenterCanAnswer === true,
         parentFrame: parent?.type === "frame" ? parent.id : null,
         results,
+        notReady: (kind && def && kind.ready?.(def)) || null,
       };
     });
     this.hostPresentCache = this.hostPresent();
@@ -293,6 +313,7 @@ export class EngageHost implements EngageHostApi {
     for (const t of this.settle.values()) clearTimeout(t);
     this.timers.clear();
     this.settle.clear();
+    for (const id of [...this.clocks.keys()]) this.dropClock(id);
     this.lastRun.clear();
     this.prevState.clear();
     clearTimeout(this.countTimer);
@@ -426,7 +447,7 @@ export class EngageHost implements EngageHostApi {
   async start(shapeId: string): Promise<void> {
     const card = this.card(shapeId);
     const def = card && parseDef(card.props.def);
-    if (!card || !def || !def.title.trim()) return;
+    if (!card || !def || !def.title.trim() || getKind(def.kind)?.ready?.(def)) return;
     if (startBlocker(this.editor.store.doc, card.props.def)) {
       this.editor.toast("Add a picture first.");
       return;
@@ -442,12 +463,14 @@ export class EngageHost implements EngageHostApi {
     // Results from an earlier session are cleared (the UI confirmed first).
     if (now.results && now.results.session !== s.id) this.editor.store.setResults(shapeId, null);
     const pub = e.activity(shapeId);
+    if (mustResetFirst(e, shapeId, !!now.results && now.results.session === s.id)) return;
     e.open(shapeId, publishedFor(now.props.def as StoredDef, pub?.revealed ?? false));
     this.onEngage(c);
   }
 
   stop(shapeId: string) {
-    this.withEngage((e) => e.close(shapeId));
+    const def = this.card(shapeId)?.props.def;
+    this.withEngage((e) => closeActivity(e, shapeId, def, { arrival: this.arrivalFn(shapeId) }));
   }
 
   /** Results on the card from a session that is not the live one (the engage doc has nothing to change). */
@@ -493,7 +516,10 @@ export class EngageHost implements EngageHostApi {
       this.editor.store.update(shapeId, { props: { def: { ...def, revealCorrect: true } } });
       return;
     }
-    this.withEngage((e) => e.setRevealed(shapeId, true, card.props.def as StoredDef));
+    // Only a stopped activity: revealing while open would publish the answer to players still answering.
+    this.withEngage((e) => {
+      if (e.activity(shapeId)?.state === "closed") e.setRevealed(shapeId, true, card.props.def as StoredDef);
+    });
   }
 
   kindOp(shapeId: string, payload: unknown) {
@@ -583,6 +609,7 @@ export class EngageHost implements EngageHostApi {
     for (const { id, pub } of c.engage.activities()) {
       const prev = this.prevState.get(id);
       this.prevState.set(id, pub.state);
+      this.runClock(c, id, pub, prev);
       if (prev === "open" && pub.state === "closed") {
         // Rule 5: settle, write one final snapshot, then stop recomputing.
         this.clearTimers(id);
@@ -602,6 +629,76 @@ export class EngageHost implements EngageHostApi {
     }
   }
   private lastSession = "";
+
+  /**
+   * Stamped and timed kinds (plan 08): track the open phase on this tab's monotonic clock,
+   * stamp new answers at once, and close (sweep + auto reveal) when the time runs out.
+   */
+  private runClock(c: Conn, id: string, pub: { state: "open" | "closed"; revision: number; openedAt: number; def: unknown }, prev: "open" | "closed" | undefined) {
+    const def = this.card(id)?.props.def;
+    const d = parseDef(def ?? pub.def);
+    const kind = d && getKind(d.kind);
+    if (!d || !kind || (!kind.stamp && !kind.closeAfterMs)) return;
+    const old = this.clocks.get(id);
+    if (pub.state !== "open") {
+      if (old) this.dropClock(id);
+      return;
+    }
+    const tag = `${pub.revision}|${pub.openedAt}`;
+    let clock = old;
+    if (!clock || clock.tag !== tag) {
+      if (old) this.dropClock(id);
+      const now = mono();
+      // Saw the open happen (it was closed or unknown a moment ago): arrivals are measured from now.
+      clock = { tag, seenAt: prev === "open" ? null : now, firstAt: now, arrivals: new Map(), timer: undefined };
+      this.clocks.set(id, clock);
+      const ms = kind.closeAfterMs?.(d) ?? null;
+      if (ms !== null) {
+        const wait = (clock.seenAt ?? clock.firstAt) + ms - now;
+        clock.timer = setTimeout(() => {
+          if (!this.active(c) || this.clocks.get(id)?.tag !== tag) return;
+          closeActivity(c.engage, id, this.card(id)?.props.def, { arrival: this.arrivalFn(id) });
+        }, Math.min(MAX_TIMEOUT_MS, Math.max(0, wait)));
+      }
+    }
+    if (kind.stamp) stampActivity(c.engage, id, def, { arrival: this.arrivalFn(id) });
+  }
+
+  /** Arrival (ms since this tab saw the open) per participant key; recorded on first sight. */
+  private arrivalFn(id: string): (key: string) => number | null {
+    return (key) => {
+      const clock = this.clocks.get(id);
+      if (!clock || clock.seenAt === null) return null;
+      let at = clock.arrivals.get(key);
+      if (at === undefined) {
+        at = mono() - clock.seenAt;
+        clock.arrivals.set(key, at);
+      }
+      return at;
+    };
+  }
+
+  private dropClock(id: string) {
+    const clock = this.clocks.get(id);
+    if (clock?.timer) clearTimeout(clock.timer);
+    this.clocks.delete(id);
+  }
+
+  /** Repaint once a second while a card shows a countdown (any tab, hosting or not). */
+  private syncTick() {
+    const live = this.link?.sessionId ?? null;
+    const counting = this.editor.store.shapes().some((s) => {
+      if (s.type !== "activity") return false;
+      const r = s.results;
+      const data = r?.data as { endsAt?: unknown } | null | undefined;
+      return !!r && r.state === "open" && r.session === live && typeof data?.endsAt === "number";
+    });
+    if (counting && this.tickTimer === undefined) this.tickTimer = setInterval(() => this.editor.requestRender(), TICK_MS);
+    if (!counting && this.tickTimer !== undefined) {
+      clearInterval(this.tickTimer);
+      this.tickTimer = undefined;
+    }
+  }
 
   /** The pin picture on devices follows the current pin activity (plan 11, 7). */
   private syncMedia(c: Conn) {
@@ -682,6 +779,15 @@ export class EngageHost implements EngageHostApi {
       this.syncMedia(c);
       this.repairOrphans(c);
     }
+    if (c && this.active(c)) {
+      // Kinds whose results come from other cards (leaderboard) follow every card's results.
+      for (const { id, pub } of c.engage.activities()) {
+        if (pub.state !== "open" || this.settle.has(id)) continue;
+        const d = parseDef(this.card(id)?.props.def);
+        if (d && getKind(d.kind)?.derive) this.schedule(c, id);
+      }
+    }
+    this.syncTick();
     this.changed();
   };
 
@@ -800,6 +906,7 @@ export class EngageHost implements EngageHostApi {
     if (this.hosting) this.live?.setHosting(false);
     this.hosting = false;
     if (this.sizeTimer !== undefined) clearInterval(this.sizeTimer);
+    if (this.tickTimer !== undefined) clearInterval(this.tickTimer);
     this.destroyed = true;
     for (const o of this.offs) o();
     this.offs = [];

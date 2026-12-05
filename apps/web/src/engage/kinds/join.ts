@@ -13,6 +13,7 @@ import { wordcloudJoin } from "./wordcloud/Participant";
 import { pointsJoin } from "./points/Participant";
 import { qaJoin } from "./qa/Join";
 import { pinJoin } from "./pin/Participant";
+import { leaderboardJoin, quizJoin } from "./quiz/Participant";
 
 export const joinKinds = makeUiRegistry<KindJoinUI>();
 
@@ -26,5 +27,7 @@ const KINDS: KindJoinUI[] = [
   scaleJoin,
   qaJoin,
   pinJoin,
+  quizJoin,
+  leaderboardJoin,
 ];
 for (const k of KINDS) joinKinds.register(k);

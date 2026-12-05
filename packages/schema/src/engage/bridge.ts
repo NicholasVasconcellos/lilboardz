@@ -40,7 +40,20 @@ export function readSnapshot(v: unknown): ActivitySnapshot | null {
 /** The def to publish for a board def (redacted by `toPublic` until revealed). */
 export function publishedFor(def: StoredDef, revealed: boolean): StoredDef {
   const d = parseDef(def);
-  return d ? (publicDef(d, revealed) as StoredDef) : def;
+  if (d) return publicDef(d, revealed) as StoredDef;
+  // A def this client can't parse (unknown kind: an older co-host tab) may still hold answers:
+  // never publish the fields kinds keep secret until a reveal.
+  if (revealed) return def;
+  const { correct: _correct, ...rest } = def as StoredDef & { correct?: unknown };
+  return rest as StoredDef;
+}
+
+/** A stopped activity whose kind can't reopen (quiz) still holds this run's answers or reveal. */
+export function mustResetFirst(engage: EngageDoc, id: string, hasResults: boolean): boolean {
+  const pub = engage.activity(id);
+  const d = pub && parseDef(pub.def);
+  if (!pub || !d || pub.state !== "closed" || !getKind(d.kind)?.noControls?.includes("reopen")) return false;
+  return hasResults || pub.revealed || (engage.collect(id)?.respondents ?? 0) > 0;
 }
 
 /** Board to engage: republish defs that changed, remove activities whose card is gone, keep one open. */
@@ -175,6 +188,93 @@ export function peersOf(view: BoardView, exceptId: string): NonNullable<Snapshot
     const a = view.activity(id);
     const d = a && parseDef(a.def);
     if (a && d) out.push({ def: d, results: a.results?.data ?? null });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Timed and stamped kinds (plan 08): shared by the web host and the MCP server.
+// ---------------------------------------------------------------------------
+
+/** The def a bridge works with: the board's (full) def when it is the same kind, else the published one. */
+function bridgeDef(pubDef: unknown, boardDef: unknown) {
+  const pd = parseDef(pubDef);
+  const bd = boardDef === undefined ? null : parseDef(boardDef);
+  return bd && pd && bd.kind === pd.kind ? bd : pd;
+}
+
+/**
+ * Run a kind's `stamp` step for one activity and write the new stamps. Only while open, or once
+ * at close (`sweep`). Returns the number of stamps written.
+ */
+export function stampActivity(
+  engage: EngageDoc,
+  id: string,
+  boardDef: unknown,
+  opts: { arrival?: (key: string) => number | null; now?: number; sweep?: boolean } = {},
+): number {
+  const pub = engage.activity(id);
+  if (!pub) return 0;
+  const sweep = opts.sweep ?? false;
+  if (pub.state !== "open" && !sweep) return 0;
+  const def = bridgeDef(pub.def, boardDef);
+  const kind = def && getKind(def.kind);
+  if (!def || !kind?.stamp) return 0;
+  const c = engage.collect(id, { def });
+  if (!c) return 0;
+  let writes: Array<{ key: string; value: unknown }>;
+  try {
+    writes = kind.stamp(def, pub, { responses: c.responses, extra: c.extra }, opts.arrival ?? (() => null), opts.now ?? Date.now(), sweep);
+  } catch {
+    return 0;
+  }
+  return engage.writeStamps(id, kind, writes);
+}
+
+/**
+ * Stop an activity the way every bridge does: one stamp sweep, close, then reveal when the
+ * kind reveals on close (needs the board's full def). One transaction.
+ */
+export function closeActivity(
+  engage: EngageDoc,
+  id: string,
+  boardDef: unknown,
+  opts: { arrival?: (key: string) => number | null; now?: number } = {},
+): void {
+  const pub = engage.activity(id);
+  if (!pub || pub.state !== "open") return;
+  const now = opts.now ?? Date.now();
+  engage.doc.transact(() => {
+    stampActivity(engage, id, boardDef, { arrival: opts.arrival, now, sweep: true });
+    engage.close(id, now);
+    const full = boardDef === undefined ? null : parseDef(boardDef);
+    const kind = full && getKind(full.kind);
+    if (full && kind?.toPublic && kind.revealOnClose?.(full)) engage.setRevealed(id, true, full as StoredDef);
+  }, engage.origin);
+}
+
+/** When a timed activity closes by itself, on the host clock (`openedAt` + `closeAfterMs`), or null. */
+export function closesAt(pub: { def: unknown; openedAt: number }, boardDef?: unknown): number | null {
+  const def = bridgeDef(pub.def, boardDef);
+  const kind = def && getKind(def.kind);
+  const ms = def && kind?.closeAfterMs ? kind.closeAfterMs(def) : null;
+  return ms === null || ms === undefined ? null : pub.openedAt + ms;
+}
+
+/**
+ * Close open timed activities whose time ran out by the wall clock (bridges without their own
+ * timers: MCP). Returns the closed ids.
+ */
+export function closeOverdue(engage: EngageDoc, board: BoardView, now = Date.now()): string[] {
+  const out: string[] = [];
+  for (const { id, pub } of engage.activities()) {
+    if (pub.state !== "open") continue;
+    const card = board.activity(id);
+    const at = closesAt(pub, card?.def);
+    if (at !== null && now >= at) {
+      closeActivity(engage, id, card?.def, { now });
+      out.push(id);
+    }
   }
   return out;
 }

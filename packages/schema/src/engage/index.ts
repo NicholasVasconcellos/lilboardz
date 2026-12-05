@@ -20,5 +20,6 @@ export * from "./scale";
 export * from "./media";
 export * from "./pin";
 export * from "./mediaSync";
+export * from "./quiz";
 import "./kinds";
 export { Reaction, REACTION_EMOJIS, type ReactionEmoji, MAX_REACTIONS } from "../collab";

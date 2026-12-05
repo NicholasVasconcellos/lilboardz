@@ -9,6 +9,7 @@ import { wordcloudCard } from "./wordcloud/card";
 import { pointsCard } from "./points/card";
 import { qaCard } from "./qa/card";
 import { pinCard } from "./pin/card";
+import { leaderboardCard, quizCard } from "./quiz/card";
 
 export const canvasKinds = makeUiRegistry<KindCanvasUI>();
 
@@ -22,5 +23,7 @@ const KINDS: KindCanvasUI[] = [
   scaleCard,
   qaCard,
   pinCard,
+  quizCard,
+  leaderboardCard,
 ];
 for (const k of KINDS) canvasKinds.register(k);

@@ -5,7 +5,7 @@
  *   editor.ts editor forms (app side panel)
  */
 import type React from "react";
-import type { EngageDoc } from "@open-board/schema/engage";
+import type { EngageDoc, ResponseEnvelope } from "@open-board/schema/engage";
 import type { EngageHostApi } from "../hostTypes";
 
 /** Media in the engage doc (pin pictures): raw values, the reader checks them. */
@@ -25,6 +25,34 @@ export interface ParticipantProps<D = any, R = any> {
   disabled: boolean;
   /** Stable per participant, activity and revision (per-person shuffles, saved drafts). */
   seed?: string;
+}
+
+/** What a kind's whole-screen participant UI gets (quiz, leaderboard). */
+export interface KindScreenProps<D = any, S = any> {
+  def: D;
+  activityId: string;
+  state: "open" | "closed";
+  hidden: boolean;
+  revision: number;
+  openedAt: number;
+  revealed: boolean;
+  /** Joined while this open phase was already running. */
+  late: boolean;
+  /** This participant's entries for the current revision. */
+  mine: Array<{ key: string; env: ResponseEnvelope }>;
+  /** Own copy's aggregate of the current activity (null when hidden or none yet). */
+  results: S | null;
+  name: string | null;
+  participantKey: string;
+  online: boolean;
+  hostSeen: boolean;
+  /** Read-only access to the engage doc (stamps, other activities). Never write to it. */
+  engage: EngageDoc;
+  /** Write this participant's answer. Throws when it can't. */
+  send(data: unknown): void;
+  heading(text: string): React.ReactNode;
+  /** Screen changes for announcements and the reactions footer: J5 answering, J6 sent, J7 closed. */
+  onScreen?(screen: "J5" | "J6" | "J7"): void;
 }
 
 /** Props of a kind's full participant screen (kinds that write the doc themselves, like Q&A). */
@@ -63,6 +91,8 @@ export interface SessionProps<D = any> {
 export interface KindJoinUI<D = any, R = any, S = any> {
   kind: string;
   Participant: React.FC<ParticipantProps<D, R>>;
+  /** Optional: replaces the generic answer / Send / results flow with the kind's own screens (quiz, leaderboard). */
+  LiveScreen?: React.FC<KindScreenProps<D, S>>;
   /** Optional: replaces the send / sent / closed screens with the kind's own (open-ended). */
   Session?: React.FC<SessionProps<D>>;
   /** `mine`: this participant's latest sent answer (raw; parse before use), or null. */
@@ -168,6 +198,10 @@ export interface KindEditorUI<D = any> {
   description: string;
   /** Fields below the common ones. */
   Editor: React.FC<KindEditorProps<D>>;
+  /** Common switches this kind fixes (quiz: always named, presenter never answers). */
+  hideCommon?: ReadonlyArray<"anonymous" | "hideResults" | "presenterCanAnswer">;
+  /** Label of the title field (default "Question"). */
+  titleLabel?: string;
   /** Side panel for running the activity (Q&A questions). Opened from the card bar. */
   Manage?: React.FC<KindManageProps>;
   /** Card bar button text for `Manage`, plus an optional badge from the card's results. */
