@@ -585,7 +585,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       drawGif(ctx, s, { animate: !!env.animate, still: !!env.stillMedia });
       break;
     case "activity":
-      drawActivity(ctx, s, { zoom: z, engage: env.engage ?? NO_ENGAGE, frost: env.frost !== false });
+      drawActivity(ctx, s, { zoom: z, engage: env.engage ?? NO_ENGAGE, frost: env.frost !== false, animate: !!env.animate && z >= EFFECT_MIN_ZOOM });
       break;
     case "joincard":
       drawJoinCard(ctx, s, { zoom: z, engage: env.engage ?? NO_ENGAGE, frost: env.frost !== false });

@@ -106,7 +106,7 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
           )}
           {ui && (
             <KindFields onFocus={fieldFocus} onBlur={fieldBlur}>
-              <ui.Editor def={def} onChange={(next: StoredDef) => write({ ...next, kind: def.kind }, true)} />
+              <ui.Editor def={def} locked={!!a && (a.state === "open" || a.respondents > 0)} onChange={(next: StoredDef) => write({ ...next, kind: def.kind }, true)} />
             </KindFields>
           )}
           <label className="ob-check">

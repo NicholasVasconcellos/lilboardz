@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { z } from 'zod';
 import type { Client } from '@modelcontextprotocol/client';
 import { CollabDoc, COLLAB_MAP } from '@open-board/schema/collab';
-import { CommonDef, EngageDoc, MAX_RESPONDENTS, RESPONSES_MAP, registerKind, getKind, type ActivityKind } from '@open-board/schema/engage';
+import { CommonDef, EngageDoc, MAX_RESPONDENTS, RESPONSES_MAP, registerKind, suspendKinds, getKind, listKinds, type ActivityKind } from '@open-board/schema/engage';
 import { testKind } from '@open-board/schema/engage/testkind';
 import { MemoryBackend } from '../src/board/backend.js';
 import { BoardService } from '../src/session.js';
@@ -147,13 +147,13 @@ describe('engage tools', () => {
       expect(join).toMatchObject({ name: 'Join instructions', w: 360, h: 420 });
     });
 
-    it('a kind that is not registered is refused', async () => {
+    it('a kind this server does not have is refused', async () => {
       for (const u of unregister) u();
+      const restore = suspendKinds();
       try {
         const { alice } = await ctx();
-        // Production kinds (open-ended, ...) stay registered, so the def union just lacks "test".
-        expect((await alice('create_activity', { def: { kind: 'test', title: 'x' } })).error).toMatch(/kind|no activity kinds are available/);
-      } finally { unregister = [registerKind(testKind), registerKind(bigKind)]; }
+        expect((await alice('create_activity', { def: { kind: 'test', title: 'x' } })).error).toMatch(/no activity kinds are available/);
+      } finally { restore(); unregister = [registerKind(testKind), registerKind(bigKind)]; }
     });
 
     it('frameId parents the card; undo removes it', async () => {

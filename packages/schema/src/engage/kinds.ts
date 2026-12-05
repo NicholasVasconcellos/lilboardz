@@ -3,10 +3,15 @@
  * Keep one kind per line so parallel branches merge cleanly.
  */
 import { registerKind, type ActivityKind } from "./registry";
+import { choiceKind } from "./choice";
+import { rankingKind } from "./ranking";
+import { pointsKind } from "./points";
 import { openKind } from "./open";
 
 const PRODUCTION_KINDS: ActivityKind[] = [
-  // choiceKind,
+  choiceKind,
+  rankingKind,
+  pointsKind,
   openKind,
 ];
 

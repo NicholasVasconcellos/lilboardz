@@ -120,6 +120,11 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   fromInput?(input: any): D;
   /** Def-aware response check (budget, option count). True or an error message. */
   check?(def: D, data: R): true | string;
+  /**
+   * Stricter check for a new answer only (join form, MCP, `EngageDoc.respond`); not applied when
+   * reading, so answers given before a def edit still count (ranking: removed items, partial off).
+   */
+  checkSubmit?(def: D, data: R): true | string;
   /** Bridge arrival stamps (quiz). */
   stamp?: StampFn<D>;
   /** Results computed from other activities on the board (leaderboard); used instead of aggregate. */
@@ -168,6 +173,19 @@ export function registerKind(k: ActivityKind): () => void {
   registry.set(k.kind, k);
   return () => {
     if (registry.get(k.kind) === k) registry.delete(k.kind);
+  };
+}
+
+/**
+ * Tests only: remove every registered kind (production kinds included) and return a function
+ * that puts exactly that set back. Lets a test check "no kinds" behavior.
+ */
+export function suspendKinds(): () => void {
+  const saved = [...registry.values()];
+  registry.clear();
+  return () => {
+    registry.clear();
+    for (const k of saved) registry.set(k.kind, k);
   };
 }
 

@@ -14,6 +14,8 @@ export interface ParticipantProps<D = any, R = any> {
   /** Report the value; null means "not valid yet" (Send stays disabled). Never write to the doc. */
   onChange(v: R | null): void;
   disabled: boolean;
+  /** Stable per participant, activity and revision (per-person shuffles, saved drafts). */
+  seed?: string;
 }
 
 /**
@@ -38,7 +40,8 @@ export interface KindJoinUI<D = any, R = any, S = any> {
   Participant: React.FC<ParticipantProps<D, R>>;
   /** Optional: replaces the send / sent / closed screens with the kind's own (open-ended). */
   Session?: React.FC<SessionProps<D>>;
-  ParticipantResults?: React.FC<{ def: D; results: S }>;
+  /** `mine`: this participant's latest sent answer (raw; parse before use), or null. */
+  ParticipantResults?: React.FC<{ def: D; results: S; mine?: unknown }>;
 }
 
 export interface CardEnv {
@@ -52,6 +55,12 @@ export interface CardEnv {
   accent: string;
   muted: string;
   font(px: number, bold?: boolean): string;
+  /** Activity shape id (per-card state such as animations). */
+  id?: string;
+  /** Live canvas: animations may run. Off for exports. */
+  animate?: boolean;
+  /** Card state; draft when there are no results. */
+  state?: "draft" | "open" | "closed";
 }
 
 export interface KindCanvasUI<D = any, S = any> {
@@ -72,12 +81,19 @@ export interface ReviewProps {
   onClose(): void;
 }
 
+export interface KindEditorProps<D = any> {
+  def: D;
+  onChange(def: D): void;
+  /** The activity has answers (open, or stopped with answers): only `liveFields` edits are safe. */
+  locked?: boolean;
+}
+
 export interface KindEditorUI<D = any> {
   kind: string;
   icon: React.ReactNode;
   description: string;
   /** Fields below the common ones. */
-  Editor: React.FC<{ def: D; onChange(def: D): void }>;
+  Editor: React.FC<KindEditorProps<D>>;
   /** Optional facilitator review dialog (open-ended: every answer, hide/show, add as sticky). */
   Review?: React.FC<ReviewProps>;
   /** Menu label that opens Review ("Review answers"). */
