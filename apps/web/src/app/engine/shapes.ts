@@ -85,6 +85,7 @@ export function computeGeom(s: ShapeRecord, resolveArrow: ArrowResolver): ShapeG
   switch (s.type) {
     case "sticky":
     case "frame":
+    case "icon":
       box = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
       outline = boxCorners(box);
       break;

@@ -5,6 +5,7 @@ import { polylineMid } from "./arrows";
 import { boxCenter } from "./geom";
 import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
 import { fitText, layoutText, type TextLayout } from "./text";
+import { iconColor, iconImage } from "./iconImages";
 import {
   DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, PALETTE, STICKY_FONT,
   STICKY_PADDING, STROKE_WIDTH, font,
@@ -291,6 +292,18 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       ctx.fillStyle = color;
       if (s.props.isHighlighter) ctx.globalAlpha *= 0.35;
       ctx.fill(drawPath(s));
+      break;
+    }
+    case "icon": {
+      const { x, y } = s;
+      const { w, h } = s.props;
+      const img = iconImage(s.props.svg, iconColor(s));
+      if (img) ctx.drawImage(img, x, y, w, h);
+      else {
+        // Still decoding: a soft placeholder so the shape is visible and clickable.
+        ctx.fillStyle = "rgba(29, 31, 35, 0.06)";
+        ctx.fillRect(x, y, w, h);
+      }
       break;
     }
     case "frame": {

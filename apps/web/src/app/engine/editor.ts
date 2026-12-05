@@ -4,9 +4,10 @@
  * `getUi()/subscribeUi()` (discrete state) and never re-renders per frame.
  */
 import {
-  createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape,
-  type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type ShapeOf, type ShapeRecord,
+  createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape, sanitizeSvg,
+  type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
+import { onIconLoaded } from "./iconImages";
 import type { BoardStore, RecordPatch, StoreChange } from "../store";
 import {
   clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
@@ -200,6 +201,7 @@ export class Editor {
       um.off("stack-item-added", onStack);
       um.off("stack-item-popped", onStack);
     });
+    this.disposers.push(onIconLoaded(() => this.requestRender()));
     this.attachInput();
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(container);
@@ -1165,6 +1167,44 @@ export class Editor {
     };
   }
 
+  /** Pasted SVG markup becomes an icon shape. False if it isn't a usable SVG. */
+  pasteSvg(text: string): boolean {
+    try {
+      const c = sanitizeSvg(text);
+      this.insertIcon({ id: "pasted", name: "SVG", svg: c.svg, w: c.width, h: c.height, recolor: c.recolorable });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Add a shape-pack shape (SVG icon). Small icons are scaled up to a usable size;
+   * notation shapes (tasks, pools) keep their drawn size. Returns the new shape.
+   */
+  insertIcon(shape: PackShape, packId?: string, center?: Vec): ShapeOf<"icon"> {
+    const c = center ?? boxCenter(this.viewport);
+    const long = Math.max(shape.w, shape.h);
+    const scale = long < 64 ? 64 / long : long > 400 ? 400 / long : 1;
+    const w = Math.max(1, Math.round(shape.w * scale));
+    const h = Math.max(1, Math.round(shape.h * scale));
+    const s: ShapeOf<"icon"> = {
+      ...this.baseShape(Math.round(c.x - w / 2), Math.round(c.y - h / 2)),
+      type: "icon",
+      props: {
+        w, h, svg: shape.svg, name: shape.name.slice(0, 200),
+        color: shape.recolor ? this.styles.color : "black",
+        ...(packId ? { pack: packId.slice(0, 100) } : {}), shape: shape.id.slice(0, 100),
+      },
+    };
+    const frame = this.frameAt(c, new Set());
+    if (frame) s.parentId = frame.id;
+    this.store.transact(() => this.store.put([s]));
+    this.setTool("select");
+    this.setSelection([s.id]);
+    return s;
+  }
+
   createSticky(center: Vec, color = this.styles.stickyColor): ShapeOf<"sticky"> {
     const s: ShapeOf<"sticky"> = {
       ...this.baseShape(center.x - STICKY_SIZE / 2, center.y - STICKY_SIZE / 2),
@@ -1708,6 +1748,7 @@ export class Editor {
     if (!res) return;
     e.preventDefault();
     if (res.kind === "records") this.pasteRecords(res.records);
+    else if (/^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(res.text) && this.pasteSvg(res.text)) return;
     else this.pasteLines(res.text);
   };
 

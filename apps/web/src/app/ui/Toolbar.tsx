@@ -29,7 +29,7 @@ export function keepCanvasFocus(e: { preventDefault(): void; target: EventTarget
   e.preventDefault();
 }
 
-export function Toolbar({ editor }: { editor: Editor }) {
+export function Toolbar({ editor, shapesOpen, onShapes }: { editor: Editor; shapesOpen?: boolean; onShapes?: () => void }) {
   const ui = useUi(editor);
   return (
     // Mouse clicks don't move focus off the canvas, so single-key shortcuts
@@ -64,6 +64,14 @@ export function Toolbar({ editor }: { editor: Editor }) {
             <Icon name={t.id === "geo" ? ui.styles.geo : t.icon} />
           </button>
         ))}
+        {onShapes && (
+          <>
+            <span className="ob-sep" aria-hidden="true" />
+            <button className="ob-btn" aria-pressed={!!shapesOpen} title="Shapes and icons · S" aria-label="Shapes and icons" onClick={onShapes}>
+              <Icon name="shapes" />
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

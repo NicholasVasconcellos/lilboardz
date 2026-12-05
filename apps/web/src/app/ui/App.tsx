@@ -12,6 +12,9 @@ import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
 import { useUi } from "./useEditor";
+import { draggingShape, SHAPE_DRAG_TYPE, ShapesPanel } from "./ShapesPanel";
+import { filesFromDrop, isLooseSvgs, packFromPicked, svgShapes } from "../../packs/importer";
+import { library } from "../../packs/library";
 
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
@@ -40,6 +43,7 @@ function Board({ boardId }: { boardId: string }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [live, setLive] = useState<LiveSync | null>(null);
+  const [shapesOpen, setShapesOpen] = useState(false);
 
   useEffect(() => {
     let disposed = false;
@@ -114,6 +118,56 @@ function Board({ boardId }: { boardId: string }) {
     };
   }, [editor]);
 
+  // S toggles the shapes panel (when the board has focus).
+  useEffect(() => {
+    if (!editor) return;
+    const on = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "s" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (!editor.isCanvasTarget(e.target)) return;
+      e.preventDefault();
+      setShapesOpen((o) => !o);
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [editor]);
+
+  /** Drops on the board: a shape from the panel, SVG files (placed), or a pack/folder/zip (imported). */
+  const onDragOver = useCallback((e: React.DragEvent) => {
+    const types = e.dataTransfer.types;
+    if (types.includes(SHAPE_DRAG_TYPE) || types.includes("Files")) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    }
+  }, []);
+  const onDrop = useCallback(async (e: React.DragEvent) => {
+    if (!editor) return;
+    const rect = editor.container.getBoundingClientRect();
+    const at = editor.screenToPage({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    if (e.dataTransfer.types.includes(SHAPE_DRAG_TYPE) && draggingShape) {
+      e.preventDefault();
+      editor.insertIcon(draggingShape.shape, draggingShape.pack, at);
+      return;
+    }
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    try {
+      const files = await filesFromDrop(e.dataTransfer);
+      if (files.length === 1 && files[0]!.path.endsWith(FILE_EXT)) return void openFile(files[0]!.file);
+      if (isLooseSvgs(files)) {
+        const shapes = await svgShapes(files);
+        if (!shapes.length) return editor.toast("Those SVG files couldn't be read.");
+        shapes.forEach((s, i) => editor.insertIcon(s, undefined, { x: at.x + i * 24, y: at.y + i * 24 }));
+        return;
+      }
+      const r = await packFromPicked(files);
+      await library.addUserPack(r.pack);
+      setShapesOpen(true);
+      editor.toast(`Added "${r.pack.name}" with ${r.pack.shapes.length} shapes${r.skipped.length ? ` (${r.skipped.length} skipped)` : ""}.`);
+    } catch (err) {
+      editor.toast(err instanceof Error ? err.message : "Couldn't import that.");
+    }
+  }, [editor, openFile]);
+
   // Ctrl/Cmd+S saves the native file.
   useEffect(() => {
     if (!actions) return;
@@ -129,13 +183,14 @@ function Board({ boardId }: { boardId: string }) {
 
   return (
     <div className="ob-root">
-      <div className="ob-stage" ref={stageRef} />
+      <div className="ob-stage" ref={stageRef} onDragOver={onDragOver} onDrop={(e) => void onDrop(e)} />
       {editor && actions && live && (
         <>
           <TopBar editor={editor} actions={actions} live={live} />
           <FollowBanner live={live} />
           <StyleBar editor={editor} />
-          <Toolbar editor={editor} />
+          <Toolbar editor={editor} shapesOpen={shapesOpen} onShapes={() => setShapesOpen((o) => !o)} />
+          <ShapesPanel editor={editor} open={shapesOpen} onClose={() => setShapesOpen(false)} />
           <EmptyState editor={editor} onOpen={actions.openFile} />
           <Toast editor={editor} />
         </>
