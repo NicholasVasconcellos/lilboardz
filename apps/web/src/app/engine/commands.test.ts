@@ -1,4 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { setPlatformForTests } from "./platform";
+import { kbd } from "./keymap";
 import { MAX_RECORDS, type ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor } from "./editor";
@@ -20,7 +22,7 @@ afterEach(() => {
     e.destroy();
     e.store.destroy();
   }
-  cmd.setMacForTests(null);
+  setPlatformForTests(null);
   localStorage.clear();
 });
 
@@ -190,13 +192,13 @@ describe("links and labels", () => {
     expect(cmd.readItemParam("?item=<script>")).toBeNull();
   });
 
-  it("formats shortcuts per platform", () => {
-    cmd.setMacForTests(true);
-    expect(cmd.shortcutLabel(["mod", "alt", "shift", "C"])).toBe("⌘⌥⇧C");
-    cmd.setMacForTests(false);
-    expect(cmd.shortcutLabel(["mod", "alt", "shift", "C"])).toBe("Ctrl+Alt+Shift+C");
-    expect(cmd.shortcutLabel(["mod", "Backspace"])).toBe("Ctrl+Backspace");
+  it("toasts name the platform's paste key", () => {
+    setPlatformForTests("mac");
+    expect(kbd("edit.paste")).toBe("⌘V");
+    setPlatformForTests("other");
+    expect(kbd("edit.paste")).toBe("Ctrl+V");
   });
+
 });
 
 describe("connect", () => {
@@ -214,7 +216,7 @@ describe("connect", () => {
   const ends = (ed: Editor, arrowId: string) =>
     Object.fromEntries(ed.bindingsOf(arrowId).map((b) => [b.terminal, { id: b.toId, at: b.normalizedAnchor, precise: b.isPrecise }]));
   const toast = (ed: Editor) => (ed as unknown as { toastMsg: string | null }).toastMsg;
-  const key = (ed: Editor, k: string, o: KeyboardEventInit = {}) => cmd.handleCommandKey(ed, new KeyboardEvent("keydown", { key: k, code: `Key${k.toUpperCase()}`, ...o }));
+  const key = (ed: Editor, k: string, o: KeyboardEventInit = {}) => ed.keymap.dispatchBoard(new KeyboardEvent("keydown", { key: k, code: `Key${k.toUpperCase()}`, cancelable: true, ...o }));
 
   it("two shapes side by side: one arrow, bindings right -> left, both precise", () => {
     const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
@@ -417,7 +419,7 @@ describe("connect", () => {
     ed.setSelection([id(1), id(2)]);
     expect(key(ed, "l", { shiftKey: true })).toBe(false);
     expect(key(ed, "l", { altKey: true })).toBe(false);
-    expect(key(ed, "l", { repeat: true })).toBe(false);
+    expect(key(ed, "l", { repeat: true })).toBe(true); // held key: swallowed, does not connect
     expect(arrows(ed)).toHaveLength(0);
     expect(key(ed, "l")).toBe(true);
     expect(arrows(ed)).toHaveLength(1);
@@ -468,7 +470,7 @@ describe("selection queries", () => {
     ed.store.put([sticky(1, "a1"), sticky(2, "a2", 200), { ...sticky(3, "a3", 400), isLocked: true }, sticky(4, "a4", 600)]);
     ed.setHidden((s) => s.id === id(4));
     ed.setSelection([id(1)]);
-    expect(cmd.handleCommandKey(ed, key({ key: "A", code: "KeyA", ctrlKey: true, shiftKey: true }))).toBe(true);
+    expect(ed.keymap.dispatchBoard(key({ key: "A", code: "KeyA", ctrlKey: true, shiftKey: true }))).toBe(true);
     expect([...ed.selection]).toEqual([id(2)]);
     expect(ed.selectionOrdered).toBe(false);
   });
@@ -477,7 +479,8 @@ describe("selection queries", () => {
     const ed = mk();
     ed.store.put([geo(1, "rectangle"), geo(2, "ellipse"), geo(3, "rectangle"), geo(4, "rectangle", { isLocked: true }), sticky(5, "a5", 1000)]);
     ed.setSelection([id(1)]);
-    expect(cmd.handleCommandKey(ed, key({ key: "å", code: "KeyA", metaKey: true, altKey: true }))).toBe(true);
+    setPlatformForTests("mac");
+    expect(ed.keymap.dispatchBoard(key({ key: "å", code: "KeyA", metaKey: true, altKey: true }))).toBe(true);
     expect([...ed.selection].sort()).toEqual([id(1), id(3)]);
     ed.setSelection([]);
     cmd.selectSameType(ed); // nothing selected: no-op
@@ -507,7 +510,7 @@ describe("selection queries", () => {
   it("Mod+A still selects all; key \"a\" with code \"KeyQ\" (AZERTY) works", () => {
     const ed = mk();
     ed.store.put([sticky(1, "a1"), sticky(2, "a2", 200)]);
-    expect(cmd.handleCommandKey(ed, key({ key: "a", code: "KeyQ", ctrlKey: true }))).toBe(true);
+    expect(ed.keymap.dispatchBoard(key({ key: "a", code: "KeyQ", ctrlKey: true }))).toBe(true);
     expect(ed.selection.size).toBe(2);
   });
 
@@ -515,7 +518,7 @@ describe("selection queries", () => {
     const ed = mk();
     ed.store.put([sticky(1, "a1"), sticky(2, "a2", 200)]);
     ed.setSelection([id(1)]);
-    expect(cmd.handleCommandKey(ed, key({ key: "A", code: "KeyA", ctrlKey: true, altKey: true, shiftKey: true }))).toBe(false);
+    expect(ed.keymap.dispatchBoard(key({ key: "A", code: "KeyA", ctrlKey: true, altKey: true, shiftKey: true }))).toBe(false);
     expect([...ed.selection]).toEqual([id(1)]);
   });
 

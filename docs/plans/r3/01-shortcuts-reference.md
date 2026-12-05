@@ -320,7 +320,7 @@ export function isMac(): boolean;
 ```ts
 import { KEYMAP, type ActionId, type EngineActionId, type KeyScope, type KeyPlatform } from "@open-board/schema/keymap";
 
-export interface KeyContext { editor: Editor; event: KeyboardEvent; id: ActionId; chord: string }
+export interface KeyContext { editor: Editor; event: KeyboardEvent | null; id: ActionId; chord: string } // event is null for run(id): null-check before event.preventDefault()
 /** Return false to say "not handled": no preventDefault, dispatch moves on. */
 export type KeyHandler = (ctx: KeyContext) => boolean | void;
 export type ModalScope = Exclude<KeyScope, "app" | "board" | "text">;
