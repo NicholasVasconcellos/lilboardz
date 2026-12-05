@@ -106,6 +106,7 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
             <KindFields onFocus={fieldFocus} onBlur={fieldBlur}>
               <ui.Editor
                 def={def}
+                locked={!!a && a.respondents > 0}
                 results={parseResults(def, readSnapshot((shape as { results?: unknown }).results)?.data)}
                 onChange={(next: StoredDef) => write({ ...next, kind: def.kind }, true)}
               />

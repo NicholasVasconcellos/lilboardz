@@ -147,7 +147,7 @@ describe('engage tools', () => {
       expect(join).toMatchObject({ name: 'Join instructions', w: 360, h: 420 });
     });
 
-    it('with an empty registry says no kinds are available', async () => {
+    it('a kind this server does not have is refused', async () => {
       for (const u of unregister) u();
       const restore = withoutProductionKinds();
       try {

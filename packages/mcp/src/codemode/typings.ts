@@ -33,6 +33,7 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 type ActivityDef={kind:string,title:string,anonymous?:boolean/*default true*/,hideResults?:boolean,presenterCanAnswer?:boolean,...}; // kinds and examples: create_activity tool
 type WordCloudDef={kind:'wordcloud',title:string,maxPerPerson?:number/*1-10, default 3*/,maxWords?:number/*10-100 shown, default 50*/,hidden?:string[]/*word keys*/,merges?:{from:string,into:string}[]}; // response {words:string[]} (<= maxPerPerson, up to 30 chars each)
 type WordCloudOp={op:'hide'|'unhide'|'unmerge',words:string[]}|{op:'merge',from:string[],into:string}; // words are matched case-insensitively
+//  points (100 points): {kind:'points',title,items:(string|{text,color?})[]/*2..10*/,total?:number/*10..1000, default 100*/,step?:1|5|10|25|50|100/*default 10*/,mustSpendAll?:boolean}; results {respondents,total,unspentAvg,items:{id,sum,avg,givers}[]} in def order
 type Activity={id:string,kind:string,title:string,state:'draft'|'open'|'closed',hidden:boolean,revision:number,respondents:number};
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {

@@ -4,10 +4,12 @@
  */
 import { registerKind, type ActivityKind } from "./registry";
 import { wordcloudKind } from "./wordcloud";
+import { pointsKind } from "./points";
 
 const PRODUCTION_KINDS: ActivityKind[] = [
   // choiceKind,
   wordcloudKind,
+  pointsKind,
 ];
 
 let offs = PRODUCTION_KINDS.map((k) => registerKind(k));

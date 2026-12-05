@@ -124,15 +124,17 @@ describe("EngagePanel", () => {
   it("Add activity lists the production kinds", () => {
     const { el } = mount();
     click(byText(el, "Add activity"));
-    expect(el.querySelector('[role="menu"]')!.textContent).toContain("Word cloud");
+    const items = [...el.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent ?? "");
+    expect(items.some((t) => t.includes("100 points"))).toBe(true);
+    expect(items.some((t) => t.includes("Word cloud"))).toBe(true);
   });
 
   it("Add activity lists registered kinds and inserts one; Add join card inserts a join card", () => {
     un.push(registerKind(testKind));
     const { el, editor } = mount();
     click(byText(el, "Add activity"));
-    const item = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Test activity"))!;
-    expect(item).toBeDefined();
+    const item = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.includes("Test activity"))!;
+    expect(item.textContent).toContain("Test activity");
     click(item);
     expect(insertActivity).toHaveBeenCalledWith(editor, "test");
     click(byText(el, "Add join card"));
