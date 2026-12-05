@@ -9,7 +9,6 @@ import type { LiveSync } from "../../sync/live";
 import { Avatars, LivePill, ShareButton } from "./Collab";
 import { MenuList, useDismiss, type MenuItem } from "./MenuList";
 import { prefs, type InputMode, type Prefs } from "../prefs/prefs";
-import { recentBoards } from "../prefs/recent";
 
 export interface MenuActions {
   newBoard(): void;
@@ -92,54 +91,13 @@ function usePopover() {
 }
 
 // ---------------------------------------------------------------------------
-// Boards list (hamburger)
+// Boards sidebar toggle (hamburger)
 // ---------------------------------------------------------------------------
-function BoardsButton({ actions, boardId, sidebar }: { actions: MenuActions; boardId: string; sidebar?: SidebarControl }) {
-  const { open, setOpen, ref, close } = usePopover();
-  const list = useSyncExternalStore(recentBoards.subscribe, recentBoards.get);
-  // With a boards sidebar, the hamburger toggles it instead of the popover list.
-  if (sidebar) {
-    return (
-      <button className="ob-btn ob-btn-sm" aria-expanded={sidebar.open} aria-label="Boards" title="Boards" onClick={sidebar.toggle}>
-        <Icon name="menu" />
-      </button>
-    );
-  }
+function BoardsButton({ sidebar }: { sidebar: SidebarControl }) {
   return (
-    <div className="ob-menu-wrap" ref={ref}>
-      <button className="ob-btn ob-btn-sm" aria-haspopup="dialog" aria-expanded={open} aria-label="Boards" title="Boards" onClick={() => setOpen(!open)}>
-        <Icon name="menu" />
-      </button>
-      {open && (
-        <div className="ob-island ob-pop ob-boards" role="dialog" aria-label="Boards">
-          <div className="ob-boards-actions">
-            <a className="ob-pill" href="/">
-              <Icon name="home" size={18} /> Home
-            </a>
-            <button className="ob-pill ob-pill-primary" onClick={() => { close(); actions.newBoard(); }}>
-              <Icon name="plus" size={18} /> New board
-            </button>
-          </div>
-          <div className="ob-pop-label">Recent boards on this device</div>
-          {list.length === 0 && <p className="ob-pop-help">Boards you open show up here.</p>}
-          <ul className="ob-boards-list">
-            {list.map((b) => (
-              <li key={b.id} className={b.id === boardId ? "ob-boards-current" : ""}>
-                <a href={`#${b.id}`} onClick={close} aria-current={b.id === boardId ? "page" : undefined}>
-                  <span className="ob-boards-icon" aria-hidden="true">{b.icon || "▢"}</span>
-                  <span className="ob-boards-name">{b.name || "Untitled board"}</span>
-                </a>
-                {b.id !== boardId && (
-                  <button className="ob-btn ob-btn-sm" aria-label={`Remove ${b.name || "Untitled board"} from list`} title="Remove from list" onClick={() => recentBoards.remove(b.id)}>
-                    <Icon name="close" size={16} />
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
+    <button className="ob-btn ob-btn-sm" aria-expanded={sidebar.open} aria-label="Boards" title="Boards" onClick={sidebar.toggle}>
+      <Icon name="menu" />
+    </button>
   );
 }
 
@@ -397,20 +355,20 @@ function MainMenu({ editor, actions }: { editor: Editor; actions: MenuActions })
   );
 }
 
-/** Optional boards sidebar the hamburger opens. */
+/** The boards sidebar the hamburger opens. */
 export interface SidebarControl {
   open: boolean;
   toggle(): void;
 }
 
 export function TopBar({ editor, actions, live, boardId, sidebar }: {
-  editor: Editor; actions: MenuActions; live: LiveSync; boardId: string; sidebar?: SidebarControl;
+  editor: Editor; actions: MenuActions; live: LiveSync; boardId: string; sidebar: SidebarControl;
 }) {
   const ui = useUi(editor);
   return (
     <>
       <div className="ob-island ob-topleft">
-        <BoardsButton actions={actions} boardId={boardId} sidebar={sidebar} />
+        <BoardsButton sidebar={sidebar} />
         <span className="ob-brand" aria-hidden="true">{APP_NAME}</span>
         <IconPicker editor={editor} />
         <BoardName editor={editor} />

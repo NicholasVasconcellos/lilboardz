@@ -23,7 +23,6 @@ import { CommentsLayer } from "./Comments";
 import { Minimap } from "./Minimap";
 import { ShortcutsDialog } from "./Shortcuts";
 import { usePrefs } from "./TopBar";
-import { recentBoards } from "../prefs/recent";
 import type { BoardIcon } from "@open-board/schema";
 
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
@@ -57,23 +56,25 @@ export function App() {
 function trackInLibrary(store: BoardStore, boardId: string): () => void {
   const lib = library();
   let offs: Array<() => void> = [];
-  const sync = () => {
+  /** `touch` marks it opened now; meta changes only refresh name and icon. */
+  const sync = (touch: boolean) => {
     const name = store.getName();
+    const icon = store.getIcon();
     const known = lib.get().boards.some((b) => b.id === boardId);
-    if (!known && store.size === 0 && !name) return false;
-    lib.update((l) => touchBoard(l, boardId, { name }));
+    if (!known && store.size === 0 && !name && !icon) return false;
+    lib.update((l) => touchBoard(l, boardId, { name, icon, touch: touch || !known }));
     return true;
   };
   void store.whenLoaded.then(() => {
     if (store.doc.isDestroyed) return;
-    if (sync()) {
-      offs.push(store.subscribeMeta(() => sync()));
+    if (sync(true)) {
+      offs.push(store.subscribeMeta(() => sync(false)));
       return;
     }
     const once = () => {
-      if (!sync()) return;
+      if (!sync(true)) return;
       offs.forEach((o) => o());
-      offs = [store.subscribeMeta(() => sync())];
+      offs = [store.subscribeMeta(() => sync(false))];
     };
     offs.push(store.subscribe(once), store.subscribeMeta(once));
   });
@@ -123,20 +124,10 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         history.replaceState(null, "", `${location.pathname}${location.hash}`);
       });
     }
-    // Remember this board in the local boards list; keep its name and icon fresh.
-    const remember = (touch: boolean) => recentBoards.upsert({ id: boardId, name: store.getName(), icon: store.getIcon() }, touch);
-    let ready = false;
-    void store.whenLoaded.then(() => {
-      if (disposed) return;
-      ready = true;
-      remember(true);
-    });
-    const offMeta = store.subscribeMeta(() => ready && remember(false));
     if (import.meta.env.DEV) Object.assign(window, { __editor: ed, __live: sync });
     return () => {
       disposed = true;
       untrack();
-      offMeta();
       unbind();
       cms.destroy();
       sync.destroy();

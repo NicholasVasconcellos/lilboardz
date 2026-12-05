@@ -7,6 +7,7 @@
  */
 import { z } from "zod";
 import { randomId } from "./ids";
+import { parseBoardIcon } from "./meta";
 
 export const LIBRARY_VERSION = 1;
 export const MAX_LIBRARY_BOARDS = 2000;
@@ -21,6 +22,8 @@ const name = z.string().max(MAX_LIBRARY_NAME);
 export const LibraryBoard = z.object({
   id: BoardKey,
   name,
+  /** Cached board icon (one of BOARD_ICONS) or "". */
+  icon: z.string().max(16).default(""),
   starred: z.boolean(),
   spaceId: SpaceId.nullable(),
   createdAt: time,
@@ -69,7 +72,7 @@ export function parseLibrary(raw: unknown): Library {
       if (!p.success || seen.has(p.data.id)) continue;
       seen.add(p.data.id);
       const spaceId = p.data.spaceId && spaceIds.has(p.data.spaceId) ? p.data.spaceId : null;
-      out.boards.push({ ...p.data, name: cleanLibraryName(p.data.name), spaceId });
+      out.boards.push({ ...p.data, name: cleanLibraryName(p.data.name), icon: parseBoardIcon(p.data.icon), spaceId });
     }
   }
   return out;
@@ -83,15 +86,25 @@ const mapBoard = (lib: Library, id: string, fn: (b: LibraryBoard) => LibraryBoar
 export const findBoard = (lib: Library, id: string) => lib.boards.find((b) => b.id === id);
 export const findSpace = (lib: Library, id: string) => lib.spaces.find((s) => s.id === id);
 
-/** Record that a board was opened (adds it if new). `name` updates the cached name when given. */
-export function touchBoard(lib: Library, id: string, opts: { name?: string; now?: number } = {}): Library {
+/**
+ * Record that a board was opened (adds it if new). `name`/`icon` update the cached values when given.
+ * `touch: false` refreshes name/icon without changing the last-opened time.
+ */
+export function touchBoard(lib: Library, id: string, opts: { name?: string; icon?: string; now?: number; touch?: boolean } = {}): Library {
   if (!BoardKey.safeParse(id).success) return lib;
   const now = opts.now ?? Date.now();
   const existing = findBoard(lib, id);
   if (existing) {
-    return mapBoard(lib, id, (b) => ({ ...b, openedAt: now, name: opts.name === undefined ? b.name : cleanLibraryName(opts.name) }));
+    const next = {
+      ...existing,
+      openedAt: opts.touch === false ? existing.openedAt : now,
+      name: opts.name === undefined ? existing.name : cleanLibraryName(opts.name),
+      icon: opts.icon === undefined ? existing.icon : parseBoardIcon(opts.icon),
+    };
+    if (next.openedAt === existing.openedAt && next.name === existing.name && next.icon === existing.icon) return lib;
+    return mapBoard(lib, id, () => next);
   }
-  const board: LibraryBoard = { id, name: cleanLibraryName(opts.name ?? ""), starred: false, spaceId: null, createdAt: now, openedAt: now };
+  const board: LibraryBoard = { id, name: cleanLibraryName(opts.name ?? ""), icon: parseBoardIcon(opts.icon), starred: false, spaceId: null, createdAt: now, openedAt: now };
   let boards = [board, ...lib.boards];
   // Over the cap: forget the least recently opened, unstarred boards first.
   if (boards.length > MAX_LIBRARY_BOARDS) {

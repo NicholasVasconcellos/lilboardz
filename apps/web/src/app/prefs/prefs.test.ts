@@ -66,37 +66,3 @@ describe("wheel", () => {
     expect(wheelAction(w({ deltaY: 2, deltaMode: 1 }), "trackpad", 16)).toEqual({ kind: "pan", dx: 0, dy: 32 });
   });
 });
-
-import { createBoardId } from "@open-board/schema";
-import { MAX_RECENT, RecentBoards, parseRecent } from "./recent";
-
-describe("recent boards", () => {
-  it("drops bad entries and sorts newest first", () => {
-    const a = createBoardId(), b = createBoardId();
-    const raw = JSON.stringify([
-      { id: a, name: "A", icon: "💡", at: 1 },
-      { id: "javascript:alert(1)", name: "x", at: 9 },
-      { id: b, name: "B", icon: "<b>", at: 5 },
-      { id: a, name: "dup", at: 99 },
-    ]);
-    expect(parseRecent(raw)).toEqual([
-      { id: b, name: "B", icon: "", at: 5 },
-      { id: a, name: "A", icon: "💡", at: 1 },
-    ]);
-    expect(parseRecent("nope")).toEqual([]);
-  });
-
-  it("upserts, caps and removes", () => {
-    const s = mem();
-    const r = new RecentBoards(s);
-    const ids = Array.from({ length: MAX_RECENT + 3 }, () => createBoardId());
-    ids.forEach((id, i) => r.upsert({ id, name: `n${i}`, icon: "" }, true, i));
-    expect(r.get()).toHaveLength(MAX_RECENT);
-    expect(r.get()[0]!.id).toBe(ids.at(-1));
-    // Rename without touching keeps the order.
-    r.upsert({ id: ids[10]!, name: "renamed", icon: "🚀" }, false, 1000);
-    expect(r.get().find((x) => x.id === ids[10])).toMatchObject({ name: "renamed", icon: "🚀", at: 10 });
-    r.remove(ids.at(-1)!);
-    expect(new RecentBoards(s).get()[0]!.id).toBe(ids.at(-2));
-  });
-});
