@@ -26,7 +26,9 @@ describe("board library", () => {
 
   it("caches the board icon; touch:false keeps the order", () => {
     let l = touchBoard(lib3(), "aaa", { icon: "🚀", touch: false, now: 50 });
-    expect(l.boards.find((b) => b.id === "aaa")).toMatchObject({ icon: "🚀", openedAt: 1 });
+    expect(l.boards.find((b) => b.id === "aaa")).toMatchObject({ icon: "rocket", openedAt: 1 });
+    l = touchBoard(l, "aaa", { icon: "bulb" });
+    expect(l.boards.find((b) => b.id === "aaa")?.icon).toBe("bulb");
     l = touchBoard(l, "aaa", { icon: "<img>" });
     expect(l.boards.find((b) => b.id === "aaa")?.icon).toBe("");
     expect(touchBoard(l, "aaa", { name: "Zeta plan", touch: false })).toBe(l);
@@ -69,12 +71,18 @@ describe("board library", () => {
       boards: [
         { id: "aaa", name: "ok", starred: true, spaceId: "space:gone123", createdAt: 1, openedAt: 2 },
         { id: "aaa", name: "dupe", starred: false, spaceId: null, createdAt: 1, openedAt: 2 },
+        { id: "bbb", name: "old", icon: "🚀", starred: false, spaceId: null, createdAt: 1, openedAt: 3 },
+        { id: "ccc", name: "new", icon: "<img>", starred: false, spaceId: null, createdAt: 1, openedAt: 4 },
         { id: "<script>", name: "x", starred: false, spaceId: null, createdAt: 1, openedAt: 2 },
         "junk",
       ],
       spaces: [{ id: "bad", name: "x", createdAt: 1 }],
     });
-    expect(l.boards).toEqual([{ id: "aaa", name: "ok", icon: "", starred: true, spaceId: null, createdAt: 1, openedAt: 2 }]);
+    expect(l.boards).toEqual([
+      { id: "aaa", name: "ok", icon: "", starred: true, spaceId: null, createdAt: 1, openedAt: 2 },
+      { id: "bbb", name: "old", icon: "rocket", starred: false, spaceId: null, createdAt: 1, openedAt: 3 },
+      { id: "ccc", name: "new", icon: "", starred: false, spaceId: null, createdAt: 1, openedAt: 4 },
+    ]);
     expect(l.spaces).toEqual([]);
     expect(parseLibrary("nope")).toEqual(emptyLibrary());
   });

@@ -97,7 +97,7 @@ describe('BoardService security', () => {
     doc.getMap('meta').set('name', 'Old');
     const first = new BoardService({ backend, audit: () => {}, undoDir: dir });
     await first.write(principal(), 'b1', (api) => api.setTheme('dark'));
-    await first.write(principal(), 'b1', (api) => api.setInfo({ name: 'New', icon: '🎯' }));
+    await first.write(principal(), 'b1', (api) => api.setInfo({ name: 'New', icon: 'target' }));
     await first.renameBoard(principal(), 'b1', 'Newer');
     await first.close();
     const second = new BoardService({ backend, audit: () => {}, undoDir: dir }); // no UndoManager
@@ -144,7 +144,7 @@ describe('board info through the service', () => {
   it('rename commits, and undo_last_change reverts it', async () => {
     const { svc, doc } = setup();
     const p = principal();
-    await svc.write(p, 'b1', (api) => api.setInfo({ name: 'Plan', icon: '🎯' }));
+    await svc.write(p, 'b1', (api) => api.setInfo({ name: 'Plan', icon: 'target' }));
     expect(doc.getMap('meta').get('name')).toBe('Plan');
     expect(await svc.undoLast(p, 'b1')).toBe(true);
     expect(doc.getMap('meta').get('name')).toBeUndefined();
@@ -153,8 +153,8 @@ describe('board info through the service', () => {
 
   it('scripts can read and set board info', async () => {
     const { svc, doc } = setup();
-    const r = await svc.script(principal(), 'b1', `board.setInfo({name:'From script', icon:'💡'}); return board.summary().name`);
+    const r = await svc.script(principal(), 'b1', `board.setInfo({name:'From script', icon:'bulb'}); return board.summary().name`);
     expect(r.result).toBe('From script');
-    expect(doc.getMap('meta').get('icon')).toBe('💡');
+    expect(doc.getMap('meta').get('icon')).toBe('bulb');
   });
 });

@@ -455,7 +455,7 @@ flip_horizontal | flip_vertical (mirror across the combined center; text isn't m
 
   server.registerTool('update_board', {
     title: 'Rename board / set icon',
-    description: `Change the board's name and/or the icon shown before it in the app's top bar. Pass icon "" to remove it. Icons: ${BOARD_ICONS.join(' ')}`,
+    description: `Change the board's name and/or the icon shown before it in the app's top bar. Pass icon "" to remove it. Icons (ids, not emoji): ${BOARD_ICONS.join(' ')}`,
     inputSchema: z.object({
       boardId,
       name: z.string().max(MAX_BOARD_NAME).optional(),

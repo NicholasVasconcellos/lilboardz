@@ -224,15 +224,26 @@ describe('board info (name and icon)', () => {
   it('reads and writes the same meta map the app uses', () => {
     const { doc, api } = fresh();
     expect(api.info()).toEqual({ name: '', icon: '' });
-    expect(api.setInfo({ name: '  Sprint retro ', icon: '🚀' })).toEqual({ name: 'Sprint retro', icon: '🚀' });
+    expect(api.setInfo({ name: '  Sprint retro ', icon: 'rocket' })).toEqual({ name: 'Sprint retro', icon: 'rocket' });
     const meta = doc.getMap('meta');
     expect(meta.get('name')).toBe('Sprint retro');
-    expect(meta.get('icon')).toBe('🚀');
-    expect(api.summary()).toMatchObject({ name: 'Sprint retro', icon: '🚀', shapeCount: 0 });
+    expect(meta.get('icon')).toBe('rocket');
+    expect(api.summary()).toMatchObject({ name: 'Sprint retro', icon: 'rocket', shapeCount: 0 });
     expect(api.changed.has('board:meta')).toBe(true);
     api.setInfo({ icon: '' });
     expect(meta.has('icon')).toBe(false);
     expect(api.info().name).toBe('Sprint retro');
+  });
+
+  it('reads legacy emoji as ids and stores legacy input as the id', () => {
+    const { doc, api } = fresh();
+    const meta = doc.getMap('meta');
+    meta.set('icon', '🎯');
+    expect(api.info().icon).toBe('target');
+    expect(meta.get('icon')).toBe('🎯'); // no rewrite on read
+    expect(api.setInfo({ icon: '💡' })).toMatchObject({ icon: 'bulb' });
+    expect(meta.get('icon')).toBe('bulb');
+    expect(() => api.setInfo({ icon: 'constructor' })).toThrow(/icon/);
   });
 
   it('rejects bad names and icons; ignores junk written by others', () => {

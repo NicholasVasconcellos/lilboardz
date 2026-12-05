@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { MAX_TOTAL_SVG_BYTES, ROOT_MAP, sanitizeSvg, type ShapeOf } from "@open-board/schema";
+import { MAX_TOTAL_SVG_BYTES, META_MAP, ROOT_MAP, sanitizeSvg, type ShapeOf } from "@open-board/schema";
 import { BoardStore, type StoreChange } from "./store";
 
 const sticky = (id: string, over: Partial<ShapeOf<"sticky">> = {}): ShapeOf<"sticky"> => ({
@@ -20,6 +20,19 @@ describe("BoardStore", () => {
     expect(ymap.get("x")).toBe(0);
     expect(ymap.get("props")).toMatchObject({ text: "hi", color: "yellow" });
     expect(s.getShape("shape:aaaaaa01")?.type).toBe("sticky");
+  });
+
+  it("reads legacy emoji icons as ids without rewriting, and stores ids", () => {
+    const s = mk();
+    const meta = s.doc.getMap(META_MAP);
+    meta.set("icon", "🚀");
+    expect(s.getIcon()).toBe("rocket");
+    expect(meta.get("icon")).toBe("🚀");
+    s.setIcon("bulb");
+    expect(meta.get("icon")).toBe("bulb");
+    expect(s.getIcon()).toBe("bulb");
+    meta.set("icon", "<img>");
+    expect(s.getIcon()).toBe("");
   });
 
   it("rejects invalid local records", () => {
