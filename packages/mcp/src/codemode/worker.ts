@@ -11,7 +11,11 @@ import { runScript, type SandboxLimits } from './sandbox.js';
 import { hostMethods } from './host.js';
 import { BoardError } from '../errors.js';
 
-export interface ScriptJob { id: number; state: Uint8Array; code: string; sandbox: SandboxLimits; limits: Limits }
+export interface ScriptJob {
+  id: number; state: Uint8Array; code: string; sandbox: SandboxLimits; limits: Limits;
+  /** Private-mode tag for shapes the script creates (see BoardStore.privateTag). */
+  privateTag?: { session: string; key: string };
+}
 export interface ScriptJobResult {
   id: number;
   ok: boolean;
@@ -32,7 +36,9 @@ export async function runJob(job: ScriptJob): Promise<ScriptJobResult> {
   const stage = new Y.Doc({ gc: false });
   Y.applyUpdate(stage, job.state);
   const sv = Y.encodeStateVector(stage);
-  const api = new BoardApi(new BoardStore(stage, 'mcp-stage'), false, job.limits);
+  const store = new BoardStore(stage, 'mcp-stage');
+  if (job.privateTag) store.privateTag = job.privateTag;
+  const api = new BoardApi(store, false, job.limits);
   const base = { id: job.id, writes: 0, deletes: 0, changed: 0 };
   try {
     const run = await runScript(job.code, hostMethods(api), job.sandbox);

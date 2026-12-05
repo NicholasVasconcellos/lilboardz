@@ -233,6 +233,23 @@ export class BoardStore {
     this.cache.delete(id);
   }
 
+  /**
+   * Private mode tag (see @open-board/schema/collab): new shapes get it in
+   * meta.private. A re-put of a tagged shape keeps its tag (tools re-put the
+   * record they made, which never had it).
+   */
+  privateTag: { session: string; key: string } | null = null;
+
+  private tagPrivate(rec: AnyRecord, prev: AnyRecord | undefined): AnyRecord {
+    if (!rec.id.startsWith("shape:") || !("meta" in rec)) return rec;
+    const meta = (rec.meta ?? {}) as Record<string, unknown>;
+    if ("private" in meta) return rec;
+    const prevTag = prev && "meta" in prev ? (prev.meta as Record<string, unknown> | undefined)?.private : undefined;
+    const tag = prev ? prevTag : this.privateTag;
+    if (!tag) return rec;
+    return { ...rec, meta: { ...meta, private: tag } } as AnyRecord;
+  }
+
   /** Create or replace records. Invalid records are skipped (and reported). */
   put(records: readonly AnyRecord[], opts?: { merge?: MergeOpt }): number {
     let rejected = 0;
@@ -251,13 +268,14 @@ export class BoardStore {
         }
         this.notePrev(valid.id);
         const existing = this.records.get(valid.id);
-        if (existing) this.writeFields(existing, valid, this.cache.get(valid.id));
+        const rec = this.tagPrivate(valid, existing ? this.cache.get(valid.id) : undefined);
+        if (existing) this.writeFields(existing, rec, this.cache.get(valid.id));
         else {
           const ymap = new Y.Map<unknown>();
-          for (const [k, v] of Object.entries(valid)) ymap.set(k, v);
+          for (const [k, v] of Object.entries(rec)) ymap.set(k, v);
           this.records.set(valid.id, ymap);
         }
-        this.setCached(valid.id, valid);
+        this.setCached(valid.id, rec);
       }
     }, opts);
     this.reportRejected(rejected);

@@ -3,7 +3,16 @@
 Lets AI assistants read and edit Lil Boardz boards through the [Model Context Protocol](https://modelcontextprotocol.io).
 Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Code Copilot, Codex, Windsurf and any other MCP client.
 
-- **10 tools**: `list_boards`, `get_board_summary`, `find_shapes`, `get_shape`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `run_board_script`, `undo_last_change`.
+- **18 tools**: `list_boards`, `get_board_summary`, `find_shapes`, `get_shape`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `run_board_script`, `undo_last_change`, plus live-session tools:
+  - `get_session`: timer (with time left), presentation (current frame, slide n of total), vote (results, voter count, the AI's own ballot), `privateMode` `{active, by?, startedAt?}`, `privateHiddenCount` (shapes made in the current private session, any author), `boardNote` `{text, by, at}` and recent chat (`chatLimit`, default 20, max 100).
+  - `send_chat_message` `{text}` and `send_reaction` `{emoji}` (👍 ❤️ 🔥 🤯 🎉 👋; 🎉 or `"celebrate"` throws confetti).
+  - `timer` `{action: start|pause|resume|add|stop, minutes?}`.
+  - `voting` `{action: start|vote|close|clear, title?, votesPerPerson?, shapeIds?}`: `vote` sets the AI's own ballot.
+  - `presentation` `{action: start|next|prev|goto|stop, frameId?}`: frames are slides in reading order; next/prev stop at the ends.
+  - `private_mode` `{action: start|reveal}`: while on, every new shape (the AI's included, from create_shapes, connect_shapes and run_board_script) gets `meta.private = {session, key}` and is hidden from everyone but its author until reveal.
+  - `set_board_note` `{text}`: replaces the shared board note (max 10000 chars, last writer wins; `""` clears).
+
+  Session actions appear live for everyone as from the AI assistant (`OPENBOARD_AI_NAME` sets the name). They need `board:write` and editor access, and `undo_last_change` does not revert them. They are not available in code mode.
 - **Code mode** (`run_board_script`): the model writes one short JavaScript program that chains many board calls and returns only what it needs. That uses far fewer tokens than dozens of tool calls. Scripts run in a QuickJS WebAssembly sandbox in a worker thread, against a staged copy of the board. Their changes save as one atomic edit, or not at all.
 - **Undo**: every AI change can be reverted with `undo_last_change`.
 - Protocol: MCP 2026-07-28 (stateless) plus 2025-era clients, through the official TypeScript SDK v2.
@@ -91,7 +100,7 @@ See [docs/security.md](docs/security.md) for the threat model, the controls, and
 ## Development
 
 ```bash
-npm test -w @open-board/mcp        # 57 tests: sandbox escapes, auth, roles, live sync (Hocuspocus and WebRTC)
+npm test -w @open-board/mcp        # 67 tests: sandbox escapes, auth, roles, live sync (Hocuspocus and WebRTC)
 npm run typecheck -w @open-board/mcp
 node packages/mcp/dist/cli.js demo # stdio server with an in-memory board
 ```

@@ -71,6 +71,30 @@ export function cleanName(v: unknown): string {
 }
 
 const USER_KEY = "open-board:user";
+const KEY_KEY = "open-board:user-key";
+const KEY_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+/**
+ * Stable per-browser key for session features (votes, "who presents", private mode).
+ * Not secret and not an identity proof: only "is this mine".
+ */
+export function loadUserKey(storage: Pick<Storage, "getItem" | "setItem"> | null = safeStorage()): string {
+  try {
+    const k = storage?.getItem(KEY_KEY);
+    if (k && KEY_RE.test(k)) return k;
+  } catch {
+    /* fall through */
+  }
+  const b = new Uint8Array(12);
+  crypto.getRandomValues(b);
+  const k = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  try {
+    storage?.setItem(KEY_KEY, k);
+  } catch {
+    /* private mode */
+  }
+  return k;
+}
 
 /** The local user, from localStorage, or a new random one (saved). */
 export function loadUser(storage: Pick<Storage, "getItem" | "setItem"> | null = safeStorage()): PeerUser {

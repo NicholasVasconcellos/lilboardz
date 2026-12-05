@@ -120,6 +120,19 @@ export class Editor {
   marquee: Box | null = null;
   guides: Guide[] = [];
   faded = new Set<string>();
+  /** Shapes not drawn or hit-tested (private mode: other people's hidden items). */
+  hidden: ((s: ShapeRecord) => boolean) | null = null;
+  setHidden(fn: ((s: ShapeRecord) => boolean) | null) {
+    this.hidden = fn;
+    if (fn) {
+      const keep = [...this.selection].filter((id) => {
+        const s = this.store.getShape(id);
+        return !s || !fn(s);
+      });
+      if (keep.length !== this.selection.size) this.setSelection(keep);
+    }
+    this.requestRender();
+  }
   /** Shapes drawn with a temporary offset (large drags commit on release). */
   transient: { ids: Set<string>; dx: number; dy: number } | null = null;
   interaction: Interaction | null = null;
@@ -540,6 +553,7 @@ export class Editor {
     for (const id of sorted) {
       const s = this.store.getShape(id);
       if (!s || s.isLocked) continue;
+      if (this.hidden?.(s)) continue;
       if (opts.filter && !opts.filter(s)) continue;
       if (hitShape(s, this.geom(s), p, margin, this.camera.z)) return s;
     }
@@ -550,7 +564,7 @@ export class Editor {
     const out: string[] = [];
     for (const id of this.spatial.query(b)) {
       const s = this.store.getShape(id);
-      if (s && !s.isLocked && shapeTouchesBox(s, this.geom(s), b)) out.push(id);
+      if (s && !s.isLocked && !this.hidden?.(s) && shapeTouchesBox(s, this.geom(s), b)) out.push(id);
     }
     return out;
   }
@@ -876,7 +890,7 @@ export class Editor {
     const env = this.renderEnv();
     for (const id of this.sortByZ(visible)) {
       const s = this.store.getShape(id);
-      if (!s) continue;
+      if (!s || this.hidden?.(s)) continue;
       if (t && t.ids.has(id)) {
         ctx.save();
         ctx.translate(t.dx, t.dy);
