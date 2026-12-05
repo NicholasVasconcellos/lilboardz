@@ -137,11 +137,12 @@ describe("EngagePanel", () => {
     click(byText(el, "Add activity"));
     const items = [...el.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent ?? "");
     expect(items.some((t) => t.includes("100 points"))).toBe(true);
+    expect(items.some((t) => t.includes("Word cloud"))).toBe(true);
     expect(items.some((t) => t.includes("Multiple choice"))).toBe(true);
   });
 
   it("Add activity lists registered kinds and inserts one; Add join card inserts a join card", () => {
-    un.push(registerKind(testKind));
+    un.push(suspendKinds(), registerKind(testKind));
     const { el, editor } = mount();
     click(byText(el, "Add activity"));
     const item = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.includes("Test activity"))!;

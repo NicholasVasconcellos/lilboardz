@@ -190,7 +190,7 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
     <Fragment key="J5">
       {heading(def.title)}
       <div className="ob-join-kind">
-        <Participant def={def} value={draft} onChange={(v) => setDraft(v ?? null)} disabled={false} />
+        <Participant def={def} value={draft} onChange={(v) => setDraft(v ?? null)} disabled={false} seed={`${client.key}|${cur.id}|${cur.revision}`} />
       </div>
       <p className="ob-join-line">
         {def.anonymous ? (
