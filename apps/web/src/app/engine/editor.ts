@@ -1755,6 +1755,7 @@ export class Editor {
     if (this.interaction) this.cancelInteraction();
     this.textEditor.stop();
     this.tool = tool;
+    this.panelPick = null;
     this.quickId = null;
     this.quickHover = null;
     if (!tools.isBoxTool(tool) && tool !== "icon") this.placeAt = null;
@@ -2049,6 +2050,30 @@ export class Editor {
         ...(packId ? { pack: packId.slice(0, 100) } : {}), shape: shape.id.slice(0, 100),
       },
     };
+  }
+
+  /**
+   * Shapes panel tile that armed the current tool (e.g. "geo:ellipse", "pack:uml/class").
+   * The panel highlights it; any tool change clears it.
+   */
+  panelPick: string | null = null;
+
+  /** Mark the tool just armed as picked from the shapes panel tile `key`. */
+  setPanelPick(key: string) {
+    this.panelPick = key;
+    this.emitUi();
+  }
+
+  private placedListeners = new Set<() => void>();
+  /** Called when a click with a placing tool adds a shape, before the tool returns to Select. */
+  onPlaced = (fn: () => void) => {
+    this.placedListeners.add(fn);
+    return () => {
+      this.placedListeners.delete(fn);
+    };
+  };
+  notifyPlaced() {
+    for (const l of this.placedListeners) l();
   }
 
   /** Pack shape waiting to be placed by the "icon" tool (shapes panel click). */
@@ -2470,7 +2495,10 @@ export class Editor {
     }
     if (this.tool === "icon") {
       const p = this.pendingIcon;
-      if (p) this.insertIcon(p.shape, p.pack, info.page);
+      if (p) {
+        this.notifyPlaced();
+        this.insertIcon(p.shape, p.pack, info.page);
+      }
       else this.setTool("select");
       return;
     }

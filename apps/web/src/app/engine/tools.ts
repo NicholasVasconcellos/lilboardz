@@ -726,6 +726,7 @@ export class CreateBoxInteraction implements Interaction {
       editor.store.put([created], { merge: this.step });
     }
     const id = created.id;
+    editor.notifyPlaced();
     editor.setTool("select");
     if (this.kind === "frame") {
       const f = editor.store.getShape(id);
