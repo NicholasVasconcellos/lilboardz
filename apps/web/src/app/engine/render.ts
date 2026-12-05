@@ -1,6 +1,7 @@
 import getStroke from "perfect-freehand";
 import type { ShapeOf, ShapeRecord } from "@open-board/schema";
 import type { Box, Vec } from "./camera";
+import { polylineMid } from "./arrows";
 import { boxCenter } from "./geom";
 import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
 import { fitText, layoutText, type TextLayout } from "./text";
@@ -240,7 +241,9 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       break;
     }
     case "arrow": {
-      const [a, b] = g.outline as [Vec, Vec];
+      const route = g.path ?? g.outline;
+      const a = route[0]!;
+      const b = route[route.length - 1]!;
       const sw = STROKE_WIDTH[s.props.size];
       const color = PALETTE[s.props.color].solid;
       ctx.strokeStyle = color;
@@ -251,7 +254,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       if (s.props.dash !== "solid" && z > 0.25) ctx.setLineDash(dashArray(s.props.dash, sw));
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+      for (let i = 1; i < route.length; i++) ctx.lineTo(route[i]!.x, route[i]!.y);
       ctx.stroke();
       ctx.setLineDash([]);
       const head = (tip: Vec, from: Vec, kind: string) => {
@@ -270,11 +273,11 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
           ctx.fill();
         }
       };
-      head(b, a, s.props.arrowheadEnd);
-      head(a, b, s.props.arrowheadStart);
+      head(b, route[route.length - 2]!, s.props.arrowheadEnd);
+      head(a, route[1]!, s.props.arrowheadStart);
       if (s.props.text && env.editingId !== s.id) {
         const l = layoutText(s.props.text, FONT_SIZE[s.props.size], 240);
-        const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const m = polylineMid(route);
         const box = { x: m.x - l.width / 2, y: m.y - l.height / 2, w: l.width, h: l.height };
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(box.x - 4, box.y - 2, box.w + 8, box.h + 4);

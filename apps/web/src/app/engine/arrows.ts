@@ -1,4 +1,4 @@
-import type { BindingRecord, ShapeOf } from "@open-board/schema";
+import type { ArrowKind, BindingRecord, ShapeOf } from "@open-board/schema";
 import type { Vec } from "./camera";
 import { boxCenter, dist, rotateAround, segmentIntersection } from "./geom";
 import type { ArrowEnds, ShapeGeom } from "./shapes";
@@ -50,4 +50,56 @@ export function resolveArrowEnds(
   if (ga && bs && !bs.isPrecise && !(gb && ga === gb)) a = clipToOutline(pb, pa, ga.outline);
   if (gb && be && !be.isPrecise && !(ga && ga === gb)) b = clipToOutline(pa, pb, gb.outline);
   return { a, b };
+}
+
+const CURVE_STEPS = 32;
+
+/**
+ * Page-space polyline the arrow is drawn along, from `a` to `b`.
+ * straight: [a, b]. elbow: right-angle route (dominant axis first).
+ * curved: quadratic curve; `bend` is the mid-point offset (0 = default curve).
+ */
+export function arrowRoute(kind: ArrowKind | undefined, a: Vec, b: Vec, bend: number): Vec[] {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (kind === "elbow") {
+    if (Math.abs(dx) < 0.5 || Math.abs(dy) < 0.5) return [a, b];
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      const mx = a.x + dx / 2;
+      return [a, { x: mx, y: a.y }, { x: mx, y: b.y }, b];
+    }
+    const my = a.y + dy / 2;
+    return [a, { x: a.x, y: my }, { x: b.x, y: my }, b];
+  }
+  if (kind === "curved") {
+    const len = Math.hypot(dx, dy);
+    if (len < 1) return [a, b];
+    const off = bend !== 0 ? bend : len * 0.25;
+    // Control point: twice the mid-point offset, so the curve passes `off` from the chord.
+    const c = { x: (a.x + b.x) / 2 + (-dy / len) * off * 2, y: (a.y + b.y) / 2 + (dx / len) * off * 2 };
+    const pts: Vec[] = [];
+    for (let i = 0; i <= CURVE_STEPS; i++) {
+      const t = i / CURVE_STEPS;
+      const u = 1 - t;
+      pts.push({ x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y });
+    }
+    return pts;
+  }
+  return [a, b];
+}
+
+/** Point halfway along a polyline (by length). Used for arrow labels. */
+export function polylineMid(pts: readonly Vec[]): Vec {
+  if (pts.length < 2) return pts[0] ?? { x: 0, y: 0 };
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) total += dist(pts[i - 1]!, pts[i]!);
+  let half = total / 2;
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i - 1]!;
+    const q = pts[i]!;
+    const d = dist(p, q);
+    if (d >= half && d > 0) return { x: p.x + ((q.x - p.x) * half) / d, y: p.y + ((q.y - p.y) * half) / d };
+    half -= d;
+  }
+  return pts[pts.length - 1]!;
 }

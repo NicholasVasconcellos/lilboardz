@@ -343,7 +343,8 @@ export class ArrowCreateInteraction implements Interaction {
       type: "arrow",
       props: {
         start: { x: 0, y: 0 }, end: { x: endPage.x - p.x, y: endPage.y - p.y }, bend: 0,
-        color: styles.color, dash: styles.dash, size: styles.size, arrowheadStart: "none", arrowheadEnd: "arrow", text: "",
+        color: styles.color, dash: styles.dash, size: styles.size, kind: styles.kind,
+        arrowheadStart: styles.arrowheadStart, arrowheadEnd: styles.arrowheadEnd, text: "",
       },
     };
     const target = this.start.mod ? null : editor.bindableAt(p);

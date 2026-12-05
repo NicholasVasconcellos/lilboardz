@@ -166,7 +166,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('connect_shapes', {
     title: 'Connect shapes',
-    description: 'Draw a connector arrow bound to two shapes. Optional props: text (label), arrowheadStart, arrowheadEnd (none|arrow|dot), color, dash, bend.',
+    description: 'Draw a connector arrow bound to two shapes. Optional props: text (label), arrowheadStart, arrowheadEnd (none|arrow|dot), kind (straight|elbow|curved), color, dash, bend.',
     inputSchema: z.object({ boardId, fromId: z.string(), toId: z.string(), props: z.record(z.string(), z.unknown()).optional() }),
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },

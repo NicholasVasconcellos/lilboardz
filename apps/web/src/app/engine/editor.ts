@@ -5,7 +5,7 @@
  */
 import {
   createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape,
-  type AnyRecord, type BindingRecord, type ShapeOf, type ShapeRecord,
+  type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
 import type { BoardStore, RecordPatch, StoreChange } from "../store";
 import {
@@ -29,6 +29,8 @@ export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "
 export type GeoKind = "rectangle" | "ellipse" | "triangle" | "diamond" | "rounded";
 export type FillKind = "none" | "semi" | "solid" | "white";
 export type DashKind = "solid" | "dashed" | "dotted";
+export type { ArrowKind, Arrowhead } from "@open-board/schema";
+const ARROW_STYLE_KEYS = new Set<string>(["kind", "arrowheadStart", "arrowheadEnd"]);
 
 export interface Styles {
   color: ColorName;
@@ -37,6 +39,10 @@ export interface Styles {
   dash: DashKind;
   size: SizeName;
   geo: GeoKind;
+  /** Arrow line route ("kind" prop). */
+  kind: ArrowKind;
+  arrowheadStart: Arrowhead;
+  arrowheadEnd: Arrowhead;
 }
 
 export interface SelectionStyle {
@@ -46,6 +52,9 @@ export interface SelectionStyle {
   dash: DashKind | null;
   size: SizeName | null;
   geo: GeoKind | null;
+  kind: ArrowKind | null;
+  arrowheadStart: Arrowhead | null;
+  arrowheadEnd: Arrowhead | null;
 }
 
 export interface UiState {
@@ -118,7 +127,10 @@ export class Editor {
 
   /** Boards open with the Shape tool on; it returns to Select after one shape. */
   tool: ToolId = "geo";
-  styles: Styles = { color: "black", stickyColor: "yellow", fill: "white", dash: "solid", size: "m", geo: "rectangle" };
+  styles: Styles = {
+    color: "black", stickyColor: "yellow", fill: "white", dash: "solid", size: "m", geo: "rectangle",
+    kind: "straight", arrowheadStart: "none", arrowheadEnd: "arrow",
+  };
 
   private geomCache = new Map<string, { rec: ShapeRecord; geom: ShapeGeom }>();
   private bindingsByArrow = new Map<string, BindingRecord[]>();
@@ -265,6 +277,7 @@ export class Editor {
     const types = new Set<string>();
     const common = <T>(vals: T[]): T | null => (vals.length && vals.every((v) => v === vals[0]) ? vals[0]! : null);
     const colors: ColorName[] = [], fills: FillKind[] = [], dashes: DashKind[] = [], sizes: SizeName[] = [], geos: GeoKind[] = [];
+    const kinds: ArrowKind[] = [], startHeads: Arrowhead[] = [], endHeads: Arrowhead[] = [];
     for (const id of this.selection) {
       const s = this.store.getShape(id);
       if (!s) continue;
@@ -275,10 +288,16 @@ export class Editor {
       if (typeof p.dash === "string") dashes.push(p.dash as DashKind);
       if (typeof p.size === "string") sizes.push(p.size as SizeName);
       if (typeof p.geo === "string") geos.push(p.geo as GeoKind);
+      if (s.type === "arrow") {
+        kinds.push(s.props.kind ?? "straight");
+        startHeads.push(s.props.arrowheadStart);
+        endHeads.push(s.props.arrowheadEnd);
+      }
     }
     return {
       types: [...types].sort(),
       color: common(colors), fill: common(fills), dash: common(dashes), size: common(sizes), geo: common(geos),
+      kind: common(kinds), arrowheadStart: common(startHeads), arrowheadEnd: common(endHeads),
     };
   }
 
@@ -563,7 +582,7 @@ export class Editor {
       return { box: g.box, rotation: g.rotation, single: s };
     }
     const pts: Vec[] = [];
-    for (const s of shapes) pts.push(...this.geom(s).outline);
+    for (const s of shapes) { const g = this.geom(s); pts.push(...(g.path ?? g.outline)); }
     return { box: boundsOfPoints(pts), rotation: 0, single: null };
   }
 
@@ -891,7 +910,7 @@ export class Editor {
       const g = this.geom(s);
       ctx.lineWidth = id === this.bindHintId ? 3 : 1.5;
       ctx.globalAlpha = id === this.bindHintId ? 0.6 : 0.5;
-      poly(g.closed ? boxCorners(g.box, g.rotation) : g.outline, g.closed);
+      poly(g.closed ? boxCorners(g.box, g.rotation) : g.path ?? g.outline, g.closed);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
@@ -903,7 +922,7 @@ export class Editor {
         const s = this.store.getShape(id);
         if (!s) continue;
         const g = this.geom(s);
-        poly(g.closed ? boxCorners(g.box, g.rotation) : g.outline, g.closed);
+        poly(g.closed ? boxCorners(g.box, g.rotation) : g.path ?? g.outline, g.closed);
         ctx.stroke();
       }
     }
@@ -1020,7 +1039,7 @@ export class Editor {
         const s = this.store.getShape(id);
         if (!s) continue;
         const g = this.geom(s);
-        poly(g.closed ? boxCorners(expandBox(g.box, 3 / this.camera.z), g.rotation) : g.outline, g.closed);
+        poly(g.closed ? boxCorners(expandBox(g.box, 3 / this.camera.z), g.rotation) : g.path ?? g.outline, g.closed);
         ctx.stroke();
       }
     }
@@ -1105,7 +1124,19 @@ export class Editor {
     for (const s of this.selectedShapes()) {
       const p = s.props as Record<string, unknown>;
       if (key === "color" && s.type === "sticky") this.styles.stickyColor = value as ColorName;
-      if (key in p) patches.push([s.id, { props: { [key]: value } }]);
+      // `kind` is optional on arrows, so `key in p` can miss it.
+      if (key in p || (s.type === "arrow" && ARROW_STYLE_KEYS.has(key))) patches.push([s.id, { props: { [key]: value } }]);
+    }
+    if (patches.length) this.store.updateMany(patches);
+    this.emitUi();
+  }
+
+  /** Flip selected arrows' direction by swapping their arrowheads. */
+  reverseArrows() {
+    const patches: Array<[string, RecordPatch]> = [];
+    for (const s of this.selectedShapes()) {
+      if (s.type !== "arrow" || s.isLocked) continue;
+      patches.push([s.id, { props: { arrowheadStart: s.props.arrowheadEnd, arrowheadEnd: s.props.arrowheadStart } }]);
     }
     if (patches.length) this.store.updateMany(patches);
     this.emitUi();
