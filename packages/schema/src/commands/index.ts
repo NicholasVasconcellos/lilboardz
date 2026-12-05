@@ -6,3 +6,6 @@ export * from "./types";
 export * from "./consts";
 export { scan } from "./scan";
 export { bind, coerce, describeType, enumValue, findParam, typeLabel, type Bound, type Coerced } from "./bind";
+export { checkPlan, frameName, normalizePlan, planBounds, shapeSize, TEXT_H } from "./plan";
+export { describeCommands, editDistance, getCommand, listCommands, nearest, usage, type CommandInfo, type CommandParamInfo } from "./registry";
+export { planCommand, type CommandResult } from "./run";
