@@ -142,18 +142,21 @@ export function registerKind(k: ActivityKind): () => void {
   };
 }
 
-export function getKind(kind: unknown): ActivityKind | undefined {
-  return typeof kind === "string" ? registry.get(kind) : undefined;
-}
-
-/** Tests only: unregister every kind (production ones too). Returns a function that restores them. */
-export function isolateKinds(): () => void {
+/**
+ * Tests only: remove every registered kind (production kinds included) and return a function
+ * that puts exactly that set back. Lets a test check "no kinds" behavior.
+ */
+export function suspendKinds(): () => void {
   const saved = [...registry.values()];
   registry.clear();
   return () => {
     registry.clear();
     for (const k of saved) registry.set(k.kind, k);
   };
+}
+
+export function getKind(kind: unknown): ActivityKind | undefined {
+  return typeof kind === "string" ? registry.get(kind) : undefined;
 }
 
 /** Registration order. */

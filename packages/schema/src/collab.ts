@@ -19,6 +19,7 @@ import { z } from "zod";
 import { randomId } from "./ids";
 import { ShapeIdRef, isShapeIdRef } from "./comments";
 import { Author, KEY, cleanText, time } from "./text";
+import { countPicks } from "./tally";
 import { EngageLink } from "./engage/types";
 
 export { Author, cleanText } from "./text";
@@ -519,17 +520,14 @@ export class CollabDoc {
   pollResults(): { voters: number; counts: number[] } {
     const p = this.poll();
     if (!p) return { voters: 0, counts: [] };
-    const counts = p.options.map(() => 0);
-    let voters = 0;
+    const picks: number[][] = [];
     const prefix = `${p.id}|`;
     this.ballots.forEach((val, k) => {
       if (!k.startsWith(prefix) || !KEY.test(k.slice(prefix.length))) return;
       const i = readPollBallot(val, p.options.length);
-      if (i === null) return;
-      counts[i]!++;
-      voters++;
+      if (i !== null) picks.push([i]);
     });
-    return { voters, counts };
+    return { voters: picks.length, counts: countPicks(picks, p.options.length) };
   }
 
   // ---- chat ----

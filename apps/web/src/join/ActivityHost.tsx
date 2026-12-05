@@ -84,7 +84,7 @@ function ActivityBody({ client, view, heading, onChangeName, footer, onScreen, c
   const results =
     !cur.hidden && ParticipantResults && data !== null && data !== undefined ? (
       <div className="ob-join-results-box">
-        <ParticipantResults def={def} results={data} />
+        <ParticipantResults def={def} results={data} mine={view.mine[view.mine.length - 1]?.env.data ?? null} />
       </div>
     ) : null;
 
