@@ -38,6 +38,7 @@ import { isRebound, keyOverrideConflicts } from "../engine/keymap";
 // Loads this device's custom keys before the first key press.
 import "../prefs/keyOverrides";
 import { CommandBarHost, OPEN_COMMAND_BAR } from "./commandbar/CommandBarHost";
+import { IntroDialog } from "./IntroDialog";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
@@ -338,6 +339,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           {p.minimap && <Minimap editor={editor} />}
           {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} focusSeq={shortcuts.seq} customize={shortcuts.customize} onClose={() => setShortcuts(false)} />}
           <CommandBarHost editor={editor} />
+          <IntroDialog />
         </>
       )}
       <input

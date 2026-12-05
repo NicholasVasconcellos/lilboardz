@@ -781,6 +781,16 @@ body {
   .ob-kb-panel .ob-btn, .ob-kb-search, .ob-kb-hint { display: none !important; }
   .ob-kb-list { overflow: visible; columns: 2; column-gap: 32px; }
   .ob-kb-list section { break-inside: avoid; }
+/* First-visit intro */
+.ob-intro { width: min(400px, calc(100vw - 32px)); gap: 6px; padding: 22px 24px; animation: ob-intro-in 180ms ease-out; }
+.ob-intro p { margin: 0 0 8px; color: var(--ob-muted); line-height: 1.45; }
+.ob-intro a { color: var(--ob-accent, inherit); }
+.ob-intro-actions { display: flex; justify-content: flex-end; margin-top: 4px; }
+.ob-intro-scrim { animation: ob-intro-fade 180ms ease-out; }
+@keyframes ob-intro-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes ob-intro-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ob-intro, .ob-intro-scrim { animation: none; } }
+.ob-reduce-motion .ob-intro, .ob-reduce-motion .ob-intro-scrim { animation: none; }
 }
 
 /* Accessibility preferences */
