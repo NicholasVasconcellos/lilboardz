@@ -63,7 +63,8 @@ Paste or drop a link on the board and get an embed card. Click Open and the site
 - Closes on: `Done`; `Esc` while focus is on the bar or the board; pointer down anywhere on the canvas; the selection changing; the tool changing; the card being deleted; its `source` changing (local or remote); the card leaving the viewport completely. After closing, focus returns to the canvas and the card stays selected.
 - Known limit: keys typed inside the iframe never reach our page, so `Esc` does nothing while the iframe has focus. `Done` and clicking the canvas always work. The wheel over an open embed scrolls the embed, not the board.
 - Shapes that overlap an open embed are covered while it is open.
-- With `VITE_EMBED_ANY_URL=false`: generic cards are still created, but have no `Show site here`; double-click and `Enter` open the link in a new tab.
+- With `VITE_EMBED_ANY_URL=false`: generic cards are still created, but have no `Show site here`; `Enter` opens the link in a new tab.
+- Double-click opens built-in providers only. On a generic site card it just selects the card and says to press `Enter` or use the button: a peer could place a locked card over other shapes so a stray double-click loads their page.
 
 ### 3.4 Context bar (single embed selected)
 
@@ -74,7 +75,7 @@ Paste or drop a link on the board and get an embed card. Click Open and the site
 
 ### 3.5 Touch, keyboard, a11y, reduced motion
 
-- Touch: tap selects; the context-bar button opens (double-tap also works). Two-finger gestures over an open embed go to the embed, hence the large `Done`.
+- Touch: tap selects; the context-bar button opens (double-tap also works for built-in providers; a generic site needs the button or `Enter`, so a stray double-click never loads a page). Two-finger gestures over an open embed go to the embed, hence the large `Done`.
 - Keyboard: `Enter` opens, focus lands on `Done` (so `Esc` or `Enter` closes at once); `Tab` moves on into the iframe. No new shortcut keys.
 - Screen readers: the iframe has `title` = card title; the bar is `role="toolbar"` with `aria-label="Embed"`; buttons have text labels.
 - Reduced motion: embeds never autoplay and the card has no animation, so no motion helper is needed. The camera fit on open uses whatever the existing fit does.

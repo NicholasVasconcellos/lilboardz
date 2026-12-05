@@ -102,10 +102,18 @@ describe("EmbedLayer", () => {
     expect(ed.embeds.start("shape:embed01")).toBe(true);
     const bar = ed.embeds.root.querySelector(".ob-embed-bar")!;
     expect(bar.getAttribute("role")).toBe("toolbar");
-    expect(bar.querySelector(".ob-embed-host")!.textContent).toBe("example.com");
+    // The framed page may navigate away, so the bar names where it started.
+    expect(bar.querySelector(".ob-embed-host")!.textContent).toBe("Started at example.com");
     expect(ed.embeds.root.querySelector("b")).toBeNull();
     expect(frames()[0]!.title).toBe("<b>bold</b>");
     expect((bar.querySelector(".ob-embed-hint") as HTMLElement).style.display).toBe("");
+  });
+
+  it("the bar names a built-in provider's site as is", () => {
+    const ed = mk();
+    ed.store.put([embed("shape:embed01")]);
+    expect(ed.embeds.start("shape:embed01")).toBe(true);
+    expect(ed.embeds.root.querySelector(".ob-embed-host")!.textContent).toBe("youtube.com");
   });
 
   it("sync follows the camera", () => {
