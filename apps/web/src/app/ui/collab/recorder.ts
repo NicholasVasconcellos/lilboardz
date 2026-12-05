@@ -2,6 +2,8 @@
  * Screen recording in the browser: getDisplayMedia + MediaRecorder, saved as a
  * local file. Nothing is uploaded. Optional microphone is mixed in.
  */
+import { audioPlan } from "./capture";
+
 export type RecState = { status: "idle" } | { status: "recording"; startedAt: number };
 
 const TYPES = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
@@ -37,8 +39,11 @@ export class ScreenRecorder {
   private abortStart = false;
   private destroyed = false;
 
-  /** Start recording. A second call while starting or recording does nothing; after destroy() too. */
-  async start(opts: { mic: boolean }): Promise<void> {
+  /**
+   * Start recording. A second call while starting or recording does nothing; after destroy() too.
+   * `sound: false` records video only (no tab audio, no mic prompt); default true.
+   */
+  async start(opts: { mic: boolean; sound?: boolean }): Promise<void> {
     if (this.rec || this.starting || this.destroyed) return;
     this.starting = true;
     this.abortStart = false;
@@ -48,10 +53,11 @@ export class ScreenRecorder {
       for (const s of got) for (const t of s.getTracks()) t.stop();
       void audio?.close().catch(() => {});
     };
+    const plan = audioPlan({ sound: opts.sound ?? true, mic: opts.mic });
     try {
       const display = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: 30 },
-        audio: true,
+        audio: plan.display,
         // Chrome hints: offer this tab first.
         preferCurrentTab: true,
         selfBrowserSurface: "include",
@@ -60,7 +66,7 @@ export class ScreenRecorder {
       if (this.abortStart) return release();
       const tracks: MediaStreamTrack[] = [...display.getVideoTracks()];
       let mic: MediaStream | null = null;
-      if (opts.mic) {
+      if (plan.mic) {
         try {
           mic = await navigator.mediaDevices.getUserMedia({ audio: true });
           got.push(mic);

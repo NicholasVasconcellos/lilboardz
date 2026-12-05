@@ -3,12 +3,13 @@
 Lets AI assistants read and edit Lil Boardz boards through the [Model Context Protocol](https://modelcontextprotocol.io).
 Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Code Copilot, Codex, Windsurf and any other MCP client.
 
-- **41 tools**: `list_boards`, `rename_board`, `star_board`, `list_spaces`, `create_space`, `rename_space`, `delete_space`, `move_board_to_space`, `get_board_summary`, `find_shapes`, `get_shape`, `list_shape_kinds`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `add_next_shape`, `organize_shapes`, `list_comments`, `add_comment`, `reply_comment`, `resolve_comment`, `delete_comment`, `update_board`, `list_themes`, `set_board_theme`, `apply_theme_to_shapes`, `run_board_script`, `list_shape_packs`, `search_pack_shapes`, `add_pack_shapes`, `import_shape_pack`, `undo_last_change`, plus live-session tools:
+- **42 tools**: `list_boards`, `rename_board`, `star_board`, `list_spaces`, `create_space`, `rename_space`, `delete_space`, `move_board_to_space`, `get_board_summary`, `find_shapes`, `get_shape`, `list_shape_kinds`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `add_next_shape`, `organize_shapes`, `list_comments`, `add_comment`, `reply_comment`, `resolve_comment`, `delete_comment`, `update_board`, `list_themes`, `set_board_theme`, `apply_theme_to_shapes`, `run_board_script`, `list_shape_packs`, `search_pack_shapes`, `add_pack_shapes`, `import_shape_pack`, `undo_last_change`, plus live-session tools:
   - `get_session`: timer (with time left), presentation (current frame, slide n of total), vote (results, voter count, the AI's own ballot), `privateMode` `{active, by?, startedAt?}`, `privateHiddenCount` (shapes made in the current private session, any author), `boardNote` `{text, by, at}` and recent chat (`chatLimit`, default 20, max 100).
   - `send_chat_message` `{text}` and `send_reaction` `{emoji}` (👍 ❤️ 🔥 🤯 🎉 👋; 🎉 or `"celebrate"` throws confetti).
   - `timer` `{action: start|pause|resume|add|stop, minutes?}`.
   - `voting` `{action: start|vote|close|clear, title?, votesPerPerson?, shapeIds?}`: `vote` sets the AI's own ballot.
   - `presentation` `{action: start|next|prev|goto|stop, frameId?}`: frames are slides in reading order; next/prev stop at the ends.
+  - `capture_view` `{frameId?, limit?, offset?}`: what a screenshot would show, as data: the given frame, else the presented frame, else the whole board (bounds + shapes inside). Screenshots and screen recording themselves are device-only, on the app's presenter bar.
   - `private_mode` `{action: start|reveal}`: while on, every new shape (the AI's included, from create_shapes, connect_shapes and run_board_script) gets `meta.private = {session, key}` and is hidden from everyone but its author until reveal.
   - `set_board_note` `{text}`: replaces the shared board note (max 10000 chars, last writer wins; `""` clears).
 

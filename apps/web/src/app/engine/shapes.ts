@@ -49,8 +49,8 @@ export function drawPoints(s: ShapeOf<"draw">): Vec[] {
 }
 
 /** Page-space outline of a geo shape (from the shape registry). */
-export function geoPolygon(geo: string, b: Box): Vec[] {
-  return hitOutline(geo, b.w, b.h).map((p) => ({ x: b.x + p.x, y: b.y + p.y }));
+export function geoPolygon(geo: string, b: Box, flipX = false, flipY = false): Vec[] {
+  return hitOutline(geo, b.w, b.h, flipX, flipY).map((p) => ({ x: b.x + p.x, y: b.y + p.y }));
 }
 
 function strokePad(s: ShapeRecord): number {
@@ -87,7 +87,7 @@ export function computeGeom(s: ShapeRecord, resolveArrow: ArrowResolver): ShapeG
       break;
     case "geo":
       box = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
-      outline = geoPolygon(s.props.geo, box);
+      outline = geoPolygon(s.props.geo, box, !!s.props.flipX, !!s.props.flipY);
       break;
     case "text":
       box = textBox(s);

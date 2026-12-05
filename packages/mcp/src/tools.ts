@@ -296,7 +296,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('update_shapes', {
     title: 'Update shapes',
-    description: 'Move, restyle, re-parent, reorder or edit text of up to 500 shapes. Only listed fields change. Arrows: props.kind (straight|elbow|curved), bend (curve offset or elbow shift, px), arrowheadStart/End; swap the two heads to reverse. Locked shapes must be unlocked first (isLocked:false).',
+    description: 'Move, restyle, re-parent, reorder or edit text of up to 500 shapes. Only listed fields change. Arrows: props.kind (straight|elbow|curved), bend (curve offset or elbow shift, px), arrowheadStart/End; swap the two heads to reverse. Locked shapes must be unlocked first (isLocked:false), except to group (meta.groupId), reorder (order) or move into a frame (parentId).',
     inputSchema: z.object({ boardId, updates: z.array(shapePatch).min(1).max(500) }),
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -346,21 +346,24 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
   server.registerTool('organize_shapes', {
     title: 'Organize shapes',
     description: `Same actions as the app's right-click menu. action:
-group (>=2 ids; app selects/moves them together) | ungroup | lock | unlock (locked shapes can't be moved, edited or deleted) |
+group (>=2 ids; app selects/moves them together) | ungroup | lock | unlock (locked shapes can't be moved, edited, rotated or deleted, but can be grouped, reordered and framed) |
 align (with align: left|center|right|top|middle|bottom; >=2 ids) | distribute (with axis: x|y; >=3 ids, equal gaps) |
-frame (wrap ids in a new frame; optional name, padding) | front | back (z-order).`,
+frame (wrap ids in a new frame; optional name, padding) | front | back (z-order) |
+rotate (with degrees, clockwise, around the shapes' combined center) | set_rotation (with degrees; each shape's own angle, 0 = upright) |
+flip_horizontal | flip_vertical (mirror across the combined center; text isn't mirrored). Rotate/flip skip frames and locked shapes.`,
     inputSchema: z.object({
       boardId,
-      action: z.enum(['group', 'ungroup', 'lock', 'unlock', 'align', 'distribute', 'frame', 'front', 'back']),
+      action: z.enum(['group', 'ungroup', 'lock', 'unlock', 'align', 'distribute', 'frame', 'front', 'back', 'rotate', 'set_rotation', 'flip_horizontal', 'flip_vertical']),
       ids: z.array(z.string()).min(1).max(500),
       align: z.enum(['left', 'center', 'right', 'top', 'middle', 'bottom']).optional(),
       axis: z.enum(['x', 'y']).optional(),
       name: z.string().max(200).optional().describe('Frame name (action frame)'),
       padding: z.number().min(0).max(1000).optional().describe('Frame padding in px (action frame)'),
+      degrees: z.number().min(-3600).max(3600).optional().describe('Degrees, clockwise (actions rotate, set_rotation)'),
     }),
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, guarded('organize_shapes', async ({ boardId, action, ids, align, axis, name, padding }) => {
+  }, guarded('organize_shapes', async ({ boardId, action, ids, align, axis, name, padding, degrees }) => {
     const { result } = await svc.write(p, boardId, (api) => {
       switch (action) {
         case 'group': return { groupId: api.group(ids) };
@@ -376,6 +379,12 @@ frame (wrap ids in a new frame; optional name, padding) | front | back (z-order)
         case 'frame': return { frameId: api.frame(ids, { name, padding }) };
         case 'front':
         case 'back': return { updated: api.update(ids.map((id) => ({ id, order: action }))) };
+        case 'rotate':
+        case 'set_rotation':
+          if (degrees === undefined) throw new BoardError('invalid_input', `${action} needs degrees`);
+          return { updated: action === 'rotate' ? api.rotate(ids, degrees) : api.setRotation(ids, degrees) };
+        case 'flip_horizontal': return { updated: api.flip(ids, 'horizontal') };
+        case 'flip_vertical': return { updated: api.flip(ids, 'vertical') };
       }
     });
     return ok(result);
@@ -446,7 +455,7 @@ frame (wrap ids in a new frame; optional name, padding) | front | back (z-order)
 
   server.registerTool('update_board', {
     title: 'Rename board / set icon',
-    description: `Change the board's name and/or the icon shown before it in the app's top bar. Pass icon "" to remove it. Icons: ${BOARD_ICONS.join(' ')}`,
+    description: `Change the board's name and/or the icon shown before it in the app's top bar. Pass icon "" to remove it. Icons (ids, not emoji): ${BOARD_ICONS.join(' ')}`,
     inputSchema: z.object({
       boardId,
       name: z.string().max(MAX_BOARD_NAME).optional(),
@@ -725,6 +734,29 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     }
     return { presentation: presentationView(c.presentation(), api, me) };
   }))));
+
+  server.registerTool('capture_view', {
+    title: 'Capture view',
+    description: `What a screenshot of the board would show, as data (the app's presenter bar has screenshot and screen recording; those are device-only). Frame: frameId, else the frame being presented, else the whole board. Returns the frame, its bounds and the shapes inside (paged like find_shapes). ${UNTRUSTED_NOTE}`,
+    inputSchema: z.object({
+      boardId,
+      frameId: z.string().max(80).optional(),
+      limit: z.number().int().min(1).max(500).optional(),
+      offset: z.number().int().min(0).optional(),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, guarded('capture_view', async ({ boardId, frameId, limit, offset }) => ok(capped(await svc.session(p, boardId, 'read', (c, api) => {
+    const shownId = c.presentation()?.frameId ?? null;
+    // A presented frame that was since deleted falls back to the whole board.
+    const id = frameId ?? (shownId && api.store.get(shownId) ? shownId : null);
+    if (id === null) {
+      return { frame: null, bounds: api.summary().bounds, ...api.find({ limit, offset }) };
+    }
+    const f = api.store.get(id);
+    if (!f || f.type !== 'frame') throw new BoardError('not_found', `${id} is not a frame on this board`);
+    const b = bounds(f);
+    return { frame: { id, name: String((f.props as Record<string, unknown>).name ?? '') }, bounds: b, ...api.find({ within: b, limit, offset }) };
+  })))));
 
   server.registerTool('private_mode', {
     title: 'Private mode',

@@ -1,15 +1,18 @@
 /** Session overlays: timer pill, voting bar, private-mode banner, presentation bars, reactions. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CELEBRATE, type Reaction } from "@open-board/schema/collab";
 import type { Editor } from "../../engine/editor";
 import type { BoardSession } from "../../../sync/session";
 import { Icon } from "../icons";
 import { useUi } from "../useEditor";
 import { chime, useSession } from "./useSession";
-import { TimerReadout, PRESENT_KEYS } from "./CollabBar";
+import { RecClock, TimerReadout, PRESENT_KEYS } from "./CollabBar";
 import { shapeLabel } from "./labels";
+import { recordingSupported, type ScreenRecorder } from "./recorder";
+import { canvasPng, captureFileName, readSound, writeSound } from "./capture";
+import { downloadBlob } from "../../engine/file";
 
-export function SessionOverlays({ editor, session }: { editor: Editor; session: BoardSession }) {
+export function SessionOverlays({ editor, session, recorder }: { editor: Editor; session: BoardSession; recorder: ScreenRecorder }) {
   const view = useSession(session);
   usePresentShortcut(session, editor);
   useTimerAlarm(session, editor);
@@ -48,7 +51,7 @@ export function SessionOverlays({ editor, session }: { editor: Editor; session: 
         )}
         {view.presentation && !view.presenting && <ViewerChip session={session} />}
       </div>
-      {view.presenting && <PresenterBar session={session} />}
+      {view.presenting && <PresenterBar session={session} editor={editor} recorder={recorder} />}
       <ReactionsLayer session={session} />
     </>
   );
@@ -105,7 +108,7 @@ function ViewerChip({ session }: { session: BoardSession }) {
   );
 }
 
-function PresenterBar({ session }: { session: BoardSession }) {
+function PresenterBar({ session, editor, recorder }: { session: BoardSession; editor: Editor; recorder: ScreenRecorder }) {
   useSession(session);
   const slides = session.slides();
   const i = session.slideIndex();
@@ -139,10 +142,67 @@ function PresenterBar({ session }: { session: BoardSession }) {
           <Icon name="fullscreen" />
         </button>
       )}
+      <CaptureControls editor={editor} recorder={recorder} />
+      <span className="ob-sep" />
       <button className="ob-pill ob-pill-sm" onClick={() => session.stopPresenting()} title={`Stop presenting · ${PRESENT_KEYS} or Esc`}>
         Stop presenting
       </button>
     </div>
+  );
+}
+
+/** Record (shared recorder), record-sound toggle and screenshot of the current view. */
+function CaptureControls({ editor, recorder }: { editor: Editor; recorder: ScreenRecorder }) {
+  const st = useSyncExternalStore(recorder.subscribe, recorder.getState);
+  const [sound, setSound] = useState(readSound);
+  const recording = st.status === "recording";
+  const screenshot = async () => {
+    const blob = await canvasPng(editor.sceneCanvas);
+    if (!blob) return editor.toast("Couldn't capture the screen.");
+    downloadBlob(blob, captureFileName(editor.store.getName(), "screenshot", new Date(), "png"));
+    editor.toast("Screenshot saved to your downloads");
+  };
+  return (
+    <>
+      {recordingSupported() &&
+        (recording ? (
+          <button className="ob-btn ob-rec-on" aria-label="Stop recording and save" title="Stop recording and save" onClick={() => recorder.stop()}>
+            <span className="ob-rec-dot" aria-hidden="true" />
+            <RecClock startedAt={st.startedAt} />
+          </button>
+        ) : (
+          <button
+            className="ob-btn"
+            aria-label="Record screen"
+            title={sound ? "Record screen with sound" : "Record screen without sound"}
+            onClick={() =>
+              recorder.start({ mic: sound, sound }).catch((e: unknown) => {
+                if ((e as Error)?.name !== "NotAllowedError") editor.toast("Couldn't start recording.");
+              })
+            }
+          >
+            <Icon name="record" />
+          </button>
+        ))}
+      {recordingSupported() && (
+        <button
+          className="ob-btn"
+          aria-label="Record sound"
+          title={recording ? "Sound can be changed before recording starts" : sound ? "Sound on: records tab audio and your mic" : "Sound off: video only"}
+          aria-pressed={sound}
+          disabled={recording}
+          onClick={() => {
+            writeSound(!sound);
+            setSound(!sound);
+          }}
+        >
+          <Icon name={sound ? "sound" : "soundOff"} />
+        </button>
+      )}
+      <button className="ob-btn" aria-label="Take screenshot" title="Take screenshot of this view" onClick={() => void screenshot()}>
+        <Icon name="camera" />
+      </button>
+    </>
   );
 }
 

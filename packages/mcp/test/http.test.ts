@@ -91,7 +91,7 @@ describe('HTTP transport', () => {
   it('modern client: lists tools and edits a board end to end', async () => {
     const c = await client(await token());
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'list_shape_kinds', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'add_next_shape', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'run_board_script', 'list_shape_packs', 'search_pack_shapes', 'add_pack_shapes', 'import_shape_pack', 'undo_last_change', 'get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'presentation', 'private_mode', 'set_board_note']);
+    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'list_shape_kinds', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'add_next_shape', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'run_board_script', 'list_shape_packs', 'search_pack_shapes', 'add_pack_shapes', 'import_shape_pack', 'undo_last_change', 'get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
     expect(tools.find((t) => t.name === 'find_shapes')?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === 'delete_shapes')?.annotations?.destructiveHint).toBe(true);
 
@@ -109,10 +109,12 @@ describe('HTTP transport', () => {
     expect((inSpace.structuredContent as { boards: Array<{ id: string; starred: boolean }> }).boards).toMatchObject([{ id: 'b1', starred: true }]);
     const created = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'sticky', props: { text: 'from MCP' } }] } });
     expect(created.isError).toBeFalsy();
-    const renamed = await c.callTool({ name: 'update_board', arguments: { boardId: 'b1', name: 'Retro', icon: '🚀' } });
-    expect(renamed.structuredContent).toMatchObject({ name: 'Retro', icon: '🚀' });
-    const badIcon = await c.callTool({ name: 'update_board', arguments: { boardId: 'b1', icon: '<b>' } }).then((r) => r.isError, () => true);
-    expect(badIcon).toBe(true);
+    const renamed = await c.callTool({ name: 'update_board', arguments: { boardId: 'b1', name: 'Retro', icon: 'rocket' } });
+    expect(renamed.structuredContent).toMatchObject({ name: 'Retro', icon: 'rocket' });
+    for (const bad of ['<b>', 'unicorn', '🚀']) {
+      const badIcon = await c.callTool({ name: 'update_board', arguments: { boardId: 'b1', icon: bad } }).then((r) => r.isError, () => true);
+      expect(badIcon, bad).toBe(true);
+    }
     const themes = await c.callTool({ name: 'list_themes', arguments: { boardId: 'b1' } });
     expect((themes.structuredContent as { themes: Array<{ id: string; current: boolean }> }).themes.find((t) => t.current)?.id).toBe('classic');
     const themed = await c.callTool({ name: 'set_board_theme', arguments: { boardId: 'b1', themeId: 'dark', applyToAll: true } });
