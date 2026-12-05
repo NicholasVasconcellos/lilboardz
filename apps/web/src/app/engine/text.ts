@@ -140,13 +140,17 @@ export function autoFitText(text: string, w: number, h: number, min: number, max
   const fits = (size: number) => (word * size) / 100 <= w && wrap(sample, size, w, st).height <= h;
   // Wrapping only adds lines, so text whose one-line width needs more than w x h
   // of area can't fit: cap the search there (cuts trials for long text).
-  const flat = sample.split("\n").reduce((a, p) => a + measure(p, 100, st), 0);
-  const cap = Math.max(min, Math.min(max, flat > 0 ? Math.sqrt((100 * w * h) / (flat * st.lineHeight)) : max));
+  // Words only (line breaks drop spaces), with 2% slack for kerning across words.
+  const flat = sample.split(/\s+/).reduce((a, wd) => a + (wd ? measure(wd, 100, st) : 0), 0) * 0.98;
+  const bound = flat > 0 ? Math.sqrt((100 * w * h) / (flat * st.lineHeight)) : max;
+  const cap = Math.max(min, Math.min(max, Math.floor(bound * 2) / 2 + 0.5));
+  // Binary search over half-pixel steps: lo always fits, hi never does.
   let best = min;
-  if (fits(cap)) best = cap;
+  if (fits(max)) best = max;
   else if (fits(min)) {
-    // Binary search over half-pixel steps: lo always fits, hi never does.
-    let lo = Math.round(min * 2), hi = Math.ceil(cap * 2);
+    const capFits = cap < max && fits(cap); // only if the bound was off (kerning)
+    let lo = capFits ? cap * 2 : Math.round(min * 2);
+    let hi = capFits ? Math.ceil(max * 2) : Math.ceil(cap * 2);
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1;
       if (fits(mid / 2)) lo = mid;

@@ -73,6 +73,14 @@ describe("Stepper", () => {
     expect(b.onAuto).toHaveBeenCalledTimes(1);
   });
 
+  it("focus then leave on a mixed selection changes nothing", () => {
+    const { onAuto, onChange } = render({ value: null, auto: null });
+    focus();
+    act(() => input().blur());
+    expect(onAuto).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("shows Auto and steps from the fitted size", () => {
     const { onChange } = render({ value: null, auto: 67, step: (v, d) => v + d * 10 });
     expect(input().value).toBe("Auto");

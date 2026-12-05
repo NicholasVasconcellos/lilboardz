@@ -205,6 +205,7 @@ export function Stepper({
   };
   const commit = (text: string) => {
     setDraft(null);
+    if (text === shown) return; // focus then leave without typing changes nothing
     const t = text.trim();
     if (onAuto && (!t || /^a(u(to?)?)?$/i.test(t))) {
       if (!isAuto) onAuto();

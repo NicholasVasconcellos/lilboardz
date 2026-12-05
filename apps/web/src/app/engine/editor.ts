@@ -80,7 +80,7 @@ export interface SelectionStyle {
   locked: boolean;
   /** Props some selected shapes set and others don't, or set differently (left out of `props`). */
   mixed: string[];
-  /** Auto-fit font size (page px) of the first selected sticky/shape without its own fontSize; null if none. */
+  /** Auto-fit font size (page px) of the first selected sticky/shape; null unless every selected text shape auto-fits. */
   autoFontSize: number | null;
 }
 
@@ -425,6 +425,7 @@ export class Editor {
     let first = true;
     let locked = true;
     let autoFontSize: number | null = null;
+    let allFit = true;
     let count = 0;
     const seen = new Map<string, number>();
     for (const id of this.selection) {
@@ -432,6 +433,7 @@ export class Editor {
       if (!s) continue;
       types.add(s.type);
       if (!s.isLocked) locked = false;
+      if ((s.type === "sticky" || s.type === "geo" || s.type === "text") && !fitsText(s)) allFit = false;
       if (autoFontSize === null && fitsText(s)) {
         // Floor: freezing the auto size must still fit (a rounded-up size would shrink a step).
         autoFontSize = Math.floor((s.type === "sticky" ? stickyLayout(s) : geoLayout(s as ShapeOf<"geo">)).fontSize);
@@ -466,7 +468,7 @@ export class Editor {
       types: [...types].sort(),
       color: common(colors), fill: common(fills), dash: common(dashes), size: common(sizes), geo: common(geos),
       kind: common(kinds), arrowheadStart: common(startHeads), arrowheadEnd: common(endHeads),
-      props, locked: types.size > 0 && locked, autoFontSize, mixed: [...sharedKeys],
+      props, locked: types.size > 0 && locked, autoFontSize: allFit ? autoFontSize : null, mixed: [...sharedKeys],
     };
   }
 

@@ -32,6 +32,17 @@ describe("autoFitText", () => {
     expect(tiny.fontSize).toBe(8);
   });
 
+  it("matches a brute-force half-pixel search", () => {
+    for (const [t, w, h] of [["aaaa aaaa", 110, 130], ["one two three four five", 160, 160], ["x", 50, 300], ["hello world ".repeat(12), 220, 140]] as const) {
+      let brute = 10;
+      for (let s = 10; s <= 200; s += 0.5) {
+        const word = Math.max(...t.split(/\s+/).filter(Boolean).map((x) => x.length * 55 * s / 100));
+        if (word <= w && layoutText(t, s, w).height <= h) brute = s;
+      }
+      expect(autoFitText(t, w, h, 10, 200).fontSize).toBe(brute);
+    }
+  });
+
   it("sizes empty text like a short word", () => {
     expect(autoFitText("", 200, 200, 10, 50).fontSize).toBe(autoFitText("Ag", 200, 200, 10, 50).fontSize);
   });
