@@ -342,6 +342,18 @@ describe("arrow connection points", () => {
     expect(anchorOf(ed, arrow.id, "end")).toMatchObject({ toId: "shape:aaaaaa03", normalizedAnchor: { x: 0.5, y: 0 }, isPrecise: true });
   });
 
+  it("a new target's side follows the pointer until release", () => {
+    const ed = mk();
+    ed.store.put([geo("shape:aaaaaa01"), geo("shape:aaaaaa02", 300)]);
+    const it = new ArrowCreateInteraction(ed, ptr(90, 30));
+    it.move(ptr(200, 30));
+    it.move(ptr(350, 5)); // enters B near its top
+    it.move(ptr(350, 55)); // released near its bottom
+    it.up();
+    const arrow = ed.store.shapes().find((x) => x.type === "arrow")!;
+    expect(anchorOf(ed, arrow.id, "end")!.normalizedAnchor).toEqual({ x: 0.5, y: 1 });
+  });
+
   it("dragging a legacy end converts it to a fixed contact", () => {
     const ed = mk();
     ed.store.put([geo("shape:aaaaaa01"), geo("shape:aaaaaa02", 300)]);

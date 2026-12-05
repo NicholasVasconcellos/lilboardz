@@ -110,6 +110,17 @@ describe("fixed contact points", () => {
     expect(pointInPolygon(out, tri.outline)).toBe(false);
   });
 
+  it("pushes the gap outward on concave outlines", () => {
+    const box = { x: 0, y: 0, w: 100, h: 100 };
+    // A "U": the notch's floor is at y=50, opening upward between x=30..70.
+    const u: ShapeGeom = { box, rotation: 0, closed: true, bounds: box, outline: [
+      { x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 50 }, { x: 70, y: 50 }, { x: 70, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 },
+    ] };
+    const p = contactPoint(u, { x: 0.5, y: 0.5 });
+    close(p, { x: 50, y: 50 - ARROW_GAP });
+    expect(pointInPolygon(p, u.outline)).toBe(false);
+  });
+
   it("picks the nearest side midpoint", () => {
     const g = rect(0, 0, 100, 60);
     expect(midpointAnchorNear(g, { x: 500, y: 40 })).toEqual(EDGE_MIDPOINTS.right);

@@ -14,7 +14,7 @@ import {
   clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
   wheelZoomFactor, zoomAt, type Box, type Camera, type Vec,
 } from "./camera";
-import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, midpointAnchorNear, resolveArrowEnds } from "./arrows";
+import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, resolveArrowEnds } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawShape, shapeBadges, type RenderEnv } from "./render";
@@ -950,7 +950,7 @@ export class Editor {
       this.store.put([shape, arrow]);
       const opposite = { top: "bottom", right: "left", bottom: "top", left: "right" } as const;
       this.store.put([
-        this.makeBinding(arrow.id, "start", src.id, midpointAnchorNear(this.geom(src), b)),
+        this.makeBinding(arrow.id, "start", src.id, EDGE_MIDPOINTS[dir]),
         this.makeBinding(arrow.id, "end", shape.id, EDGE_MIDPOINTS[opposite[dir]]),
       ]);
     }, { merge: step });

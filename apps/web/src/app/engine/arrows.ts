@@ -1,6 +1,6 @@
 import { CONNECTION_SIDES, SIDE_ANCHORS, type ArrowKind, type BindingRecord, type ShapeOf } from "@open-board/schema";
 import type { Vec } from "./camera";
-import { boxCenter, dist, rotateAround, segmentIntersection } from "./geom";
+import { boxCenter, dist, pointInPolygon, rotateAround, segmentIntersection } from "./geom";
 import type { ArrowEnds, ShapeGeom } from "./shapes";
 
 export const ARROW_GAP = 6;
@@ -63,8 +63,8 @@ export function contactPoint(g: ShapeGeom, anchor: { x: number; y: number }, gap
   if (len > 0) {
     nx = -(b.y - a.y) / len;
     ny = (b.x - a.x) / len;
-    // Point the normal away from the shape's centre.
-    if (nx * (point.x - c.x) + ny * (point.y - c.y) < 0) {
+    // Point the normal out of the shape (inside test also works for concave outlines).
+    if (pointInPolygon({ x: point.x + nx * 0.5, y: point.y + ny * 0.5 }, g.outline)) {
       nx = -nx;
       ny = -ny;
     }

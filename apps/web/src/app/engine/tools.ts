@@ -368,8 +368,10 @@ function setArrowTerminal(editor: Editor, arrowId: string, terminal: "start" | "
     if (existing && existing.toId !== target?.id) store.delete([existing.id]);
     if (target && existing?.toId !== target.id) {
       store.put([editor.makeBinding(arrowId, terminal, target.id, midpointAnchorNear(editor.geom(target), p))]);
-    } else if (target && existing && target.id === slideOn) {
-      const anchor = slideAnchor(editor.geom(target), p, MIDPOINT_SNAP_PX / editor.camera.z);
+    } else if (target && existing) {
+      // The shape it was already on slides; any other shape follows the nearest side midpoint.
+      const g = editor.geom(target);
+      const anchor = target.id === slideOn ? slideAnchor(g, p, MIDPOINT_SNAP_PX / editor.camera.z) : midpointAnchorNear(g, p);
       const same = existing.isPrecise && existing.normalizedAnchor.x === anchor.x && existing.normalizedAnchor.y === anchor.y;
       if (!same) store.put([{ ...existing, normalizedAnchor: anchor, isPrecise: true }]);
     }

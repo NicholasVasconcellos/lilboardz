@@ -316,6 +316,7 @@ export class BoardStore {
     const arrow = this.get(arrowId);
     if (!arrow) throw new BoardError('not_found', `${arrowId} not found`);
     if (arrow.type !== 'arrow') throw new BoardError('invalid_input', `${arrowId} is not an arrow`);
+    if (arrow.isLocked) throw new BoardError('locked', `${arrowId} is locked; unlock it first with isLocked:false`);
     const binding = this.bindings().find((x) => x.fromId === arrowId && x.terminal === terminal);
     if (!binding) throw new BoardError('invalid_input', `the ${terminal} of ${arrowId} is not connected to a shape`);
     const target = this.get(binding.toId);

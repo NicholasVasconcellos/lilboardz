@@ -55,6 +55,8 @@ describe('connection points', () => {
     expect(api.setConnectionAnchor(id, 'start', 'auto')).toEqual({ x: 1, y: 0.5 });
     expect(() => api.setConnectionAnchor(a!, 'end', 'top')).toThrow(/not an arrow/);
     expect(() => api.setConnectionAnchor(id, 'middle' as never, 'top')).toThrow(/terminal/);
+    api.update({ id, isLocked: true });
+    expect(() => api.setConnectionAnchor(id, 'end', 'top')).toThrow(/locked/);
   });
 
   it('setConnectionAnchor converts a legacy end, and fails on an unbound end', () => {
