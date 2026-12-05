@@ -119,8 +119,8 @@ export function WordCloudParticipant({ def, value, onChange, disabled }: Partici
         <section aria-label={WC_COPY.yours}>
           <h2 className="ob-wc-h">{WC_COPY.yours}</h2>
           <ul className="ob-wc-chips">
-            {words.map((w) => (
-              <li key={w} className="ob-wc-chip">
+            {words.map((w, i) => (
+              <li key={`${i}|${w}`} className="ob-wc-chip">
                 <span>{w}</span>
                 <button type="button" className="ob-wc-chip-x" aria-label={`Remove ${w}`} disabled={disabled} onClick={() => remove(w)}>×</button>
               </li>
@@ -145,7 +145,7 @@ function joinColors(): string[] {
 
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 /** Real glyph width at `px` (bold, page font), or 0 when it can't be measured. */
-function measure(text: string, px: number): number {
+function measure(text: string, px: number, family: string): number {
   if (measureCtx === undefined) {
     try {
       measureCtx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
@@ -154,7 +154,6 @@ function measure(text: string, px: number): number {
     }
   }
   if (!measureCtx) return 0;
-  const family = typeof getComputedStyle === "function" ? getComputedStyle(document.body).fontFamily || "sans-serif" : "sans-serif";
   measureCtx.font = `700 ${px}px ${family}`;
   return measureCtx.measureText(text).width || 0;
 }
@@ -163,6 +162,7 @@ export function WordCloudResultsView({ def, results }: { def: WordCloudDef; resu
   const [list, setList] = useState(false);
   const layout = useMemo(() => layoutCloud(results.words, 1, 1, def.maxWords), [results, def.maxWords]);
   const colors = useMemo(joinColors, []);
+  const family = useMemo(() => (typeof getComputedStyle === "function" && typeof document !== "undefined" ? getComputedStyle(document.body).fontFamily || "sans-serif" : "sans-serif"), []);
   const shown = results.words.slice(0, def.maxWords);
   const label = `Word cloud, ${layout.items.length} ${layout.items.length === 1 ? "word" : "words"}`;
   if (!shown.length) return <p className="ob-join-line">No words yet.</p>;
@@ -172,7 +172,7 @@ export function WordCloudResultsView({ def, results }: { def: WordCloudDef; resu
         <svg className="ob-wc-cloud" viewBox={`0 0 ${layout.vw} ${layout.vh}`} role="img" aria-label={label}>
           {layout.items.map((it) => {
             const inner = it.w - 2 * CLOUD_PAD;
-            const real = measure(it.text, it.font);
+            const real = measure(it.text, it.font, family);
             return (
               <text
                 key={it.key}

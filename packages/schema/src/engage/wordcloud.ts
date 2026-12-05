@@ -54,7 +54,9 @@ export function normalizeWord(raw: unknown): { key: string; text: string } | nul
   s = s.replace(EDGE_START, "").replace(EDGE_END, "").trim();
   s = [...s].slice(0, MAX_WORD_CHARS).join("").trim();
   if (!s) return null;
-  const key = s.toLowerCase().normalize("NFKC");
+  let key = s.toLowerCase().normalize("NFKC");
+  // Rare expanding characters can grow the key past WordKey's cap; cut on code points.
+  while (key.length > MAX_RAW_WORD) key = [...key].slice(0, -1).join("");
   return key ? { key, text: s } : null;
 }
 

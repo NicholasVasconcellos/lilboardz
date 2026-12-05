@@ -122,8 +122,8 @@ function WordCloudFields({ def, onChange, results }: { def: WordCloudDef; onChan
         <section className="ob-col" aria-label="Hidden words">
           <h3 className="ob-pop-label">Hidden words</h3>
           <ul className="ob-wc-chips">
-            {def.hidden.map((k) => (
-              <li key={k} className="ob-wc-chip">
+            {def.hidden.map((k, i) => (
+              <li key={`${i}|${k}`} className="ob-wc-chip">
                 <span>{k}</span>
                 <button type="button" className="ob-wc-chip-x" aria-label={`Show ${k} again`} onClick={() => apply(() => unhideWord(def, k), `Shown again: ${k}`)}>×</button>
               </li>
@@ -137,8 +137,8 @@ function WordCloudFields({ def, onChange, results }: { def: WordCloudDef; onChan
         <section className="ob-col" aria-label="Merged words">
           <h3 className="ob-pop-label">Merged words</h3>
           <ul className="ob-wc-merges">
-            {def.merges.map((m) => (
-              <li key={m.from} className="ob-row">
+            {def.merges.map((m, i) => (
+              <li key={`${i}|${m.from}`} className="ob-row">
                 <span className="ob-wc-merge">{m.from} → {textOf(m.into)}</span>
                 <button type="button" className="ob-pill ob-pill-sm" aria-label={`Undo merge of ${m.from}`} onClick={() => apply(() => unmergeWord(def, m.from), `Unmerged: ${m.from}`)}>Undo</button>
               </li>
