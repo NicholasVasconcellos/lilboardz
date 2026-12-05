@@ -63,8 +63,14 @@ export interface SurfaceToken {
   bevel?: { highlight: string; shade: string; width: number } | null;
   /** Pseudo-3D back face offset down-right by `depth` page px, `darken` (0..1) of the fill. */
   extrude?: { depth: number; darken: number } | null;
-  /** Translucent fill (0..1 alpha on the fill) plus a 1px inner highlight border. */
-  glass?: { alpha: number; highlight: string } | null;
+  /**
+   * Frosted glass: whatever is already painted behind the surface is blurred
+   * (`blur`, page px; skipped when zoomed far out), then tinted with the fill at
+   * `alpha` (0..1), lit by a top sheen (`sheen`, 0..1 white) and a bright inner
+   * rim (`highlight`). Shadows are cast outside the surface only.
+   * "Solid" geo fills stay opaque (no frost).
+   */
+  glass?: { alpha: number; highlight: string; blur?: number; sheen?: number } | null;
   /** Organic, hand-made outline: wobble amplitude in page px (0 = crisp). Seeded per shape. */
   wobble?: number;
   /** Override border color for the surface (null = no border). Omit to keep the object's own. */
@@ -135,7 +141,12 @@ const surface = z.object({
   gradient: z.object({ lighten: z.number().min(0).max(1), darken: z.number().min(0).max(1) }).nullable().optional(),
   bevel: z.object({ highlight: color, shade: color, width: z.number().min(0) }).nullable().optional(),
   extrude: z.object({ depth: z.number().min(0), darken: z.number().min(0).max(1) }).nullable().optional(),
-  glass: z.object({ alpha: z.number().min(0).max(1), highlight: color }).nullable().optional(),
+  glass: z.object({
+    alpha: z.number().min(0).max(1),
+    highlight: color,
+    blur: z.number().min(0).max(64).optional(),
+    sheen: z.number().min(0).max(1).optional(),
+  }).nullable().optional(),
   wobble: z.number().min(0).optional(),
   border: color.nullable().optional(),
 });

@@ -7,7 +7,7 @@ import type { Box, Vec } from "./camera";
 import type { Editor } from "./editor";
 import { boxCenter } from "./geom";
 import {
-  arrowHeadPoints, dashArray, drawOutline, drawShape, geoColors, geoLayout, geoStrokeWidth, geoTextBox, iconBackground, readableOn, stickyLayout, textPaint, textX,
+  arrowHeadPoints, dashArray, drawOutline, drawShape, geoColors, geoGlassAlpha, geoLayout, geoStrokeWidth, geoTextBox, geoVisibleFill, iconBackground, readableOn, stickyLayout, textPaint, textX,
   geoParts,
 } from "./render";
 import { textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
@@ -19,7 +19,8 @@ import {
   ACTIVE_THEME, CANVAS_BG, FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, LABEL_BG, OUTLINE, PALETTE,
   STICKY_PADDING, STROKE_WIDTH,
 } from "./theme";
-import { paintBackground } from "./effects";
+import { beginGlassFrame, paintBackground } from "./effects";
+import type { SurfaceToken } from "@open-board/schema";
 
 const PAD = 32;
 const MAX_SIDE = 8192;
@@ -53,6 +54,7 @@ export async function exportPng(editor: Editor, ids?: Iterable<string> | null): 
   ctx.setTransform(scale, 0, 0, scale, -b.x * scale, -b.y * scale);
   await preloadIcons(shapes);
   const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false, animate: false, stillMedia: true };
+  beginGlassFrame(Infinity);
   for (const s of shapes) drawShape(ctx, s, env);
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
 }
@@ -67,6 +69,22 @@ export const esc = (s: string) =>
     .replace(XML_INVALID, "")
     .replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
 const n = (v: number) => (Math.round(v * 100) / 100).toString();
+
+/** Id of the shared glass sheen gradient in exported SVG `<defs>`. */
+const SHEEN_ID = "ob-glass-sheen";
+
+/**
+ * Glass overlay for a rect-like surface: top sheen plus a bright inner rim.
+ * SVG export has no backdrop blur (viewers differ); glass is a translucent tint.
+ */
+function glassRectSvg(x: number, y: number, w: number, h: number, rx: string, tok: SurfaceToken): string {
+  const g = tok.glass;
+  if (!g) return "";
+  const sheen = g.sheen ? `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${rx} fill="url(#${SHEEN_ID})" fill-opacity="${n(g.sheen)}"/>` : "";
+  const r = tok.radius ? ` rx="${n(Math.max(0, tok.radius - 0.75))}"` : "";
+  return sheen + `<rect x="${n(x + 0.75)}" y="${n(y + 0.75)}" width="${n(Math.max(0, w - 1.5))}" height="${n(Math.max(0, h - 1.5))}"${r} fill="none" stroke="${esc(g.highlight)}" stroke-width="1.5"/>`;
+}
+const fillOpacity = (a: number | null | undefined) => (a === null || a === undefined || a >= 1 ? "" : ` fill-opacity="${n(a)}"`);
 
 function svgText(l: TextLayout, box: Box, align: string, color: string, vCenter: boolean, st: TextStyle = PLAIN): string {
   if (!l.lines.length) return "";
@@ -101,9 +119,10 @@ function geoSvg(s: Extract<ShapeRecord, { type: "geo" }>): string {
   const stroke = `stroke="${w > 0 ? c.stroke : "none"}" stroke-width="${n(w)}" stroke-linejoin="round" stroke-linecap="round"`;
   const dash = dashAttr(p.def.dash ?? s.props.dash, w);
   const fill = p.def.open ? "none" : c.fill ?? "none";
+  const fo = fill === "none" ? "" : fillOpacity(geoGlassAlpha(s));
   const subpaths = p.def.layered ? splitSubpaths(p.body) : [p.body];
-  let out = subpaths.map((o) => `<path d="${toSvgPath(o, s.x, s.y)}" fill="${fill}" ${stroke}${dash}/>`).join("");
-  const detail = s.props.fill === "solid" && c.fill && !p.def.open ? readableOn(c.fill) : c.stroke;
+  let out = subpaths.map((o) => `<path d="${toSvgPath(o, s.x, s.y)}" fill="${esc(fill)}"${fo} ${stroke}${dash}/>`).join("");
+  const detail = s.props.fill === "solid" && c.fill && !p.def.open ? readableOn(geoVisibleFill(s, c.fill)) : c.stroke;
   if (p.ink.length) out += `<path d="${toSvgPath(p.ink, s.x, s.y)}" fill="${detail}" fill-rule="evenodd"/>`;
   if (p.lines.length) out += `<path d="${toSvgPath(p.lines, s.x, s.y)}" fill="none" stroke="${detail}" stroke-width="${n(lw)}" stroke-linejoin="round" stroke-linecap="round"/>`;
   return out;
@@ -131,8 +150,10 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       const rx = tok.radius ? ` rx="${n(tok.radius)}"` : "";
       const sh = tok.shadow;
       const border = tok.border === undefined ? (s.props.color === "white" ? OUTLINE : null) : tok.border;
-      return `${open}` + (sh ? `<rect x="${n(x + sh.x)}" y="${n(y + sh.y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(sh.color)}"/>` : "")
-        + `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(sw.note)}"${border ? ` stroke="${esc(border)}"` : ""}/>`
+      // A hard shadow under see-through glass would grey its body: glass skips it.
+      return `${open}` + (sh && !tok.glass ? `<rect x="${n(x + sh.x)}" y="${n(y + sh.y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(sh.color)}"/>` : "")
+        + `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(sw.note)}"${fillOpacity(tok.glass?.alpha)}${border ? ` stroke="${esc(border)}"` : ""}/>`
+        + glassRectSvg(x, y, w, h, rx, tok)
         + (s.props.text ? svgText(stickyLayout(s), inner, s.props.align, textPaint(s).color, true, textStyleOf(s.props)) : "")
         + `</g>`;
     }
@@ -211,10 +232,21 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
     case "frame": {
       const { x, y } = s;
       const { w, h } = s.props;
-      return `${open}<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="${FRAME_BG}" stroke="${FRAME_BORDER}"/>`
+      const tok = ACTIVE_THEME.frame;
+      const rx = tok.radius ? ` rx="${n(tok.radius)}"` : "";
+      return `${open}<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(FRAME_BG)}"${fillOpacity(tok.glass?.alpha)} stroke="${esc(FRAME_BORDER)}"/>`
+        + glassRectSvg(x, y, w, h, rx, tok)
         + `<text x="${n(x)}" y="${n(y - 8)}" font-size="13" font-weight="500" fill="${FRAME_LABEL}">${esc(s.props.name || "Frame")}</text></g>`;
     }
   }
+}
+
+/** Shared `<defs>` for glass themes (empty otherwise). */
+export function glassDefs(): string {
+  const t = ACTIVE_THEME;
+  if (!t.sticky.glass && !t.geo.glass && !t.frame.glass) return "";
+  return `<defs><linearGradient id="${SHEEN_ID}" x1="0" y1="0" x2="0" y2="1">`
+    + `<stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset="0.45" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>\n`;
 }
 
 export function exportSvg(editor: Editor, ids?: Iterable<string> | null): string | null {
@@ -223,5 +255,6 @@ export function exportSvg(editor: Editor, ids?: Iterable<string> | null): string
   if (!b) return null;
   const body = shapes.map((s) => shapeToSvg(s, editor.geom(s))).join("\n");
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n(b.x)} ${n(b.y)} ${n(b.w)} ${n(b.h)}" width="${n(b.w)}" height="${n(b.h)}" font-family="${esc(FONT_FAMILY)}">\n`
+    + glassDefs()
     + `<rect x="${n(b.x)}" y="${n(b.y)}" width="${n(b.w)}" height="${n(b.h)}" fill="${esc(CANVAS_BG)}"/>\n${body}\n</svg>`;
 }

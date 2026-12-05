@@ -4,9 +4,10 @@ import { classic } from "./classic";
 /**
  * Glass (glassmorphism, professional).
  *
- * Cool frosted look: soft blue/violet light blobs behind the canvas, translucent
- * sticky notes and shapes with a thin white rim, frosted blurred toolbars, and
- * soft wide shadows. Colors are slightly cooler and calmer than Classic so the
+ * Cool frosted look: soft blue/violet light blobs behind the canvas, see-through
+ * frosted sticky notes and shapes (what lies behind them shows blurred through a
+ * light tint, with a top sheen and a bright rim), frosted blurred toolbars, and
+ * soft wide shadows cast outside the glass only. Colors are slightly cooler and calmer than Classic so the
  * board reads as a polished work tool, not a toy.
  */
 export const glass: BoardTheme = {
@@ -40,27 +41,27 @@ export const glass: BoardTheme = {
     green: { solid: "#1f9a66", semi: "#c4eed8", note: "#bdeccf", noteText: "#0b2a1c" },
     "light-green": { solid: "#62a92c", semi: "#def4c4", note: "#def4c4", noteText: "#1b2a0c" },
     grey: { solid: "#6b7389", semi: "#e2e6f0", note: "#e3e7f0", noteText: "#1e2230" },
-    black: { solid: "#1c2233", semi: "#d6dbe8", note: "#343b52", noteText: "#f3f5fb" },
+    black: { solid: "#1c2233", semi: "#d6dbe8", note: "#99a1bd", noteText: "#0d101a" },
     white: { solid: "#ffffff", semi: "#ffffff", note: "#ffffff", noteText: "#1c2233" },
   },
   fonts: classic.fonts,
   ink: { text: "#1c2233", labelBg: "rgba(255, 255, 255, 0.85)" },
   sticky: {
     radius: 14,
-    shadow: { color: "rgba(40, 52, 100, 0.14)", x: 0, y: 8, blur: 24 },
-    glass: { alpha: 0.84, highlight: "rgba(255, 255, 255, 0.8)" },
+    shadow: { color: "rgba(60, 72, 160, 0.18)", x: 0, y: 8, blur: 24 },
+    glass: { alpha: 0.42, blur: 14, sheen: 0.35, highlight: "rgba(255, 255, 255, 0.85)" },
     border: null,
   },
   geo: {
     radius: 12,
     shadow: { color: "rgba(40, 52, 100, 0.10)", x: 0, y: 6, blur: 18 },
-    glass: { alpha: 0.55, highlight: "rgba(255, 255, 255, 0.7)" },
+    glass: { alpha: 0.34, blur: 12, sheen: 0.3, highlight: "rgba(255, 255, 255, 0.75)" },
   },
   frame: {
     radius: 18,
     shadow: { color: "rgba(40, 52, 100, 0.08)", x: 0, y: 10, blur: 30 },
-    glass: { alpha: 0.4, highlight: "rgba(255, 255, 255, 0.8)" },
-    fill: "rgba(255, 255, 255, 0.45)",
+    glass: { alpha: 0.22, blur: 18, sheen: 0.2, highlight: "rgba(255, 255, 255, 0.8)" },
+    fill: "rgba(255, 255, 255, 0.6)",
     border: "rgba(255, 255, 255, 0.85)",
     label: "#4a5270",
   },
@@ -80,7 +81,7 @@ export const glass: BoardTheme = {
     font: "sans",
   },
   defaults: {
-    sticky: { color: "violet", font: "sans" },
+    sticky: { color: "light-blue", font: "sans" },
     geo: { color: "blue", fill: "semi", dash: "solid", font: "sans", strokeWidth: 2 },
     text: { color: "black", font: "sans" },
     arrow: { color: "grey", dash: "solid", kind: "curved" },
