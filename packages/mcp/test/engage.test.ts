@@ -10,6 +10,7 @@ import { BoardStore } from '../src/board/store.js';
 import { BoardApi } from '../src/board/api.js';
 import { hostMethods } from '../src/codemode/host.js';
 import { runScript } from '../src/codemode/sandbox.js';
+import { BOARD_API_DTS } from '../src/codemode/typings.js';
 import { setup, principal } from './helpers.js';
 import { connectClient, runKindContract, JOIN_URL_RE } from './engage-harness.js';
 
@@ -24,6 +25,7 @@ const bigKind: ActivityKind = {
   defaults: () => ({ kind: 'bigtext', title: 'Big', anonymous: false, hideResults: false, presenterCanAnswer: false }),
   aggregate: (_d, rs) => ({ n: rs.length }),
   exportRows: (_d, s) => [{ text: 'Answers', value: s.n }],
+  csvRows: (_d, s) => [['row', 'text'], ...Array.from({ length: s.n }, (_, i) => [`r${i}`, 'y'.repeat(1000)])],
   examples: { def: { kind: 'bigtext', title: 'Big', anonymous: false, hideResults: false, presenterCanAnswer: false }, responses: [{ text: 'hi' }] },
 };
 
@@ -45,6 +47,22 @@ async function ctx(opts: { appUrl?: string; changesPerBoardPerMinute?: number } 
   };
   return { ...base, svc, alice, carol, bob, collab, record, engageDoc, card };
 }
+
+it('script typings describe every production activity kind', () => {
+  const kinds = listKinds().map((k) => k.kind);
+  expect(kinds).toEqual(expect.arrayContaining(['quiz', 'leaderboard']));
+  for (const k of kinds) expect(BOARD_API_DTS, k).toContain(`kind:'${k}'`);
+});
+
+it('chargeOnce: one rate token for a tool call that makes several service calls', () => {
+  const { svc } = setup({ callsPerMinute: 2 });
+  const p = principal('alice');
+  const once = svc.chargeOnce(p);
+  for (let i = 0; i < 5; i++) svc.rate(once);
+  svc.rate(p);
+  expect(() => svc.rate(p)).toThrow(/too many requests/);
+  expect(() => svc.chargeOnce(p)).toThrow(/too many requests/);
+});
 
 describe('engage tools', () => {
   let unregister: Array<() => void> = [];
@@ -80,6 +98,21 @@ describe('engage tools', () => {
       expect(collab.engage()).toBeNull();
       expect(e.session()!.endedAt).not.toBeNull();
       expect((await alice('engage_session', { action: 'end' })).data).toEqual({ session: null });
+    });
+
+    it('reactions: off at start, set_reactions turns them on and off; editors only; needs a live session', async () => {
+      const { alice, bob, engageDoc } = await ctx();
+      expect((await alice('engage_session', { action: 'set_reactions', reactions: false })).error).toMatch(/invalid_input.*no live session/);
+      const s = (await alice('engage_session', { action: 'start', reactions: false })).data.session;
+      expect(s.reactions).toBe(false);
+      expect(engageDoc().session()!.reactions).toBe(false);
+      expect((await alice('engage_session', { action: 'set_reactions', reactions: true })).data.session.reactions).toBe(true);
+      expect(engageDoc().session()!.reactions).toBe(true);
+      expect((await alice('engage_session', { action: 'set_reactions' })).error).toMatch(/invalid_input.*reactions/);
+      expect((await bob('engage_session', { action: 'set_reactions', reactions: false })).error).toMatch(/forbidden/);
+      expect((await alice('engage_session', { action: 'status' })).data.session.reactions).toBe(true);
+      await alice('engage_session', { action: 'end' });
+      expect((await alice('engage_session', { action: 'start' })).data.session.reactions).toBe(true);
     });
 
     it('uses appUrl for the join link', async () => {
@@ -224,6 +257,7 @@ describe('engage tools', () => {
       await alice('activity', { id, action: 'start' });
       expect((await alice('activity', { id, action: 'reveal' })).error).toMatch(/invalid_input.*nothing to reveal/);
       expect((await alice('activity', { id, action: 'kind_op', payload: { op: 'x' } })).error).toMatch(/invalid_input.*no extra actions/);
+      expect((await alice('activity', { id, action: 'kind_op' })).error).toMatch(/invalid_input.*kind_op needs payload/);
     });
 
     it('export_stickies: frame and stickies, budgeted, undoable', async () => {
@@ -337,6 +371,27 @@ describe('engage tools', () => {
       expect(json).not.toMatch(/agent-[0-9a-f]{16}/);
       expect((await alice('get_activity_results', { id: named })).data.responses).toBeUndefined();
       expect((await alice('get_activity_results', { id: named, limit: 101 })).error).toBeTruthy();
+    });
+
+    it('format csv: the results as CSV, like the app; null without results; long CSV is cut at a row', async () => {
+      const { alice, bob, card, engageDoc } = await ctx();
+      const id = await card();
+      expect((await alice('get_activity_results', { id, format: 'csv' })).data).toMatchObject({ csv: null, note: expect.stringMatching(/user content/) });
+      await alice('activity', { id, action: 'start' });
+      await alice('respond_activity', { id, response: { pick: 1 } });
+      const r = (await bob('get_activity_results', { id, format: 'csv' })).data;
+      expect(r.csv).toBe('\uFEFFitem,value\r\nOption 1,0\r\nOption 2,1\r\nOption 3,0\r\n');
+      expect(r.activity).toMatchObject({ id, respondents: 1 });
+      expect(r.results).toBeUndefined();
+      expect(r.truncated).toBeUndefined();
+      const big = (await alice('create_activity', { def: { kind: 'bigtext', title: 'Essays', anonymous: false } })).data.activity.id;
+      await alice('activity', { id: big, action: 'start' });
+      for (let i = 0; i < 30; i++) engageDoc().respond(big, `person${i}`, { text: 'x' });
+      const cut = (await alice('get_activity_results', { id: big, format: 'csv' })).data;
+      expect(cut.truncated).toBe(true);
+      expect(cut.csv.length).toBeLessThanOrEqual(24_000);
+      expect(cut.csv).toMatch(/^\uFEFFrow,text\r\nr0,y+\r\n/);
+      expect(cut.csv).toMatch(/\r\nr\d+,y{1000}\r\n$/);
     });
 
     it('viewers can read results; output is capped', async () => {

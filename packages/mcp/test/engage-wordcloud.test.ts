@@ -31,6 +31,15 @@ describe('word cloud over MCP', () => {
     return { ...env, alice, carol, id };
   }
 
+  it('kind_op def ops cost one rate token per call', async () => {
+    const env = setup({ callsPerMinute: 3 });
+    const alice = await connectClient(env.svc, principal('alice'), clients);
+    const id = (await alice('create_activity', { def: { kind: 'wordcloud', title: 'One word?' }, x: 0, y: 0 })).data.activity.id;
+    expect((await alice('activity', { id, action: 'kind_op', payload: { op: 'hide', words: ['a'] } })).error).toBeUndefined();
+    expect((await alice('activity', { id, action: 'kind_op', payload: { op: 'unhide', words: ['a'] } })).error).toBeUndefined();
+    expect((await alice('activity', { id, action: 'kind_op', payload: { op: 'hide', words: ['b'] } })).error).toMatch(/rate_limited/);
+  });
+
   it('create: defaults and settings; rejects bad settings', async () => {
     const { alice, id } = await started({ maxPerPerson: 2 });
     const r = await alice('get_activity_results', { id });

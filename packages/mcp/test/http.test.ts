@@ -88,6 +88,15 @@ describe('HTTP transport', () => {
     await c.close().catch(() => {});
   });
 
+  it('engage_session (a mixed read/write tool) gets the board:write challenge too', async () => {
+    const t = await token('alice', 'board:read');
+    const c = new Client({ name: 'test', version: '1' });
+    await c.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { authorization: `Bearer ${t}` } } }));
+    const err = await c.callTool({ name: 'engage_session', arguments: { boardId: 'b1', action: 'start' } }).then((r) => JSON.stringify(r), (e) => String(e));
+    expect(err).toMatch(/insufficient_scope|403|board:write/);
+    await c.close().catch(() => {});
+  });
+
   it('modern client: lists tools and edits a board end to end', async () => {
     const c = await client(await token());
     const { tools } = await c.listTools();
