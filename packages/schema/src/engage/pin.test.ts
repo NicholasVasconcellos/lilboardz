@@ -148,6 +148,11 @@ describe("picker and export", () => {
     const all = aggregatePins(def({ maxPins: 10 }), ents(Array.from({ length: 4 }, (_, i) => ({ pins: SQUARES.slice(i * 9, i * 9 + 9).map((s) => squareCentre(s)!) }))));
     expect(pinExportRows(base, all)).toHaveLength(36);
   });
+  it("csv rows: square label and pin count", () => {
+    const d = def({ correct: [{ shape: "rect", x: 0, y: 0, w: 0.5, h: 0.5 }] });
+    const r = aggregatePins(d, ents([{ pins: [{ x: 0.1, y: 0.1 }] }, { pins: [{ x: 0.9, y: 0.9 }] }]));
+    expect(pinKind.csvRows!(d, r)).toEqual([["square", "pins"], ["In the correct area", "1"], ["A1", "1"], ["F6", "1"]]);
+  });
   it("cleanPins rounds and clamps", () => {
     expect(cleanPins([{ x: 0.123456, y: 0.5 }], 1)).toEqual([{ x: 0.1235, y: 0.5 }]);
   });
