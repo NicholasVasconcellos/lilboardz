@@ -102,7 +102,7 @@ describe("KeymapDispatcher", () => {
             const off = ed.keymap.register(b.id as ActionId, spy);
             const e = eventFor(chord, p);
             let pop = () => {};
-            if (scope === "present") pop = ed.keymap.pushScope("present");
+            if (scope !== "board" && scope !== "text" && scope !== "app") pop = ed.keymap.pushScope(scope);
             if (scope === "board") ed.keymap.dispatchBoard(e);
             else if (scope === "text") ed.keymap.dispatchText(e);
             else ed.keymap.dispatchCapture(e);

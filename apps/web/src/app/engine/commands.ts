@@ -4,6 +4,7 @@
  * frames, templates, CSV, links and clipboard helpers.
  */
 import {
+  connected, downstream,
   alignMoves, collectUnits, createShapeId, DEFAULT_PAGE_ID, distributeMoves, facingSides, flowSides, invertIds, isShape,
   layoutMoves, MAX_CONNECT_NODES, MAX_RECORDS, orderNodes, planConnections, rotatedAabb, sameKindIds, ShapeId, SIDE_ANCHORS, tidyMoves,
   type AlignKind, type AnyRecord, type BindingRecord, type ConnectNode, type ExistingLink, type LayoutDirection, type LayoutEdge,
@@ -246,6 +247,44 @@ export function selectFrameContents(editor: Editor) {
   if (!frames.length) return;
   const ok = new Set(selectable(editor).map((s) => s.id));
   const ids = frames.flatMap((f) => editor.childrenOf(f.id)).filter((id) => ok.has(id));
+  editor.setTool("select");
+  editor.setSelection(expandGroups(editor, ids).filter((id) => ok.has(id)));
+}
+
+/** Some selected shape has an arrow attached (or is an attached arrow). */
+export function hasConnections(editor: Editor): boolean {
+  for (const s of editor.selectedShapes()) {
+    if (s.type === "arrow" ? editor.bindingsOf(s.id).length : editor.arrowsBoundTo(s.id).size) return true;
+  }
+  return false;
+}
+
+/**
+ * Select everything linked to the selection by arrows: "both" ignores arrow
+ * direction, "down" follows it. The arrows walked are selected too. Selected
+ * arrows seed from their ends ("down": only the head, so sibling branches stay out).
+ */
+export function selectConnected(editor: Editor, direction: "both" | "down") {
+  const seeds = editor.selectedShapes();
+  if (!seeds.length) return;
+  const g = editor.flowGraph();
+  const start: string[] = [];
+  const keepArrows: string[] = [];
+  for (const s of seeds) {
+    if (s.type !== "arrow") {
+      start.push(s.id);
+      continue;
+    }
+    keepArrows.push(s.id);
+    const e = g.byArrow.get(s.id);
+    if (!e) continue;
+    // "down": what lies past this arrow (its head; both ends when two-way), not the tail's other branches.
+    if (e.from && (direction === "both" || !e.directed)) start.push(e.from);
+    if (e.to) start.push(e.to);
+  }
+  const r = direction === "both" ? connected(g, start) : downstream(g, start);
+  const ok = new Set(selectable(editor).map((s) => s.id));
+  const ids = [...seeds.map((s) => s.id), ...keepArrows, ...r.nodes, ...r.arrows];
   editor.setTool("select");
   editor.setSelection(expandGroups(editor, ids).filter((id) => ok.has(id)));
 }

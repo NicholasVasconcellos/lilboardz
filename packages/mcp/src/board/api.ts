@@ -15,6 +15,7 @@ import {
 } from '@open-board/schema';
 import { DEFAULT_PAGE } from '../schema.js';
 import { MAX_CONNECT_NODES, orderNodes, planConnections, type ExistingLink } from '@open-board/schema';
+import { FLOW_MAX_STEPS, buildGraph, flowOrder, graphEdges, incoming, outgoing, sources, type Graph, type Hop } from '@open-board/schema';
 import { DEFAULT_THEME_ID, kindKey, anchorDirection, embedOpenUrl, embedSiteName, cardinal, defaultNodeOf, elbowLayout, getTheme, resolveNodeDefaults, themeNodeLayer, THEMES, themePatch, type BoardTheme, type DefaultNode, type ThemeDefaults, type Typography } from '@open-board/schema';
 
 export interface ThemeInfo {
@@ -73,6 +74,17 @@ export interface ShapeSummary {
   comments?: number;
 }
 
+export interface FlowHopView { id: string; from: string; to?: string; label?: string }
+export interface FlowView {
+  start: string[];
+  steps: Array<{ step: number; nodes: Array<{ id: string; type: string; text?: string }>; arrows: FlowHopView[]; loopBacks: FlowHopView[]; deadEnds: FlowHopView[] }>;
+  /** Shapes the walk reached (start included). */
+  reached: number;
+  /** Shapes with at least one arrow attached that the walk never reached. */
+  unreached: number;
+  truncated: boolean;
+}
+
 export type { AlignKind } from '@open-board/schema';
 
 /** Result of align / distribute / tidy / layout: shapes written, and ids left out (locked shapes, connected arrows). */
@@ -106,6 +118,12 @@ export interface FindQuery {
   sameAs?: string;
   /** Leave these ids out ("everything except"). */
   excludeIds?: string[];
+  /**
+   * Shapes linked to this shape by arrows, up to `depth` hops (1..10, default 1).
+   * direction: 'out' follows arrowheads, 'in' walks against them, 'both' ignores them (default).
+   * Two-way arrows (equal heads) count both ways. The shape itself is left out.
+   */
+  connectedTo?: { id: string; direction?: 'in' | 'out' | 'both'; depth?: number };
   limit?: number;
   offset?: number;
 }
@@ -174,12 +192,14 @@ export class BoardApi {
     const needle = q.text?.toLowerCase();
     const exclude = q.excludeIds ? new Set(q.excludeIds) : null;
     const kind = q.sameAs !== undefined ? kindKey(this.get(q.sameAs)) : null;
+    const linked = q.connectedTo ? this.linkedTo(q.connectedTo) : null;
     const limit = Math.min(Math.max(1, q.limit ?? 100), this.limits.maxFind);
     const offset = Math.max(0, q.offset ?? 0);
     const hits = this.store.shapes().filter((s) => {
       if (types && !types.has(s.type as ShapeType)) return false;
       if (ids && !ids.has(s.id)) return false;
       if (exclude?.has(s.id)) return false;
+      if (linked && !linked.has(s.id)) return false;
       if (q.groupId !== undefined && groupOf(s) !== q.groupId) return false;
       if (kind !== null && kindKey(s) !== kind) return false;
       if (q.parentId && s.parentId !== q.parentId) return false;
@@ -225,6 +245,118 @@ export class BoardApi {
     let out = [...byArrow.values()];
     if (shapeId) out = out.filter((e) => e.from === shapeId || e.to === shapeId);
     return out.slice(0, this.limits.maxFind);
+  }
+
+  /** Arrow graph of the board (arrowheads decide direction; equal heads = two-way). */
+  private graph(): Graph {
+    return buildGraph(graphEdges({
+      bindings: this.store.bindings(),
+      arrow: (id) => {
+        const a = this.store.get(id);
+        if (!a || a.type !== 'arrow') return undefined;
+        const p = a.props as { arrowheadStart: 'none' | 'arrow' | 'dot'; arrowheadEnd: 'none' | 'arrow' | 'dot' };
+        return { arrowheadStart: p.arrowheadStart, arrowheadEnd: p.arrowheadEnd };
+      },
+      node: (id) => {
+        const s = this.store.get(id);
+        return !!s && s.type !== 'arrow';
+      },
+    }));
+  }
+
+  /** Node ids within `depth` hops of `id` (find's connectedTo). */
+  private linkedTo(q: NonNullable<FindQuery['connectedTo']>): Set<string> {
+    const dir = q.direction ?? 'both';
+    if (!['in', 'out', 'both'].includes(dir)) throw new BoardError('invalid_input', "connectedTo.direction must be 'in', 'out' or 'both'");
+    const depth = Math.min(10, Math.max(1, Math.floor(q.depth ?? 1)));
+    this.get(q.id);
+    const g = this.graph();
+    const next = (id: string): Hop[] => {
+      if (dir === 'out') return outgoing(g, id);
+      if (dir === 'in') return incoming(g, id).map((h) => ({ arrow: h.arrow, from: id, to: h.from }));
+      return (g.byNode.get(id) ?? []).map((e) => ({ arrow: e.arrowId, from: id, to: e.from === id ? e.to : e.from }));
+    };
+    const seen = new Set([q.id]);
+    let frontier = [q.id];
+    for (let d = 0; d < depth && frontier.length; d++) {
+      const nextFront: string[] = [];
+      for (const id of frontier) {
+        for (const h of next(id)) {
+          if (h.to !== undefined && !seen.has(h.to)) {
+            seen.add(h.to);
+            nextFront.push(h.to);
+          }
+        }
+      }
+      frontier = nextFront;
+    }
+    seen.delete(q.id);
+    return seen;
+  }
+
+  /**
+   * Walk the arrows downstream in waves (the order the app's flow play-through uses).
+   * startIds omitted: every shape with an arrow leaving and none coming in.
+   */
+  flowSteps(startIds?: string | string[], opts: { maxSteps?: number } = {}): FlowView {
+    const ids = startIds === undefined ? undefined : Array.isArray(startIds) ? startIds : [startIds];
+    if (ids) {
+      if (ids.length > 50) throw new BoardError('invalid_input', 'at most 50 start ids');
+      for (const id of ids) {
+        const s = this.store.get(String(id));
+        if (!s || s.type === 'arrow') throw new BoardError('not_found', `${String(id)} is not a shape on this board`);
+      }
+    }
+    const maxSteps = Math.min(FLOW_MAX_STEPS, Math.max(1, Math.floor(opts.maxSteps ?? 200)));
+    const g = this.graph();
+    const order = flowOrder(g, ids ?? sources(g), {
+      maxSteps,
+      pos: (id) => {
+        const s = this.store.get(id);
+        return s && { x: s.x, y: s.y };
+      },
+    });
+    const cap = this.limits.maxFind * 4;
+    let used = 0;
+    let truncated = order.truncated;
+    const cut = (t: unknown) => String(t ?? '').slice(0, 200);
+    const hopView = (h: Hop): FlowHopView => {
+      const o: FlowHopView = { id: h.arrow, from: h.from };
+      if (h.to !== undefined) o.to = h.to;
+      const label = cut((this.store.get(h.arrow)?.props as Record<string, unknown> | undefined)?.text);
+      if (label) o.label = label;
+      return o;
+    };
+    const take = <T, U>(list: readonly T[], fn: (x: T) => U): U[] => {
+      const room = Math.max(0, cap - used);
+      if (list.length > room) truncated = true;
+      const out = list.slice(0, room).map(fn);
+      used += out.length;
+      return out;
+    };
+    const reached = new Set<string>();
+    const steps: FlowView['steps'] = [];
+    for (let i = 0; i < order.steps.length && used < cap; i++) {
+      const st = order.steps[i]!;
+      for (const n of st.nodes) reached.add(n);
+      steps.push({
+        step: i,
+        nodes: take(st.nodes, (id) => {
+          const s = this.store.get(id);
+          const o: { id: string; type: string; text?: string } = { id, type: s?.type ?? 'unknown' };
+          const text = cut(s ? searchText(s) : '');
+          if (text) o.text = text;
+          return o;
+        }),
+        arrows: take(st.arrows, hopView),
+        loopBacks: take(st.backArrows, hopView),
+        deadEnds: take(st.deadEnds, hopView),
+      });
+    }
+    if (steps.length < order.steps.length) truncated = true;
+    let unreached = 0;
+    for (const id of g.byNode.keys()) if (!reached.has(id)) unreached++;
+    return { start: order.start, steps, reached: reached.size, unreached, truncated };
   }
 
   /** Comment threads, oldest first. Default: open threads only. Pictures are not returned (hasImage flag). */

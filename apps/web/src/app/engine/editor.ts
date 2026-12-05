@@ -8,6 +8,9 @@ import {
   createBindingId, createShapeId, DEFAULT_PAGE_ID, embedOpenUrl, isShape, parseRecord, sanitizeSvg,
   type AnyRecord, type EmbedRef, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
+import { buildGraph, edgeOf, flowOrder, graphEdges, sources, type Graph, type GraphSource } from "@open-board/schema";
+import { FlowPlayer, type FlowSpeed } from "./flowPlay";
+import { drawFlowOverlay } from "./flowDraw";
 import { onIconLoaded } from "./iconImages";
 import type { BoardStore, RecordPatch, StoreChange, UndoStep } from "../store";
 import {
@@ -16,7 +19,7 @@ import {
 } from "./camera";
 import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, newArrowProps, resolveArrowEnds } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
-import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
+import { boundsOfPoints, boxCenter, boxContainsBox, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, surfaceOutline, type RenderEnv } from "./render";
 import { beginMediaFrame, endMediaFrame, onMediaReady } from "./media";
 import { computeGeom, hitShape, keepsAspect, shapeTouchesBox, type ShapeGeom } from "./shapes";
@@ -120,9 +123,31 @@ export interface UiState {
   themeId: string;
   /** Updates (comments) sidebar is open. */
   updatesOpen: boolean;
+  /** Flow play-through state, or null when no flow is playing. */
+  playback: FlowUi | null;
+  /** The selection has somewhere to start a flow play-through from. */
+  canPlayFlow: boolean;
   /** Fast build session mode, or null when none. */
   flow: "chain" | "fork" | null;
 }
+
+export interface FlowUi {
+  playing: boolean;
+  /** 1-based. */
+  step: number;
+  total: number;
+  speed: FlowSpeed;
+  loop: boolean;
+  dim: boolean;
+  follow: boolean;
+  /** "Step 3 of 7: Review, Approve" (screen readers). */
+  label: string;
+}
+
+export type FlowCommand = "toggle" | "next" | "prev" | "speed" | "loop" | "dim" | "follow";
+
+/** Largest selection the flow entry points look at. */
+const FLOW_MAX_SELECTION = 200;
 
 export interface SelectionSnapshot {
   ids: string[];
@@ -479,8 +504,198 @@ export class Editor {
       panelRequest: this.panelReq,
       themeId: ACTIVE_THEME.id,
       updatesOpen: this.updatesOpen,
+      playback: this.flowUi(),
+      canPlayFlow: this.selection.size > 0 && this.selection.size <= FLOW_MAX_SELECTION && this.flowStartIds().length > 0,
       flow: this.flow ? (this.flow.fork ? "fork" : "chain") : null,
     };
+  }
+
+  // ===================================================================
+  // Flow play-through (local overlay; never writes to the doc)
+  // ===================================================================
+  /** The running play-through, or null. */
+  playback: FlowPlayer | null = null;
+  flowDim = true;
+  flowFollow = false;
+  private flowTap: Vec | null = null;
+  private flowScopeOff: (() => void) | null = null;
+
+  private graphSource(): GraphSource {
+    return {
+      bindings: this.store.bindings(),
+      arrow: (id) => {
+        const s = this.store.getShape(id);
+        return s && s.type === "arrow" && !this.isHidden(s) ? s.props : undefined;
+      },
+      node: (id) => {
+        const s = this.store.getShape(id);
+        return !!s && s.type !== "arrow" && !this.isHidden(s);
+      },
+    };
+  }
+
+  /** Arrow graph of the visible board (hidden shapes left out). */
+  flowGraph(): Graph {
+    return buildGraph(graphEdges(this.graphSource()));
+  }
+
+  /** Has an arrow leaving it (cheap: only this shape's arrows). */
+  private flowsOut(id: string, src: GraphSource): boolean {
+    for (const a of this.arrowsBoundTo(id)) {
+      const e = edgeOf(a, this.bindingsOf(a), src);
+      if (e && (e.from === id || (!e.directed && e.to === id))) return true;
+    }
+    return false;
+  }
+
+  /** Where Play starts for the current selection (empty selection: the board's sources). */
+  flowStartIds(): string[] {
+    const src = this.graphSource();
+    if (!this.selection.size) return sources(this.flowGraph());
+    if (this.selection.size > FLOW_MAX_SELECTION) return [];
+    const shapes: ShapeRecord[] = [];
+    for (const id of this.selection) {
+      const s = this.store.getShape(id);
+      if (s && !this.isHidden(s)) shapes.push(s);
+    }
+    const only = shapes.length === 1 ? shapes[0]! : null;
+    if (only?.type === "arrow") {
+      const e = edgeOf(only.id, this.bindingsOf(only.id), src);
+      // Two-way arrow with a loose start: start from its attached end.
+      const from = e?.from ?? (e && !e.directed ? e.to : undefined);
+      return from ? [from] : [];
+    }
+    if (only?.type === "frame") {
+      return sources(this.flowGraph(), (id) => this.store.getShape(id)?.parentId === only.id);
+    }
+    return shapes.filter((s) => s.type !== "arrow" && this.flowsOut(s.id, src)).map((s) => s.id).sort();
+  }
+
+  /** Canvas menu: "Play flow from the start" is possible (nothing selected, the board has sources). */
+  canPlayFlowFromStart(): boolean {
+    return this.selection.size === 0 && this.flowStartIds().length > 0;
+  }
+
+  /** Start (or restart) a play-through. Returns false when nothing flows from the start shapes. */
+  playFlow(startIds: string[] = this.flowStartIds()): boolean {
+    const order = flowOrder(this.flowGraph(), startIds, {
+      pos: (id) => {
+        const s = this.store.getShape(id);
+        return s && { x: s.x, y: s.y };
+      },
+    });
+    if (order.steps.length < 2) {
+      this.toast(this.selection.size ? "Nothing flows out of this shape." : "Nothing on this board flows anywhere yet.");
+      return false;
+    }
+    this.playback = new FlowPlayer(order, { reduced: motionOff(this.prefs), now: performance.now() });
+    this.flowScopeOff ??= this.keymap.pushScope("flow");
+    if (order.truncated) this.toast("This flow is very large. Only the first part plays.");
+    this.requestRender();
+    this.emitUi();
+    this.flowFollowStep();
+    return true;
+  }
+
+  stopFlow() {
+    if (!this.playback) return;
+    this.playback = null;
+    this.flowTap = null;
+    this.flowScopeOff?.();
+    this.flowScopeOff = null;
+    this.requestRender();
+    this.emitUi();
+  }
+
+  flowCommand(c: FlowCommand) {
+    const f = this.playback;
+    if (!f) return;
+    f.reduced = motionOff(this.prefs);
+    const before = f.step;
+    const now = performance.now();
+    switch (c) {
+      case "toggle": f.toggle(now); break;
+      case "next": f.stepBy(1); break;
+      case "prev": f.stepBy(-1); break;
+      case "speed": f.setSpeed(f.speed === 0.5 ? 1 : f.speed === 1 ? 2 : 0.5); break;
+      case "loop": f.loop = !f.loop; break;
+      case "dim": this.flowDim = !this.flowDim; break;
+      case "follow": this.flowFollow = !this.flowFollow; break;
+    }
+    const stepChanged = f.step !== before;
+    if (stepChanged || (c === "follow" && this.flowFollow)) this.flowFollowStep();
+    this.requestRender(c === "dim" || (stepChanged && this.flowDim));
+    this.emitUi();
+  }
+
+  private flowUi(): FlowUi | null {
+    const f = this.playback;
+    if (!f) return null;
+    return {
+      playing: f.playing, step: f.step + 1, total: f.total, speed: f.speed, loop: f.loop,
+      dim: this.flowDim, follow: this.flowFollow, label: this.flowLabel(f),
+    };
+  }
+
+  private flowLabel(f: FlowPlayer): string {
+    const names: string[] = [];
+    for (const id of f.current().nodes) {
+      if (names.length >= 3) break;
+      const s = this.store.getShape(id);
+      if (!s || this.isHidden(s)) continue;
+      const t = (s.props as { text?: unknown }).text;
+      if (typeof t !== "string") continue;
+      const clean = t.replace(/\s+/g, " ").trim();
+      if (clean) names.push(clean.length > 40 ? `${clean.slice(0, 39)}…` : clean);
+    }
+    const head = `Step ${f.step + 1} of ${f.total}`;
+    return names.length ? `${head}: ${names.join(", ")}` : head;
+  }
+
+  /** Scene dim predicate while a flow plays with "Dim rest" on. */
+  private flowDimFn(): ((s: ShapeRecord) => boolean) | undefined {
+    const f = this.playback;
+    if (!f || !this.flowDim) return undefined;
+    const lit = f.lit();
+    return (s) => s.type !== "frame" && !lit.nodes.has(s.id) && !lit.arrows.has(s.id);
+  }
+
+  /** Follow: keep the current step on screen (centre it, zoom out only if it doesn't fit). */
+  private flowFollowStep() {
+    const f = this.playback;
+    if (!f || !this.flowFollow) return;
+    const cur = f.current();
+    const boxes: Box[] = [];
+    const add = (id: string) => {
+      const s = this.store.getShape(id);
+      if (s && !this.isHidden(s)) boxes.push(this.geom(s).bounds);
+    };
+    cur.nodes.forEach(add);
+    if (!boxes.length) for (const h of [...cur.arrows, ...cur.backArrows, ...cur.deadEnds]) add(h.arrow);
+    const box = unionBoxes(boxes);
+    if (!box || boxContainsBox(this.viewport, box)) return;
+    const pad = 192; // 96 screen px each side
+    const fit = clampZoom(Math.min((this.width - pad) / Math.max(1, box.w), (this.height - pad) / Math.max(1, box.h)));
+    const z = Math.min(this.camera.z, fit);
+    const c = boxCenter(box);
+    this.setCamera({ x: this.width / 2 / z - c.x, y: this.height / 2 / z - c.y, z }, { follow: true });
+  }
+
+  /** Advance the play-through clock (once per animation frame). */
+  private tickFlow() {
+    const f = this.playback;
+    if (!f) return;
+    const r = f.tick(performance.now());
+    if (r.finished) {
+      this.stopFlow();
+      return;
+    }
+    if (r.stepChanged) {
+      if (this.flowDim) this.dirtyScene = true;
+      this.flowFollowStep();
+      this.emitUi();
+    }
+    if (r.changed || r.stepChanged) this.dirtyOverlay = true;
   }
 
   private selectionStyle(): SelectionStyle | null {
@@ -1660,12 +1875,15 @@ export class Editor {
     if (this.frame || this.destroyed) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
+      this.tickFlow();
       if (this.dirtyScene) this.renderScene();
       if (this.dirtyOverlay) this.renderOverlay();
       this.dirtyScene = false;
       this.dirtyOverlay = false;
       // After the flags reset: a request from inside renderOverlay would be wiped.
       if (this.hoverFading) this.requestRender(false);
+      // Keep the play-through clock running (paused players stop the loop).
+      if (this.playback?.playing) this.schedule();
       for (const l of this.frameListeners) l();
     });
   }
@@ -1716,7 +1934,7 @@ export class Editor {
     if (t) for (const id of t.ids) visible.add(id);
     for (const id of this.selection) visible.add(id);
     // Frosted glass re-reads the canvas per surface: skip it while dragging on a crowded view.
-    const env = { ...this.renderEnv(), frost: !(this.isInteracting && visible.size > 150) };
+    const env: RenderEnv = { ...this.renderEnv(), frost: !(this.isInteracting && visible.size > 150), dim: this.flowDimFn() };
     beginMediaFrame();
     beginGlassFrame(60);
     for (const id of this.sortByZ(visible)) {
@@ -1841,6 +2059,20 @@ export class Editor {
         ctx.fill();
         ctx.stroke();
       }
+    }
+    if (this.playback) {
+      drawFlowOverlay(ctx, this.playback, {
+        shape: (id) => {
+          const s = this.store.getShape(id);
+          return s && !this.isHidden(s) ? s : undefined;
+        },
+        geom: this.geom,
+        contactGeom: (s) => this.contactGeom(s),
+        startNode: (a) => this.bindingsOf(a).find((b) => b.terminal === "start")?.toId,
+        toS,
+        zoom: this.camera.z,
+        viewport: this.viewport,
+      });
     }
     this.renderQuick(ctx);
     this.renderArrowAdd(ctx);
@@ -2203,7 +2435,10 @@ export class Editor {
     if (!tools.isBoxTool(tool) && tool !== "icon") this.placeAt = null;
     this.pendingIcon = null;
     if (geo) this.styles.geo = geo;
-    if (tool !== "select" && tool !== "hand") this.setSelection([]);
+    if (tool !== "select" && tool !== "hand") {
+      this.setSelection([]);
+      this.stopFlow();
+    }
     this.updateCursor();
     this.emitUi();
   }
@@ -2946,6 +3181,7 @@ export class Editor {
     e.preventDefault();
     this.overlayCanvas.focus({ preventScroll: true });
     if (this.textEditor.editingId) this.textEditor.stop();
+    this.flowTap = null;
     if (this.embeds.activeId) this.embeds.stop({ focus: false });
     const info = this.pointerInfo(e);
     this.pointers.set(e.pointerId, info.screen);
@@ -3003,6 +3239,8 @@ export class Editor {
       this.onDoubleClick(info);
       return;
     }
+    // A tap on empty canvas stops a play-through (checked on release: drags don't).
+    if (this.playback && this.tool === "select" && !this.getShapeAt(info.page)) this.flowTap = info.screen;
     this.interaction = tools.startInteraction(this, info);
     this.requestRender(false);
   };
@@ -3049,6 +3287,8 @@ export class Editor {
       return;
     }
     const info = this.pointerInfo(e);
+    if (this.flowTap && dist(this.flowTap, info.screen) < 8) this.stopFlow();
+    this.flowTap = null;
     const it = this.interaction;
     this.interaction = null;
     it?.up(info);
@@ -3222,6 +3462,8 @@ export class Editor {
   destroy() {
     this.destroyed = true;
     this.interaction = null;
+    this.flow = null;
+    this.playback = null;
     cancelAnimationFrame(this.frame);
     clearTimeout(this.toastTimer);
     if (this.gifTimer) clearTimeout(this.gifTimer);

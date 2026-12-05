@@ -32,7 +32,12 @@ export interface RenderEnv {
   stillMedia?: boolean;
   /** Frosted glass backdrop blur (Glass theme). Off while dragging a crowded board. Default on. */
   frost?: boolean;
+  /** Shapes drawn dimmed (flow play-through). Never set for exports. */
+  dim?: (s: ShapeRecord) => boolean;
 }
+
+/** Opacity of shapes a flow play-through has not reached yet. */
+export const FLOW_DIM_ALPHA = 0.35;
 
 // ---------- shared layout helpers (also used by SVG export and the text editor) ----------
 export function stickyLayout(s: ShapeOf<"sticky">): TextLayout {
@@ -472,7 +477,7 @@ function lineShadow(ctx: CanvasRenderingContext2D, z: number) {
 export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: RenderEnv) {
   const g = env.geom(s);
   ctx.save();
-  ctx.globalAlpha = s.opacity * (env.faded?.has(s.id) ? 0.3 : 1);
+  ctx.globalAlpha = s.opacity * (env.faded?.has(s.id) ? 0.3 : env.dim?.(s) ? FLOW_DIM_ALPHA : 1);
   withRotation(ctx, g.box, g.rotation);
   const z = env.zoom;
   switch (s.type) {

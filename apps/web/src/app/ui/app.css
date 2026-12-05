@@ -1065,6 +1065,16 @@ body {
 .ob-presenting .ob-topleft, .ob-presenting .ob-topright, .ob-presenting .ob-toolbar-wrap, .ob-presenting .ob-stylebar,
 .ob-presenting .ob-zoombar, .ob-presenting .ob-minimap, .ob-presenting .ob-panel, .ob-presenting .ob-center-stack,
 .ob-presenting .ob-contextbar { display: none !important; }
+/* Flow play-through player: in the toolbar stack; a floating copy above the presenter bar while presenting. */
+.ob-flowbar { max-width: calc(100vw - 16px); overflow-x: auto; }
+.ob-flowbar-float {
+  display: none; left: 50%; transform: translateX(-50%);
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 64px); z-index: var(--ob-z-bar);
+}
+.ob-presenting .ob-flowbar-float { display: flex; }
+.ob-flowbar .ob-btn { min-width: 36px; height: 36px; padding: 0 6px; }
+.ob-flowbar-count { min-width: 44px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ob-muted); }
+.ob-flowbar-speed { font-size: 13px; font-variant-numeric: tabular-nums; }
 .ob-presenter { left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 4px 8px 4px 4px; }
 .ob-presenter-label { min-width: 90px; padding: 0 8px; text-align: center; font-variant-numeric: tabular-nums; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
