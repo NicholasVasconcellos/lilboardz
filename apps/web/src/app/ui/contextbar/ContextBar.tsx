@@ -180,6 +180,7 @@ export function ContextBar({ editor }: { editor: Editor }) {
       <div
         ref={ref}
         className="ob-island ob-contextbar"
+        data-tour="contextbar"
         role="toolbar"
         aria-label="Selection"
         style={{ visibility: "hidden" }}

@@ -58,7 +58,7 @@ const NAMED: Record<string, [string, string]> = {
   enter: ["Enter", "Enter"], escape: ["Escape", "Escape"], backspace: ["Backspace", "Backspace"], delete: ["Delete", "Delete"],
   tab: ["Tab", "Tab"], space: [" ", "Space"], left: ["ArrowLeft", "ArrowLeft"], right: ["ArrowRight", "ArrowRight"],
   up: ["ArrowUp", "ArrowUp"], down: ["ArrowDown", "ArrowDown"], pageup: ["PageUp", "PageUp"], pagedown: ["PageDown", "PageDown"],
-  contextmenu: ["ContextMenu", "ContextMenu"], f1: ["F1", "F1"], f10: ["F10", "F10"],
+  contextmenu: ["ContextMenu", "ContextMenu"], f1: ["F1", "F1"], f6: ["F6", "F6"], f10: ["F10", "F10"],
   "[": ["[", "BracketLeft"], "]": ["]", "BracketRight"], "=": ["=", "Equal"], "-": ["-", "Minus"], "/": ["/", "Slash"],
   "?": ["?", "Slash"], "#": ["#", "Digit3"], plus: ["+", "Equal"],
 };
@@ -491,6 +491,8 @@ describe("keymap source rules", () => {
       "engine/editor.ts", "engine/textEditor.ts", "engine/embedLayer.ts", "ui/Shortcuts.tsx", "ui/Toolbar.tsx", "ui/Comments.tsx", "ui/Sidebar.tsx",
       "ui/ThemePicker.tsx", "ui/Collab.tsx", "ui/ContextMenu.tsx", "ui/MenuList.tsx", "ui/collab/CollabBar.tsx",
       "ui/collab/useSession.ts", "ui/contextbar/eyedropper.ts", "ui/contextbar/parts.tsx",
+      // Modal first-visit intro (PR 105): Escape closes it, like other dialogs (local.menuClose).
+      "ui/IntroDialog.tsx",
     ]);
     const found = sources().filter((f) => /addEventListener\(\s*["']keydown["']|on\([^,]+,\s*["']keydown["']/.test(readFileSync(f, "utf8")));
     const stray = found.map(rel).filter((f) => !allow.has(f));

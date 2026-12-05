@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { KEYMAP } from '@open-board/schema/keymap';
+import { LESSONS } from '@open-board/schema';
 import { SignJWT } from 'jose';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createHttpServer } from '../src/http.js';
@@ -92,7 +93,7 @@ describe('HTTP transport', () => {
   it('modern client: lists tools and edits a board end to end', async () => {
     const c = await client(await token());
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'list_shape_kinds', 'list_shortcuts', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'connect_sequence', 'set_connection_anchor', 'add_next_shape', 'add_shape_at_arrow_end', 'build_flow', 'run_board_command', 'list_board_commands', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'move_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'run_board_script', 'list_shape_packs', 'search_pack_shapes', 'add_pack_shapes', 'import_shape_pack', 'undo_last_change', 'get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'poll', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
+    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'list_shape_kinds', 'list_shortcuts', 'list_tutorials', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'connect_sequence', 'set_connection_anchor', 'add_next_shape', 'add_shape_at_arrow_end', 'build_flow', 'run_board_command', 'list_board_commands', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'move_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'run_board_script', 'list_shape_packs', 'search_pack_shapes', 'add_pack_shapes', 'import_shape_pack', 'undo_last_change', 'get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'poll', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
     expect(tools.find((t) => t.name === 'find_shapes')?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === 'delete_shapes')?.annotations?.destructiveHint).toBe(true);
 
@@ -117,6 +118,16 @@ describe('HTTP transport', () => {
     expect((await c.callTool({ name: 'list_shortcuts', arguments: { group: 'Nope' } })).isError).toBe(true);
     // list_shortcuts returns default keys with the per-device note; rows mark customizable entries.
     expect((all as unknown as { note: string }).note).toMatch(/Default keys.*Settings > Advanced/);
+    // list_tutorials: every lesson with steps and an app path; one lesson by id; unknown id is an error.
+    type Lesson = { id: string; path: string; steps: Array<{ title: string; keys: string[] }> };
+    const tut = (await c.callTool({ name: 'list_tutorials', arguments: {} })).structuredContent as { lessons: Lesson[] };
+    expect(tut.lessons.length).toBe(LESSONS.length);
+    expect(tut.lessons.every((l) => l.path === `/app/?tour=${l.id}` && l.steps.length > 0)).toBe(true);
+    const one = (await c.callTool({ name: 'list_tutorials', arguments: { lesson: 'frames-undo-help', platform: 'mac' } })).structuredContent as { lessons: Lesson[] };
+    expect(one.lessons.map((l) => l.id)).toEqual(['frames-undo-help']);
+    expect(one.lessons[0]!.steps.find((s) => s.title === 'Undo anything')!.keys).toEqual(['⌘Z', '⌘⇧Z']);
+    expect((await c.callTool({ name: 'list_tutorials', arguments: { lesson: 'nope' } })).isError).toBe(true);
+    expect(tools.find((t) => t.name === 'list_tutorials')?.annotations?.readOnlyHint).toBe(true);
     const custom = (id: string) => (all.shortcuts.find((r) => r.id === id) as Row & { customizable?: boolean })!.customizable;
     expect(custom('edit.undo')).toBe(true);
     expect(custom('edit.escape')).toBe(false);

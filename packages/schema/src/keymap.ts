@@ -267,7 +267,9 @@ const R3_ARROW_ADD = [ // plan 10
   { id: "build.arrowAddShape", label: "Add a shape at the loose end of the arrow", group: "Fast build", scope: "board", keys: ["mod+enter"], repeat: false, when: "1 arrow with a loose end selected", mcpTool: "add_shape_at_arrow_end", tags: ["arrow", "plus", "next", "flow"] },
   { id: "build.arrowAddClick", label: "Add a shape at a loose arrow end", group: "Fast build", scope: "board", gesture: "click the + on an arrow end", dispatch: false, mcpTool: "add_shape_at_arrow_end", tags: ["arrow", "plus", "next", "flow"] },
 ] as const satisfies readonly KeyBinding[];
-const R3_TUTORIAL = [] as const satisfies readonly KeyBinding[]; // plan 11
+const R3_TUTORIAL = [ // plan 11
+  { id: "tutorial.focusCoach", label: "Move focus between the board and the tutorial card", group: "Menus & panels", scope: "board", keys: ["f6"], host: "ui", repeat: false, when: "in the tutorial", tags: ["tutorial", "lesson", "help"] },
+] as const satisfies readonly KeyBinding[];
 
 export const KEYMAP = [
   ...TOOLS, ...EDIT, ...ARRANGE, ...TEXT, ...VIEW, ...FILE, ...COLLAB, ...POINTER, ...TOUCH, ...LOCAL,

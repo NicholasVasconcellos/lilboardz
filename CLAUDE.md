@@ -14,6 +14,7 @@
 - Board caps (`MAX_RECORDS`, `MAX_TOTAL_POINTS` in `packages/schema`) bound what this client loads, renders and writes. They don't bound the shared Y.Doc: a peer can still send a bigger doc, and it syncs and persists in full. Records past the caps just stay out of the store.
 - Text being edited is merged against the exact base (the Yjs item a remote `props` write replaced; see `TextEditor.remoteChanged`). Text stays one string per record; don't switch to Y.Text (schema and MCP depend on it).
 - Shortcuts: every key or gesture is an entry in `packages/schema/src/keymap.ts`; handlers register with the dispatcher (`apps/web/src/app/engine/keymap.ts`). No new `keydown` listeners for board actions; labels via `kbd(id)`.
+- Tutorial: practice board on a non-persisted store at `/app/?tour=<lessonId|menu>` (`apps/web/src/app/tutorial/`, lazy chunk). Lesson text in `packages/schema/src/tutorial.ts` (MCP `list_tutorials`); every step needs a `simulate`; progress in localStorage `ob:tutorial`. Anchor controls with `data-tour` / `data-tb-id`.
 - CSP is injected at build (`vite.config.ts`). New external origins (signaling, embeds, fonts) must be added there.
 - No inline `<script>`; no `eval`/`new Function`. Actions pinned to commit SHAs.
 - Deps: no GPL/AGPL/BUSL; no tldraw packages.

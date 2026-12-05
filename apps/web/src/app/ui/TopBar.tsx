@@ -15,6 +15,7 @@ import type { ScreenRecorder } from "./collab/recorder";
 import { CollabBar } from "./collab/CollabBar";
 import { MenuList, useDismiss, type MenuItem } from "./MenuList";
 import { prefs, type InputMode, type Prefs } from "../prefs/prefs";
+import { emitTourSignal } from "../tutorial/signals";
 
 export interface MenuActions {
   newBoard(): void;
@@ -27,6 +28,8 @@ export interface MenuActions {
   showShortcuts(opts?: { group?: import("@open-board/schema/keymap").KeyGroup; customize?: boolean }): void;
   /** Opens the text command bar ("/"). */
   showCommandBar(): void;
+  /** Opens the guided tutorial's lesson list. */
+  startTutorial(): void;
 }
 
 const LEGAL = (path: string) => `${REPO_URL}/blob/main/${path}`;
@@ -328,6 +331,12 @@ export function mainMenuItems(o: {
     },
     { kind: "sep" },
     {
+      kind: "sub", label: "Help", icon: "info", items: [
+        { kind: "action", label: "Tutorial", icon: "info", onSelect: actions.startTutorial },
+        { kind: "action", label: "Keyboard shortcuts", icon: "keyboard", kbd: kbd("view.shortcuts"), onSelect: () => actions.showShortcuts() },
+      ],
+    },
+    {
       kind: "sub", label: "About", icon: "info", items: [
         { kind: "link", label: `License (${LICENSE})`, href: LEGAL("LICENSE"), external: true },
         { kind: "link", label: "Privacy", href: LEGAL("docs/legal/PRIVACY.md"), external: true },
@@ -395,7 +404,6 @@ export function TopBar({ editor, actions, live, boardId, sidebar, session, recor
   session: BoardSession; recorder: ScreenRecorder;
 }) {
   useKeymapVersion(); // labels follow custom shortcuts
-  const ui = useUi(editor);
   return (
     <>
       <div className="ob-island ob-topleft">
@@ -408,27 +416,39 @@ export function TopBar({ editor, actions, live, boardId, sidebar, session, recor
         <ThemePicker editor={editor} />
       </div>
       <CollabBar editor={editor} live={live} session={session} recorder={recorder} />
-      <div className="ob-island ob-zoombar">
-        <button className="ob-btn" title={withKey("Undo", "edit.undo")} aria-label="Undo" disabled={!ui.canUndo} onClick={() => editor.undo()}>
-          <Icon name="undo" />
-        </button>
-        <button className="ob-btn" title={withKey("Redo", "edit.redo")} aria-label="Redo" disabled={!ui.canRedo} onClick={() => editor.redo()}>
-          <Icon name="redo" />
-        </button>
-        <span className="ob-sep" />
-        <button className="ob-btn" title={withKey("Zoom out", "view.zoomOut")} aria-label="Zoom out" onClick={() => editor.zoomStep(-1)}>
-          <Icon name="minus" />
-        </button>
-        <button className="ob-btn ob-zoom" title={withKey("Zoom to 100%", "view.zoom100")} aria-label="Zoom to 100%" onClick={() => editor.resetZoom()}>
-          <ZoomLabel editor={editor} />
-        </button>
-        <button className="ob-btn" title={withKey("Zoom in", "view.zoomIn")} aria-label="Zoom in" onClick={() => editor.zoomStep(1)}>
-          <Icon name="plus" />
-        </button>
-        <button className="ob-btn" title={withKey("Zoom to fit", "view.zoomFit")} aria-label="Zoom to fit" onClick={() => editor.zoomToFit()}>
-          <Icon name="fit" />
-        </button>
-      </div>
+      <ZoomBar editor={editor} />
     </>
+  );
+}
+
+/** Undo/redo and zoom island (also used by the tutorial's practice board). */
+export function ZoomBar({ editor }: { editor: Editor }) {
+  useKeymapVersion(); // labels follow custom shortcuts
+  const ui = useUi(editor);
+  return (
+    <div className="ob-island ob-zoombar" data-tour="zoombar">
+      <button className="ob-btn" data-tour="undo" title={withKey("Undo", "edit.undo")} aria-label="Undo" disabled={!ui.canUndo} onClick={() => editor.undo()}>
+        <Icon name="undo" />
+      </button>
+      <button className="ob-btn" title={withKey("Redo", "edit.redo")} aria-label="Redo" disabled={!ui.canRedo} onClick={() => editor.redo()}>
+        <Icon name="redo" />
+      </button>
+      <span className="ob-sep" />
+      <button className="ob-btn" title={withKey("Zoom out", "view.zoomOut")} aria-label="Zoom out" onClick={() => editor.zoomStep(-1)}>
+        <Icon name="minus" />
+      </button>
+      <button className="ob-btn ob-zoom" title={withKey("Zoom to 100%", "view.zoom100")} aria-label="Zoom to 100%" onClick={() => editor.resetZoom()}>
+        <ZoomLabel editor={editor} />
+      </button>
+      <button className="ob-btn" title={withKey("Zoom in", "view.zoomIn")} aria-label="Zoom in" onClick={() => editor.zoomStep(1)}>
+        <Icon name="plus" />
+      </button>
+      <button className="ob-btn" data-tour="zoom-fit" title={withKey("Zoom to fit", "view.zoomFit")} aria-label="Zoom to fit" onClick={() => {
+        editor.zoomToFit();
+        emitTourSignal("zoom-fit");
+      }}>
+        <Icon name="fit" />
+      </button>
+    </div>
   );
 }

@@ -353,6 +353,7 @@ export const embedOpen = (): Predicate => state((ev, ctx) => (ev.kind === "ui" |
 /** Predicates in order; each must become true after the one before. */
 export const seq = (...ps: Predicate[]): Predicate => (ev, ctx) => {
   let i = (ctx.memo.seq as number | undefined) ?? 0;
+  if (i >= ps.length) return true;
   if (ps[i]!(ev, ctx)) {
     i += 1;
     ctx.memo.seq = i;

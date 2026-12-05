@@ -8,6 +8,7 @@ import type { Editor } from "./editor";
 import type { KeyHandler } from "./keymap";
 import type { GeoKind, QuickDir, ToolId } from "./editor";
 import * as cmd from "./commands";
+import { emitTourSignal } from "../tutorial/signals";
 
 export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandler> {
   const has = () => editor.selection.size > 0;
@@ -155,6 +156,9 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "view.zoomIn": () => editor.zoomStep(1),
     "view.zoomOut": () => editor.zoomStep(-1),
     "view.zoom100": () => editor.resetZoom(),
-    "view.zoomFit": () => editor.zoomToFit(),
+    "view.zoomFit": () => {
+      editor.zoomToFit();
+      emitTourSignal("zoom-fit");
+    },
   };
 }

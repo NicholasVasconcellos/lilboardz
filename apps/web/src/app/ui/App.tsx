@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createBoardId, type AnyRecord } from "@open-board/schema";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createBoardId, getLessonText, LESSONS, TUTORIAL_MENU, type AnyRecord } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { newBoardId, readBoardIdFromHash } from "../../sync/room";
 import { Editor } from "../engine/editor";
@@ -17,7 +17,9 @@ import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
 import { useAction, useUi } from "./useEditor";
-import { FlowHint } from "./FlowHint";
+import { Toast } from "./Toast";
+import { openTour, useTour } from "../tutorial/route";
+import { tutorialProgress } from "../tutorial/progress";
 import { draggingPackShape, PACK_DRAG_TYPE } from "./PackSections";
 import { setShapesPanelOpen, toggleShapesPanel } from "./ShapesPanel";
 import { filesFromDrop, isLooseSvgs, packFromPicked, svgShapes } from "../../packs/importer";
@@ -70,7 +72,35 @@ export function readBoardId(): string {
 /** Records waiting to be loaded into a freshly created board (Open file). */
 let pendingImport: { boardId: string; name: string; icon?: BoardIcon | ""; records: AnyRecord[]; theme?: string; overLimit: number } | null = null;
 
+/** The practice board loads on demand: the board route never pulls in the tutorial code. */
+const TutorialBoard = lazy(() => import("../tutorial/TutorialBoard"));
+const isLessonId = (id: string) => !!getLessonText(id);
+
 export function App() {
+  const tour = useTour(isLessonId);
+  if (tour) {
+    return (
+      <Suspense fallback={null}>
+        <TutorialBoard tour={tour} />
+      </Suspense>
+    );
+  }
+  return <BoardRoute />;
+}
+
+/** First core lesson not done yet, or the lesson list. */
+function firstLesson(): string {
+  const done = tutorialProgress.get().done;
+  return LESSONS.find((l) => l.group === "basics" && !done.includes(l.id))?.id ?? TUTORIAL_MENU;
+}
+
+/** Opens the tutorial; a new tab while presenting or recording, so this board stays mounted. */
+function startTutorial(id: string, session: { s: BoardSession; rec: ScreenRecorder } | null) {
+  const busy = !!session && (session.s.getView().presenting || session.rec.getState().status !== "idle");
+  openTour(id, { newTab: busy });
+}
+
+function BoardRoute() {
   const [boardId, setBoardId] = useState(readBoardId);
   useEffect(() => {
     const on = () => setBoardId(readBoardId());
@@ -202,6 +232,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
 
   const [shortcuts, setShortcuts] = useShortcutsPanel(editor);
   const p = usePrefs();
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
   const actions = useMemo<MenuActions | null>(() => {
     if (!editor) return null;
@@ -227,6 +259,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       },
       showShortcuts: (opts?: { group?: KeyGroup; customize?: boolean }) => setShortcuts(opts ?? {}),
       showCommandBar: () => window.dispatchEvent(new Event(OPEN_COMMAND_BAR)),
+      startTutorial: () => startTutorial(TUTORIAL_MENU, sessionRef.current),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
         const json = serializeBoard(store.getName(), visibleRecords());
@@ -333,13 +366,13 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <Toolbar editor={editor} recorder={session.rec} />
           <ShapesPanel editor={editor} />
           <CommentsLayer editor={editor} live={live} comments={comments} />
-          <EmptyState editor={editor} onOpen={actions.openFile} />
+          <EmptyState editor={editor} onOpen={actions.openFile} onLearn={() => startTutorial(firstLesson(), session)} />
           {contextActions && <ContextMenu editor={editor} actions={contextActions} />}
           <Toast editor={editor} />
           {p.minimap && <Minimap editor={editor} />}
           {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} focusSeq={shortcuts.seq} customize={shortcuts.customize} onClose={() => setShortcuts(false)} />}
           <CommandBarHost editor={editor} />
-          <IntroDialog />
+          <IntroDialog onTour={() => startTutorial(firstLesson(), session)} />
         </>
       )}
       <input
@@ -357,7 +390,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   );
 }
 
-function EmptyState({ editor, onOpen }: { editor: Editor; onOpen: () => void }) {
+export function EmptyState({ editor, onOpen, onLearn }: { editor: Editor; onOpen: () => void; onLearn: () => void }) {
   const ui = useUi(editor);
   const [dismissed, setDismissed] = useState(false);
   // Picking a tool means the user knows what to do; get out of the way.
@@ -370,19 +403,10 @@ function EmptyState({ editor, onOpen }: { editor: Editor; onOpen: () => void }) 
       <h2 id="ob-welcome-title">Start your board</h2>
       <p>Press N for a sticky note, or double-click anywhere to add one.</p>
       <div className="ob-welcome-actions">
+        <button className="ob-pill" onClick={onLearn}>Learn the basics</button>
         <button className="ob-pill" onClick={onOpen}>Open file</button>
         <button className="ob-pill ob-pill-primary" onClick={() => setDismissed(true)}>Start blank</button>
       </div>
-    </div>
-  );
-}
-
-function Toast({ editor }: { editor: Editor }) {
-  const ui = useUi(editor);
-  return (
-    <div className="ob-toast-region" role="status" aria-live="polite">
-      {ui.toast && <div className="ob-toast">{ui.toast}</div>}
-      <FlowHint mode={ui.flow} />
     </div>
   );
 }
