@@ -737,7 +737,9 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, guarded('capture_view', async ({ boardId, frameId, limit, offset }) => ok(capped(await svc.session(p, boardId, 'read', (c, api) => {
-    const id = frameId ?? c.presentation()?.frameId ?? null;
+    const shownId = c.presentation()?.frameId ?? null;
+    // A presented frame that was since deleted falls back to the whole board.
+    const id = frameId ?? (shownId && api.store.get(shownId) ? shownId : null);
     if (id === null) {
       return { frame: null, bounds: api.summary().bounds, ...api.find({ limit, offset }) };
     }

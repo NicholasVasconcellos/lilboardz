@@ -187,7 +187,7 @@ function CaptureControls({ editor, recorder }: { editor: Editor; recorder: Scree
       {recordingSupported() && (
         <button
           className="ob-btn"
-          aria-label={`Record sound: ${sound ? "on" : "off"}`}
+          aria-label="Record sound"
           title={recording ? "Sound can be changed before recording starts" : sound ? "Sound on: records tab audio and your mic" : "Sound off: video only"}
           aria-pressed={sound}
           disabled={recording}
