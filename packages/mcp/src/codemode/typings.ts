@@ -8,7 +8,7 @@ const BPMN = ids('bpmn').split(',').filter((id) => !FLOWCHART.split(',').include
 
 export const BOARD_API_DTS = `// Global \`board\` (sync; await optional). World px; x,y = top-left. One page; frames hold shapes.
 type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'light-green'|'grey'|'black'|'white';
-type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'emoji'|'gif'|'icon';
+type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'emoji'|'gif'|'icon'|'activity'|'joincard';
 type Box={x:number,y:number,w:number,h:number};
 type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,emoji?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true,groupId?:string,link?:string,comments?:number,rotation?:number/*deg*/,flipX?:true,flipY?:true};
 type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?:number/*radians*/,isLocked?:boolean,props?:object,meta?:object};
@@ -27,7 +27,11 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 //  draw   {points:[x,y][],color,size,isHighlighter}
 //  emoji  {emoji:'🎉' (one emoji, skin tones/ZWJ ok),sticker:boolean=false /*white die-cut look*/,w=96,h=96}
 //  gif    {gifId:'<GIPHY media id>',alt,w=240,h=180,provider:'giphy'} // id only, never a URL
+//  activity {def:ActivityDef,w=480,h=360} — audience activity card; prefer board.createActivity (def is checked by its kind)
+//  joincard {w=360,h=420,hideQr=false} — shows people how to join the live audience session
 //  icon   {svg:'<svg viewBox=...>…</svg>' (cleaned; currentColor follows color),name,color,fill?:'none'|'semi'|'solid'|'white'(background box, default none),fillColor?:Color(default white),strokeColor?:Color(box outline),w=64,h=64} — for pack shapes use the add_pack_shapes tool
+type ActivityDef={kind:string,title:string,anonymous?:boolean/*default true*/,hideResults?:boolean,presenterCanAnswer?:boolean,...}; // kinds and examples: create_activity tool
+type Activity={id:string,kind:string,title:string,state:'draft'|'open'|'closed',hidden:boolean,revision:number,respondents:number};
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {
   summary(): {name:string,icon:string,shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
@@ -69,6 +73,12 @@ declare const board: {
   theme(): string;                        // current theme id
   setTheme(id:string,o?:{applyToAll?:boolean,colors?:boolean,sizes?:boolean/*reset fontSize to auto-fit*/}): {theme:string,restyled:string[]};
   applyTheme(o?:{ids?:string[],colors?:boolean/*also reset colors*/,sizes?:boolean/*reset fontSize to auto-fit*/}): string[]; // restyle to theme defaults (text drops own font)
+  // Audience activities (cards). Starting, answering and live results need the engage tools (engage_session, activity, respond_activity, get_activity_results); scripts see the card's last stored results.
+  activities(): (Activity&Box)[];
+  activity(id:string): Activity;
+  activityResults(id:string): {activity:Activity,def:object,results:object|null,rows:{text:string,value?:number}[]};
+  createActivity(def:ActivityDef,o?:{x?,y?,w?,h?,parentId?:string/*frame*/}): string; // draft card id
+  exportActivity(id:string): {frameId:string,stickies:number}; // results as a frame of stickies right of the card
 };
 // console.log output and the return value (JSON) come back to you.
 // All writes save together only if the script finishes without throwing and without hitting a limit.`;

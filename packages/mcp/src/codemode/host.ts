@@ -40,5 +40,10 @@ export function hostMethods(api: BoardApi): HostMethods {
     rotate: (ids, deg) => api.rotate(ids as string[], deg as number),
     setRotation: (ids, deg) => api.setRotation(ids as string[], deg as number),
     flip: (ids, axis) => api.flip(ids as string[], axis as 'horizontal' | 'vertical'),
+    activities: () => api.activities(),
+    activity: (id) => api.activityView(String(id)),
+    activityResults: (id) => api.activityResults(String(id)),
+    createActivity: (def, o) => api.createActivity(def, (o ?? {}) as Parameters<BoardApi['createActivity']>[1]),
+    exportActivity: (id) => api.exportActivity(String(id)),
   };
 }
