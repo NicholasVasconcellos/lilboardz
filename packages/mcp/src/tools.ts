@@ -316,15 +316,30 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     return ok({ deleted: result });
   }));
 
+  const anchorInput = z.union([
+    z.enum(['top', 'right', 'bottom', 'left', 'auto']),
+    z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
+  ]);
   server.registerTool('connect_shapes', {
     title: 'Connect shapes',
-    description: 'Draw a connector arrow bound to two shapes. Optional props: text (label), arrowheadStart, arrowheadEnd (none|arrow|dot), kind (straight|elbow|curved), color, dash, bend.',
-    inputSchema: z.object({ boardId, fromId: z.string(), toId: z.string(), props: z.record(z.string(), z.unknown()).optional() }),
+    description: 'Draw a connector arrow bound to two shapes. Each end attaches at a fixed point that stays put as shapes move: fromSide/toSide = top|right|bottom|left (side midpoint), auto (default: side facing the other shape), or {x,y} 0..1 of the shape box (projected onto its outline). Optional props: text (label), arrowheadStart, arrowheadEnd (none|arrow|dot), kind (straight|elbow|curved), color, dash, bend.',
+    inputSchema: z.object({ boardId, fromId: z.string(), toId: z.string(), props: z.record(z.string(), z.unknown()).optional(), fromSide: anchorInput.optional(), toSide: anchorInput.optional() }),
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, guarded('connect_shapes', async ({ boardId, fromId, toId, props }) => {
-    const { result } = await svc.write(p, boardId, (api) => api.connect(fromId, toId, props));
+  }, guarded('connect_shapes', async ({ boardId, fromId, toId, props, fromSide, toSide }) => {
+    const { result } = await svc.write(p, boardId, (api) => api.connect(fromId, toId, props, { from: fromSide, to: toSide }));
     return ok({ id: result });
+  }));
+
+  server.registerTool('set_connection_anchor', {
+    title: 'Move connector attach point',
+    description: 'Move where one end (start|end) of a bound connector touches its shape: a side midpoint (top|right|bottom|left), auto (side facing the other end), or {x,y} 0..1 of the shape box (slides along the outline). The point stays fixed as shapes move. Returns the new anchor.',
+    inputSchema: z.object({ boardId, arrowId: z.string(), terminal: z.enum(['start', 'end']), anchor: anchorInput }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, guarded('set_connection_anchor', async ({ boardId, arrowId, terminal, anchor }) => {
+    const { result } = await svc.write(p, boardId, (api) => api.setConnectionAnchor(arrowId, terminal, anchor));
+    return ok({ anchor: result });
   }));
 
   server.registerTool('add_next_shape', {

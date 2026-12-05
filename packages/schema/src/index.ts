@@ -208,6 +208,21 @@ export const BindingRecord = z.object({
 });
 export type BindingRecord = z.infer<typeof BindingRecord>;
 
+/** A side of a shape. Connections attach at a side's midpoint by default. */
+export type ConnectionSide = "top" | "right" | "bottom" | "left";
+export const CONNECTION_SIDES: readonly ConnectionSide[] = ["top", "right", "bottom", "left"];
+/**
+ * Box-normalized anchor of each side's midpoint. A binding with `isPrecise: true`
+ * keeps its contact at `normalizedAnchor` projected onto the shape's outline
+ * (fixed as the shapes move); `isPrecise: false` is the legacy auto-clipping end.
+ */
+export const SIDE_ANCHORS: Readonly<Record<ConnectionSide, { readonly x: number; readonly y: number }>> = {
+  top: { x: 0.5, y: 0 },
+  right: { x: 1, y: 0.5 },
+  bottom: { x: 0.5, y: 1 },
+  left: { x: 0, y: 0.5 },
+};
+
 export const AnyRecord = z.union([ShapeRecord, BindingRecord]);
 export type AnyRecord = z.infer<typeof AnyRecord>;
 

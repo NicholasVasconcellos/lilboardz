@@ -3,7 +3,7 @@
  * Synchronous on purpose: a whole script runs against a staged copy of the doc and
  * commits as one change, or not at all.
  */
-import { BoardStore, bounds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
+import { BoardStore, bounds, type AnchorInput, type ConnectEnds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
@@ -151,11 +151,14 @@ export class BoardApi {
 
   /** Arrows with resolved endpoints, optionally only those touching one shape. */
   connections(shapeId?: string) {
-    const byArrow = new Map<string, { id: string; from?: string; to?: string; label?: string }>();
+    type Anchor = { x: number; y: number } | 'auto';
+    const byArrow = new Map<string, { id: string; from?: string; to?: string; fromAnchor?: Anchor; toAnchor?: Anchor; label?: string }>();
     for (const b of this.store.bindings()) {
       const arrowId = String(b.fromId);
       const e = byArrow.get(arrowId) ?? { id: arrowId };
-      if (b.terminal === 'start') e.from = String(b.toId); else e.to = String(b.toId);
+      // 'auto' = legacy end that re-clips toward the other end as shapes move.
+      const anchor: Anchor = b.isPrecise ? { x: b.normalizedAnchor.x, y: b.normalizedAnchor.y } : 'auto';
+      if (b.terminal === 'start') { e.from = String(b.toId); e.fromAnchor = anchor; } else { e.to = String(b.toId); e.toAnchor = anchor; }
       byArrow.set(arrowId, e);
     }
     for (const e of byArrow.values()) {
@@ -322,11 +325,20 @@ export class BoardApi {
     return doomed;
   }
 
-  connect(fromId: string, toId: string, props: Record<string, unknown> = {}): string {
+  /** Bound arrow between two shapes. `ends` picks where each end touches (side, 'auto' or {x,y}); default: facing side midpoints. */
+  connect(fromId: string, toId: string, props: Record<string, unknown> = {}, ends: ConnectEnds = {}): string {
     this.spend(1);
-    const a = this.store.connect(fromId, toId, props);
+    const a = this.store.connect(fromId, toId, props, ends ?? {});
     this.changed.add(a.id);
     return a.id;
+  }
+
+  /** Move where one end of a connector touches its shape (the app's drag-along-edge). Returns the new anchor. */
+  setConnectionAnchor(arrowId: string, terminal: 'start' | 'end', anchor: AnchorInput): { x: number; y: number } {
+    this.spend(1);
+    const r = this.store.setConnectionAnchor(String(arrowId), terminal, anchor);
+    this.changed.add(String(arrowId));
+    return r;
   }
 
   /** Available geo shape kinds (no board access). */
@@ -365,7 +377,8 @@ export class BoardApi {
     const props = { ...(src.props as Record<string, unknown>), text: opts.text ?? '', ...(opts.props ?? {}) };
     const parentId = src.parentId.startsWith('page:') ? undefined : src.parentId;
     const [id] = this.create({ type: src.type, x: box.x, y: box.y, parentId, props });
-    const arrow = this.connect(src.id, id!, opts.arrow ?? {});
+    const opposite = { top: 'bottom', right: 'left', bottom: 'top', left: 'right' } as const;
+    const arrow = this.connect(src.id, id!, opts.arrow ?? {}, { from: dir, to: opposite[dir] });
     return { id: id!, arrow };
   }
 

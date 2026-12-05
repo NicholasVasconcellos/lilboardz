@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { arrowRoute, bendFromDrag, polylineMid } from "./arrows";
+import type { BindingRecord, ShapeOf } from "@open-board/schema";
+import {
+  ARROW_GAP, EDGE_MIDPOINTS, anchorPoint, arrowRoute, bendFromDrag, contactPoint, midpointAnchorNear, pageToAnchor,
+  polylineMid, resolveArrowEnds, slideAnchor,
+} from "./arrows";
+import { boxCorners, distToPolyline, ellipsePolygon, pointInPolygon } from "./geom";
+import type { ShapeGeom } from "./shapes";
 
 const a = { x: 0, y: 0 };
 const b = { x: 100, y: 40 };
@@ -42,5 +48,87 @@ describe("bendFromDrag", () => {
     const r = bendFromDrag("elbow", { x: 0, y: 0 }, { x: 100, y: 40 }, { x: 70, y: 10 });
     expect(r).toEqual({ kind: "elbow", bend: 20 });
     expect(arrowRoute("elbow", { x: 0, y: 0 }, { x: 100, y: 40 }, 20)[1]).toEqual({ x: 70, y: 0 });
+  });
+});
+
+describe("fixed contact points", () => {
+  const rect = (x: number, y: number, w: number, h: number, rotation = 0): ShapeGeom => {
+    const box = { x, y, w, h };
+    return { box, rotation, outline: boxCorners(box, rotation), closed: true, bounds: box };
+  };
+  const close = (p: { x: number; y: number }, q: { x: number; y: number }) => {
+    expect(p.x).toBeCloseTo(q.x);
+    expect(p.y).toBeCloseTo(q.y);
+  };
+  const binding = (toId: string, terminal: "start" | "end", anchor: { x: number; y: number }, isPrecise = true): BindingRecord => ({
+    id: `binding:${terminal}abcdef`, type: "arrow", fromId: "shape:arrow01", toId, terminal, normalizedAnchor: anchor, isPrecise,
+  });
+  const arrow = { x: 0, y: 0, props: { start: { x: 0, y: 0 }, end: { x: 0, y: 0 } } } as ShapeOf<"arrow">;
+
+  it("side midpoints sit on the outline, pushed out by the gap", () => {
+    const g = rect(0, 0, 100, 60);
+    close(contactPoint(g, EDGE_MIDPOINTS.right), { x: 100 + ARROW_GAP, y: 30 });
+    close(contactPoint(g, EDGE_MIDPOINTS.top), { x: 50, y: -ARROW_GAP });
+    close(contactPoint(g, EDGE_MIDPOINTS.left, 0), { x: 0, y: 30 });
+  });
+
+  it("stays put when the other end moves, and follows its own shape", () => {
+    const shapes: Record<string, ShapeGeom> = { "shape:a": rect(0, 0, 100, 60), "shape:b": rect(300, 0, 100, 60) };
+    const bs = [binding("shape:a", "start", EDGE_MIDPOINTS.right), binding("shape:b", "end", EDGE_MIDPOINTS.left)];
+    const ends1 = resolveArrowEnds(arrow, bs, (id) => shapes[id] ?? null);
+    close(ends1.a, { x: 106, y: 30 });
+    shapes["shape:b"] = rect(300, 400, 100, 60); // other shape moves far below
+    const ends2 = resolveArrowEnds(arrow, bs, (id) => shapes[id] ?? null);
+    close(ends2.a, { x: 106, y: 30 }); // contact did not slide to the bottom edge
+    close(ends2.b, { x: 294, y: 430 });
+    shapes["shape:a"] = rect(50, 20, 200, 100); // move + resize
+    close(resolveArrowEnds(arrow, bs, (id) => shapes[id] ?? null).a, { x: 256, y: 70 });
+    shapes["shape:a"] = rect(0, 0, 100, 60, Math.PI / 2); // rotate 90°: right side now points down
+    close(resolveArrowEnds(arrow, bs, (id) => shapes[id] ?? null).a, { x: 50, y: 80 + ARROW_GAP });
+  });
+
+  it("legacy (non-precise) bindings still clip toward the other end", () => {
+    const shapes: Record<string, ShapeGeom> = { "shape:a": rect(0, 0, 100, 60), "shape:b": rect(0, 300, 100, 60) };
+    const bs = [binding("shape:a", "start", { x: 0.5, y: 0.5 }, false), binding("shape:b", "end", { x: 0.5, y: 0.5 }, false)];
+    const { a, b } = resolveArrowEnds(arrow, bs, (id) => shapes[id] ?? null);
+    close(a, { x: 50, y: 60 + ARROW_GAP });
+    close(b, { x: 50, y: 300 - ARROW_GAP });
+  });
+
+  it("projects anchors onto non-rectangular outlines", () => {
+    const box = { x: 0, y: 0, w: 100, h: 60 };
+    const ellipse: ShapeGeom = { box, rotation: 0, outline: ellipsePolygon(box), closed: true, bounds: box };
+    close(contactPoint(ellipse, EDGE_MIDPOINTS.top, 0), { x: 50, y: 0 });
+    close(contactPoint(ellipse, EDGE_MIDPOINTS.right, 0), { x: 100, y: 30 });
+    const diamond: ShapeGeom = { box, rotation: 0, outline: [{ x: 50, y: 0 }, { x: 100, y: 30 }, { x: 50, y: 60 }, { x: 0, y: 30 }], closed: true, bounds: box };
+    close(contactPoint(diamond, EDGE_MIDPOINTS.bottom, 0), { x: 50, y: 60 });
+    const tri: ShapeGeom = { box, rotation: 0, outline: [{ x: 50, y: 0 }, { x: 100, y: 60 }, { x: 0, y: 60 }], closed: true, bounds: box };
+    const p = contactPoint(tri, EDGE_MIDPOINTS.left, 0);
+    expect(distToPolyline(p, tri.outline, true)).toBeLessThan(1e-9);
+    // Pushed out by the gap: away from the shape, off the outline.
+    const out = contactPoint(tri, EDGE_MIDPOINTS.left);
+    expect(pointInPolygon(out, tri.outline)).toBe(false);
+  });
+
+  it("picks the nearest side midpoint", () => {
+    const g = rect(0, 0, 100, 60);
+    expect(midpointAnchorNear(g, { x: 500, y: 40 })).toEqual(EDGE_MIDPOINTS.right);
+    expect(midpointAnchorNear(g, { x: 20, y: -100 })).toEqual(EDGE_MIDPOINTS.top);
+  });
+
+  it("slides along the outline and snaps back to a midpoint", () => {
+    const g = rect(0, 0, 100, 60);
+    const s = slideAnchor(g, { x: 80, y: -15 }, 10);
+    expect(s).toEqual({ x: 0.8, y: 0 });
+    expect(slideAnchor(g, { x: 55, y: -15 }, 10)).toEqual(EDGE_MIDPOINTS.top);
+    expect(slideAnchor(g, { x: 105, y: 10 }, 10).x).toBe(1);
+  });
+
+  it("pageToAnchor inverts anchorPoint on a rotated box", () => {
+    const g = rect(10, 20, 100, 60, 0.7);
+    const anchor = { x: 0.25, y: 0.9 };
+    const back = pageToAnchor(g, anchorPoint(g, anchor));
+    expect(back.x).toBeCloseTo(0.25);
+    expect(back.y).toBeCloseTo(0.9);
   });
 });

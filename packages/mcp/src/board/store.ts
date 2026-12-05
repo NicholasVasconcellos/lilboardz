@@ -5,7 +5,7 @@
  * Writes run in a Yjs transaction tagged with an origin naming the actor.
  */
 import * as Y from 'yjs';
-import { getTheme, isThemeId, MAX_TOTAL_SVG_BYTES, THEME_META_KEY, THEMES } from '@open-board/schema';
+import { CONNECTION_SIDES, getTheme, isThemeId, MAX_TOTAL_SVG_BYTES, SIDE_ANCHORS, THEME_META_KEY, THEMES, type ConnectionSide } from '@open-board/schema';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
   BOARD_ICONS, DEFAULT_PAGE, MAX_BOARD_NAME, META_KEY, parseBoardIcon, parseBoardName, MAX_SHAPES_PER_BOARD, MAX_TOTAL_POINTS, Meta, ParentId, RECORDS_KEY, SHAPE_TYPES, WORLD_LIMIT,
@@ -37,7 +37,7 @@ export interface ShapePatch {
 /** Board-level fields shown in the app's top bar. */
 export interface BoardInfo { name: string; icon: string }
 
-export interface Binding { id: string; fromId: string; toId: string; terminal: 'start' | 'end'; normalizedAnchor: { x: number; y: number } }
+export interface Binding { id: string; fromId: string; toId: string; terminal: 'start' | 'end'; normalizedAnchor: { x: number; y: number }; isPrecise: boolean }
 
 const Coord = { min: -WORLD_LIMIT, max: WORLD_LIMIT };
 
@@ -277,19 +277,24 @@ export class BoardStore {
     this.invalidate();
   }
 
-  /** Create an arrow bound to two shapes. */
-  connect(fromId: string, toId: string, props: Record<string, unknown> = {}): ShapeRecord {
+  /**
+   * Create an arrow bound to two shapes. Each end attaches at a fixed contact
+   * point: a side midpoint ('auto' = the side facing the other shape) or an
+   * explicit box-normalized {x,y} (projected onto the shape's outline by the app).
+   */
+  connect(fromId: string, toId: string, props: Record<string, unknown> = {}, ends: ConnectEnds = {}): ShapeRecord {
     const a = this.get(fromId), b = this.get(toId);
     if (!a) throw new BoardError('not_found', `${fromId} not found`);
     if (!b) throw new BoardError('not_found', `${toId} not found`);
     if (fromId === toId) throw new BoardError('invalid_input', 'cannot connect a shape to itself');
+    const anchors = { start: resolveAnchor(a, b, ends.from), end: resolveAnchor(b, a, ends.to) };
     if (this.records.size + 3 > MAX_SHAPES_PER_BOARD) throw new BoardError('limit_exceeded', `boards are limited to ${MAX_SHAPES_PER_BOARD} records`);
     const arrow = this.create({ type: 'arrow', props: { ...props, start: center(a), end: center(b) } });
     this.transact(() => {
       for (const [terminal, target] of [['start', fromId], ['end', toId]] as const) {
         const id = createBindingId();
         const m = new Y.Map<unknown>();
-        const rec = BindingRecord.parse({ id, type: 'arrow', fromId: arrow.id, toId: target, terminal, normalizedAnchor: { x: 0.5, y: 0.5 }, isPrecise: false });
+        const rec = BindingRecord.parse({ id, type: 'arrow', fromId: arrow.id, toId: target, terminal, normalizedAnchor: anchors[terminal], isPrecise: true });
         for (const [k, v] of Object.entries(rec)) if (k !== 'id') m.set(k, v);
         this.records.set(id, m);
       }
@@ -303,6 +308,30 @@ export class BoardStore {
     if (!m || !bindingId.startsWith('binding:')) throw new BoardError('not_found', `${bindingId} not found`);
     const a = BindingRecord.shape.normalizedAnchor.parse(anchor);
     this.transact(() => m.set('normalizedAnchor', a));
+  }
+
+  /** Move where one end of a bound arrow touches its shape. Returns the new anchor. */
+  setConnectionAnchor(arrowId: string, terminal: 'start' | 'end', anchor: AnchorInput): { x: number; y: number } {
+    if (terminal !== 'start' && terminal !== 'end') throw new BoardError('invalid_input', "terminal must be 'start' or 'end'");
+    const arrow = this.get(arrowId);
+    if (!arrow) throw new BoardError('not_found', `${arrowId} not found`);
+    if (arrow.type !== 'arrow') throw new BoardError('invalid_input', `${arrowId} is not an arrow`);
+    const binding = this.bindings().find((x) => x.fromId === arrowId && x.terminal === terminal);
+    if (!binding) throw new BoardError('invalid_input', `the ${terminal} of ${arrowId} is not connected to a shape`);
+    const target = this.get(binding.toId);
+    if (!target) throw new BoardError('not_found', `${binding.toId} not found`);
+    const other = this.bindings().find((x) => x.fromId === arrowId && x.terminal !== terminal);
+    const otherShape = other ? this.get(other.toId) : undefined;
+    const p = arrow.props as { start: { x: number; y: number }; end: { x: number; y: number } };
+    const towards = otherShape ? center(otherShape) : { x: arrow.x + p[terminal === 'start' ? 'end' : 'start'].x, y: arrow.y + p[terminal === 'start' ? 'end' : 'start'].y };
+    const normalizedAnchor = resolveAnchor(target, towards, anchor);
+    const m = this.records.get(binding.id);
+    if (!(m instanceof Y.Map)) throw new BoardError('not_found', `${binding.id} not found`);
+    this.transact(() => {
+      m.set('normalizedAnchor', normalizedAnchor);
+      m.set('isPrecise', true);
+    });
+    return normalizedAnchor;
   }
 
   // ---------- helpers ----------
@@ -333,6 +362,38 @@ export class BoardStore {
 function num(v: unknown, name: string, r: { min: number; max: number }): number {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < r.min || v > r.max) throw new BoardError('invalid_input', `${name} must be a number between ${r.min} and ${r.max}`);
   return v;
+}
+
+/** Where an arrow end touches a shape: a side, 'auto' (facing the other end), or a box-normalized {x,y}. */
+export type AnchorInput = ConnectionSide | 'auto' | { x: number; y: number };
+export interface ConnectEnds { from?: AnchorInput; to?: AnchorInput }
+
+/** Normalized anchor for `input` on shape `s`; 'auto' picks the side facing `other`. */
+export function resolveAnchor(s: ShapeRecord, other: ShapeRecord | { x: number; y: number }, input: AnchorInput = 'auto'): { x: number; y: number } {
+  if (typeof input === 'object' && input !== null) {
+    const { x, y } = input as { x: unknown; y: unknown };
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
+      throw new BoardError('invalid_input', 'anchor x and y must be numbers from 0 to 1');
+    }
+    return { x, y };
+  }
+  if (input === 'auto') return { ...SIDE_ANCHORS[facingSide(s, 'type' in other ? center(other as ShapeRecord) : other)] };
+  if (typeof input === 'string' && (CONNECTION_SIDES as readonly string[]).includes(input)) return { ...SIDE_ANCHORS[input as ConnectionSide] };
+  throw new BoardError('invalid_input', "side must be 'top', 'right', 'bottom', 'left', 'auto' or {x,y} from 0 to 1");
+}
+
+/** The side of `s` that faces page point `p` (in the shape's own, unrotated frame). */
+export function facingSide(s: ShapeRecord, p: { x: number; y: number }): ConnectionSide {
+  const c = center(s);
+  const r = -(s.rotation || 0);
+  const dx0 = p.x - c.x, dy0 = p.y - c.y;
+  const dx = dx0 * Math.cos(r) - dy0 * Math.sin(r);
+  const dy = dx0 * Math.sin(r) + dy0 * Math.cos(r);
+  const b = bounds(s);
+  // Compare against the box's aspect so a wide shape faces sideways only when the point is really to its side.
+  const nx = b.w > 0 ? dx / b.w : dx, ny = b.h > 0 ? dy / b.h : dy;
+  if (Math.abs(nx) >= Math.abs(ny)) return nx >= 0 ? 'right' : 'left';
+  return ny >= 0 ? 'bottom' : 'top';
 }
 
 export function center(s: ShapeRecord): { x: number; y: number } {

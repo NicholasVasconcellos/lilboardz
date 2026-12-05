@@ -14,7 +14,7 @@ import {
   clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
   wheelZoomFactor, zoomAt, type Box, type Camera, type Vec,
 } from "./camera";
-import { bendHandlePoint, resolveArrowEnds } from "./arrows";
+import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, midpointAnchorNear, resolveArrowEnds } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawShape, shapeBadges, type RenderEnv } from "./render";
@@ -948,7 +948,11 @@ export class Editor {
     const step = this.store.beginStep();
     this.store.transact(() => {
       this.store.put([shape, arrow]);
-      this.store.put([this.makeBinding(arrow.id, "start", src.id), this.makeBinding(arrow.id, "end", shape.id)]);
+      const opposite = { top: "bottom", right: "left", bottom: "top", left: "right" } as const;
+      this.store.put([
+        this.makeBinding(arrow.id, "start", src.id, midpointAnchorNear(this.geom(src), b)),
+        this.makeBinding(arrow.id, "end", shape.id, EDGE_MIDPOINTS[opposite[dir]]),
+      ]);
     }, { merge: step });
     this.quickId = shape.id;
     this.quickHover = null;
@@ -1179,6 +1183,16 @@ export class Editor {
       poly(g.closed ? boxCorners(g.box, g.rotation) : g.path ?? g.outline, g.closed);
       ctx.stroke();
       ctx.globalAlpha = 1;
+      if (id === this.bindHintId && g.closed) {
+        // Side midpoints: where a new connection attaches by default.
+        ctx.fillStyle = ACCENT;
+        for (const anchor of Object.values(EDGE_MIDPOINTS)) {
+          const m = toS(contactPoint(g, anchor, 0));
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
     ctx.lineWidth = 1.5;
     // Selection
@@ -2372,8 +2386,9 @@ export class Editor {
     return this.getShapeAt(p, { filter: (s) => s.type !== "arrow" && s.type !== "draw" && s.id !== exclude });
   }
 
-  makeBinding(arrowId: string, terminal: "start" | "end", toId: string): BindingRecord {
-    return { id: createBindingId(), type: "arrow", fromId: arrowId, toId, terminal, normalizedAnchor: { x: 0.5, y: 0.5 }, isPrecise: false };
+  /** A binding with a fixed contact point at `anchor` (box-normalized, projected onto the outline). */
+  makeBinding(arrowId: string, terminal: "start" | "end", toId: string, anchor: { x: number; y: number }): BindingRecord {
+    return { id: createBindingId(), type: "arrow", fromId: arrowId, toId, terminal, normalizedAnchor: { ...anchor }, isPrecise: true };
   }
 
 }

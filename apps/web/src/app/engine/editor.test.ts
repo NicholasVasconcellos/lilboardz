@@ -2,7 +2,9 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor, INDEX_SOFT_MAX, type PointerInfo } from "./editor";
-import { TranslateInteraction } from "./tools";
+import { ARROW_GAP } from "./arrows";
+import type { Vec } from "./camera";
+import { ArrowCreateInteraction, ArrowHandleInteraction, TranslateInteraction } from "./tools";
 
 // jsdom has no 2D canvas or ResizeObserver; the engine only needs no-op stand-ins.
 beforeAll(() => {
@@ -278,5 +280,87 @@ describe("private mode", () => {
     ed.setStyle("color", "blue");
     expect((ed.store.getShape("shape:open01")!.props as { color: string }).color).toBe("blue");
     expect((ed.store.getShape("shape:lock01")!.props as { color: string }).color).toBe("yellow");
+  });
+});
+
+describe("arrow connection points", () => {
+  const geo = (id: string, x = 0, y = 0): ShapeOf<"geo"> => ({
+    id, type: "geo", parentId: "page:main", index: "a0", x, y, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 100, h: 60, geo: "rectangle", color: "black", fill: "white", dash: "solid", size: "m", align: "middle", text: "" },
+  });
+  const anchorOf = (ed: Editor, arrowId: string, terminal: "start" | "end") =>
+    ed.bindingsOf(arrowId).find((b) => b.terminal === terminal);
+
+  function drawArrow(ed: Editor) {
+    const it = new ArrowCreateInteraction(ed, ptr(90, 30));
+    it.move(ptr(200, 30));
+    it.move(ptr(310, 45));
+    it.up();
+    return ed.store.shapes().find((x) => x.type === "arrow")!;
+  }
+
+  it("drawing onto shapes binds each end to the nearest side midpoint, fixed", () => {
+    const ed = mk();
+    ed.store.put([geo("shape:aaaaaa01"), geo("shape:aaaaaa02", 300)]);
+    const arrow = drawArrow(ed);
+    expect(anchorOf(ed, arrow.id, "start")).toMatchObject({ toId: "shape:aaaaaa01", normalizedAnchor: { x: 1, y: 0.5 }, isPrecise: true });
+    expect(anchorOf(ed, arrow.id, "end")).toMatchObject({ toId: "shape:aaaaaa02", normalizedAnchor: { x: 0, y: 0.5 }, isPrecise: true });
+    // Moving the target far below keeps the contact on its left side.
+    ed.store.update("shape:aaaaaa02", { y: 500 });
+    const [, b] = ed.geom(ed.store.getShape(arrow.id)!).outline as [Vec, Vec];
+    expect(b.x).toBeCloseTo(300 - ARROW_GAP);
+    expect(b.y).toBeCloseTo(530);
+  });
+
+  it("dragging a bound end along its shape slides the contact, in one undo step", () => {
+    const ed = mk();
+    ed.store.put([geo("shape:aaaaaa01"), geo("shape:aaaaaa02", 300)]);
+    const arrow = drawArrow(ed);
+    const before = anchorOf(ed, arrow.id, "end")!;
+    const steps = ed.store.undoManager.undoStack.length;
+    const it = new ArrowHandleInteraction(ed, arrow.id, "end");
+    it.move(ptr(296, 20));
+    it.move(ptr(290, 10)); // just outside the edge: stays attached
+    it.up();
+    const after = anchorOf(ed, arrow.id, "end")!;
+    expect(after.id).toBe(before.id);
+    expect(after.normalizedAnchor.x).toBe(0);
+    expect(after.normalizedAnchor.y).toBeCloseTo(10 / 60);
+    expect(ed.store.undoManager.undoStack.length).toBe(steps + 1);
+    ed.undo();
+    expect(anchorOf(ed, arrow.id, "end")!.normalizedAnchor).toEqual({ x: 0, y: 0.5 });
+  });
+
+  it("dropping a bound end on another shape attaches at a midpoint", () => {
+    const ed = mk();
+    ed.store.put([geo("shape:aaaaaa01"), geo("shape:aaaaaa02", 300), geo("shape:aaaaaa03", 300, 200)]);
+    const arrow = drawArrow(ed);
+    const it = new ArrowHandleInteraction(ed, arrow.id, "end");
+    it.move(ptr(330, 210));
+    it.move(ptr(340, 215));
+    it.up();
+    expect(anchorOf(ed, arrow.id, "end")).toMatchObject({ toId: "shape:aaaaaa03", normalizedAnchor: { x: 0.5, y: 0 }, isPrecise: true });
+  });
+
+  it("dragging a legacy end converts it to a fixed contact", () => {
+    const ed = mk();
+    ed.store.put([geo("shape:aaaaaa01"), geo("shape:aaaaaa02", 300)]);
+    const arrow = drawArrow(ed);
+    const end = anchorOf(ed, arrow.id, "end")!;
+    ed.store.put([{ ...end, normalizedAnchor: { x: 0.5, y: 0.5 }, isPrecise: false }]);
+    const it = new ArrowHandleInteraction(ed, arrow.id, "end");
+    it.move(ptr(350, -2));
+    it.up();
+    expect(anchorOf(ed, arrow.id, "end")).toMatchObject({ id: end.id, normalizedAnchor: { x: 0.5, y: 0 }, isPrecise: true });
+  });
+
+  it("quick-create joins facing side midpoints", () => {
+    const ed = mk();
+    ed.store.put([geo("shape:aaaaaa01")]);
+    const id = ed.quickCreate("shape:aaaaaa01", "bottom")!;
+    ed.textEditor.stop();
+    const arrow = ed.store.shapes().find((x) => x.type === "arrow")!;
+    expect(anchorOf(ed, arrow.id, "start")).toMatchObject({ toId: "shape:aaaaaa01", normalizedAnchor: { x: 0.5, y: 1 }, isPrecise: true });
+    expect(anchorOf(ed, arrow.id, "end")).toMatchObject({ toId: id, normalizedAnchor: { x: 0.5, y: 0 }, isPrecise: true });
   });
 });

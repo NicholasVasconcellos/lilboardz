@@ -5,8 +5,8 @@ import { DEFAULT_PAGE_ID, type ShapeOf, type ShapeRecord } from "@open-board/sch
 import type { RecordPatch, UndoStep } from "../store";
 import type { Box, Vec } from "./camera";
 import type { Editor, HandleId, Interaction, PointerInfo } from "./editor";
-import { bendFromDrag } from "./arrows";
-import { boundsOfPoints, boxCenter, dist, rotateAround, unionBoxes } from "./geom";
+import { bendFromDrag, midpointAnchorNear, slideAnchor } from "./arrows";
+import { boundsOfPoints, boxCenter, dist, distToPolyline, rotateAround, unionBoxes } from "./geom";
 import { snapBox } from "./snapping";
 import { keepsAspect } from "./shapes";
 import { normalizeRotation, pivotOf, rotatePatches, snapAngle, type Turnable } from "./transform";
@@ -341,28 +341,51 @@ export class ResizeInteraction implements Interaction {
 }
 
 // ---------------------------------------------------------------------
-/** Shared logic for moving an arrow terminal with binding. */
-function setArrowTerminal(editor: Editor, arrowId: string, terminal: "start" | "end", p: Vec, allowBind: boolean, step: UndoStep) {
+/** Snap distance (screen px) for sliding a contact back onto a side midpoint. */
+const MIDPOINT_SNAP_PX = 10;
+/** How far (screen px) outside the bound shape a sliding end stays attached. */
+const SLIDE_KEEP_PX = 24;
+
+/**
+ * Shared logic for moving an arrow terminal with binding. A new target gets the
+ * nearest side midpoint. Dragging on or near `slideOn` (the shape the end was
+ * bound to when the drag began) slides the contact point along its outline.
+ */
+function setArrowTerminal(editor: Editor, arrowId: string, terminal: "start" | "end", p: Vec, allowBind: boolean, step: UndoStep, slideOn: string | null = null) {
   const { store } = editor;
   const arrow = store.getShape(arrowId);
   if (arrow?.type !== "arrow") return;
-  const target = allowBind ? editor.bindableAt(p, arrowId) : null;
+  let target = allowBind ? editor.bindableAt(p, arrowId) : null;
+  if (allowBind && !target && slideOn) {
+    // Keep hold of the shape while the pointer runs just outside its edge.
+    const s = store.getShape(slideOn);
+    if (s && distToPolyline(p, editor.geom(s).outline, true) <= SLIDE_KEEP_PX / editor.camera.z) target = s;
+  }
   editor.bindHintId = target?.id ?? null;
   const existing = editor.bindingsOf(arrowId).find((b) => b.terminal === terminal);
   store.transact(() => {
     store.update(arrowId, { props: { [terminal]: { x: p.x - arrow.x, y: p.y - arrow.y } } });
     if (existing && existing.toId !== target?.id) store.delete([existing.id]);
-    if (target && existing?.toId !== target.id) store.put([editor.makeBinding(arrowId, terminal, target.id)]);
+    if (target && existing?.toId !== target.id) {
+      store.put([editor.makeBinding(arrowId, terminal, target.id, midpointAnchorNear(editor.geom(target), p))]);
+    } else if (target && existing && target.id === slideOn) {
+      const anchor = slideAnchor(editor.geom(target), p, MIDPOINT_SNAP_PX / editor.camera.z);
+      const same = existing.isPrecise && existing.normalizedAnchor.x === anchor.x && existing.normalizedAnchor.y === anchor.y;
+      if (!same) store.put([{ ...existing, normalizedAnchor: anchor, isPrecise: true }]);
+    }
   }, { merge: step });
 }
 
 export class ArrowHandleInteraction implements Interaction {
   private step: UndoStep;
+  /** Shape this end was bound to when the drag began: dragging over it slides the contact. */
+  private boundTo: string | null;
   constructor(private editor: Editor, private arrowId: string, private terminal: "start" | "end") {
     this.step = editor.store.beginStep();
+    this.boundTo = editor.bindingsOf(arrowId).find((b) => b.terminal === terminal)?.toId ?? null;
   }
   move(e: PointerInfo) {
-    setArrowTerminal(this.editor, this.arrowId, this.terminal, e.page, !e.mod, this.step);
+    setArrowTerminal(this.editor, this.arrowId, this.terminal, e.page, !e.mod, this.step, this.boundTo);
   }
   up() {
     this.editor.bindHintId = null;
@@ -416,7 +439,7 @@ export class ArrowCreateInteraction implements Interaction {
     const target = this.start.mod ? null : editor.bindableAt(p);
     editor.store.transact(() => {
       editor.store.put([arrow]);
-      if (target) editor.store.put([editor.makeBinding(arrow.id, "start", target.id)]);
+      if (target) editor.store.put([editor.makeBinding(arrow.id, "start", target.id, midpointAnchorNear(editor.geom(target), p))]);
     }, { merge: this.step });
     this.arrowId = arrow.id;
   }
