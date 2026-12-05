@@ -35,7 +35,7 @@ function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
 import { CollabDoc } from '@open-board/schema/collab';
-import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
+import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
 
 /** An activity card as the model sees it (plan 01, 6.1). */
 export interface ActivityView {
@@ -358,8 +358,9 @@ export class BoardApi {
       x ??= at.x; y ??= at.y;
     }
     const props: Record<string, unknown> = { def };
-    if (o.w !== undefined) props.w = o.w;
-    if (o.h !== undefined) props.h = o.h;
+    const size = getKind((def as { kind?: unknown } | null)?.kind)?.size;
+    if (o.w !== undefined || size) props.w = o.w ?? size!.w;
+    if (o.h !== undefined || size) props.h = o.h ?? size!.h;
     return this.create({ type: 'activity', x, y, parentId: o.parentId, props })[0]!;
   }
 
