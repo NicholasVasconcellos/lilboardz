@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { parseDef } from "@open-board/schema/engage";
 import { joinKinds } from "../engage/kinds/join";
+import { readThrottle } from "../engage/throttle";
 import type { ParticipantClient, ParticipantView } from "./client";
 import { H1 } from "./screens";
 
@@ -48,14 +49,11 @@ export function BackgroundButton({ client, item, onOpen }: { client: Participant
   };
   const [badge, setBadge] = useState(read);
   useEffect(() => {
-    let t: ReturnType<typeof setTimeout> | undefined;
-    const off = client.engage.subscribe(() => {
-      clearTimeout(t);
-      t = setTimeout(() => setBadge(read()), 250);
-    });
+    const t = readThrottle(() => setBadge(read()));
+    const off = client.engage.subscribe(t);
     return () => {
       off();
-      clearTimeout(t);
+      t.cancel();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, item.id]);

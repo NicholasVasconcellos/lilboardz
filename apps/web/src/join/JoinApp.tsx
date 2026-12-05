@@ -3,6 +3,8 @@
  * participant client's view, so a reload lands on the same screen.
  */
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { cleanText } from "@open-board/schema";
+import { MAX_SESSION_TITLE } from "@open-board/schema/engage";
 import { APP_NAME } from "../config";
 import type { ParticipantClient, ParticipantView } from "./client";
 import type { ActivityScreen } from "./ActivityHost";
@@ -114,7 +116,7 @@ function Joined({ client }: { client: ParticipantClient }) {
     <>
       {live && !view.online && <Banner>{SCREEN_COPY.offline}</Banner>}
       {live && view.online && !view.hostSeen && <Banner>{SCREEN_COPY.hostAway}</Banner>}
-      {header && <Header title={view.session?.title || APP_NAME} name={view.name} onName={() => setEditName(true)} />}
+      {header && <Header title={cleanText(view.session?.title, MAX_SESSION_TITLE) || APP_NAME} name={view.name} onName={() => setEditName(true)} />}
       {toast && <Toast>{SCREEN_COPY.restarted}</Toast>}
       <section className="ob-join-screen">{body}</section>
       {!editName && !sheetItem && bgUi && bg.length > 0 && (

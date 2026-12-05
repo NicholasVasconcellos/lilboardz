@@ -6,6 +6,9 @@ import { fakePng } from '@open-board/schema/engage/testing';
 import * as Y from 'yjs';
 import { BoardStore } from '../src/board/store.js';
 import { BoardApi } from '../src/board/api.js';
+import { hostMethods } from '../src/codemode/host.js';
+import { runScript } from '../src/codemode/sandbox.js';
+import { BOARD_API_DTS } from '../src/codemode/typings.js';
 import { setup, principal } from './helpers.js';
 import { connectClient, runKindContract } from './engage-harness.js';
 
@@ -29,6 +32,31 @@ async function ctx() {
 }
 
 describe('pin on image (MCP)', () => {
+  it('scripts: board.updatePin sets display and revealCorrect; bad patches fail', async () => {
+    const { doc } = setup();
+    const api = new BoardApi(new BoardStore(doc), false);
+    const id = api.createActivity({ kind: 'pin', title: 'Where?', imageBase64: b64(PNG), correct: [{ shape: 'rect', x: 0, y: 0, w: 0.5, h: 0.5 }] }, { x: 0, y: 0 });
+    const r = await runScript(`return board.updatePin(${JSON.stringify(id)}, { display: 'heatmap', revealCorrect: true, correct: [] })`, hostMethods(api));
+    expect(r.ok).toBe(true);
+    expect(r.result).toMatchObject({ kind: 'pin', display: 'heatmap', revealCorrect: true, correct: [{ shape: 'rect' }] });
+    expect((api.activityResults(id).def as any)).toMatchObject({ display: 'heatmap', revealCorrect: true });
+    for (const bad of [`{ display: 'pie' }`, `{ revealCorrect: 'yes' }`]) {
+      expect((await runScript(`return board.updatePin(${JSON.stringify(id)}, ${bad})`, hostMethods(api))).ok, bad).toBe(false);
+    }
+    expect(BOARD_API_DTS).toContain('updatePin(');
+  });
+
+  it('reveal_correct, set_display and hide_correct cost one rate token per call', async () => {
+    const base = setup({ callsPerMinute: 4 });
+    const alice = await connectClient(base.svc, principal('alice'), clients);
+    const r = await alice('create_activity', { def: { kind: 'pin', title: 'Where?', imageBase64: b64(PNG), correct: [{ shape: 'rect', x: 0, y: 0, w: 0.5, h: 0.5 }] }, x: 0, y: 0 });
+    const id = r.data.activity.id;
+    expect((await alice('activity', { id, action: 'reveal_correct' })).error).toBeUndefined();
+    expect((await alice('activity', { id, action: 'set_display', display: 'heatmap' })).error).toBeUndefined();
+    expect((await alice('activity', { id, action: 'hide_correct' })).error).toBeUndefined();
+    expect((await alice('activity', { id, action: 'reveal_correct' })).error).toMatch(/rate_limited/);
+  });
+
   it('create with imageBase64 stores bytes outside props', async () => {
     const { alice, doc, store } = await ctx();
     const r = await alice('create_activity', { def: { kind: 'pin', title: 'Where?', imageBase64: b64(PNG), imageAlt: 'Floor plan' }, x: 0, y: 0 });
@@ -114,7 +142,7 @@ describe('pin on image (MCP)', () => {
   });
 
   it('respond, results view, reveal, display, phones get the picture', async () => {
-    const { alice, doc, backend } = await ctx();
+    const { alice, doc, backend, store } = await ctx();
     const correct = [{ shape: 'ellipse', x: 0.4, y: 0.3, w: 0.2, h: 0.2 }];
     const r = await alice('create_activity', { def: { kind: 'pin', title: 'Q', imageBase64: b64(PNG), maxPins: 2, correct }, x: 0, y: 0 });
     const id = r.data.activity.id;
@@ -143,6 +171,11 @@ describe('pin on image (MCP)', () => {
     expect((await alice('activity', { id, action: 'set_display' })).error).toMatch(/needs display/);
     // core `reveal` maps to reveal_correct for pins
     expect((await alice('activity', { id, action: 'reveal' })).data.def.revealCorrect).toBe(true);
+    // Reset hides the correct area again: board def and published def.
+    await alice('activity', { id, action: 'stop' });
+    expect((await alice('activity', { id, action: 'reset' })).error).toBeUndefined();
+    expect((store().get(id)!.props as any).def.revealCorrect).toBe(false);
+    expect((engage.activity(id)!.def as any).correct).toEqual([]);
   });
 
   it('pin-only actions fail on other kinds; reveal without areas fails', async () => {

@@ -29,6 +29,7 @@ export const themeInfo = (t: BoardTheme) => ({ id: t.id, name: t.name, descripti
 function withDefaults(i: ShapeInput, d: StyleDefaults): ShapeInput {
   return { ...i, props: applyStyleDefaults(i.type, (i.props ?? {}) as Record<string, unknown>, d) };
 }
+import { stripImageMetadata } from './imageMeta.js';
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
 import { CollabDoc } from '@open-board/schema/collab';
@@ -399,7 +400,8 @@ export class BoardApi {
       } catch {
         throw new BoardError('invalid_input', 'imageBase64 is not valid base64');
       }
-      const ref = putBoardMedia(this.store.doc, bytes, this.store.origin);
+      // No EXIF (GPS, camera serials) or text chunks on the board; size and hash checks see the stripped bytes.
+      const ref = putBoardMedia(this.store.doc, stripImageMetadata(bytes), this.store.origin);
       if (typeof ref === 'string') throw new BoardError('invalid_input', `${ref}; or pass imageFromShapeIds`);
       out.image = { ...ref, alt };
       out.source = { type: 'upload' };
@@ -426,8 +428,12 @@ export class BoardApi {
     if (raw.kind !== 'pin') throw new BoardError('invalid_input', 'this action is for pin on image activities only');
     const cur = PinDef.safeParse(raw);
     if (!cur.success) throw new BoardError('invalid_input', 'this card\'s definition is not valid; edit it first');
-    if (patch.revealCorrect && cur.data.correct.length === 0) throw new BoardError('invalid_input', 'this activity has no correct area');
-    const next = { ...cur.data, ...patch };
+    // Scripts pass plain JSON: take only the two fields, checked.
+    const { display, revealCorrect } = (patch ?? {}) as { display?: unknown; revealCorrect?: unknown };
+    if (display !== undefined && display !== 'dots' && display !== 'heatmap') throw new BoardError('invalid_input', 'display must be dots or heatmap');
+    if (revealCorrect !== undefined && typeof revealCorrect !== 'boolean') throw new BoardError('invalid_input', 'revealCorrect must be true or false');
+    if (revealCorrect && cur.data.correct.length === 0) throw new BoardError('invalid_input', 'this activity has no correct area');
+    const next = { ...cur.data, ...(display !== undefined ? { display } : {}), ...(revealCorrect !== undefined ? { revealCorrect } : {}) };
     this.update({ id, props: { def: next } });
     return next;
   }

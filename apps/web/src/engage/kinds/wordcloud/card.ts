@@ -4,7 +4,7 @@
  * only; low-contrast word colors fall back to the theme ink.
  */
 import {
-  CLOUD_COLORS, cloudWidth, layoutCloud, WORDCLOUD_LAYOUT_VERSION,
+  CLOUD_COLORS, CLOUD_VH, cloudWidth, layoutCloud, WORDCLOUD_LAYOUT_VERSION,
   type CloudLayout, type WordCloudDef, type WordCloudResults,
 } from "@open-board/schema/engage";
 import { luminance } from "../../../app/engine/effects";
@@ -35,17 +35,32 @@ export function cloudColors(ink: string): string[] {
   });
 }
 
-// Layout per results object and box key (results objects are stable until the next write).
-const layouts = new WeakMap<object, Map<string, CloudLayout>>();
-function layoutFor(results: WordCloudResults, def: WordCloudDef, w: number, h: number): CloudLayout {
-  let m = layouts.get(results);
-  if (!m) layouts.set(results, (m = new Map()));
-  const key = `${WORDCLOUD_LAYOUT_VERSION}|${cloudWidth(w, h)}|${def.maxWords}`;
-  let l = m.get(key);
+/** Virtual cloud widths step by this much, so resizing a card lays the cloud out again only every 50 units. */
+export const CLOUD_WIDTH_STEP = 50;
+const quantWidth = (w: number, h: number) => Math.round(cloudWidth(w, h) / CLOUD_WIDTH_STEP) * CLOUD_WIDTH_STEP;
+
+// Layouts by word content (a new results object with the same words, e.g. only the answer count
+// changed, reuses the layout) and quantized width. The words key is computed once per results object.
+const wordsKeys = new WeakMap<object, string>();
+const layouts = new Map<string, CloudLayout>();
+const MAX_LAYOUTS = 16;
+function wordsKey(results: WordCloudResults): string {
+  let k = wordsKeys.get(results);
+  if (k === undefined) {
+    k = JSON.stringify(results.words.map((w) => [w.key, w.text, w.count]));
+    wordsKeys.set(results, k);
+  }
+  return k;
+}
+export function cloudLayoutFor(results: WordCloudResults, def: WordCloudDef, w: number, h: number): CloudLayout {
+  const vw = quantWidth(w, h);
+  const key = `${WORDCLOUD_LAYOUT_VERSION}|${vw}|${def.maxWords}|${wordsKey(results)}`;
+  let l = layouts.get(key);
   if (!l) {
-    if (m.size > 8) m.clear();
-    l = layoutCloud(results.words, w, h, def.maxWords);
-    m.set(key, l);
+    // The layout box has the quantized aspect (vw x CLOUD_VH); painting fits it into the card.
+    l = layoutCloud(results.words, vw, CLOUD_VH, def.maxWords);
+    if (layouts.size >= MAX_LAYOUTS) layouts.delete(layouts.keys().next().value!);
+    layouts.set(key, l);
   }
   return l;
 }
@@ -91,10 +106,10 @@ function parts(def: WordCloudDef, results: WordCloudResults | null, env: CardEnv
   const box = { x: env.x, y: env.y, w: env.w, h: env.h };
   if (!results) return { layout: null, hint: DRAFT_HINT, more: null, cloud: box };
   if (!results.words.length) return { layout: null, hint: EMPTY_HINT, more: null, cloud: box };
-  const first = layoutFor(results, def, env.w, env.h);
+  const first = cloudLayoutFor(results, def, env.w, env.h);
   if (results.unique <= first.items.length) return { layout: first, hint: null, more: null, cloud: box };
   const cloud = { ...box, h: Math.max(1, box.h - MORE_H) };
-  const layout = layoutFor(results, def, cloud.w, cloud.h);
+  const layout = cloudLayoutFor(results, def, cloud.w, cloud.h);
   return { layout, hint: null, more: moreText(results.unique - layout.items.length), cloud };
 }
 

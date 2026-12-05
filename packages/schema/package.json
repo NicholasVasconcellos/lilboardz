@@ -10,7 +10,9 @@
     "./collab": "./src/collab.ts",
     "./engage": "./src/engage/index.ts",
     "./engage/testkind": "./src/engage/testkind.ts",
-    "./engage/testing": "./src/engage/testing.ts"
+    "./engage/testing": "./src/engage/testing.ts",
+    "./themes/classic": "./src/themes/classic.ts",
+    "./themes/dark": "./src/themes/dark.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",

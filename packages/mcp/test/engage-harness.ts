@@ -128,5 +128,39 @@ export function runKindContract(kind: ActivityKind, opts: {
       expect(engage.session()!.endedAt).not.toBeNull();
       expect(record().results.state).toBe('closed');
     });
+
+    it('raw responses: named activities give names and p1, p2 aliases; anonymous ones a note', async () => {
+      const responses = opts.responses ?? kind.examples.responses;
+      const item = kind.keys === 'multi' ? { itemId: 'item0' } : {};
+      const base = (opts.def ?? kind.examples.def) as Record<string, unknown>;
+      for (const anonymous of [false, true]) {
+        const { svc, doc, backend } = setup();
+        const alice = await connectClient(svc, principal('alice'), clients);
+        const carol = await connectClient(svc, principal('carol'), clients);
+        const created = await alice('create_activity', { def: { ...base, anonymous }, x: 0, y: 0 });
+        if (created.error) { expect(created.error).toMatch(/invalid_input|Invalid/); continue; }
+        const id: string = created.data.activity.id;
+        expect((await alice('activity', { id, action: 'start' })).error).toBeUndefined();
+        expect((await alice('respond_activity', { id, response: responses[0], ...item })).error).toBeUndefined();
+        expect((await carol('respond_activity', { id, response: responses[1 % responses.length], ...item })).error).toBeUndefined();
+        const engage = new EngageDoc(backend.engageDocs.get(new CollabDoc(doc).engage()!.engageId)!, 'phones');
+        engage.respond(id, 'secretPhoneKey0', responses[2 % responses.length], { name: 'Phone 0' }, kind.keys === 'multi' ? { itemId: 'item0' } : undefined);
+        const r = (await alice('get_activity_results', { id, includeResponses: true })).data;
+        // Kinds that fix anonymous (quiz players always have a name) store their own value instead.
+        if (r.def.anonymous !== anonymous) { expect(kind.def.safeParse({ ...base, anonymous }).success).toBe(false); continue; }
+        if (anonymous) {
+          expect(r.responses).toBeUndefined();
+          expect(r.responsesNote).toMatch(/anonymous/);
+          continue;
+        }
+        expect(r.responsesNote).toBeUndefined();
+        expect(r.responses.length).toBeGreaterThanOrEqual(3);
+        const aliases = new Set(r.responses.map((x: { participant: string }) => x.participant));
+        expect([...aliases].every((a) => /^p\d+$/.test(a as string))).toBe(true);
+        expect(aliases.size).toBe(3);
+        expect(r.responses.find((x: { name?: string }) => x.name === 'Phone 0')).toBeDefined();
+        expect(JSON.stringify(r)).not.toContain('secretPhoneKey0');
+      }
+    });
   });
 }

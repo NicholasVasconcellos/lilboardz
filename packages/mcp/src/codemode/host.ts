@@ -51,5 +51,6 @@ export function hostMethods(api: BoardApi): HostMethods {
     createActivity: (def, o) => api.createActivity(def, (o ?? {}) as Parameters<BoardApi['createActivity']>[1]),
     exportActivity: (id) => api.exportActivity(String(id)),
     activityKindOp: (id, payload) => api.activityKindOp(String(id), payload),
+    updatePin: (id, patch) => api.updatePin(String(id), (patch ?? {}) as Parameters<BoardApi['updatePin']>[1]),
   };
 }

@@ -136,6 +136,9 @@ export function syncDefs(board: BoardView, engage: EngageDoc, opts: BridgeOpts =
     }
     const show = pub.state === "closed" && boardRevealed(card.results, pub, s.id);
     engage.republish(id, publishedFor(card.def, show), show);
+    // hideResults is a live field: a change to the checkbox hides or shows results now.
+    const hide = (card.def as { hideResults?: unknown }).hideResults === true;
+    if (hide !== ((pub.def as { hideResults?: unknown }).hideResults === true)) engage.setHidden(id, hide);
   }
   enforceOneOpen(engage, board, opts);
 }

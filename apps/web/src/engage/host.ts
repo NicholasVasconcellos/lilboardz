@@ -11,7 +11,7 @@ import { WebrtcProvider } from "y-webrtc";
 import { Awareness } from "y-protocols/awareness";
 import { randomId, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import {
-  BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, closeActivity, closeAll, enforceOneOpen, fullResultsOf, getKind,
+  BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, closeActivity, closeAll, defAfterReset, enforceOneOpen, fullResultsOf, getKind,
   boardMedia, cleanupBoardMedia, engageMedia, mustResetFirst, nextSnapshot, openActivity, parseDef, peersOf, publishedFor, stampActivity, stampAuth, startBlocker, syncDefs, syncMedia, type ActivitySnapshot, type BoardView,
   type BridgeOpts, type EngageLink, type Reaction, type StampAuth, type StoredDef,
 } from "@open-board/schema/engage";
@@ -280,7 +280,17 @@ export class EngageHost implements EngageHostApi {
     this.conn = conn;
     // "Answer here" in this tab reuses this doc (one provider per room per tab).
     conn.offs.push(shareEngageDoc(engageId, doc));
-    conn.offs.push(engage.subscribe(() => this.onEngage(conn)));
+    {
+      // One call per transaction. Only session or activity changes need the full pass
+      // (one open, media, clocks for every activity); answers just feed their own bridge.
+      const onTx = (tr: Y.Transaction) => {
+        const ch = tr.changed as Map<unknown, Set<string | null>>;
+        if (ch.has(engage.session_) || ch.has(engage.activitiesMap)) this.onEngage(conn);
+        else if (ch.has(engage.responses)) this.onResponses(conn, ch.get(engage.responses)!);
+      };
+      doc.on("afterTransaction", onTx);
+      conn.offs.push(() => doc.off("afterTransaction", onTx));
+    }
     {
       // Pin pictures: bytes may arrive after the def (board peers), or a participant may tamper.
       const onMedia = () => {
@@ -321,6 +331,7 @@ export class EngageHost implements EngageHostApi {
     for (const t of this.settle.values()) clearTimeout(t);
     this.timers.clear();
     this.settle.clear();
+    this.pending.clear();
     for (const id of [...this.clocks.keys()]) this.dropClock(id);
     this.lastRun.clear();
     this.prevState.clear();
@@ -432,9 +443,11 @@ export class EngageHost implements EngageHostApi {
       const open = c.engage.activities().filter((a) => a.pub.state === "open").map((a) => a.id);
       // Stop through closeActivity first (stamp sweep, auto reveal), then end.
       closeAll(c.engage, this.boardView(), this.bridgeOpts(c.engage));
+      // Stopped a moment ago and still settling: closeConn would drop that final write.
+      const settling = [...this.settle.keys()].filter((id) => !open.includes(id));
       c.engage.endSession();
       // Final snapshots without the settle delay.
-      for (const id of open) this.writeSnapshot(c, id, true);
+      for (const id of [...open, ...settling]) this.writeSnapshot(c, id, true);
     }
     this.session.collab.clearEngage();
     this.closeConn();
@@ -531,6 +544,7 @@ export class EngageHost implements EngageHostApi {
       this.clearTimers(shapeId);
       this.editor.store.setResults(shapeId, null);
       this.noticed.delete(shapeId);
+      this.resetDef(shapeId);
       return;
     }
     this.withEngage((e) => {
@@ -540,8 +554,15 @@ export class EngageHost implements EngageHostApi {
       this.clearTimers(shapeId);
       this.editor.store.setResults(shapeId, null);
       this.noticed.delete(shapeId);
+      this.resetDef(shapeId);
       if (pub) e.reset(shapeId);
     });
+  }
+
+  /** Board def fields a Reset puts back (pin: the correct area is hidden again). */
+  private resetDef(shapeId: string) {
+    const next = defAfterReset(this.card(shapeId)?.props.def);
+    if (next) this.editor.store.update(shapeId, { props: { def: next } });
   }
 
   reveal(shapeId: string) {
@@ -636,7 +657,28 @@ export class EngageHost implements EngageHostApi {
     for (const { id, pub } of c.engage.activities()) if (!this.prevState.has(id)) this.prevState.set(id, pub.state);
   }
 
-  /** Any change to the engage doc's session, activities or responses. */
+  /** Only responses changed (answers, votes, facilitator state): stamp and bridge the activities they belong to. */
+  private onResponses(c: Conn, keys: Set<string | null>) {
+    if (this.conn === c) for (const l of [...this.liveListeners]) l();
+    if (!this.active(c)) {
+      if (this.conn === c) this.changed();
+      return;
+    }
+    const ids = new Set<string>();
+    for (const k of keys) {
+      const i = k ? k.indexOf("|") : -1;
+      if (i > 0) ids.add(k!.slice(0, i));
+    }
+    for (const id of ids) {
+      const pub = c.engage.activity(id);
+      if (!pub) continue;
+      // State transitions come with an activities change (onEngage); keep prevState as it is.
+      this.runClock(c, id, pub, this.prevState.get(id));
+      if (!this.settle.has(id)) this.schedule(c, id);
+    }
+  }
+
+  /** Any change to the engage doc's session or activities (and the first pass after load). */
   private onEngage(c: Conn) {
     if (this.conn === c) for (const l of [...this.liveListeners]) l();
     if (!this.active(c)) {
@@ -645,7 +687,9 @@ export class EngageHost implements EngageHostApi {
     }
     enforceOneOpen(c.engage, this.boardView(), this.bridgeOpts(c.engage));
     this.syncMedia(c);
-    for (const { id, pub } of c.engage.activities()) {
+    const acts = c.engage.activities();
+    this.dropGone(new Set(acts.map((a) => a.id)));
+    for (const { id, pub } of acts) {
       const prev = this.prevState.get(id);
       this.prevState.set(id, pub.state);
       this.runClock(c, id, pub, prev);
@@ -668,6 +712,17 @@ export class EngageHost implements EngageHostApi {
     }
   }
   private lastSession = "";
+
+  /** Activities no longer published (card deleted, removed by syncDefs): drop their timers and state. */
+  private dropGone(live: Set<string>) {
+    for (const id of new Set([...this.prevState.keys(), ...this.clocks.keys(), ...this.timers.keys(), ...this.settle.keys(), ...this.lastRun.keys()])) {
+      if (live.has(id)) continue;
+      this.clearTimers(id);
+      this.dropClock(id);
+      this.prevState.delete(id);
+      this.lastRun.delete(id);
+    }
+  }
 
   /**
    * Stamped and timed kinds (plan 08): track the open phase on this tab's monotonic clock,

@@ -2,18 +2,22 @@ import * as Y from "yjs";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createShapeId, KEY } from "@open-board/schema";
-import { EngageDoc, registerKind } from "@open-board/schema/engage";
+import { z } from "zod";
+import { CommonDef, EngageDoc, registerKind } from "@open-board/schema/engage";
 import { testKind } from "@open-board/schema/engage/testkind";
 import { engageRoomOptions } from "../sync/room";
 import { ParticipantClient, type ProviderInit, type ProviderLike } from "./client";
 import { cleanupOld, MAX_SEEN, noteSeen, participantKey, participantKeyKey, readSeen, SEEN_KEY } from "./identity";
 import { HOST, memoryStorage, TEST_ENGAGE_ID } from "./testing";
 
-let off: () => void;
+const bgDef = CommonDef.extend({ kind: z.literal("testbg") });
+const bgKind = { ...testKind, kind: "testbg", def: bgDef, background: () => true, defaults: () => bgDef.parse({ kind: "testbg", title: "Questions" }) };
+
+let off: Array<() => void> = [];
 beforeAll(() => {
-  off = registerKind(testKind);
+  off = [registerKind(testKind), registerKind(bgKind as never)];
 });
-afterAll(() => off());
+afterAll(() => off.forEach((f) => f()));
 
 const clients: ParticipantClient[] = [];
 afterEach(() => {
@@ -205,15 +209,22 @@ describe("ParticipantClient", () => {
     new EngageDoc(doc, "host").startSession("s1", "Talk", HOST);
     const c = new ParticipantClient(TEST_ENGAGE_ID, { connect: false, persist: false, doc, storage: memoryStorage() });
     clients.push(c);
+    c.setName("Ann");
     const sent = Array.from({ length: 7 }, () => c.react("👍"));
     expect(sent).toEqual([true, true, true, true, true, true, false]);
     vi.advanceTimersByTime(3_001);
     expect(c.react("🎉")).toBe(true);
     expect(c.react("not an emoji")).toBe(false);
-    const items = doc.getArray("reactions").toArray() as Array<{ by: { key: string; name: string } }>;
+    const items = doc.getArray("reactions").toArray() as Array<{ by: { key: string; name: string; color: string } }>;
     expect(items).toHaveLength(7);
-    expect(items[0]!.by.key).toBe(c.key);
-    expect(items[0]!.by.name).toBe("Guest");
+    // Unlinkable: a fresh valid key per reaction, never the participant key, name or color.
+    const keys = items.map((r) => r.by.key);
+    expect(new Set(keys).size).toBe(7);
+    for (const r of items) {
+      expect(r.by.key).toMatch(KEY);
+      expect(r.by.key).not.toBe(c.key);
+      expect(r.by).toEqual({ key: r.by.key, name: "Guest", color: "#8a8f98" });
+    }
   });
 
   it("uses a doc registered by this tab instead of a second provider", async () => {
@@ -228,5 +239,71 @@ describe("ParticipantClient", () => {
     expect(make).not.toHaveBeenCalled();
     expect(c.getView().hostSeen).toBe(true);
     unshare();
+  });
+
+  it("coalesces doc changes into one build and notify per frame; getView is always fresh", () => {
+    const doc = new Y.Doc();
+    const host = new EngageDoc(doc, "host");
+    const c = new ParticipantClient(TEST_ENGAGE_ID, { connect: false, persist: false, doc, storage: memoryStorage() });
+    clients.push(c);
+    const build = vi.spyOn(c as unknown as { build(): unknown }, "build");
+    let notified = 0;
+    c.subscribe(() => notified++);
+    host.startSession("s1", "Talk", HOST);
+    const ids = Array.from({ length: 5 }, () => createShapeId());
+    for (const id of ids) host.open(id, testKind.examples.def);
+    expect(build).not.toHaveBeenCalled();
+    expect(notified).toBe(0);
+    expect(c.getView().current?.id).toBe(ids[4]);
+    expect(build).toHaveBeenCalledOnce();
+    c.flush();
+    expect(notified).toBe(1);
+    expect(build).toHaveBeenCalledOnce();
+  });
+
+  it("the 1 s tick rebuilds only when a time-based field changes", () => {
+    fakeTimers();
+    const c = new ParticipantClient(TEST_ENGAGE_ID, { connect: false, persist: false, storage: memoryStorage() });
+    clients.push(c);
+    const build = vi.spyOn(c as unknown as { build(): unknown }, "build");
+    vi.advanceTimersByTime(7_000);
+    expect(build).not.toHaveBeenCalled();
+    expect(c.getView().slow).toBe(false);
+    vi.advanceTimersByTime(1_000);
+    expect(build).toHaveBeenCalledOnce();
+    expect(c.getView().slow).toBe(true);
+    vi.advanceTimersByTime(11_000);
+    expect(build).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1_000);
+    expect(c.getView().phase).toBe("unreachable");
+    expect(build).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks a closed background activity for answers once per revision and close, again when its responses change", () => {
+    const doc = new Y.Doc();
+    const host = new EngageDoc(doc, "host");
+    host.startSession("s1", "Talk", HOST);
+    const empty = createShapeId();
+    const full = createShapeId();
+    const def = { kind: "testbg", title: "Questions", hideResults: false, presenterCanAnswer: false };
+    host.open(empty, def as never);
+    host.open(full, def as never);
+    host.respond(full, "someone", { pick: 1 }, { name: "A", color: "#3b5bdb" });
+    host.close(empty);
+    host.close(full);
+    const c = new ParticipantClient(TEST_ENGAGE_ID, { connect: false, persist: false, doc, storage: memoryStorage() });
+    clients.push(c);
+    const collect = vi.spyOn(c.engage, "collect");
+    expect(c.getView().background.map((b) => b.id)).toEqual([full]);
+    host.setCurrent(null);
+    host.setReactions(false);
+    c.flush();
+    c.setName("Bo");
+    expect(collect).not.toHaveBeenCalled();
+    // A late answer reaches the empty one: checked again and shown.
+    for (const [k, v] of [...host.responses.entries()]) if (k.startsWith(full)) host.responses.set(empty + k.slice(full.length), v);
+    c.flush();
+    expect(collect).toHaveBeenCalledTimes(1);
+    expect(c.getView().background.map((b) => b.id).sort()).toEqual([empty, full].sort());
   });
 });

@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import type { Client } from '@modelcontextprotocol/client';
 import { CollabDoc } from '@open-board/schema/collab';
 import { EngageDoc, quizKind } from '@open-board/schema/engage';
+import { BoardStore } from '../src/board/store.js';
 import { setup, principal } from './helpers.js';
 import { connectClient, runKindContract } from './engage-harness.js';
 
@@ -187,6 +188,29 @@ describe('quiz over MCP', () => {
     await alice('activity', { id: lb, action: 'stop' });
     expect((await alice('activity', { id: lb, action: 'reset' })).error).toMatch(/cannot be reset/);
     expect((await alice('activity', { id: lb, action: 'hide_results' })).error).toMatch(/invalid_input/);
+  });
+
+  it('leaderboard export_stickies: a frame of ranked stickies right of the card', async () => {
+    const { alice, carol, doc } = await ctx();
+    const q = (await alice('create_activity', { def: Q })).data.activity.id;
+    const lb = (await alice('create_activity', { def: { kind: 'leaderboard' }, x: 0, y: 0 })).data.activity.id;
+    await alice('activity', { id: q, action: 'start' });
+    await alice('respond_activity', { id: q, response: { option: 1, elapsedMs: 0 } });
+    await carol('respond_activity', { id: q, response: { option: 0, elapsedMs: 0 } });
+    await alice('activity', { id: q, action: 'stop' });
+    await alice('activity', { id: q, action: 'reveal' });
+    await alice('activity', { id: lb, action: 'start' });
+    await alice('activity', { id: lb, action: 'stop' });
+    const ex = await alice('activity', { id: lb, action: 'export_stickies' });
+    expect(ex.error).toBeUndefined();
+    const store = new BoardStore(doc);
+    const frame = store.get(ex.data.exported.frameId)!;
+    expect(frame.type).toBe('frame');
+    expect(frame.x).toBeGreaterThan(store.get(lb)!.x);
+    const texts = store.children(frame.id).map((s) => String((s.props as { text?: unknown }).text ?? ''));
+    expect(texts.length).toBe(ex.data.exported.stickies);
+    expect(texts.length).toBeGreaterThanOrEqual(2);
+    expect(texts.join('\n')).toMatch(/1000/);
   });
 
   it('read-only principals can read but not answer or reveal', async () => {

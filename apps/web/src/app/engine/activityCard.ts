@@ -80,11 +80,26 @@ function parsedData(def: unknown, snap: ActivitySnapshot): unknown | null {
   return data;
 }
 
+/**
+ * Parsed def per stored def object. The store hands out the same `props.def` object until
+ * the next write, so the per-kind layout caches (keyed by the parsed def) hit across frames.
+ */
+const defCache = new WeakMap<object, { kind: unknown; def: AnyDef | null }>();
+function cachedDef(raw: Record<string, unknown>): AnyDef | null {
+  const kind = getKind(raw.kind);
+  if (!kind) return null;
+  const hit = defCache.get(raw);
+  if (hit && hit.kind === kind) return hit.def;
+  const def = parseDef(raw);
+  defCache.set(raw, { kind, def });
+  return def;
+}
+
 export function activityModel(s: ShapeOf<"activity">, ctx: EngageCardContext): ActivityModel {
   const raw = s.props.def as Record<string, unknown>;
   const results = (s as { results?: ActivitySnapshot | null }).results ?? null;
   const kind = getKind(raw.kind);
-  const def = kind ? parseDef(raw) : null;
+  const def = kind ? cachedDef(raw) : null;
   if (!kind || !def) {
     return {
       label: "Activity",

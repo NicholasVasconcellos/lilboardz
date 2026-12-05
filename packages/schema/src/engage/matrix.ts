@@ -315,6 +315,13 @@ export function matrixCheck(def: MatrixDef, data: MatrixResponse): true | string
   return current > 0 ? true : "none of these items are in this activity";
 }
 
+/** New answers only: with requireAll, every current item must be placed (the phone enforces it too). */
+export function matrixCheckSubmit(def: MatrixDef, data: MatrixResponse): true | string {
+  if (!def.requireAll) return true;
+  const placed = new Set(data.places.map(([id]) => id));
+  return def.items.every((it) => placed.has(it.id)) ? true : "place every item";
+}
+
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -541,6 +548,7 @@ export const matrixKind: ActivityKind<MatrixDef, MatrixResponse, MatrixResults> 
     }
   },
   check: matrixCheck,
+  checkSubmit: matrixCheckSubmit,
   size: { w: MATRIX_CARD_W, h: MATRIX_CARD_H },
   examples: {
     def: {

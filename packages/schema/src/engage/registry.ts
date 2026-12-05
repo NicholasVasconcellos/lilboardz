@@ -141,6 +141,11 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   toPublic?(def: D): D;
   /** The def published once revealed (default: the full def). For fields that stay private (pin `source`). */
   toPublicRevealed?(def: D): D;
+  /**
+   * Board def fields a Reset puts back (pin: hide the correct area again, since its reveal lives
+   * in the board def). Returns a patch, or null for no change. Used by `defAfterReset`.
+   */
+  onReset?(def: D): Partial<D> | null;
   /** Kind-specific facilitator ops. MCP: `activity` action `kind_op`. */
   kindAction?: KindAction<D, any>;
   /**
@@ -299,6 +304,15 @@ export function publicDef(def: AnyDef, revealed: boolean): AnyDef {
   if (!k?.toPublic) return def;
   if (!revealed) return k.toPublic(def) as AnyDef;
   return k.toPublicRevealed ? (k.toPublicRevealed(def) as AnyDef) : def;
+}
+
+/** The board def after a Reset (kind `onReset`), or null when Reset leaves it as is. */
+export function defAfterReset(raw: unknown): StoredDef | null {
+  const d = parseDef(raw);
+  const patch = d && getKind(d.kind)?.onReset?.(d);
+  if (!patch) return null;
+  const next = { ...(raw as StoredDef), ...patch } as StoredDef;
+  return JSON.stringify(next) === JSON.stringify(raw) ? null : next;
 }
 
 /** Whether an activity runs in the background (00, 5.5). */
