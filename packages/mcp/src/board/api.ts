@@ -35,6 +35,7 @@ function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
 import { CollabDoc } from '@open-board/schema/collab';
+import { boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, type PinInput } from '@open-board/schema/engage';
 import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
 
 /** An activity card as the model sees it (plan 01, 6.1). */
@@ -350,6 +351,8 @@ export class BoardApi {
    * right of the board's content. Returns the card id.
    */
   createActivity(def: unknown, o: { x?: number; y?: number; w?: number; h?: number; parentId?: string } = {}): string {
+    this.assertWritable();
+    if (def && typeof def === 'object' && (def as { kind?: unknown }).kind === 'pin') def = this.pinPicture(def as PinInput);
     let { x, y } = o;
     if (x === undefined || y === undefined) {
       const parent = o.parentId ? this.get(o.parentId) : undefined;
@@ -361,6 +364,58 @@ export class BoardApi {
     if (o.w !== undefined) props.w = o.w;
     if (o.h !== undefined) props.h = o.h;
     return this.create({ type: 'activity', x, y, parentId: o.parentId, props })[0]!;
+  }
+
+  /**
+   * Pin on image (plan 11, 8): resolve one picture source of the MCP input into def.image (bytes go to
+   * the board's media map, never into props) or def.source (shapes a browser tab captures).
+   */
+  private pinPicture(input: PinInput): Record<string, unknown> {
+    const { imageBase64, imageMediaId, imageFromShapeIds, imageAlt, ...rest } = input;
+    const given = [imageBase64, imageMediaId, imageFromShapeIds].filter((v) => v !== undefined).length;
+    if (given > 1) throw new BoardError('invalid_input', 'pass at most one of imageBase64, imageMediaId, imageFromShapeIds');
+    const alt = cleanText(imageAlt ?? '', 300);
+    const out: Record<string, unknown> = { ...rest };
+    if (imageBase64 !== undefined) {
+      let bytes: Uint8Array;
+      try {
+        const clean = imageBase64.replace(/^data:image\/[a-z]+;base64,/, '').replace(/\s+/g, '');
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) throw new Error('bad base64');
+        bytes = new Uint8Array(Buffer.from(clean, 'base64'));
+      } catch {
+        throw new BoardError('invalid_input', 'imageBase64 is not valid base64');
+      }
+      const ref = putBoardMedia(this.store.doc, bytes, this.store.origin);
+      if (typeof ref === 'string') throw new BoardError('invalid_input', `${ref}; or pass imageFromShapeIds`);
+      out.image = { ...ref, alt };
+      out.source = { type: 'upload' };
+    } else if (imageMediaId !== undefined) {
+      const bytes = boardMedia(this.store.doc).get(imageMediaId);
+      const ref = bytes instanceof Uint8Array ? refFor(bytes) : null;
+      if (!ref || typeof ref === 'string' || ref.id !== imageMediaId || !mediaBytes(boardMedia(this.store.doc), ref)) {
+        throw new BoardError('not_found', `no picture ${imageMediaId} on this board`);
+      }
+      out.image = { ...ref, alt };
+      out.source = { type: 'upload' };
+    } else if (imageFromShapeIds !== undefined) {
+      for (const id of imageFromShapeIds) this.get(id);
+      out.image = null;
+      out.source = { type: 'shapes', ids: imageFromShapeIds };
+    }
+    return out;
+  }
+
+  /** Change display or reveal fields of a pin card's def (undoable). */
+  updatePin(id: string, patch: { display?: 'dots' | 'heatmap'; revealCorrect?: boolean }): Record<string, unknown> {
+    const s = this.activityCard(id);
+    const raw = (s.props as { def: Record<string, unknown> }).def;
+    if (raw.kind !== 'pin') throw new BoardError('invalid_input', 'this action is for pin on image activities only');
+    const cur = PinDef.safeParse(raw);
+    if (!cur.success) throw new BoardError('invalid_input', 'this card\'s definition is not valid; edit it first');
+    if (patch.revealCorrect && cur.data.correct.length === 0) throw new BoardError('invalid_input', 'this activity has no correct area');
+    const next = { ...cur.data, ...patch };
+    this.update({ id, props: { def: next } });
+    return next;
   }
 
   /**

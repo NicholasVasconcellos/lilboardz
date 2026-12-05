@@ -137,6 +137,11 @@ export function registerKind(k: ActivityKind): () => void {
   };
 }
 
+/** Remove a registered kind (tests that need an empty registry). */
+export function unregisterKind(k: ActivityKind): void {
+  if (registry.get(k.kind) === k) registry.delete(k.kind);
+}
+
 export function getKind(kind: unknown): ActivityKind | undefined {
   return typeof kind === "string" ? registry.get(kind) : undefined;
 }

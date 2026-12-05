@@ -268,3 +268,19 @@ export const pinKind: ActivityKind<PinDef, PinResponse, PinResults> = {
     responses: [{ pins: [{ x: 0.42, y: 0.31 }] }, { pins: [{ x: 0.8, y: 0.75 }] }],
   },
 };
+
+/** Results as an agent reads them (MCP): 6 x 6 counts, hotspots, points as fractions. */
+export function pinResultsView(s: PinResults) {
+  const points: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i + 1 < s.points.length; i += 2) points.push({ x: s.points[i]! / PIN_POINT_SCALE, y: s.points[i + 1]! / PIN_POINT_SCALE });
+  return {
+    respondents: s.respondents,
+    pins: s.pins,
+    grid: { cols: PIN_PICKER, rows: PIN_PICKER, columns: "A-F", counts: pickerCounts(s.grid) },
+    hotspots: hotspots(s.grid).slice(0, 5),
+    points,
+    truncated: s.truncated,
+    correct: s.correct,
+  };
+}
+export const PIN_RESULTS_NOTE = "x and y are fractions of the picture width and height, from the top-left corner. Squares: columns A-F left to right, rows 1-6 top to bottom.";
