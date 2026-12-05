@@ -9,7 +9,7 @@
  * frames, peers or exports. Far zoomed out, callers draw plain paths instead.
  */
 import rough from "roughjs";
-import type { Ops } from "@open-board/shapes";
+import { onShapesChanged, type Ops } from "@open-board/shapes";
 import type { Vec } from "./camera";
 import { ACTIVE_THEME, onThemeChange } from "./theme";
 
@@ -69,6 +69,8 @@ export function clearRoughCache() {
   cache.clear();
 }
 onThemeChange(() => cache.clear());
+// A (re)registered shape pack can change a geo kind's outline under the same id.
+onShapesChanged(() => cache.clear());
 
 function entry(key: string, seed: number, build: () => RoughSource) {
   const t = ACTIVE_THEME.rough ?? { roughness: 0.45, bowing: 0.25 };

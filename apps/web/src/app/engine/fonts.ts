@@ -38,6 +38,11 @@ export function themeFontSpecs(t: BoardTheme): string[] {
     out.add(`${ty.boldWeight} 16px ${t.fonts[ty.font]}`);
   }
   if (t.frame.title) out.add(`${t.frame.title.weight} 16px ${t.fonts[t.frame.title.font]}`);
+  // Any slot a shape can pick (e.g. font: "hand"), regular and bold; system stacks load nothing.
+  for (const stack of Object.values(t.fonts)) {
+    out.add(`400 16px ${stack}`);
+    out.add(`700 16px ${stack}`);
+  }
   return [...out];
 }
 
