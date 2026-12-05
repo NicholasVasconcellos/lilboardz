@@ -310,4 +310,40 @@ describe("Q&A join screen", () => {
       offs.forEach((f) => f());
     }
   });
+
+  it("a closed Q&A stays reachable while it has questions; after reset (empty) it is gone", () => {
+    const offs = [registerKind(testKind), joinKinds.register(testJoin)];
+    try {
+      const j = mount();
+      j.other("p1", "Background question");
+      const poll = createShapeId();
+      j.act(() => void j.engage.open(poll, { kind: "test", title: "Quick poll" } as never));
+      j.act(() => j.engage.close(j.activityId));
+      j.tick();
+      expect(j.q(".ob-join-bgbtn")).not.toBeNull();
+      j.act(() => j.engage.reset(j.activityId));
+      j.tick();
+      expect(j.q(".ob-join-bgbtn")).toBeNull();
+      // Nothing current: the waiting screen, not the empty Q&A.
+      j.act(() => j.engage.setCurrent(null));
+      j.tick();
+      expect(j.h1()).toBe("You're in");
+    } finally {
+      offs.forEach((f) => f());
+    }
+  });
+
+  it("send failure shows an error line in the composer", () => {
+    const j = mount();
+    j.other("p1", "Someone else's");
+    j.openComposer();
+    type(j.q(".ob-qa-area"), "Will this fail?");
+    // Stopped between the (debounced) check and the write.
+    j.act(() => j.engage.close(j.activityId));
+    click(byText(j.host, QA_JOIN_COPY.send));
+    expect(j.text()).toContain(QA_JOIN_COPY.sendFailed);
+    // The sheet stays open; typing clears the error.
+    type(j.q(".ob-qa-area"), "Again");
+    expect(j.text()).not.toContain(QA_JOIN_COPY.sendFailed);
+  });
 });

@@ -98,6 +98,17 @@ describe('qa over MCP', () => {
     expect((await a.results()).data.results.counts.total).toBe(0);
   });
 
+  it('withdraw still works after stop (as on the join page); ask and upvote do not', async () => {
+    const a = await ctx();
+    await a.start();
+    const qid = (await a.ask(a.alice, 'Take me back')).data.questionId;
+    const other = (await a.ask(a.carol, 'Stays')).data.questionId;
+    await a.alice('activity', { id: a.id, action: 'stop' });
+    expect((await a.alice('respond_activity', { id: a.id, response: { action: 'upvote', questionId: other } })).error).toMatch(/not open/);
+    expect((await a.alice('respond_activity', { id: a.id, response: { action: 'withdraw', questionId: qid } })).data).toEqual({ withdrawn: true });
+    expect((await a.results()).data.results.counts.total).toBe(1);
+  });
+
   it('facilitator ops: approve, highlight, next, answer_next, answer, hide, restore, clear_highlight; errors', async () => {
     const a = await ctx({ moderation: true });
     await a.start();

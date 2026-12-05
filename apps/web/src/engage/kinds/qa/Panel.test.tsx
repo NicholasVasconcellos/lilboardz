@@ -188,4 +188,37 @@ describe("Q&A editor fields", () => {
     expect(qaEditor.manageBadge!({ counts: { pending: 4 } })).toBe(4);
     expect(qaEditor.manageBadge!(null)).toBe(0);
   });
+
+  it("review off with waiting questions asks first, like the panel", () => {
+    const engage = new EngageDoc(new Y.Doc(), "host");
+    const id = createShapeId();
+    const d = base({ moderation: true });
+    engage.startSession("s1", "S", { key: "host", name: "Host", color: "#3366ff" });
+    engage.open(id, d as never);
+    act(() => void qaAsk(engage, id, "p1", "Waiting one", undefined));
+    act(() => void qaAsk(engage, id, "p2", "Waiting two", undefined));
+    const host = fakeHost();
+    host.liveDoc.mockImplementation(() => engage);
+    const onChange = vi.fn();
+    const r = render(<QaEditor def={d} onChange={onChange} activityId={id} host={host} />);
+    unmounts.push(r.unmount);
+    click(r.host.querySelector<HTMLInputElement>('input[type="checkbox"]'));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(r.host.textContent).toContain("2 waiting questions will become visible. Turn off review?");
+    click(byText(r.host, "Cancel"));
+    expect(onChange).not.toHaveBeenCalled();
+    click(r.host.querySelector<HTMLInputElement>('input[type="checkbox"]'));
+    click(byText(r.host, "Turn off review"));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ moderation: false }));
+  });
+
+  it("review off with nothing waiting (or no live session) needs no confirm", () => {
+    const host = fakeHost();
+    host.liveDoc.mockImplementation(() => null);
+    const onChange = vi.fn();
+    const r = render(<QaEditor def={base({ moderation: true })} onChange={onChange} activityId={createShapeId()} host={host} />);
+    unmounts.push(r.unmount);
+    click(r.host.querySelector<HTMLInputElement>('input[type="checkbox"]'));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ moderation: false }));
+  });
 });

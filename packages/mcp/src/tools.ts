@@ -1091,10 +1091,13 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     const card = ctx.board().activityCard(id);
     const engage = ctx.engage;
     const pub = engage?.activity(id);
-    if (!engage || !pub || pub.state !== 'open') throw new BoardError('invalid_input', 'activity is not open');
     // qa: { action: ask | upvote | withdraw }. A raw { t: "q", text } with itemId takes the generic path.
     const isQaAction = typeof response === 'object' && response !== null && 'action' in response;
-    if ((card.props as { def: { kind?: unknown } }).def.kind === 'qa' && !retract && isQaAction) {
+    // Withdrawing one's own question still works after Stop (as on the join page).
+    const isQa = (card.props as { def: { kind?: unknown } }).def.kind === 'qa';
+    const qaWithdrawClosed = isQa && isQaAction && !retract && (response as { action?: unknown }).action === 'withdraw';
+    if (!engage || !pub || (pub.state !== 'open' && !qaWithdrawClosed)) throw new BoardError('invalid_input', 'activity is not open');
+    if (isQa && !retract && isQaAction) {
       const out = asInput(() => qaRespond(engage, id, ctx.me, response));
       ctx.bridge();
       return out;

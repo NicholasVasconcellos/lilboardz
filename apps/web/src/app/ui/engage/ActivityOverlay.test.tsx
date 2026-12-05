@@ -179,4 +179,30 @@ describe("ActivityOverlay", () => {
     click(byText(dlg, "Close and open"));
     expect(host.start).toHaveBeenCalledWith("shape:qa2");
   });
+
+  it("qa: Next question on the bar only while this tab hosts; disabled with nothing to show next", () => {
+    const snap = (data: unknown) => ({ session: "s", rev: 0, state: "open" as const, hidden: false, respondents: 1, data });
+    const a = (data: unknown) => activityView({ id: "shape:qa1", kind: "qa", state: "open", results: snap(data) });
+    const row = (id: string) => ({ id, text: "Q", votes: 0, at: 1 });
+    const host = fakeHost(liveView({ activities: [a({ counts: {}, current: null, live: [row("Qa1aaaaaaaaaaaaa")], answered: [] })] }));
+    const editor = fakeEditor([{ id: "shape:qa1" }]);
+    out = render(<ActivityOverlay editor={editor} host={host} meKey="x" onEdit={vi.fn()} onAnswer={vi.fn()} />);
+    const next = () => out!.host.querySelector<HTMLButtonElement>('button[aria-label^="Next question:"]');
+    expect(next()!.disabled).toBe(false);
+    click(next());
+    expect(host.kindOp).toHaveBeenCalledWith("shape:qa1", { op: "next" });
+    // The only live question is already shown.
+    act(() => host.setView(liveView({ activities: [a({ counts: {}, current: row("Qa1aaaaaaaaaaaaa"), live: [row("Qa1aaaaaaaaaaaaa")], answered: [] })] })));
+    expect(next()!.disabled).toBe(true);
+    // A refused op shows a toast instead of throwing.
+    act(() => host.setView(liveView({ activities: [a({ counts: {}, current: null, live: [row("Qa1aaaaaaaaaaaaa")], answered: [] })] })));
+    host.kindOp.mockImplementation(() => {
+      throw new Error("no live question to show");
+    });
+    click(next());
+    expect(editor.toast).toHaveBeenCalled();
+    // Another tab hosts: no button.
+    act(() => host.setView(liveView({ hosting: false, activities: [a({ counts: {}, current: null, live: [row("Qa1aaaaaaaaaaaaa")], answered: [] })] })));
+    expect(next()).toBeNull();
+  });
 });

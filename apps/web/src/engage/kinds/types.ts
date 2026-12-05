@@ -99,6 +99,13 @@ export interface KindEditorUI<D = any> {
   /** Card bar button text for `Manage`, plus an optional badge from the card's results. */
   manageLabel?: string;
   manageBadge?(results: unknown): number;
+  /** One quick facilitator op on the card bar (Q&A "Next question"), shown only while this tab hosts. */
+  barAction?: {
+    label: string;
+    payload: { op: string };
+    /** From the card's results snapshot; false disables the button. */
+    enabled(results: unknown): boolean;
+  };
 }
 
 /** A tiny keyed registry. register() returns unregister. */

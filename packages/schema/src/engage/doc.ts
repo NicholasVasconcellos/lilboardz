@@ -271,6 +271,7 @@ export class EngageDoc {
           activityId: id,
           now,
           revision: pub.revision,
+          closedAt: pub.closedAt,
           setMod: (s, v) => this.setMod(id, s, v),
           getMod: (s) => this.getMod(id, s),
           collect: () => collectResponses(this.responses, id, kind, d, pub.revision),

@@ -29,6 +29,7 @@ export const QA_JOIN_COPY = {
   hidden: "The host is collecting questions. You'll see your own under Mine.",
   restarted: "The Q&A was restarted. Ask again if you still want to.",
   offline: "Will send when you're back online",
+  sendFailed: "Couldn't send your question. Try again.",
   withdraw: "Withdraw",
   withdrawConfirm: "Withdraw this question?",
   showMore: "Show 50 more",
@@ -452,6 +453,7 @@ interface ComposerProps {
 function Composer({ def, name, onChangeName, check, onSend, onClose }: ComposerProps) {
   const [text, setText] = useState("");
   const [anon, setAnon] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [, force] = useState(0);
   const sheet = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -473,7 +475,7 @@ function Composer({ def, name, onChangeName, check, onSend, onClose }: ComposerP
       onSend(cleanQuestion(text, def.maxLength), anon);
       onClose();
     } catch {
-      force((n) => n + 1);
+      setFailed(true);
     }
   };
   const onKey = useCallback(
@@ -508,7 +510,10 @@ function Composer({ def, name, onChangeName, check, onSend, onClose }: ComposerP
           placeholder={QA_JOIN_COPY.placeholder}
           aria-label={QA_JOIN_COPY.placeholder}
           value={text}
-          onChange={(e) => setText([...e.target.value.replace(/[\r\n]+/g, " ")].slice(0, def.maxLength).join(""))}
+          onChange={(e) => {
+            setFailed(false);
+            setText([...e.target.value.replace(/[\r\n]+/g, " ")].slice(0, def.maxLength).join(""));
+          }}
         />
         <p className="ob-qa-meta" aria-live="off">{len} / {def.maxLength}</p>
         {def.anonymous ? (
@@ -531,7 +536,7 @@ function Composer({ def, name, onChangeName, check, onSend, onClose }: ComposerP
             )}
           </>
         )}
-        {msg && <p className="ob-join-line" role="status">{msg}</p>}
+        {msg ? <p className="ob-join-line" role="status">{msg}</p> : failed && <p className="ob-join-line" role="alert">{QA_JOIN_COPY.sendFailed}</p>}
         <div className="ob-qa-sheet-actions">
           <button type="button" className="ob-join-btn" onClick={onClose}>{QA_JOIN_COPY.cancel}</button>
           <button type="button" className="ob-join-btn ob-join-primary" disabled={c !== "ok"} onClick={send}>{QA_JOIN_COPY.send}</button>

@@ -119,6 +119,7 @@ export function ActivityOverlay(props: ActivityOverlayProps) {
               canAnswer={!!view.link && (!starter || a.presenterCanAnswer)}
               hasSession={!!liveSession}
               ask={setConfirm}
+              hosting={view.hosting}
               otherOpen={getKind(a.kind)?.background ? view.activities.some((o) => o.id !== a.id && o.kind === a.kind && o.state === "open") : false}
             />
           </div>
@@ -136,9 +137,11 @@ interface CardBarProps extends ActivityOverlayProps {
   ask(r: ConfirmRequest): void;
   /** Another open activity of this background kind (one open Q&A per session). */
   otherOpen: boolean;
+  /** This tab runs the session (kind bar actions write the live engage doc). */
+  hosting: boolean;
 }
 
-function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted, canAnswer, hasSession, ask, otherOpen }: CardBarProps) {
+function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted, canAnswer, hasSession, ask, otherOpen, hosting }: CardBarProps) {
   const title = a.title;
   const toast = (m: string) => editor.toast(m);
   const doStart = () => {
@@ -193,6 +196,21 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted
 
   const unknown = !a.known;
   const manage = editorKinds.get(a.kind);
+  const bar = hosting && a.known && a.state !== "draft" ? manage?.barAction : undefined;
+  let barOk = false;
+  try {
+    barOk = !!bar?.enabled(a.results?.data ?? null);
+  } catch {
+    barOk = false;
+  }
+  const runBar = () => {
+    if (!bar) return;
+    try {
+      host.kindOp(a.id, bar.payload);
+    } catch {
+      toast(`Couldn't do "${bar.label}".`);
+    }
+  };
   let badge = 0;
   try {
     badge = manage?.manageBadge?.(a.results?.data ?? null) ?? 0;
@@ -227,6 +245,11 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted
         <button className="ob-pill ob-pill-sm" aria-label={`${manage.manageLabel}: ${title}`} onClick={() => onManage(a.id)}>
           {manage.manageLabel}
           {badge > 0 && <span className="ob-engage-badge" aria-label={`, ${badge} waiting`}>{badge}</span>}
+        </button>
+      )}
+      {bar && (
+        <button className="ob-pill ob-pill-sm" aria-label={`${bar.label}: ${title}`} disabled={!barOk} onClick={runBar}>
+          {bar.label}
         </button>
       )}
       {canReveal && (

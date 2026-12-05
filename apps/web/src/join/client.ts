@@ -87,7 +87,7 @@ export interface ParticipantView {
   closedOffline: boolean;
   /** Increments each time the host resets an activity this client was following. */
   restarts: number;
-  /** Published background activities (Q&A) of a known kind, other than `current`; open ones first. Closed ones stay readable. */
+  /** Published background activities (Q&A) of a known kind, other than `current`; open ones first. Closed ones stay readable while they hold answers. */
   background: Array<{ id: string; kind: string; title: string; open: boolean }>;
 }
 
@@ -312,6 +312,8 @@ export class ParticipantClient {
       for (const { id, pub } of ed.activities()) {
         if (id === current?.id || !isBackground(pub.def)) continue;
         const d = parseDef(pub.def);
+        // A closed one with nothing in it (stopped empty, or reset) has nothing to read: leave it out.
+        if (pub.state !== "open" && (ed.collect(id)?.respondents ?? 0) === 0) continue;
         if (d) background.push({ id, kind: d.kind, title: d.title, open: pub.state === "open" });
       }
       // Open ones first (stable by id otherwise).

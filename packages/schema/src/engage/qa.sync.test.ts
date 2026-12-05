@@ -150,6 +150,16 @@ describe("qa two-doc sync", () => {
     expect((rig.record()!.results as { state: string }).state).toBe("closed");
   });
 
+  it("ops after stop see what the snapshot sees: a question written long after Stop can't be shown", () => {
+    const rig = live();
+    rig.hostA.close(rig.cardId);
+    const closedAt = rig.hostA.activity(rig.cardId)!.closedAt!;
+    // A peer writing directly to the doc, well after Stop.
+    rig.parts[1]!.responses.set(`${rig.cardId}|${rig.keys[1]}|LateQuestion0001`, { rev: 0, at: closedAt + 60_000, data: { t: "q", text: "Sneaky" } });
+    expect(() => op(rig, { op: "highlight", questionId: "LateQuestion0001" })).toThrow(/unknown question/);
+    expect(() => op(rig, { op: "next" })).toThrow(/no live question/);
+  });
+
   it("reset: revision bumps; an offline participant's old question is ignored", () => {
     const rig = live();
     qaAsk(rig.parts[0]!, rig.cardId, rig.keys[0]!, "Before", undefined);

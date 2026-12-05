@@ -380,7 +380,8 @@ export const QA_OPS = ["approve", "hide", "answer", "restore", "highlight", "cle
 
 function applyOp(ctx: KindActionCtx<QaDef>, p: QaOp) {
   const c = ctx.collect();
-  const s = qaCollect(ctx.def, c.responses, c.extra, { revision: ctx.revision });
+  // Same view as the snapshot and the panel (late entries after Stop don't count).
+  const s = qaCollect(ctx.def, c.responses, c.extra, { revision: ctx.revision, closedAt: ctx.closedAt });
   const env = (data: unknown) => ({ rev: ctx.revision, at: ctx.now, data });
   const q = (id: string) => {
     const f = s.questions.find((x) => x.id === id);
