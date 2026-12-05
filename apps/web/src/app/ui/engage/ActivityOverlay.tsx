@@ -69,6 +69,7 @@ export function ActivityOverlay(props: ActivityOverlayProps) {
   const [shown, setShown] = useState<string[]>([]);
   const refs = useRef(new Map<string, HTMLDivElement>());
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const [review, setReview] = useState<{ id: string; kind: string } | null>(null);
   const ids = view.activities.map((a) => a.id);
   const idsKey = ids.join("|");
 
@@ -121,11 +122,13 @@ export function ActivityOverlay(props: ActivityOverlayProps) {
               ask={setConfirm}
               hosting={view.hosting}
               otherOpen={getKind(a.kind)?.background ? view.activities.some((o) => o.id !== a.id && o.kind === a.kind && o.state === "open") : false}
+              openReview={setReview}
             />
           </div>
         );
       })}
       {confirm && <ConfirmDialog req={confirm} onClose={() => setConfirm(null)} />}
+      {review && <ReviewDialog {...review} editor={editor} host={host} onClose={() => setReview(null)} />}
     </div>
   );
 }
@@ -139,9 +142,17 @@ interface CardBarProps extends ActivityOverlayProps {
   otherOpen: boolean;
   /** This tab runs the session (kind bar actions write the live engage doc). */
   hosting: boolean;
+  openReview(r: { id: string; kind: string }): void;
 }
 
-function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted, canAnswer, hasSession, ask, otherOpen, hosting }: CardBarProps) {
+/** The kind's own review dialog (registry `Review`), e.g. open-ended answers. */
+function ReviewDialog({ id, kind, editor, host, onClose }: { id: string; kind: string; editor: Editor; host: EngageHostApi; onClose(): void }) {
+  const ui = editorKinds.get(kind);
+  if (!ui?.Review) return null;
+  return <ui.Review editor={editor} host={host} shapeId={id} onClose={onClose} />;
+}
+
+function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted, canAnswer, hasSession, ask, otherOpen, hosting, openReview }: CardBarProps) {
   const title = a.title;
   const toast = (m: string) => editor.toast(m);
   const doStart = () => {
@@ -192,6 +203,11 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted
       { kind: "action", label: "Download CSV", onSelect: csv },
     );
     if (canAnswer) items.push({ kind: "action", label: "Answer here", disabled: true, onSelect: () => {} });
+  }
+
+  const reviewUi = editorKinds.get(a.kind);
+  if (a.state !== "draft" && reviewUi?.Review) {
+    items.unshift({ kind: "action", label: reviewUi.reviewLabel ?? "Review", onSelect: () => openReview({ id: a.id, kind: a.kind }) });
   }
 
   const unknown = !a.known;

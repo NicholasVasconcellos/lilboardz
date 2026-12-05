@@ -74,6 +74,12 @@ function revealedFlag(pub: { def: unknown; revealed: boolean }): boolean {
   return d && getKind(d.kind)?.toPublic ? pub.revealed : false;
 }
 
+/** Kinds whose closed snapshot follows moderation and Hide/Show (registry `refreshClosed`). */
+function refreshesClosed(def: unknown): boolean {
+  const d = parseDef(def);
+  return !!(d && getKind(d.kind)?.refreshClosed);
+}
+
 /**
  * Engage to board: the snapshot to store for one activity, or undefined for "leave as is".
  * A closed activity whose board snapshot is already closed for the same session and
@@ -95,6 +101,7 @@ export function nextSnapshot(
   // Background kinds (Q&A) keep folding in facilitator changes after Stop (00, 5.5).
   if (
     current &&
+    !refreshesClosed(pub.def) &&
     pub.state === "closed" &&
     !isBackground(pub.def) &&
     current.state === "closed" &&

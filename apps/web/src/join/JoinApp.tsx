@@ -5,9 +5,8 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { APP_NAME } from "../config";
 import type { ParticipantClient, ParticipantView } from "./client";
-import { ActivityHost, type ActivityScreen } from "./ActivityHost";
-import { parseDef } from "@open-board/schema/engage";
-import { joinKinds } from "../engage/kinds/join";
+import type { ActivityScreen } from "./ActivityHost";
+import { useActivityHost, useBackgroundUi } from "./activitySlot";
 import { Reactions } from "./Reactions";
 import { BadLink, Banner, Connecting, Ended, H1, Header, NameForm, SCREEN_COPY, Toast, Unreachable, Waiting } from "./screens";
 
@@ -24,6 +23,8 @@ export function JoinApp({ client }: { client: ParticipantClient | null }) {
 }
 
 function Joined({ client }: { client: ParticipantClient }) {
+  const ActivityHost = useActivityHost();
+  const bgUi = useBackgroundUi();
   const view = useSyncExternalStore(client.subscribe, client.getView) as ParticipantView;
   const [editName, setEditName] = useState(false);
   const [announce, setAnnounce] = useState("");
@@ -51,7 +52,7 @@ function Joined({ client }: { client: ParticipantClient }) {
 
   const live = view.phase === "waiting" || view.phase === "activity" || view.phase === "closed";
   // Background activities (Q&A): the main screen while waiting, else a button that opens a sheet.
-  const bg = live ? view.background.filter((b) => joinKinds.get(b.kind)?.Screen) : [];
+  const bg = live && bgUi ? view.background.filter((b) => bgUi.hasScreen(b.kind)) : [];
   const sheetItem = bg.find((b) => b.id === sheet) ?? (view.phase === "waiting" ? bg[0] : undefined);
   const reactionsOn = !!view.session?.reactions;
   const reactions = reactionsOn ? <Reactions onReact={(e) => client.react(e)} /> : null;
@@ -81,7 +82,8 @@ function Joined({ client }: { client: ParticipantClient }) {
     body = <Unreachable key="J2" onRetry={() => client.retry()} />;
   } else if (view.phase === "ended") {
     body = <Ended key="J8" />;
-  } else if (sheetItem) {
+  } else if (sheetItem && bgUi) {
+    const { BackgroundScreen } = bgUi;
     header = true;
     body = (
       <BackgroundScreen key={`bg-${sheetItem.id}`} client={client} view={view} item={sheetItem} onChangeName={() => setEditName(true)}
@@ -94,7 +96,9 @@ function Joined({ client }: { client: ParticipantClient }) {
     body = <NameForm key="J3" initial={null} onSubmit={(n) => client.setName(n)} />;
   } else {
     header = true;
-    body = (
+    body = !ActivityHost ? (
+      <p key="loading" className="ob-join-line" role="status">{SCREEN_COPY.loading}</p>
+    ) : (
       <ActivityHost
         client={client}
         view={view}
@@ -113,10 +117,10 @@ function Joined({ client }: { client: ParticipantClient }) {
       {header && <Header title={view.session?.title || APP_NAME} name={view.name} onName={() => setEditName(true)} />}
       {toast && <Toast>{SCREEN_COPY.restarted}</Toast>}
       <section className="ob-join-screen">{body}</section>
-      {!editName && !sheetItem && bg.length > 0 && (
+      {!editName && !sheetItem && bgUi && bg.length > 0 && (
         <nav className="ob-join-bgbar" aria-label="Open in the background">
           {bg.map((b) => (
-            <BackgroundButton key={b.id} client={client} item={b} onOpen={() => setSheet(b.id)} />
+            <bgUi.BackgroundButton key={b.id} client={client} item={b} onOpen={() => setSheet(b.id)} />
           ))}
         </nav>
       )}
@@ -124,69 +128,5 @@ function Joined({ client }: { client: ParticipantClient }) {
         {announce}
       </div>
     </>
-  );
-}
-
-type BgItem = ParticipantView["background"][number];
-
-/** A background activity's full screen, with "Back" when opened from the bar. */
-function BackgroundScreen({ client, view, item, onBack, onChangeName }: { client: ParticipantClient; view: ParticipantView; item: BgItem; onBack?(): void; onChangeName(): void }) {
-  const ui = joinKinds.get(item.kind);
-  const pub = client.engage.activity(item.id);
-  const def = pub ? parseDef(pub.def) : null;
-  if (!ui?.Screen || !def) return null;
-  const Screen = ui.Screen;
-  return (
-    <>
-      {onBack && (
-        <button type="button" className="ob-join-link ob-join-back" onClick={onBack}>
-          Back
-        </button>
-      )}
-      <Screen
-        engage={client.engage}
-        activityId={item.id}
-        def={def}
-        participantKey={client.key}
-        name={view.name}
-        color={client.color}
-        online={view.online}
-        heading={(t) => <H1>{t}</H1>}
-        onChangeName={onChangeName}
-      />
-    </>
-  );
-}
-
-/** Bar button for a background activity: label, live count, dot when something is shown. */
-function BackgroundButton({ client, item, onOpen }: { client: ParticipantClient; item: BgItem; onOpen(): void }) {
-  const ui = joinKinds.get(item.kind);
-  const read = () => {
-    try {
-      return ui?.badge?.(client.engage, item.id) ?? null;
-    } catch {
-      return null;
-    }
-  };
-  const [badge, setBadge] = useState(read);
-  useEffect(() => {
-    let t: ReturnType<typeof setTimeout> | undefined;
-    const off = client.engage.subscribe(() => {
-      clearTimeout(t);
-      t = setTimeout(() => setBadge(read()), 250);
-    });
-    return () => {
-      off();
-      clearTimeout(t);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, item.id]);
-  const label = ui?.backgroundLabel ?? item.title;
-  return (
-    <button type="button" className="ob-join-btn ob-join-bgbtn" onClick={onOpen} aria-label={`${label}${badge ? `, ${badge.count} questions${badge.dot ? ", one is being answered now" : ""}` : ""}`}>
-      {label}
-      {badge && <span className="ob-join-bgcount">{badge.count}</span>}
-      {badge?.dot && <span className="ob-join-bgdot" aria-hidden="true" />}
-    </button>
   );
 }

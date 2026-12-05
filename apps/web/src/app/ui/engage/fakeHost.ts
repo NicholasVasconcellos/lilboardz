@@ -79,6 +79,8 @@ export function fakeHost(view: EngageView = emptyView()): FakeHost {
     reveal: vi.fn(),
     kindOp: vi.fn(),
     liveDoc: vi.fn(() => null),
+    liveResults: vi.fn(() => null),
+    subscribeLive: vi.fn(() => () => {}),
     exportStickies: vi.fn(() => ({ frameId: "shape:frame1", count: 3 })),
     csv: vi.fn(() => "item,value\nOption 1,2\n"),
     setReactions: vi.fn(),

@@ -99,6 +99,26 @@ function ActivityBody({ client, view, heading, onChangeName, footer, onScreen, c
     );
   }
 
+  if (ui.Session) {
+    const { Session } = ui;
+    return (
+      // Stable key: the kind keeps its own state across "answered" (J5 / J6) changes.
+      <Fragment key="session">
+        <Session
+          def={def}
+          activityId={cur.id}
+          engage={client.engage}
+          me={{ key: client.key, name: view.name, color: client.color }}
+          state={cur.state}
+          hidden={cur.hidden}
+          online={view.online}
+          heading={heading}
+        />
+        {footer?.(screen)}
+      </Fragment>
+    );
+  }
+
   const { Participant, ParticipantResults } = ui;
   const data = view.results?.data ?? null;
   const results =
@@ -197,3 +217,4 @@ function ActivityBody({ client, view, heading, onChangeName, footer, onScreen, c
     </Fragment>
   );
 }
+export { backgroundUi } from "./Background";

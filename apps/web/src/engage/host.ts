@@ -11,7 +11,7 @@ import { WebrtcProvider } from "y-webrtc";
 import { Awareness } from "y-protocols/awareness";
 import { randomId, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import {
-  BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, enforceOneOpen, getKind,
+  BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, enforceOneOpen, fullResultsOf, getKind,
   nextSnapshot, parseDef, peersOf, publishedFor, syncDefs, type ActivitySnapshot, type BoardView, type EngageLink, type Reaction,
   type StoredDef,
 } from "@open-board/schema/engage";
@@ -483,12 +483,27 @@ export class EngageHost implements EngageHostApi {
   }
 
   exportStickies(shapeId: string) {
-    return exportStickies(this.editor, shapeId);
+    return exportStickies(this.editor, shapeId, this.liveResults(shapeId) ?? undefined);
   }
 
   csv(shapeId: string) {
-    return exportCsv(this.editor, shapeId);
+    return exportCsv(this.editor, shapeId, this.liveResults(shapeId) ?? undefined);
   }
+
+  liveResults(shapeId: string): unknown | null {
+    const c = this.conn;
+    const card = this.card(shapeId);
+    if (!c || !card || !this.active(c) || !c.engage.activity(shapeId)) return null;
+    return fullResultsOf(c.engage, shapeId, card.props.def);
+  }
+
+  subscribeLive(l: () => void) {
+    this.liveListeners.add(l);
+    return () => {
+      this.liveListeners.delete(l);
+    };
+  }
+  private liveListeners = new Set<() => void>();
 
   setReactions(on: boolean) {
     this.withEngage((e) => e.setReactions(on));
@@ -533,6 +548,7 @@ export class EngageHost implements EngageHostApi {
 
   /** Any change to the engage doc's session, activities or responses. */
   private onEngage(c: Conn) {
+    if (this.conn === c) for (const l of [...this.liveListeners]) l();
     if (!this.active(c)) {
       if (this.conn === c) this.changed();
       return;
@@ -757,6 +773,7 @@ export class EngageHost implements EngageHostApi {
     this.offs = [];
     this.listeners.clear();
     this.reactionListeners.clear();
+    this.liveListeners.clear();
     this.editor.setEngageCard({ liveSessionId: null, joinUrl: null, participants: null });
   }
 }

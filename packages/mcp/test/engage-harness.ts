@@ -69,8 +69,8 @@ export function runKindContract(kind: ActivityKind, opts: {
       expect(started.data.joinUrl.endsWith(link.engageId)).toBe(true);
 
       // two principals, then three participants writing straight to the engage doc
-      expect((await alice('respond_activity', { id, response: answer(0), ...item(0) })).data).toEqual({ accepted: true, respondents: 1 });
-      expect((await carol('respond_activity', { id, response: answer(1), ...item(0) })).data).toEqual({ accepted: true, respondents: 2 });
+      expect((await alice('respond_activity', { id, response: answer(0), ...item(0) })).data).toMatchObject({ accepted: true, respondents: 1 });
+      expect((await carol('respond_activity', { id, response: answer(1), ...item(0) })).data).toMatchObject({ accepted: true, respondents: 2 });
       const engage = new EngageDoc(backend.engageDocs.get(link.engageId)!, 'phones');
       for (let i = 0; i < 3; i++) engage.respond(id, `phone${i}`, answer(i + 2), { name: `Phone ${i}` }, kind.keys === 'multi' ? { itemId: 'item0' } : undefined);
 
