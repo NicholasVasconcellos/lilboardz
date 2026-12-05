@@ -215,7 +215,7 @@ describe("scale export", () => {
     const r = aggregateScale(d, entries([{ ratings: { a: 4 } }, { ratings: { a: 2 } }]));
     const rows = scaleExportRows(d, r);
     expect(rows).toEqual([
-      { text: "A: avg 3 of 5 (2 answers)", color: SCALE_COLORS[0], value: 3 },
+      { text: "A: avg 3 of 5 (2 answers)", color: SCALE_COLORS[0] },
       { text: "B: avg - of 5 (0 answers)", color: SCALE_COLORS[1] },
     ]);
     const single = base({ statements: [{ id: "x", text: "" }], title: "Rate us" });
@@ -249,5 +249,16 @@ describe("scale MCP input", () => {
   });
   it("input rejects more than the cap", () => {
     expect(scaleKind.input!.safeParse({ kind: "scale", title: "Q", statements: Array(MAX_SCALE_STATEMENTS + 1).fill("x") }).success).toBe(false);
+  });
+});
+
+describe("scale MCP input from a stored def", () => {
+  it("keeps statement ids and the preset fields", () => {
+    const ex = scaleKind.examples.def;
+    const parsed = scaleKind.input!.safeParse(ex);
+    expect(parsed.success).toBe(true);
+    const d = scaleFromInput(parsed.data!);
+    expect(d.statements).toEqual(ex.statements);
+    expect(d).toMatchObject({ steps: ex.steps, style: ex.style, minLabel: ex.minLabel, maxLabel: ex.maxLabel });
   });
 });

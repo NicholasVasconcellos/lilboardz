@@ -31,6 +31,7 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 //  joincard {w=360,h=420,hideQr=false} — shows people how to join the live audience session
 //  icon   {svg:'<svg viewBox=...>…</svg>' (cleaned; currentColor follows color),name,color,fill?:'none'|'semi'|'solid'|'white'(background box, default none),fillColor?:Color(default white),strokeColor?:Color(box outline),w=64,h=64} — for pack shapes use the add_pack_shapes tool
 type ActivityDef={kind:string,title:string,anonymous?:boolean/*default true*/,hideResults?:boolean,presenterCanAnswer?:boolean,...}; // kinds and examples: create_activity tool
+//  scale: {kind:'scale',title,statements:string[] /*1-6; one '' = single rating*/,preset?:'agree'|'ten'|'faces'|'stars',steps?:2..10,style?:'numbers'|'stars'|'faces' /*faces: 2..5*/,minLabel?,maxLabel?}; results per statement: counts, n, skipped, avg, median
 type Activity={id:string,kind:string,title:string,state:'draft'|'open'|'closed',hidden:boolean,revision:number,respondents:number};
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {

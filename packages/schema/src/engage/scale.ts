@@ -256,9 +256,8 @@ export function scaleExportRows(def: ScaleDef, results: ScaleResults): ExportRow
     const r = statementResult(results, s.id);
     const n = r?.n ?? 0;
     const text = cleanText(`${statementLabel(def, i)}: avg ${r?.avg ?? "-"} of ${def.steps} (${n} ${n === 1 ? "answer" : "answers"})`, 400);
-    const row: ExportRow = { text, color: SCALE_COLORS[i % SCALE_COLORS.length] };
-    if (r?.avg !== null && r?.avg !== undefined) row.value = r.avg;
-    return row;
+    // No `value`: the text already carries the average (export would append it again).
+    return { text, color: SCALE_COLORS[i % SCALE_COLORS.length] };
   });
 }
 
@@ -279,8 +278,8 @@ export function scaleCsvRows(def: ScaleDef, results: ScaleResults): string[][] {
 /** Plain MCP input: statement texts and a preset; the server generates statement ids. */
 export const ScaleInput = CommonDef.extend({
   kind: z.literal("scale"),
-  statements: z.array(z.string().max(MAX_SCALE_STATEMENT_TEXT)).min(1).max(MAX_SCALE_STATEMENTS)
-    .describe("1-6 statements to rate. One empty string = single rating of the title."),
+  statements: z.array(z.union([z.string().max(MAX_SCALE_STATEMENT_TEXT), ScaleStatement.partial({ id: true })])).min(1).max(MAX_SCALE_STATEMENTS)
+    .describe("1-6 statements to rate (texts). One empty string = single rating of the title."),
   preset: z.enum(SCALE_PRESET_IDS as [ScalePresetId, ...ScalePresetId[]]).optional().describe("Fills steps, style and labels (default agree)"),
   steps: z.number().int().min(MIN_SCALE_STEPS).max(MAX_SCALE_STEPS).optional(),
   style: z.enum(SCALE_STYLES).optional(),
@@ -290,11 +289,15 @@ export const ScaleInput = CommonDef.extend({
 export type ScaleInput = z.infer<typeof ScaleInput>;
 
 export function scaleFromInput(input: ScaleInput): ScaleDef {
-  const texts = input.statements.map((t) => cleanText(t, MAX_SCALE_STATEMENT_TEXT)).filter(Boolean);
+  // Strings or { id?, text } (a def read back from the board keeps its statement ids).
+  const given = input.statements
+    .map((t) => (typeof t === "string" ? { text: t } : t))
+    .map((t) => ({ id: t.id, text: cleanText(t.text, MAX_SCALE_STATEMENT_TEXT) }))
+    .filter((t) => t.text);
   const p = SCALE_PRESETS[input.preset ?? "agree"];
   const ids = new Set<string>();
-  const id = () => {
-    let s = newStatementId();
+  const id = (want?: string) => {
+    let s = want && !ids.has(want) ? want : newStatementId();
     while (ids.has(s)) s = newStatementId();
     ids.add(s);
     return s;
@@ -305,7 +308,7 @@ export function scaleFromInput(input: ScaleInput): ScaleDef {
     anonymous: input.anonymous,
     hideResults: input.hideResults,
     presenterCanAnswer: input.presenterCanAnswer,
-    statements: texts.length ? texts.map((text) => ({ id: id(), text })) : [{ id: id(), text: "" }],
+    statements: given.length ? given.map((t) => ({ id: id(t.id), text: t.text })) : [{ id: id(input.statements.length === 1 && typeof input.statements[0] === "object" ? input.statements[0].id : undefined), text: "" }],
     steps: input.steps ?? p.steps,
     style: input.style ?? p.style,
     minLabel: cleanText(input.minLabel ?? p.minLabel, MAX_SCALE_LABEL),

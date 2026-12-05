@@ -219,6 +219,18 @@ function engageSessionView(ctx: EngageContext) {
 const kindLine = (k: ActivityKind) => `${k.kind} (${k.label}), e.g. ${JSON.stringify(k.examples.def)}`;
 const responseLine = (k: ActivityKind) => `${k.kind}: ${k.examples.responses.slice(0, 3).map((r) => JSON.stringify(r)).join(' or ')}${k.keys === 'multi' ? ' (one per itemId)' : ''}`;
 
+/** A model's answer in the kind's friendlier MCP shape (`responseInput`), converted to the stored response. */
+function kindResponse(publishedDef: unknown, response: unknown): unknown {
+  const def = parseDef(publishedDef);
+  const kind = def && getKind(def.kind);
+  if (!def || !kind?.responseInput) return response;
+  try {
+    return kind.responseInput(def, response);
+  } catch (e) {
+    throw new BoardError('invalid_input', e instanceof Error ? e.message : 'bad response');
+  }
+}
+
 /** def input for create_activity, built from the registered kinds (plan 01, 6.1). */
 function defInput(kinds: ActivityKind[]): z.ZodType {
   const member = (k: ActivityKind) => (k.input && k.fromInput ? k.input : k.def) as z.ZodObject<{ kind: z.ZodLiteral<string> }>;
@@ -1056,7 +1068,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     if (retract) engage.retract(id, ctx.me.key, itemId);
     else {
       if (response === undefined) throw new BoardError('invalid_input', 'response is required');
-      engage.respond(id, ctx.me.key, response, { name: ctx.me.name, color: ctx.me.color }, { itemId });
+      engage.respond(id, ctx.me.key, kindResponse(pub.def, response), { name: ctx.me.name, color: ctx.me.color }, { itemId });
     }
     ctx.bridge();
     const def = (card.props as { def: unknown }).def;
