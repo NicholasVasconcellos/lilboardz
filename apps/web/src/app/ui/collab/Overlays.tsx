@@ -7,7 +7,7 @@ import { Icon } from "../icons";
 import { useUi } from "../useEditor";
 import { chime, useSession } from "./useSession";
 import { PollCountdown, RecClock, TimerReadout, PRESENT_KEYS } from "./CollabBar";
-import { shapeLabel } from "./labels";
+import { reactionName, shapeLabel } from "./labels";
 import { beginRecording } from "./RecordingBar";
 import { recordingSupported, type ScreenRecorder } from "./recorder";
 import { canvasPng, captureFileName, readSound, writeSound } from "./capture";
@@ -438,10 +438,11 @@ function ReactionsLayer({ session, engage }: { session: BoardSession; engage?: E
       }, ms);
       live.add(id);
     };
-    const show = (r: Reaction) => {
+    // Audience (engage) reactions are anonymous: emoji only, no name.
+    const show = (r: Reaction, named = true) => {
       // Reactions older than a few seconds (a late sync) aren't news.
       if (Math.abs(Date.now() - r.at) > 15_000) return;
-      const f: Floater = { id: r.id, emoji: r.emoji, name: r.by.name, x: rand(8, 88) };
+      const f: Floater = { id: r.id, emoji: r.emoji, name: reactionName(r, named), x: rand(8, 88) };
       setFloaters((l) => [...l.slice(-24), f]);
       later(() => setFloaters((l) => l.filter((x) => x.id !== f.id)), 3200);
       if (r.emoji === CELEBRATE) {
@@ -457,7 +458,7 @@ function ReactionsLayer({ session, engage }: { session: BoardSession; engage?: E
       }
     };
     // Board reactions, plus audience reactions from the engage session (host tabs).
-    const offs = [session.onReaction(show), ...(engage ? [engage.onReaction(show)] : [])];
+    const offs = [session.onReaction((r) => show(r)), ...(engage ? [engage.onReaction((r) => show(r, false))] : [])];
     return () => {
       offs.forEach((o) => o());
       live.forEach(clearTimeout);
@@ -469,7 +470,7 @@ function ReactionsLayer({ session, engage }: { session: BoardSession; engage?: E
       {floaters.map((f) => (
         <div key={f.id} className="ob-floater" style={{ left: `${f.x}%` }}>
           <span className="ob-floater-emoji">{f.emoji}</span>
-          <span className="ob-floater-name">{f.name}</span>
+          {f.name && <span className="ob-floater-name">{f.name}</span>}
         </div>
       ))}
       {confetti.map((c) =>

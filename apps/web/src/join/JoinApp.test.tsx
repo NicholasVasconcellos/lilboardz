@@ -80,6 +80,12 @@ describe("join page screens", () => {
     expect(j.host.querySelector('[aria-label="Send a reaction"]')).toBeNull();
   });
 
+  it("session title from the doc is cleaned at render (bidi marks, overrides, control chars)", () => {
+    const j = mount({ session: { title: "Team sync" } });
+    j.act(() => j.engage.session_.set("session", { ...j.engage.session()!, title: "\u200fTeam\u202e \u061csync\u200e\u0007" }));
+    expect(j.host.querySelector(".ob-join-title")!.textContent).toBe("Team sync");
+  });
+
   it("anonymous activity: J5 without a name prompt", () => {
     const j = mount({ activity: { def: anon } });
     expect(j.h1()).toBe("Pick one");

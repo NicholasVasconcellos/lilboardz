@@ -205,15 +205,22 @@ describe("ParticipantClient", () => {
     new EngageDoc(doc, "host").startSession("s1", "Talk", HOST);
     const c = new ParticipantClient(TEST_ENGAGE_ID, { connect: false, persist: false, doc, storage: memoryStorage() });
     clients.push(c);
+    c.setName("Ann");
     const sent = Array.from({ length: 7 }, () => c.react("👍"));
     expect(sent).toEqual([true, true, true, true, true, true, false]);
     vi.advanceTimersByTime(3_001);
     expect(c.react("🎉")).toBe(true);
     expect(c.react("not an emoji")).toBe(false);
-    const items = doc.getArray("reactions").toArray() as Array<{ by: { key: string; name: string } }>;
+    const items = doc.getArray("reactions").toArray() as Array<{ by: { key: string; name: string; color: string } }>;
     expect(items).toHaveLength(7);
-    expect(items[0]!.by.key).toBe(c.key);
-    expect(items[0]!.by.name).toBe("Guest");
+    // Unlinkable: a fresh valid key per reaction, never the participant key, name or color.
+    const keys = items.map((r) => r.by.key);
+    expect(new Set(keys).size).toBe(7);
+    for (const r of items) {
+      expect(r.by.key).toMatch(KEY);
+      expect(r.by.key).not.toBe(c.key);
+      expect(r.by).toEqual({ key: r.by.key, name: "Guest", color: "#8a8f98" });
+    }
   });
 
   it("uses a doc registered by this tab instead of a second provider", async () => {
