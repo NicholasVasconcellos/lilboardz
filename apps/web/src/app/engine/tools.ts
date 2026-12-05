@@ -620,7 +620,7 @@ export function buildBoxShape(editor: Editor, kind: BoxTool, b: Box, dragged: bo
     case "geo":
       return {
         ...base, type: "geo",
-        props: { w: b.w, h: b.h, geo: styles.geo, color: styles.color, fill: styles.fill, dash: styles.dash, size: styles.size, align: "middle", text: "", ...geoStrokeDefault() },
+        props: { w: b.w, h: b.h, geo: styles.geo, color: styles.color, fill: styles.fill, dash: styles.dash, size: styles.size, align: "middle", text: "", ...geoStrokeDefault(styles.color) },
       };
     case "frame":
       return { ...base, index: editor.indexBelow(1)[0]!, type: "frame", props: { w: b.w, h: b.h, name: "Frame" } };

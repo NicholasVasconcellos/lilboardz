@@ -3,3 +3,4 @@ import "./glass.css";
 import "./dark.css";
 import "./amorphous.css";
 import "./3d.css";
+import "./paper.css";

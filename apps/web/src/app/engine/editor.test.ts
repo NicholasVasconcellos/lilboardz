@@ -454,7 +454,7 @@ describe("arrows touch the drawn edge in every theme", () => {
   });
   afterEach(() => setActiveTheme(getTheme("classic")));
 
-  for (const themeId of ["classic", "dark", "glass", "3d", "amorphous"]) {
+  for (const themeId of ["classic", "dark", "glass", "3d", "amorphous", "paper"]) {
     for (const geo of ["rectangle", "ellipse", "diamond", "triangle"]) {
       it(`${themeId} / ${geo}`, () => {
         const ed = mk();

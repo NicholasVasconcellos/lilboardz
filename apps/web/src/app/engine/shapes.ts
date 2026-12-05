@@ -9,7 +9,7 @@ import { elbowLayout, type ElbowBoxes } from "@open-board/schema";
 import { arrowRoute } from "./arrows";
 import { layoutText, measure } from "./text";
 import { DRAW_SIZE, STROKE_WIDTH } from "./theme";
-import { fontSizeOf, textStyleOf } from "./textStyle";
+import { fontSizeOf, FRAME_TITLE, frameTitleScale, textStyleOf } from "./textStyle";
 
 export interface ShapeGeom {
   /** Page-space box before rotation. */
@@ -147,9 +147,11 @@ export function computeGeom(s: ShapeRecord, resolveArrow: ArrowResolver): ShapeG
 
 /** Frame title, kept at constant screen size. */
 export const FRAME_LABEL_PX = 12;
+/** Frame name font size in page px at `zoom` (screen-constant, scaled by the theme's title). */
+export const frameLabelPx = (zoom: number) => (FRAME_LABEL_PX * frameTitleScale()) / zoom;
 export function frameLabelBox(s: ShapeOf<"frame">, zoom: number): Box {
-  const fs = FRAME_LABEL_PX / zoom;
-  const w = Math.min(s.props.w, measure(s.props.name || "Frame", fs) + 8 / zoom);
+  const fs = frameLabelPx(zoom);
+  const w = Math.min(s.props.w, measure(s.props.name || "Frame", fs, FRAME_TITLE) + 8 / zoom);
   return { x: s.x, y: s.y - fs * 1.9, w: Math.max(w, 40 / zoom), h: fs * 1.7 };
 }
 

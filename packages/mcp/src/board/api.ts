@@ -24,11 +24,13 @@ function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
   const def = (d as unknown as Record<string, Record<string, unknown> | undefined>)[i.type];
   if (!def) return i;
   const props = { ...(i.props ?? {}) } as Record<string, unknown>;
+  // A caller-picked color wins over the theme's fill color (checked before defaults add `color`).
+  const ownColor = 'color' in props;
   for (const [k, v] of Object.entries(def)) {
     if (v === undefined || k in props) continue;
     // Text without a font follows the theme's typography (and restyles on theme change).
     if (k === 'font') continue;
-    if (k === 'fillColor' && 'color' in props) continue;
+    if (k === 'fillColor' && ownColor) continue;
     props[k] = v;
   }
   return { ...i, props };
@@ -385,7 +387,9 @@ export class BoardApi {
   /** Bound arrow between two shapes. `ends` picks where each end touches (side, 'auto' or {x,y}); default: facing side midpoints. */
   connect(fromId: string, toId: string, props: Record<string, unknown> = {}, ends: ConnectEnds = {}): string {
     this.spend(1);
-    const a = this.store.connect(fromId, toId, props, ends ?? {});
+    const theme = this.themedDefaults();
+    const withDefaults = theme ? withThemeDefaults({ type: 'arrow', props: props ?? {} } as ShapeInput, theme).props ?? {} : props;
+    const a = this.store.connect(fromId, toId, withDefaults, ends ?? {});
     this.changed.add(a.id);
     return a.id;
   }

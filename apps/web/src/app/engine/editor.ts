@@ -25,7 +25,9 @@ import { canTurn, flipPatches, pivotOf, rotatePatches, setRotationPatches, toDeg
 import type { Guide } from "./snapping";
 import { prefs as defaultPrefs, type PrefsStore } from "../prefs/prefs";
 import { WheelDetector, wheelAction } from "../prefs/wheel";
-import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
+import { ACCENT, ACTIVE_THEME, FONT_FAMILY, geoStrokeDefault, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
+import { ensureThemeFonts, onFontsChanged } from "./fonts";
+import { invalidateTextMetrics } from "./text";
 import { beginGlassFrame, drawGrid, paintBackgroundCached, withAlpha } from "./effects";
 import { getTheme, themePatch, type BoardTheme, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
@@ -47,7 +49,7 @@ export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "
 /** Shape kind id from the shape registry (@open-board/shapes). */
 export type GeoKind = string;
 export type FillKind = "none" | "semi" | "solid" | "white";
-export type DashKind = "solid" | "dashed" | "dotted";
+export type DashKind = "solid" | "dashed" | "dotted" | "dashdot";
 export type { ArrowKind, Arrowhead } from "@open-board/schema";
 const ARROW_STYLE_KEYS = new Set<string>(["kind", "arrowheadStart", "arrowheadEnd"]);
 
@@ -266,6 +268,12 @@ export class Editor {
       this.emitUi();
     }));
     this.disposers.push(onMediaReady(() => this.requestRender()));
+    // Theme webfonts (Paper) change text metrics once loaded: re-measure and redraw.
+    this.disposers.push(onFontsChanged(() => {
+      invalidateTextMetrics();
+      this.rebuildAll();
+      this.textEditor?.sync();
+    }));
     this.disposers.push(store.subscribeRejected((n) => {
       this.toast(n === 1 ? "One item couldn't be saved." : `${n} items couldn't be saved.`);
     }));
@@ -491,6 +499,7 @@ export class Editor {
     if (t === ACTIVE_THEME && rebuild) return;
     const changed = t !== ACTIVE_THEME;
     setActiveTheme(t);
+    void ensureThemeFonts(t);
     if (changed || !rebuild) this.useThemeDefaults(t);
     if (changed && rebuild) this.rebuildAll();
     // An open text editor takes the new typography and fitted size now, not on the next key.
@@ -1789,6 +1798,7 @@ export class Editor {
       props: {
         w, h, geo, color: opts.color ?? this.styles.color, fill: opts.fill ?? this.styles.fill,
         dash: this.styles.dash, size: this.styles.size, align: "middle", text: "",
+        ...geoStrokeDefault(opts.color ?? this.styles.color),
       },
     };
     const frame = this.frameAt(center, new Set());

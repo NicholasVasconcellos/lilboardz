@@ -107,7 +107,10 @@ export function onThemeChange(fn: (t: BoardTheme) => void): () => void {
 export function setActiveTheme(t: BoardTheme) {
   if (t === ACTIVE_THEME) return;
   ACTIVE_THEME = t;
-  for (const k of Object.keys(NAMED) as NamedColor[]) Object.assign(NAMED[k], t.palette[k]);
+  for (const k of Object.keys(NAMED) as NamedColor[]) {
+    delete NAMED[k].solidText;
+    Object.assign(NAMED[k], t.palette[k]);
+  }
   FONT_FAMILY = t.fonts.sans;
   const bg = t.canvas.background;
   CANVAS_BG = bg.kind === "linear" ? bg.stops[0]![1] : bg.color;
@@ -128,10 +131,17 @@ export const STICKY_SIZE = 200;
 export const STICKY_PADDING = 16;
 export const GEO_PADDING = 12;
 
-/** `{ strokeWidth }` when the active theme sets a default border width for shapes. */
-export function geoStrokeDefault(): { strokeWidth?: number } {
-  const w = ACTIVE_THEME.defaults.geo.strokeWidth;
-  return w === undefined ? {} : { strokeWidth: w };
+/**
+ * Theme defaults for a new shape: `strokeWidth` when the theme sets a border
+ * width, and the theme's `fillColor` while the shape uses the theme's default
+ * color (a picked color fills with itself).
+ */
+export function geoStrokeDefault(color?: string): { strokeWidth?: number; fillColor?: NamedColor } {
+  const d = ACTIVE_THEME.defaults.geo;
+  const out: { strokeWidth?: number; fillColor?: NamedColor } = {};
+  if (d.strokeWidth !== undefined) out.strokeWidth = d.strokeWidth;
+  if (d.fillColor && color === d.color) out.fillColor = d.fillColor;
+  return out;
 }
 
 /** Swatch for any stored color (palette name, custom hex, or junk → black). */
