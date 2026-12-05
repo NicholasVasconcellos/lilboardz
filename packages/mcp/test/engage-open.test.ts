@@ -68,6 +68,7 @@ describe('open-ended via MCP', () => {
     await alice('activity', { id, action: 'kind_op', payload: { op: 'hide_answer', answerId: 'itemAAA1' } });
     expect((await alice('respond_activity', { id, retract: true, itemId: 'itemAAA1' })).error).toMatch(/invalid_input.*hidden/);
     expect((await alice('respond_activity', { id, retract: true, itemId: 'itemAAA2' })).data).toMatchObject({ yourAnswers: 1 });
+    expect((await alice('respond_activity', { id, retract: true })).error).toMatch(/invalid_input.*itemId is required/);
   });
 
   it('live results and rows agree while answers are hidden from the audience', async () => {

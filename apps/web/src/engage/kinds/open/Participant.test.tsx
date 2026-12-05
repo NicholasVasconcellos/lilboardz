@@ -144,6 +144,9 @@ describe("open-ended join screen", () => {
     type(area(j), "かな");
     act(() => void area(j).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true })));
     expect(answers(j)).toHaveLength(0);
+    // Safari: the confirming Enter comes with keyCode 229 and isComposing false.
+    act(() => void area(j).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true })));
+    expect(answers(j)).toHaveLength(0);
     act(() => void area(j).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(answers(j)).toHaveLength(1);
   });

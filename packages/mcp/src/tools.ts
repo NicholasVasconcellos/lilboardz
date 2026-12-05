@@ -1062,6 +1062,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     const who = { name: ctx.me.name, color: ctx.me.color };
     // Kinds with respondOp: every write goes through the kind's guards (limit, duplicate, hidden).
     if (retract && kind?.respondOp && itemId !== undefined) extra = kind.respondOp(engage, id, ctx.me.key, { remove: itemId }, who, Date.now());
+    else if (retract && kind?.respondOp && kind.keys === 'multi') throw new BoardError('invalid_input', 'itemId is required to retract an answer to this activity');
     else if (retract) engage.retract(id, ctx.me.key, itemId);
     else {
       if (response === undefined) throw new BoardError('invalid_input', 'response is required');

@@ -171,7 +171,8 @@ export function OpenSession({ def: d, activityId: id, engage, me, state, hidden,
               }
             }}
             onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.nativeEvent.isComposing) return; // IME: Enter confirms the composition
+              // IME: Enter confirms the composition (Safari reports it as keyCode 229 with isComposing false).
+              if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
               e.preventDefault(); // single line; Shift+Enter does nothing
               if (!e.shiftKey) send();
             }}
