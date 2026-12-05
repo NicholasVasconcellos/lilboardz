@@ -1235,16 +1235,20 @@ export class Editor {
   /** Hover detail of the activity card under the mouse, drawn in page space on the overlay. */
   private renderCardHover(ctx: CanvasRenderingContext2D) {
     const pt = this.cardPointer;
-    const s = this.hoverId && pt && !this.interaction ? this.store.getShape(this.hoverId) : null;
+    const s = this.hoverId && pt && !this.interaction && this.tool === "select" ? this.store.getShape(this.hoverId) : null;
     if (!s || s.type !== "activity") return;
+    // Pan or zoom may have moved the card away from a resting mouse.
+    const page = this.screenToPage(pt!);
+    if (this.getShapeAt(page)?.id !== s.id) return;
     const z = this.camera.z;
     const o = this.pageToScreen({ x: 0, y: 0 });
     ctx.save();
-    ctx.setTransform(this.dpr * z, 0, 0, this.dpr * z, this.dpr * o.x, this.dpr * o.y);
-    const page = this.screenToPage(pt!);
-    if (this.getShapeAt(page)?.id !== s.id) return;
-    drawActivityHover(ctx, s, { zoom: z, engage: this.engageCard }, page);
-    ctx.restore();
+    try {
+      ctx.setTransform(this.dpr * z, 0, 0, this.dpr * z, this.dpr * o.x, this.dpr * o.y);
+      drawActivityHover(ctx, s, { zoom: z, engage: this.engageCard }, page);
+    } finally {
+      ctx.restore();
+    }
   }
 
   private renderOverlay() {

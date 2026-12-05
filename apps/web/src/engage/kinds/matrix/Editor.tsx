@@ -61,11 +61,14 @@ export function MatrixEditor({ def, onChange }: { def: MatrixDef; onChange(def: 
   const [form, setForm] = useState<Form>(() => formOf(def));
   const [ask, setAsk] = useState<MatrixPresetId | null>(null);
   const written = useRef(JSON.stringify(def));
+  // Axes as last set outside this form (open, undo, another person): answers given before used them.
+  const baseAxes = useRef(JSON.stringify([def.x, def.y, def.quadrants]));
   // A def changed elsewhere (undo, another person) replaces the form.
   useEffect(() => {
     const s = JSON.stringify(def);
     if (s !== written.current) {
       written.current = s;
+      baseAxes.current = JSON.stringify([def.x, def.y, def.quadrants]);
       setForm(formOf(def));
     }
   }, [def]);
@@ -89,8 +92,7 @@ export function MatrixEditor({ def, onChange }: { def: MatrixDef; onChange(def: 
     update({ ...form, ...patch, preset: "custom" });
   };
   // Axes as first shown: answers given before a change used them.
-  const [mountAxes] = useState(() => JSON.stringify([def.x, def.y, def.quadrants]));
-  const axesChanged = JSON.stringify([form.x, form.y, form.quadrants]) !== mountAxes;
+  const axesChanged = JSON.stringify([form.x, form.y, form.quadrants]) !== baseAxes.current;
   const applyPreset = (p: MatrixPresetId) => {
     setAsk(null);
     update({ ...form, preset: p, ...matrixPreset(p) });

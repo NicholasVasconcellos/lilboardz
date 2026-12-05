@@ -39,11 +39,13 @@ export function fanOut<T extends { x: number; y: number }>(points: T[], plot: Pl
   const out = points.map((p) => ({ ...p }));
   for (const g of groups) {
     if (g.length < 2) continue;
+    // Neighbours on the circle stay at least 2 * radius apart (capped for big groups).
+    const r = Math.min(radius * 4, g.length > 2 ? radius / Math.sin(Math.PI / g.length) : radius);
     g.forEach((idx, k) => {
       const a = -Math.PI / 2 + (k / g.length) * Math.PI * 2;
       const o = out[idx]!;
-      o.x = Math.min(plot.x + plot.side, Math.max(plot.x, o.x + Math.cos(a) * radius));
-      o.y = Math.min(plot.y + plot.side, Math.max(plot.y, o.y + Math.sin(a) * radius));
+      o.x = Math.min(plot.x + plot.side, Math.max(plot.x, o.x + Math.cos(a) * r));
+      o.y = Math.min(plot.y + plot.side, Math.max(plot.y, o.y + Math.sin(a) * r));
     });
   }
   return out;
