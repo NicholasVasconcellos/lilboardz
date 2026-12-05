@@ -1,5 +1,6 @@
 import { RecordingBar } from "./collab/RecordingBar";
 import { FlowPlayerBar } from "./FlowPlayerBar";
+import { keepCanvasFocus } from "./canvasFocus";
 import type { ScreenRecorder } from "./collab/recorder";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
@@ -39,12 +40,8 @@ const GEOS: Array<{ id: GeoKind; label: string; action?: ActionId }> = [
   { id: "diamond", label: "Diamond", action: "tool.diamond" },
 ];
 
-/** Stop mouse clicks on chrome buttons from taking focus away from the board. */
-export function keepCanvasFocus(e: { preventDefault(): void; target: EventTarget }) {
-  const el = e.target as HTMLElement;
-  if (el.closest?.("input, textarea, select")) return;
-  e.preventDefault();
-}
+// Lives in its own module so FlowPlayerBar (mounted here) can use it without an import cycle.
+export { keepCanvasFocus };
 
 const LABELS: Record<ToolbarItemId, string> = {
   ...(Object.fromEntries(TOOLS.map((t) => [t.id, t.label])) as Record<ToolId, string>),

@@ -2,7 +2,7 @@
 import type { Editor, FlowCommand } from "../engine/editor";
 import { kbd } from "../engine/keymap";
 import { Icon } from "./icons";
-import { keepCanvasFocus } from "./Toolbar";
+import { keepCanvasFocus } from "./canvasFocus";
 import { useUi } from "./useEditor";
 
 /**
