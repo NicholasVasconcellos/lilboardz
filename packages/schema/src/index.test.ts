@@ -23,3 +23,16 @@ describe("randomId", () => {
     for (let i = 0; i < 200; i++) expect(createBoardId()).toMatch(/^[A-Za-z0-9]{22}$/);
   });
 });
+
+import { BOARD_ICONS, MAX_BOARD_NAME, parseBoardIcon, parseBoardName } from "./index";
+describe("board meta", () => {
+  it("accepts only listed icons", () => {
+    expect(parseBoardIcon(BOARD_ICONS[0])).toBe(BOARD_ICONS[0]);
+    expect(parseBoardIcon("<img>")).toBe("");
+    expect(parseBoardIcon(42)).toBe("");
+  });
+  it("caps names", () => {
+    expect(parseBoardName("x".repeat(MAX_BOARD_NAME + 5))).toHaveLength(MAX_BOARD_NAME);
+    expect(parseBoardName(null)).toBe("");
+  });
+});

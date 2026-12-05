@@ -196,3 +196,33 @@ describe('text styling, new shapes, links and comments', () => {
     expect(() => new BoardApi(api.store, true).comment({ shapeId: id!, text: 'no' })).toThrow();
   });
 });
+
+describe('board info (name and icon)', () => {
+  it('reads and writes the same meta map the app uses', () => {
+    const { doc, api } = fresh();
+    expect(api.info()).toEqual({ name: '', icon: '' });
+    expect(api.setInfo({ name: '  Sprint retro ', icon: '🚀' })).toEqual({ name: 'Sprint retro', icon: '🚀' });
+    const meta = doc.getMap('meta');
+    expect(meta.get('name')).toBe('Sprint retro');
+    expect(meta.get('icon')).toBe('🚀');
+    expect(api.summary()).toMatchObject({ name: 'Sprint retro', icon: '🚀', shapeCount: 0 });
+    expect(api.changed.has('board:meta')).toBe(true);
+    api.setInfo({ icon: '' });
+    expect(meta.has('icon')).toBe(false);
+    expect(api.info().name).toBe('Sprint retro');
+  });
+
+  it('rejects bad names and icons; ignores junk written by others', () => {
+    const { doc, api } = fresh();
+    expect(() => api.setInfo({ icon: '<img src=x>' })).toThrow(/icon/);
+    expect(() => api.setInfo({ name: 'x'.repeat(201) })).toThrow(/200/);
+    expect(() => api.setInfo({ name: 5 as never })).toThrow(/string/);
+    doc.getMap('meta').set('icon', 'javascript:');
+    expect(api.info().icon).toBe('');
+  });
+
+  it('read-only calls cannot rename', () => {
+    const doc = new Y.Doc();
+    expect(() => new BoardApi(new BoardStore(doc), true).setInfo({ name: 'x' })).toThrow(/read-only/);
+  });
+});

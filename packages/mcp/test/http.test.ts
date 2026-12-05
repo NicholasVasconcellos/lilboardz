@@ -91,7 +91,7 @@ describe('HTTP transport', () => {
   it('modern client: lists tools and edits a board end to end', async () => {
     const c = await client(await token());
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'add_next_shape', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'delete_comment', 'run_board_script', 'undo_last_change']);
+    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'add_next_shape', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'delete_comment', 'update_board', 'run_board_script', 'undo_last_change']);
     expect(tools.find((t) => t.name === 'find_shapes')?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === 'delete_shapes')?.annotations?.destructiveHint).toBe(true);
 
@@ -105,6 +105,10 @@ describe('HTTP transport', () => {
     expect((inSpace.structuredContent as { boards: Array<{ id: string; starred: boolean }> }).boards).toMatchObject([{ id: 'b1', starred: true }]);
     const created = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'sticky', props: { text: 'from MCP' } }] } });
     expect(created.isError).toBeFalsy();
+    const renamed = await c.callTool({ name: 'update_board', arguments: { boardId: 'b1', name: 'Retro', icon: '🚀' } });
+    expect(renamed.structuredContent).toMatchObject({ name: 'Retro', icon: '🚀' });
+    const badIcon = await c.callTool({ name: 'update_board', arguments: { boardId: 'b1', icon: '<b>' } }).then((r) => r.isError, () => true);
+    expect(badIcon).toBe(true);
     const script = await c.callTool({ name: 'run_board_script', arguments: { boardId: 'b1', code: `return board.find({text:'from mcp'}).total` } });
     expect((script.structuredContent as { result: number }).result).toBe(1);
     const ids = (created.structuredContent as { ids: string[] }).ids;

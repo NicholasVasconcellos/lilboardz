@@ -16,7 +16,7 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 //  arrow  {start:{x,y},end:{x,y},bend,kind:'straight'|'elbow'|'curved',text,color,dash,size,arrowheadStart,arrowheadEnd:'none'|'arrow'|'dot'}
 //  draw   {points:[x,y][],color,size,isHighlighter}
 declare const board: {
-  summary(): {shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
+  summary(): {name:string,icon:string,shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
   find(q?:{type?:Type|Type[],parentId?:string,text?:string,within?:Box,ids?:string[],limit?:number/*<=500*/,offset?:number}):{shapes:Shape[],total:number,nextOffset:number|null};
   get(id:string): object;                 // full record
   connections(shapeId?:string): {id,from?,to?,label?}[];
@@ -41,6 +41,8 @@ declare const board: {
   reply(threadId:string,text:string): string;
   resolveComment(threadId:string,resolved?:boolean/*default true*/): string;
   deleteComment(id:string): string[];     // thread (with replies) or one reply
+  info(): {name:string,icon:string};
+  setInfo(p:{name?:string,icon?:string/*emoji from update_board's list, '' removes*/}): {name:string,icon:string};
 };
 // console.log output and the return value (JSON) come back to you.
 // All writes save together only if the script finishes without throwing and without hitting a limit.`;
