@@ -1128,7 +1128,10 @@ body {
 .ob-stage { z-index: var(--ob-z-board); isolation: isolate; }
 .ob-cmt-layer { z-index: var(--ob-z-board-ui); }
 .ob-reaction-layer { z-index: var(--ob-z-reactions); }
-.ob-center-stack, .ob-follow, .ob-welcome, .ob-coach, .ob-coach-ring, .ob-tour-picker { z-index: var(--ob-z-floating); }
+.ob-center-stack, .ob-follow, .ob-welcome, .ob-tour-picker { z-index: var(--ob-z-floating); }
+/* Tutorial card and ring sit over the bars (the card is placed next to toolbar buttons; the ring
+   never takes clicks). Panel tier, rendered before the side panels so those still cover the card. */
+.ob-coach, .ob-coach-ring { z-index: var(--ob-z-panel); }
 .ob-topleft, .ob-topright, .ob-zoombar, .ob-toolbar-wrap, .ob-stylebar, .ob-contextbar, .ob-minimap, .ob-cmt-toggle, .ob-presenter { z-index: var(--ob-z-bar); }
 .ob-sidebar, .ob-shapes, .ob-panel, .ob-cmt-panel, .ob-kb-panel { z-index: var(--ob-z-panel); }
 .ob-cm-wrap { z-index: var(--ob-z-context-menu); }

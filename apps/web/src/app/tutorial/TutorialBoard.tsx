@@ -148,16 +148,6 @@ export default function TutorialBoard({ tour }: { tour: string }) {
           </div>
           <ZoomBar editor={editor} />
           <StyleBar editor={editor} />
-          <ContextBar editor={editor} />
-          <Toolbar editor={editor} layoutOverride={SANDBOX_LAYOUT} customizable={false} />
-          <ShapesPanel editor={editor} />
-          <ContextMenu editor={editor} actions={contextActions} />
-          <Toast editor={editor} />
-          {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} focusSeq={shortcuts.seq} customize={shortcuts.customize} onClose={() => setShortcuts(false)} />}
-          <CommandBarHost editor={editor} />
-          {!lessonId && (
-            <LessonPicker lessons={lessons} progress={progress} onStart={start} onReset={() => tutorialProgress.reset()} onExit={closeTour} />
-          )}
           {lessonId && runner && cardOpen && (
             <Coach
               ref={coachRef}
@@ -172,6 +162,16 @@ export default function TutorialBoard({ tour }: { tour: string }) {
               onMenu={() => openTour(TUTORIAL_MENU)}
               onPractice={() => setCardOpen(false)}
             />
+          )}
+          <ContextBar editor={editor} />
+          <Toolbar editor={editor} layoutOverride={SANDBOX_LAYOUT} customizable={false} />
+          <ShapesPanel editor={editor} />
+          <ContextMenu editor={editor} actions={contextActions} />
+          <Toast editor={editor} />
+          {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} focusSeq={shortcuts.seq} customize={shortcuts.customize} onClose={() => setShortcuts(false)} />}
+          <CommandBarHost editor={editor} />
+          {!lessonId && (
+            <LessonPicker lessons={lessons} progress={progress} onStart={start} onReset={() => tutorialProgress.reset()} onExit={closeTour} />
           )}
         </>
       )}

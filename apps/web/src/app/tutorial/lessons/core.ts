@@ -143,7 +143,7 @@ export const CORE_DEFS: LessonDef[] = [
         simulate: ({ editor }) => editor.setTool("arrow"),
       },
       draw: {
-        anchor: { kind: "shape", ref: "a" }, needs: ["a", "b"], done: boundBetween("a", "b"), demo: "drag",
+        anchor: { kind: "shape", ref: ["a", "b"] }, needs: ["a", "b"], done: boundBetween("a", "b"), demo: "drag",
         simulate: (ctx) => {
           drawArrow(ctx.editor, need(ctx, "a"), need(ctx, "b"));
           ctx.editor.setTool("select");

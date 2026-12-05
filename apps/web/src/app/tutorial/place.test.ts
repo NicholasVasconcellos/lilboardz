@@ -36,4 +36,13 @@ describe("placeCard", () => {
   it("narrow viewport docks at the top", () => {
     expect(placeCard({ x: 100, y: 300, w: 40, h: 40 }, card, { w: 400, h: 800 })).toEqual({ x: 8, y: 64, side: "dock" });
   });
+
+  it("keeps clear of avoid boxes, and docks top left when a side panel covers the top right", () => {
+    const anchor = { x: 200, y: 100, w: 600, h: 44 };
+    const sel = { x: 400, y: 200, w: 200, h: 140 };
+    const p = placeCard(anchor, card, vp, { avoid: [sel] });
+    expect(overlaps({ x: p.x, y: p.y, ...card }, sel)).toBe(false);
+    const panel = { x: 860, y: 60, w: 340, h: 700 };
+    expect(placeCard(null, card, vp, { avoid: [panel] })).toEqual({ x: 12, y: 64, side: "dock" });
+  });
 });

@@ -1,4 +1,5 @@
 import { ThemePicker } from "./ThemePicker";
+import { keepCanvasFocus } from "./Toolbar";
 import { isDefault, setToolbarEditing, toolbarLayout } from "../prefs/toolbarLayout";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BOARD_ICONS, type BoardIcon } from "@open-board/schema";
@@ -426,7 +427,8 @@ export function ZoomBar({ editor }: { editor: Editor }) {
   useKeymapVersion(); // labels follow custom shortcuts
   const ui = useUi(editor);
   return (
-    <div className="ob-island ob-zoombar" data-tour="zoombar">
+    // Mouse clicks keep focus on the board, so Shift+1 and other board keys still work after a click here.
+    <div className="ob-island ob-zoombar" data-tour="zoombar" onMouseDown={keepCanvasFocus}>
       <button className="ob-btn" data-tour="undo" title={withKey("Undo", "edit.undo")} aria-label="Undo" disabled={!ui.canUndo} onClick={() => editor.undo()}>
         <Icon name="undo" />
       </button>

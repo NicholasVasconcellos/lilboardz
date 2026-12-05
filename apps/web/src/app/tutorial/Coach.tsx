@@ -4,6 +4,7 @@
  * writes (no React state per frame).
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { Box } from "../engine/camera";
 import type { Editor } from "../engine/editor";
 import { keepCanvasFocus } from "../ui/Toolbar";
 import { Icon } from "../ui/icons";
@@ -78,7 +79,18 @@ export const Coach = forwardRef<CoachHandle, CoachProps>(function Coach(props, h
     const vw = window.innerWidth, vh = window.innerHeight;
     const prefer: Side[] | undefined = anchor.kind === "tool" || (anchor.kind === "ui" && anchor.id === "geo-subbar") ? ["top"] : undefined;
     const r = card.getBoundingClientRect();
-    const p = placeCard(box, { w: r.width || CARD_W, h: r.height || 200 }, { w: vw, h: vh }, { prefer });
+    // Keep clear of the selection (what the step is about) and of open side panels.
+    const avoid: Box[] = [];
+    const sel = editor.selectionScreenBounds();
+    if (sel) {
+      const c = editor.container.getBoundingClientRect();
+      avoid.push({ x: sel.x + c.left, y: sel.y + c.top, w: sel.w, h: sel.h });
+    }
+    for (const el of document.querySelectorAll(".ob-kb-panel, .ob-shapes")) {
+      const b = el.getBoundingClientRect();
+      if (b.width && b.height) avoid.push({ x: b.left, y: b.top, w: b.width, h: b.height });
+    }
+    const p = placeCard(box, { w: r.width || CARD_W, h: r.height || 200 }, { w: vw, h: vh }, { prefer, avoid });
     card.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
     card.dataset.side = p.side;
   }, [editor, runner]);
