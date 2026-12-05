@@ -6,10 +6,13 @@
 import {
   PIN_GRID, PIN_POINT_SCALE, type PinArea, type PinDef, type PinResults,
 } from "@open-board/schema/engage";
-import { esc } from "../../../app/engine/export";
 import type { CardEnv, KindCanvasUI } from "../types";
 import { pinBytes, pinImage } from "./boardImages";
 
+/** Escape for SVG text and attributes (same rules as the board export; local to avoid an import cycle). */
+const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const esc = (s: string) =>
+  s.replace(XML_INVALID, "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
 const n = (v: number) => (Math.round(v * 100) / 100).toString();
 export const DOT_R = 7;
 const RING = "#ffffff";

@@ -738,6 +738,24 @@ Out of scope:
 - Pin clustering with counts on hover.
 - Server-side image resizing in MCP.
 
+### Step 0 result (measured 2026-12-05)
+
+Two and three headless Chromium peers, local y-webrtc signaling, engage-style doc with a random
+(incompressible) `Uint8Array` in a map plus 200 responses; one peer joins late:
+
+| Picture | Responses | Doc | Early peer | Late peer |
+|---|---|---|---|---|
+| 48 kB | 200 | 69 kB | 194 ms | 54 ms |
+| 150 kB | 200 | 171 kB | 53 ms | 53 ms |
+| 250 kB | 0 | 250 kB | 45 ms | 61 ms |
+| 300 kB | 0 | 300 kB | never | never |
+
+y-webrtc sends the first sync as one data channel message, and Chromium (and Safari, both on
+libwebrtc) cap a message at 256 KiB. So `MAX_PIN_IMAGE_BYTES = 150_000` stays, but
+`MAX_ENGAGE_MEDIA_ENTRIES` is 1, not 2 (two pictures would pass the limit). Network throttling
+was not measured (the sandbox has no real network path); phones on slow links get the same one
+message, only slower.
+
 ## 14. Open questions
 
 1. Pictures on the board in general. This plan adds a media map used only by pin cards. A general image shape

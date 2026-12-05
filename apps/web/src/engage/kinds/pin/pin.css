@@ -24,12 +24,18 @@
 }
 .ob-pin-pin:focus-visible { outline: 3px solid var(--ob-accent); outline-offset: -6px; border-radius: 50%; }
 .ob-pin-head {
-  position: absolute; left: 50%; bottom: 0; width: 26px; height: 26px; margin-left: -13px;
-  display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--ob-on-accent);
-  background: var(--ob-accent); border: 2px solid #ffffff; border-radius: 50% 50% 50% 0;
-  transform: rotate(-45deg) translate(-2px, -2px); box-shadow: 0 0 0 1px rgba(0,0,0,0.35);
+  position: absolute; left: 50%; bottom: 8px; width: 26px; height: 26px; margin-left: -13px;
+  display: grid; place-items: center; font-size: 12px; font-weight: 700; line-height: 1; color: var(--ob-on-accent);
+  background: var(--ob-accent); border: 2px solid #ffffff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,0.35);
 }
-.ob-pin-head { line-height: 1; }
+.ob-pin-head::after {
+  content: ""; position: absolute; left: 50%; top: 100%; margin-left: -5px;
+  border: 5px solid transparent; border-top: 8px solid #ffffff; border-bottom: 0;
+}
+.ob-pin-head::before {
+  content: ""; position: absolute; left: 50%; top: calc(100% - 1px); margin-left: -3px; z-index: 1;
+  border: 3px solid transparent; border-top: 6px solid var(--ob-accent); border-bottom: 0;
+}
 .ob-pin-dragging { cursor: grabbing; }
 .ob-pin-cross {
   position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; pointer-events: none;

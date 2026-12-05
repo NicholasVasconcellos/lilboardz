@@ -203,10 +203,16 @@ export function PinStage(p: StageProps) {
         aria-label={`Picture: ${p.alt || "no description"}`}
         aria-describedby="ob-pin-help"
         tabIndex={0}
-        onFocus={(e) => e.target === stage.current && setFocus(true)}
         onBlur={() => setFocus(false)}
-        onKeyDown={key}
-        onPointerDown={(e) => down(e, null)}
+        onKeyDown={(e) => {
+          // The crosshair is for keyboard use only (pointer taps focus the stage too).
+          if (e.target === stage.current) setFocus(true);
+          key(e);
+        }}
+        onPointerDown={(e) => {
+          setFocus(false);
+          down(e, null);
+        }}
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={cancel}

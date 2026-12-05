@@ -43,6 +43,16 @@ function toBlob(c: HTMLCanvasElement, q: number): Promise<Blob | null> {
   });
 }
 
+function readBlob(b: Blob): Promise<ArrayBuffer> {
+  if (typeof b.arrayBuffer === "function") return b.arrayBuffer();
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as ArrayBuffer);
+    r.onerror = () => reject(r.error);
+    r.readAsArrayBuffer(b);
+  });
+}
+
 /** Encode down the ladder. */
 export async function encodePinImage(src: Source, opts: { maxBytes?: number } = {}): Promise<Encoded> {
   const max = opts.maxBytes ?? MAX_PIN_IMAGE_BYTES;
@@ -66,7 +76,7 @@ export async function encodePinImage(src: Source, opts: { maxBytes?: number } = 
       }
       const blob = await toBlob(canvas, q);
       if (!blob) return { ok: false, error: MSG.capture };
-      if (blob.size <= max) return { ok: true, bytes: new Uint8Array(await blob.arrayBuffer()), w: t.w, h: t.h };
+      if (blob.size <= max) return { ok: true, bytes: new Uint8Array(await readBlob(blob)), w: t.w, h: t.h };
     }
   } catch {
     // SecurityError: a tainted canvas (cross-origin media without CORS).

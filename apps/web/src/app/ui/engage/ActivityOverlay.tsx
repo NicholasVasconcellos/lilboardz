@@ -161,7 +161,16 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onSessionStarted, canAnswe
     editor.setSelection([r.frameId]);
   };
   const edit = () => onEdit(a.id);
-  const canReveal = a.state === "closed" && !!getKind(a.kind)?.toPublic && !a.results?.revealed;
+  // Pin on image: the board def holds the reveal flag (any state once started; phones get the areas).
+  const pinDef = a.kind === "pin" ? (editor.store.getShape(a.id)?.props as { def?: { correct?: unknown[]; revealCorrect?: boolean } } | undefined)?.def : undefined;
+  const pinAreas = !!pinDef?.correct?.length;
+  const canReveal = pinDef
+    ? a.state !== "draft" && pinAreas && !pinDef.revealCorrect
+    : a.state === "closed" && !!getKind(a.kind)?.toPublic && !a.results?.revealed;
+  const hidePinArea = () => {
+    const s = editor.store.getShape(a.id);
+    if (s?.type === "activity") editor.store.update(a.id, { props: { def: { ...(s.props.def as object), revealCorrect: false } as never } });
+  };
 
   const items: MenuItem[] = [];
   if (a.state === "draft") {
@@ -209,7 +218,16 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onSessionStarted, canAnswe
         </button>
       )}
       {canReveal && (
-        <button className="ob-pill ob-pill-sm" aria-label={`Reveal answers: ${title}`} onClick={() => host.reveal(a.id)}>Reveal</button>
+        <button
+          className="ob-pill ob-pill-sm"
+          aria-label={pinDef ? `Reveal correct area${a.state === "open" ? " (participants will see it)" : ""}: ${title}` : `Reveal answers: ${title}`}
+          onClick={() => host.reveal(a.id)}
+        >
+          Reveal
+        </button>
+      )}
+      {pinDef && pinAreas && pinDef.revealCorrect && a.state !== "draft" && (
+        <button className="ob-pill ob-pill-sm" aria-label={`Hide correct area: ${title}`} onClick={hidePinArea}>Hide area</button>
       )}
       <MoreMenu title={title} items={items} />
       {a.state === "open" && <AnswersStatus n={a.respondents} />}
