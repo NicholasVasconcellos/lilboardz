@@ -519,7 +519,6 @@ body {
 .ob-cmt-pin:hover { transform: scale(1.08); transform-origin: 0 100%; }
 .ob-cmt-pin:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
 .ob-cmt-pin.is-resolved { opacity: .55; }
-.ob-cmt-pin.is-draft { cursor: default; }
 .ob-cmt-pin.is-mine { cursor: grab; touch-action: none; }
 .ob-cmt-pin.is-dragging { cursor: grabbing; transition: none; }
 .ob-cmt-count {
@@ -929,6 +928,19 @@ body {
 .ob-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #e03131; animation: ob-pulse 1.2s ease-in-out infinite; }
 .ob-rec-time { font-variant-numeric: tabular-nums; font-size: 13px; }
 @keyframes ob-pulse { 50% { opacity: 0.35; } }
+/* Live recording bar, above the bottom toolbar */
+.ob-recbar { pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 999px; font-size: 13px; }
+.ob-recbar-live .ob-recbar-label { color: #c92a2a; font-weight: 700; letter-spacing: 0.04em; }
+.ob-recbar .ob-rec-time { font-weight: 650; min-width: 40px; }
+.ob-rec-dot-wait { background: var(--ob-muted); }
+.ob-recbar-mic { display: inline-flex; align-items: center; gap: 4px; color: var(--ob-ink); }
+.ob-recbar-mic svg { width: 18px; height: 18px; }
+.ob-recbar-mic-blocked, .ob-recbar-mic-off { color: var(--ob-muted); }
+.ob-mic-level { --ob-mic-level: 0; width: 28px; height: 6px; border-radius: 3px; background: var(--ob-line); position: relative; overflow: hidden; }
+.ob-mic-level::after { content: ""; position: absolute; inset: 0; background: #2f9e44; transform-origin: left; transform: scaleX(var(--ob-mic-level)); transition: transform 80ms linear; }
+.ob-recbar-stop { display: inline-flex; align-items: center; gap: 6px; background: #e03131; color: #fff; border-color: transparent; }
+.ob-recbar-stop:hover { background: #c92a2a; }
+.ob-recbar-square { width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
 
 /* Undo / zoom, bottom right (above the minimap when it shows) */
 .ob-zoombar { right: max(12px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); }

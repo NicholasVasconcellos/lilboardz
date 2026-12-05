@@ -1,3 +1,5 @@
+import { RecordingBar } from "./collab/RecordingBar";
+import type { ScreenRecorder } from "./collab/recorder";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import type { Editor, GeoKind, ToolId } from "../engine/editor";
@@ -75,7 +77,7 @@ interface Drag {
 /** Vertical follow: damped near the bar (floaty, stays on the bar), 1:1 once clearly lifted. */
 const liftY = (dy: number) => (Math.abs(dy) < 30 ? dy * 0.4 : Math.sign(dy) * (12 + Math.abs(dy) - 30));
 
-export function Toolbar({ editor }: { editor: Editor }) {
+export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: ScreenRecorder }) {
   const shapesOpen = useShapesPanelOpen();
   const ui = useUi(editor);
   const layout = useToolbarLayout();
@@ -330,6 +332,7 @@ export function Toolbar({ editor }: { editor: Editor }) {
     // Mouse clicks don't move focus off the canvas, so single-key shortcuts
     // keep working; keyboard users still tab into the buttons.
     <div className="ob-toolbar-wrap" ref={wrapRef} onMouseDown={keepCanvasFocus}>
+      {recorder && <RecordingBar recorder={recorder} />}
       {picker && !editing && (
         <EmojiPicker
           onClose={() => closePicker()}

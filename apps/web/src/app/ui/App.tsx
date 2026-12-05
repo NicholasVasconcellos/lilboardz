@@ -318,7 +318,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <FollowBanner live={live} />
           <StyleBar editor={editor} />
           <ContextBar editor={editor} />
-          <Toolbar editor={editor} />
+          <Toolbar editor={editor} recorder={session.rec} />
           <ShapesPanel editor={editor} />
           <CommentsLayer editor={editor} live={live} comments={comments} />
           <EmptyState editor={editor} onOpen={actions.openFile} />
