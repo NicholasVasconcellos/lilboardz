@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import {
-  MAX_PIN_RESULT_POINTS, PIN_GRID, PinArea, PinDef, PinResponse, PinResults, SQUARES, aggregatePins, cleanPins, hotspots, inArea,
+  MAX_PIN_RESULT_POINTS, PIN_GRID, PinArea, PinDef, PinInput, PinResponse, PinResults, SQUARES, aggregatePins, cleanPins, hotspots, inArea,
   pickerCounts, pinExportRows, pinKind, pinToPublic, squareCentre, squareOf, type PinResponse as Resp,
 } from "./pin";
 import { refFor } from "./media";
@@ -57,6 +57,12 @@ describe("schemas", () => {
     const d = def({ source: { type: "shapes", ids: ["shape:abcdef"] }, correct: [{ shape: "rect", x: 0, y: 0, w: 0.5, h: 0.5 }] });
     expect(pinToPublic(d)).toMatchObject({ source: null, correct: [] });
     expect(pinToPublic({ ...d, revealCorrect: true }).correct).toHaveLength(1);
+  });
+  it("PinInput takes a full-size picture as a wrapped data URL", () => {
+    const b64 = "A".repeat(Math.ceil(150_000 / 3) * 4);
+    const wrapped = "data:image/jpeg;base64," + (b64.match(/.{1,76}/g) ?? []).join("\r\n");
+    expect(PinInput.safeParse({ kind: "pin", imageBase64: wrapped }).success).toBe(true);
+    expect(PinInput.safeParse({ kind: "pin", imageBase64: "A".repeat(300_000) }).success).toBe(false);
   });
   it("check enforces maxPins", () => {
     expect(pinKind.check!(def({ maxPins: 1 }), { pins: [{ x: 0, y: 0 }, { x: 1, y: 1 }] })).toMatch(/at most 1 pin/);

@@ -99,7 +99,8 @@ export const PinInput = PinDef.partial()
     imageFromShapeIds: z.array(ShapeIdRef).min(1).max(50).optional().describe("A frame id, or shapes: a browser tab with the board open captures them as the picture"),
     imageBase64: z
       .string()
-      .max(Math.ceil(MAX_PIN_IMAGE_BYTES / 3) * 4 + 4)
+      // Base64 of the byte cap, plus room for a data: URL prefix and line breaks (MIME wraps at 76).
+      .max(Math.ceil(MAX_PIN_IMAGE_BYTES / 3) * 4 + 8192)
       .optional()
       .describe(`JPEG, PNG or WebP, at most ${MAX_PIN_IMAGE_BYTES / 1000} kB and ${MAX_PIN_IMAGE_SIDE} px per side; strip metadata first`),
     imageMediaId: MediaId.optional().describe("Reuse a picture already on this board (def.image.id of another pin card)"),
