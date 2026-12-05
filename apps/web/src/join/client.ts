@@ -27,6 +27,7 @@ import {
   type EngageSession,
   type ResponseEnvelope,
 } from "@open-board/schema/engage";
+import { randomId } from "@open-board/schema";
 import { engageRoomOptions } from "../sync/room";
 import type { EngageMediaSource } from "../engage/kinds/types";
 import { PRESENCE_COLORS } from "../sync/presence";
@@ -55,6 +56,8 @@ export const WATCHDOG_JITTER_MS = 10_000;
 export const RESULTS_THROTTLE_MS = 1_000;
 export const REACTION_LIMIT = 6;
 export const REACTION_WINDOW_MS = 3_000;
+/** Name and color on every audience reaction; the host shows only the emoji. */
+export const ANONYMOUS_REACTOR = { name: "Guest", color: "#8a8f98" } as const;
 const TICK_MS = 1_000;
 const MAX_AWARENESS_READ = 500;
 
@@ -524,7 +527,9 @@ export class ParticipantClient {
     this.reactionsSent = this.reactionsSent.filter((t) => now - t < REACTION_WINDOW_MS);
     if (this.reactionsSent.length >= REACTION_LIMIT) return false;
     try {
-      this.engage.react(emoji, { key: this.key, name: this.name ?? "Guest", color: this.color }, now);
+      // Never the participant key, name or color: reactions must not link back to answers
+      // (anonymous activities use the same key). A fresh key per reaction, fixed name and color.
+      this.engage.react(emoji, { key: randomId(), ...ANONYMOUS_REACTOR }, now);
     } catch {
       return false;
     }

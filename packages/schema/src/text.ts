@@ -12,10 +12,10 @@ export const HEX = /^#[0-9a-f]{6}$/i;
 /** Wall-clock milliseconds. */
 export const time = z.number().int().min(0).max(8.64e15);
 
-/** Strip control and bidi-override characters, trim, cut by code points. */
+/** Strip control, bidi-override and bidi-mark (LRM, RLM, ALM) characters, trim, cut by code points. */
 export function cleanText(v: unknown, max: number): string {
   if (typeof v !== "string") return "";
-  const clean = v.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, "").trim();
+  const clean = v.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f‪-‮⁦-⁩]/g, "").trim();
   return [...clean].slice(0, max).join("").trim();
 }
 

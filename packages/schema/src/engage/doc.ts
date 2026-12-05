@@ -19,9 +19,11 @@ import {
   ACTIVITIES_MAP,
   ENGAGE_MAP,
   MAX_ACTIVITIES,
+  MAX_ACTIVITY_KEYS_READ,
   MAX_ITEMS_PER_PARTICIPANT,
   MAX_PARTICIPANT_NAME,
   MAX_RESPONSE_BYTES,
+  MAX_RESPONSE_KEYS_READ,
   MAX_RESULTS_BYTES,
   MAX_REVISION,
   MAX_SESSION_TITLE,
@@ -55,6 +57,14 @@ export interface SnapshotOpts {
   full?: boolean;
 }
 
+type ActivityList = Array<{ id: string; pub: PublishedActivity }>;
+/**
+ * activities() result per activities map, shared by every EngageDoc on the same doc. One
+ * observer per map drops it on any change; EngageDoc.tx also drops it, for reads inside a tx.
+ */
+const activitiesCache = new WeakMap<Y.Map<unknown>, ActivityList>();
+const observedMaps = new WeakSet<Y.Map<unknown>>();
+
 export class EngageDoc {
   readonly session_: Y.Map<unknown>;
   readonly activitiesMap: Y.Map<unknown>;
@@ -69,7 +79,10 @@ export class EngageDoc {
   }
 
   private tx(fn: () => void) {
-    this.doc.transact(fn, this.origin);
+    this.doc.transact(() => {
+      fn();
+      activitiesCache.delete(this.activitiesMap);
+    }, this.origin);
   }
 
   /** Calls `l` on any change to the session, activities or responses (not reactions). */
@@ -147,16 +160,29 @@ export class EngageDoc {
     const p = parse(PublishedActivity, this.activitiesMap.get(id));
     return p && isStorableDef(p.def) ? p : null;
   }
-  /** Sorted by id, first MAX_ACTIVITIES valid entries. */
-  activities(): Array<{ id: string; pub: PublishedActivity }> {
-    const ids = [...this.activitiesMap.keys()].filter(isShapeIdRef).sort(byCodeUnit);
-    const out: Array<{ id: string; pub: PublishedActivity }> = [];
-    for (const id of ids) {
-      const pub = this.activity(id);
-      if (pub) out.push({ id, pub });
-      if (out.length >= MAX_ACTIVITIES) break;
+  /**
+   * Sorted by id, first MAX_ACTIVITIES valid entries among the first MAX_ACTIVITY_KEYS_READ ids
+   * (invalid entries count, so a flood of junk can't make every read validate everything).
+   * Cached until the activities map changes.
+   */
+  activities(): ActivityList {
+    const map = this.activitiesMap;
+    if (!observedMaps.has(map)) {
+      observedMaps.add(map);
+      map.observe(() => activitiesCache.delete(map));
     }
-    return out;
+    let out = activitiesCache.get(map);
+    if (!out) {
+      const ids = [...map.keys()].filter(isShapeIdRef).sort(byCodeUnit).slice(0, MAX_ACTIVITY_KEYS_READ);
+      out = [];
+      for (const id of ids) {
+        const pub = this.activity(id);
+        if (pub) out.push({ id, pub });
+        if (out.length >= MAX_ACTIVITIES) break;
+      }
+      activitiesCache.set(map, out);
+    }
+    return out.map((a) => ({ ...a }));
   }
   /**
    * Start or reopen. Closes every other open foreground activity and sets current, in one
@@ -376,7 +402,11 @@ export class EngageDoc {
     if (this.responses.has(single)) check(single);
     const prefix = single + "|";
     const keys: string[] = [];
-    for (const k of this.responses.keys()) if (k.startsWith(prefix)) keys.push(k);
+    let scanned = 0;
+    for (const k of this.responses.keys()) {
+      if (++scanned > MAX_RESPONSE_KEYS_READ) break;
+      if (k.startsWith(prefix)) keys.push(k);
+    }
     keys.sort(byCodeUnit).slice(0, MAX_ITEMS_PER_PARTICIPANT * 2).forEach(check);
     return out;
   }

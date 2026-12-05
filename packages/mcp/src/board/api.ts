@@ -29,6 +29,7 @@ export const themeInfo = (t: BoardTheme) => ({ id: t.id, name: t.name, descripti
 function withDefaults(i: ShapeInput, d: StyleDefaults): ShapeInput {
   return { ...i, props: applyStyleDefaults(i.type, (i.props ?? {}) as Record<string, unknown>, d) };
 }
+import { stripImageMetadata } from './imageMeta.js';
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
 import { CollabDoc } from '@open-board/schema/collab';
@@ -399,7 +400,8 @@ export class BoardApi {
       } catch {
         throw new BoardError('invalid_input', 'imageBase64 is not valid base64');
       }
-      const ref = putBoardMedia(this.store.doc, bytes, this.store.origin);
+      // No EXIF (GPS, camera serials) or text chunks on the board; size and hash checks see the stripped bytes.
+      const ref = putBoardMedia(this.store.doc, stripImageMetadata(bytes), this.store.origin);
       if (typeof ref === 'string') throw new BoardError('invalid_input', `${ref}; or pass imageFromShapeIds`);
       out.image = { ...ref, alt };
       out.source = { type: 'upload' };
