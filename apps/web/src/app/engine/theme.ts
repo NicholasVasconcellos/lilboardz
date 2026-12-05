@@ -107,10 +107,7 @@ export function onThemeChange(fn: (t: BoardTheme) => void): () => void {
 export function setActiveTheme(t: BoardTheme) {
   if (t === ACTIVE_THEME) return;
   ACTIVE_THEME = t;
-  for (const k of Object.keys(NAMED) as NamedColor[]) {
-    delete NAMED[k].solidText;
-    Object.assign(NAMED[k], t.palette[k]);
-  }
+  for (const k of Object.keys(NAMED) as NamedColor[]) Object.assign(NAMED[k], t.palette[k]);
   FONT_FAMILY = t.fonts.sans;
   const bg = t.canvas.background;
   CANVAS_BG = bg.kind === "linear" ? bg.stops[0]![1] : bg.color;
@@ -130,19 +127,6 @@ export function setActiveTheme(t: BoardTheme) {
 export const STICKY_SIZE = 200;
 export const STICKY_PADDING = 16;
 export const GEO_PADDING = 12;
-
-/**
- * Theme defaults for a new shape: `strokeWidth` when the theme sets a border
- * width, and the theme's `fillColor` while the shape uses the theme's default
- * color (a picked color fills with itself).
- */
-export function geoStrokeDefault(color?: string): { strokeWidth?: number; fillColor?: NamedColor } {
-  const d = ACTIVE_THEME.defaults.geo;
-  const out: { strokeWidth?: number; fillColor?: NamedColor } = {};
-  if (d.strokeWidth !== undefined) out.strokeWidth = d.strokeWidth;
-  if (d.fillColor && color === d.color) out.fillColor = d.fillColor;
-  return out;
-}
 
 /** Swatch for any stored color (palette name, custom hex, or junk → black). */
 export const swatch = (c: unknown): Swatch => (PALETTE as unknown as Record<string, Swatch>)[typeof c === "string" ? c : "black"]!;

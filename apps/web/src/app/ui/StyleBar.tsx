@@ -168,6 +168,13 @@ export function StyleBar({ editor }: { editor: Editor }) {
           )}
         </div>
       )}
+      {!sel && ui.stylesChanged && (
+        <div className="ob-group" role="group" aria-label="Default style">
+          <button className="ob-btn ob-btn-sm ob-text-btn" title="Back to your default style" onClick={() => editor.resetStyles(editor.toolStyleType())}>
+            Reset
+          </button>
+        </div>
+      )}
       {sel && (
         <div className="ob-group" role="group" aria-label="Arrange">
           <button className="ob-btn ob-btn-sm" title="Bring to front · ]" aria-label="Bring to front" onClick={() => editor.bringToFront()}>

@@ -5,7 +5,7 @@ import {
   boundsOfPoints, boxCenter, boxContainsPoint, boxCorners, distToPolyline,
   pointInPolygon, polyIntersectsBox, rotateAround,
 } from "./geom";
-import { elbowLayout, type ElbowBoxes } from "@open-board/schema";
+import { elbowLayout, lanesToPage, manualRouteFits, routeFromLanes, type ElbowBoxes } from "@open-board/schema";
 import { arrowRoute } from "./arrows";
 import { layoutText, measure } from "./text";
 import { DRAW_SIZE, STROKE_WIDTH } from "./theme";
@@ -20,6 +20,8 @@ export interface ShapeGeom {
   closed: boolean;
   /** Arrows only: the drawn route (outline holds just the two ends). */
   path?: Vec[];
+  /** The shape's own outline when `outline` is the theme's drawn one (rounded / wobbly): connections snap to it. */
+  baseOutline?: Vec[];
   /** Arrows only: outward directions of bound ends (see `ArrowEnds`). */
   ends?: { da?: Vec; db?: Vec; boxes?: ElbowBoxes };
   /** Elbow arrows only: the segment the bend handle moves, and which coordinate bend shifts. */
@@ -111,7 +113,13 @@ export function computeGeom(s: ShapeRecord, resolveArrow: ArrowResolver): ShapeG
       const { a, b, da, db, boxes } = resolveArrow(s);
       outline = [a, b];
       ends = { da, db, boxes };
-      if (s.props.kind === "elbow") {
+      const manual = s.props.kind === "elbow" && s.props.route && manualRouteFits(s.props.route, da, db) ? s.props.route : null;
+      if (manual) {
+        // Hand-edited: lanes stay put (relative to the arrow), ends stretch to the shapes.
+        path = routeFromLanes(a, b, lanesToPage(manual, { x: s.x, y: s.y }));
+        bendSeg = -1;
+        bendAxis = "x";
+      } else if (s.props.kind === "elbow") {
         const layout = elbowLayout(a, b, s.props.bend, da, db, boxes);
         path = layout.route;
         bendSeg = layout.seg;

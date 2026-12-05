@@ -3,12 +3,12 @@ import type { ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor, INDEX_SOFT_MAX, type PointerInfo } from "./editor";
 import { getTheme } from "@open-board/schema";
-import { ARROW_GAP } from "./arrows";
-import { distToPolyline } from "./geom";
+import { ARROW_GAP, midpointAnchorNear, sidePoint, snapPoints } from "./arrows";
+import { dist, distToPolyline } from "./geom";
 import { surfaceOutline } from "./render";
 import { setActiveTheme } from "./theme";
 import type { Vec } from "./camera";
-import { ArrowCreateInteraction, ArrowHandleInteraction, TranslateInteraction } from "./tools";
+import { ArrowCreateInteraction, ArrowHandleInteraction, ElbowSegmentInteraction, TranslateInteraction } from "./tools";
 
 // jsdom has no 2D canvas or ResizeObserver; the engine only needs no-op stand-ins.
 beforeAll(() => {
@@ -324,12 +324,12 @@ describe("arrow connection points", () => {
     const steps = ed.store.undoManager.undoStack.length;
     const it = new ArrowHandleInteraction(ed, arrow.id, "end");
     it.move(ptr(296, 20));
-    it.move(ptr(290, 10)); // just outside the edge: stays attached
+    it.move(ptr(290, 17)); // just outside the edge: stays attached
     it.up();
     const after = anchorOf(ed, arrow.id, "end")!;
     expect(after.id).toBe(before.id);
     expect(after.normalizedAnchor.x).toBe(0);
-    expect(after.normalizedAnchor.y).toBeCloseTo(10 / 60);
+    expect(after.normalizedAnchor.y).toBeCloseTo(17 / 60);
     expect(ed.store.undoManager.undoStack.length).toBe(steps + 1);
     ed.undo();
     expect(anchorOf(ed, arrow.id, "end")!.normalizedAnchor).toEqual({ x: 0, y: 0.5 });
@@ -506,5 +506,135 @@ describe("pack shape placement", () => {
     ed.armIcon(icon);
     ed.setTool("select");
     expect(ed.pendingIcon).toBeNull();
+  });
+});
+
+describe("dragging elbow segments", () => {
+  const box = (id: string, x: number, y: number): ShapeOf<"geo"> => ({
+    id, type: "geo", parentId: "page:main", index: "a0", x, y, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 100, h: 60, geo: "rectangle", color: "black", fill: "white", dash: "solid", size: "m", align: "middle", text: "" },
+  });
+  function setup() {
+    const ed = mk();
+    ed.store.put([box("shape:aaaaaa01", 0, 0), box("shape:aaaaaa02", 300, -200)]);
+    const arrow: ShapeOf<"arrow"> = {
+      id: "shape:arrow001", type: "arrow", parentId: "page:main", index: "a1", x: 100, y: 30, rotation: 0, opacity: 1, isLocked: false, meta: {},
+      props: { start: { x: 0, y: 0 }, end: { x: 200, y: -200 }, bend: 0, kind: "elbow", color: "black", dash: "solid", size: "m", arrowheadStart: "none", arrowheadEnd: "arrow", text: "" },
+    };
+    ed.store.put([arrow]);
+    ed.store.put([
+      ed.makeBinding(arrow.id, "start", "shape:aaaaaa01", { x: 1, y: 0.5 }),
+      ed.makeBinding(arrow.id, "end", "shape:aaaaaa02", { x: 0, y: 0.5 }),
+    ]);
+    ed.setSelection([arrow.id]);
+    return { ed, id: arrow.id };
+  }
+  const path = (ed: Editor, id: string) => ed.geom(ed.store.getShape(id)!).path!;
+
+  it("shows a handle per segment and grabs a segment from the line", () => {
+    const { ed, id } = setup();
+    const r = path(ed, id); // right of A -> left of B: Z with a vertical middle at x=200
+    expect(r).toHaveLength(4);
+    expect(ed.handles().filter((h) => h.id.startsWith("seg:")).map((h) => h.id)).toEqual(["seg:0", "seg:1", "seg:2"]);
+    expect(ed.elbowSegmentAt({ x: 202, y: -60 })).toEqual({ arrowId: id, seg: 1 });
+  });
+
+  it("moves only the dragged segment; ends stay attached; one undo step", () => {
+    const { ed, id } = setup();
+    const before = path(ed, id);
+    const steps = ed.store.undoManager.undoStack.length;
+    const it = new ElbowSegmentInteraction(ed, id, 1);
+    it.move(ptr(230, -60));
+    it.move(ptr(250, -80));
+    it.up();
+    const r = path(ed, id);
+    expect(r[0]).toEqual(before[0]);
+    expect(r[r.length - 1]).toEqual(before[before.length - 1]);
+    expect(r[1]).toEqual({ x: 250, y: before[0]!.y });
+    expect(r[2]).toEqual({ x: 250, y: before[3]!.y });
+    expect(ed.bindingsOf(id)).toHaveLength(2);
+    expect(ed.store.undoManager.undoStack.length).toBe(steps + 1);
+    // Moving a bound shape keeps the edited segment where it was.
+    ed.store.update("shape:aaaaaa01", { y: 40 });
+    expect(path(ed, id)[1]!.x).toBe(250);
+    ed.undo();
+    ed.undo();
+    expect(path(ed, id)).toEqual(before);
+  });
+
+  it("dragging the first segment adds a jog; moving an end goes back to automatic", () => {
+    const { ed, id } = setup();
+    const it = new ElbowSegmentInteraction(ed, id, 0);
+    it.move(ptr(150, 90));
+    it.up();
+    const r = path(ed, id);
+    expect(r.length).toBe(6);
+    expect(r[2]!.y).toBe(90);
+    expect(r[1]!.y).toBe(r[0]!.y); // still leaves A to the right
+    const h = new ArrowHandleInteraction(ed, id, "end");
+    h.move(ptr(305, -175));
+    h.up();
+    expect((ed.store.getShape(id) as ShapeOf<"arrow">).props.route).toBeUndefined();
+  });
+
+  it("flip mirrors an edited route", () => {
+    const { ed, id } = setup();
+    const it = new ElbowSegmentInteraction(ed, id, 1);
+    it.move(ptr(250, -80));
+    it.up();
+    ed.setSelection(["shape:aaaaaa01", "shape:aaaaaa02", id]);
+    ed.flipSelection("horizontal");
+    const r = path(ed, id);
+    // Pivot: center of A ∪ B = x 200; the lane at 250 mirrors to 150.
+    expect(r[1]!.x).toBeCloseTo(150);
+  });
+});
+
+describe("connections snap to the real outline", () => {
+  const chevron = (id: string, x: number): ShapeOf<"geo"> => ({
+    id, type: "geo", parentId: "page:main", index: "a0", x, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 180, h: 100, geo: "chevron", color: "black", fill: "white", dash: "solid", size: "m", align: "middle", text: "" },
+  });
+  afterEach(() => setActiveTheme(getTheme("classic")));
+
+  for (const themeId of ["classic", "amorphous"]) {
+    it(`side anchors land on the chevron's tip and notch, not the box (${themeId})`, () => {
+      const ed = mk();
+      ed.applyTheme(themeId);
+      ed.store.put([chevron("shape:aaaaaa01", 0), chevron("shape:aaaaaa02", 400)]);
+      const g = ed.geom(ed.store.getShape("shape:aaaaaa01")!);
+      expect(sidePoint(g, "right")).toEqual({ x: 180, y: 50 });
+      expect(sidePoint(g, "left")).toEqual({ x: 50, y: 50 }); // the notch
+      expect(sidePoint(g, "top")).toEqual({ x: 65, y: 0 }); // top edge's midpoint
+      const arrow: ShapeOf<"arrow"> = {
+        id: "shape:arrow001", type: "arrow", parentId: "page:main", index: "a1", x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+        props: { start: { x: 0, y: 0 }, end: { x: 400, y: 0 }, bend: 0, color: "black", dash: "solid", size: "m", arrowheadStart: "none", arrowheadEnd: "arrow", text: "" },
+      };
+      ed.store.put([arrow]);
+      ed.store.put([
+        ed.makeBinding(arrow.id, "start", "shape:aaaaaa01", { x: 1, y: 0.5 }),
+        ed.makeBinding(arrow.id, "end", "shape:aaaaaa02", { x: 0, y: 0.5 }),
+      ]);
+      const [a, b] = ed.geom(ed.store.getShape(arrow.id)!).outline as [Vec, Vec];
+      // Within the theme's wobble of the true tip / notch.
+      expect(dist(a, { x: 180, y: 50 })).toBeLessThan(6);
+      expect(dist(b, { x: 450, y: 50 })).toBeLessThan(6);
+    });
+  }
+
+  it("new connections snap to vertices and edge midpoints; quick dots sit by the real sides", () => {
+    const ed = mk();
+    ed.store.put([chevron("shape:aaaaaa01", 0)]);
+    const g = ed.geom(ed.store.getShape("shape:aaaaaa01")!);
+    const pts = snapPoints(g);
+    expect(pts).toHaveLength(12); // 6 vertices + 6 edge midpoints
+    for (const p of pts) expect(distToPolyline(p, g.outline, true)).toBeLessThan(1e-9);
+    // Pointer near the lower slanted edge of the notch: its midpoint.
+    const anchor = midpointAnchorNear(g, { x: 30, y: 72 });
+    expect(anchor.x * 180).toBeCloseTo(25);
+    expect(anchor.y * 100).toBeCloseTo(75);
+    const left = ed.quickDots(ed.store.getShape("shape:aaaaaa01")!).find((d) => d.dir === "left")!;
+    expect(left.p.y).toBe(50);
+    expect(left.p.x).toBeGreaterThan(0); // in front of the notch, not off the box
   });
 });

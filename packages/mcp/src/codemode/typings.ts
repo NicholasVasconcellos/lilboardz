@@ -39,6 +39,8 @@ declare const board: {
   remove(ids:string|string[]): string[];  // also removes frame contents
   connect(fromId:string,toId:string,props?:object,ends?:{from?:Side,to?:Side}): string; // bound arrow; ends fixed at side midpoints (default 'auto' = side facing the other shape)
   setConnectionAnchor(arrowId:string,terminal:'start'|'end',anchor:Side): {x,y}; // slide one end along its shape's edge
+  connectorRoute(arrowId:string): {x,y}[]; // points an elbow connector is drawn through; segment k = route[k]->route[k+1]
+  moveConnectorSegment(arrowId:string,segment:number,to:number): {x,y}[]; // shift one elbow segment to x (vertical) / y (horizontal); ends stay attached
   shapeKinds(q?:{query?:string,category?:'basic'|'flowchart'|'bpmn'}): {id,label,categories,w,h}[];
   stickies(texts:string[],o?:{x?,y?,cols?,gap?,color?:Color,parentId?}): string[];
   arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // tidy grid
@@ -70,6 +72,9 @@ declare const board: {
   theme(): string;                        // current theme id
   setTheme(id:string,o?:{applyToAll?:boolean,colors?:boolean,sizes?:boolean/*reset fontSize to auto-fit*/}): {theme:string,restyled:string[]};
   applyTheme(o?:{ids?:string[],colors?:boolean/*also reset colors*/,sizes?:boolean/*reset fontSize to auto-fit*/}): string[]; // restyle to theme defaults (text drops own font)
+  // Board default styles for new shapes (below props you pass, above the theme). Types: sticky|geo|text|arrow|draw.
+  defaultStyles(): {board:object,theme:object,effective:object};
+  setDefaultStyles(s:{sticky?:{color,size,align,w,h,font,fontSize,textColor},geo?:{geo,color,fill,fillColor,dash,strokeWidth,size,align,w,h,font,fontSize,textColor},text?:{color,size,align,font,fontSize},arrow?:{color,dash,size,kind,arrowheadStart,arrowheadEnd},draw?:{color,size}}|null): {board:object,effective:object}; // partial merge; key:null clears, type:null clears the type, null clears all
 };
 // console.log output and the return value (JSON) come back to you.
 // All writes save together only if the script finishes without throwing and without hitting a limit.`;

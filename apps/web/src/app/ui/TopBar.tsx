@@ -23,6 +23,7 @@ export interface MenuActions {
   exportPng(): void;
   exportSvg(): void;
   showShortcuts(): void;
+  showDefaultStyles(): void;
 }
 
 const LEGAL = (path: string) => `${REPO_URL}/blob/main/${path}`;
@@ -296,6 +297,7 @@ export function mainMenuItems(o: {
         },
         { kind: "toggle", label: "Align objects", icon: "align", checked: p.snapping, onChange: (v) => set({ snapping: v }) },
         { kind: "toggle", label: "Join and leave alerts", icon: "bell", checked: p.notifications, onChange: (v) => set({ notifications: v }) },
+        { kind: "action", label: "Default styles…", icon: "sliders", onSelect: actions.showDefaultStyles },
         { kind: "sep" },
         { kind: "action", label: "Customize toolbar…", icon: "dots", onSelect: () => setToolbarEditing(true) },
         { kind: "action", label: "Reset toolbar", icon: "undo", disabled: isDefault(toolbarLayout.get()), onSelect: () => toolbarLayout.reset() },
