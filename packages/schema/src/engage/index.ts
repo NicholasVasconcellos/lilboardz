@@ -7,5 +7,7 @@ export * from "./export";
 export * from "./aggregate";
 export * from "./doc";
 export * from "./bridge";
+export * from "./wordcloud";
+export * from "./wordcloudLayout";
 import "./kinds";
 export { Reaction, REACTION_EMOJIS, type ReactionEmoji, MAX_REACTIONS } from "../collab";
