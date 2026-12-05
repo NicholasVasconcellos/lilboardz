@@ -31,7 +31,7 @@ function setup(over: Partial<WordCloudDef> = {}, lists: string[][] = [["Team", "
   const host = fakeHost(liveView({ activities: [activityView({ id, state: "closed", respondents: lists.length })] }));
   out = render(<ActivityEditor editor={editor} host={host} id={id} onClose={vi.fn()} />);
   const cur = () => (store.getShape(id) as ShapeOf<"activity">).props.def as WordCloudDef;
-  return { store, el: out.host, def: cur };
+  return { store, id, el: out.host, def: cur };
 }
 const button = (el: HTMLElement, label: string) => el.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!;
 
@@ -81,5 +81,14 @@ describe("word cloud editor", () => {
     const { el } = setup({}, [["<img src=x onerror=alert(1)>"]]);
     expect(el.querySelector("img")).toBeNull();
     expect(el.textContent).toContain("<img src=x onerror=alert(1)>");
+  });
+
+  it("a stored def missing kind fields (script or peer) gets defaults instead of crashing", () => {
+    const { store, id, el, def } = setup();
+    act(() => store.update(id, { props: { def: { kind: "wordcloud", title: "Bare" } } }));
+    expect(el.textContent).toContain("Words per person");
+    click(button(el, "More: Words per person"));
+    expect(def().maxPerPerson).toBe(4);
+    expect(def().hidden).toEqual([]);
   });
 });

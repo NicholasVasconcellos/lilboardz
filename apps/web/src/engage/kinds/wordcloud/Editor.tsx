@@ -5,8 +5,8 @@
  */
 import { useState } from "react";
 import {
-  MAX_WORDS_PER_PERSON, MAX_WORDS_SHOWN, MIN_WORDS_SHOWN, WordCloudLimitError, WordCloudResults,
-  hideWord, mergeWords, unhideWord, unmergeWord, type WordCloudDef,
+  MAX_WORDS_PER_PERSON, MAX_WORDS_SHOWN, MIN_WORDS_SHOWN, WordCloudDef, WordCloudLimitError, WordCloudResults,
+  hideWord, mergeWords, unhideWord, unmergeWord,
 } from "@open-board/schema/engage";
 import type { KindEditorUI } from "../types";
 
@@ -38,7 +38,15 @@ function Stepper(props: { id: string; label: string; value: number; min: number;
   );
 }
 
-export function WordCloudEditor({ def, onChange, results }: { def: WordCloudDef; onChange(def: WordCloudDef): void; results?: unknown }) {
+export function WordCloudEditor({ def: raw, onChange, results }: { def: WordCloudDef; onChange(def: WordCloudDef): void; results?: unknown }) {
+  // The stored def comes from the shared doc (peers, scripts): parse it, filling defaults.
+  const checked = WordCloudDef.safeParse(raw);
+  return checked.success
+    ? <WordCloudFields def={checked.data} onChange={onChange} results={results} />
+    : <p className="ob-pop-help">This word cloud's settings can't be edited here.</p>;
+}
+
+function WordCloudFields({ def, onChange, results }: { def: WordCloudDef; onChange(def: WordCloudDef): void; results?: unknown }) {
   const [ticked, setTicked] = useState<string[]>([]);
   const [said, setSaid] = useState("");
   const [error, setError] = useState("");
