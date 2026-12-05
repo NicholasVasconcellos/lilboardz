@@ -6,6 +6,7 @@
  */
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
+import { shareEngageDoc } from "./localDocs";
 import { WebrtcProvider } from "y-webrtc";
 import { Awareness } from "y-protocols/awareness";
 import { randomId, type ShapeOf, type ShapeRecord } from "@open-board/schema";
@@ -242,6 +243,8 @@ export class EngageHost implements EngageHostApi {
       ready: Promise.resolve(),
     };
     this.conn = conn;
+    // "Answer here" in this tab reuses this doc (one provider per room per tab).
+    conn.offs.push(shareEngageDoc(engageId, doc));
     conn.offs.push(engage.subscribe(() => this.onEngage(conn)));
     conn.offs.push(engage.onReaction((r) => this.gotReaction(conn, r)));
     const onAw = () => this.onAwareness(conn);

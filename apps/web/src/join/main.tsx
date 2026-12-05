@@ -15,8 +15,12 @@ window.addEventListener("pagehide", (e) => {
   if (!e.persisted) client?.destroy();
 });
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <JoinApp client={client} />
-  </StrictMode>,
+// The no-op test activity kind exists only in `vite dev` (never in production builds).
+const kinds = import.meta.env.DEV ? import("../engage/devKindsJoin") : Promise.resolve();
+void kinds.then(() =>
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <JoinApp client={client} />
+    </StrictMode>,
+  ),
 );

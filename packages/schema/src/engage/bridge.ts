@@ -72,6 +72,7 @@ export function enforceOneOpen(engage: EngageDoc, now = Date.now()): void {
  * Engage to board: the snapshot to store for one activity, or undefined for "leave as is".
  * A closed activity whose board snapshot is already closed for the same session and
  * revision is frozen (late answers are not folded in); only hidden/revealed flags follow.
+ * A closed activity with no board snapshot (reset) stays a draft.
  */
 export function nextSnapshot(
   current: ActivitySnapshot | null | undefined,
@@ -82,6 +83,8 @@ export function nextSnapshot(
   const pub = engage.activity(id);
   const s = engage.session();
   if (!pub || !s) return undefined;
+  // Closed with no board snapshot: the card was reset (Draft). Never resurrect it as "Closed, 0 answers".
+  if (pub.state === "closed" && !current && pub.revision > 0 && (engage.collect(id)?.respondents ?? 0) === 0) return undefined;
   if (
     current &&
     pub.state === "closed" &&

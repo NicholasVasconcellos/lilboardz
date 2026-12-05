@@ -94,6 +94,9 @@ describe("two-doc sync", () => {
     rig.hostA.close(rig.cardId);
     rig.hostA.reset(rig.cardId);
     expect(rig.hostA.activity(rig.cardId)!.revision).toBe(1);
+    rig.board.transact(() => (rig.board.getMap("records").get(rig.cardId) as import("yjs").Map<unknown>).set("results", null));
+    rig.bridge();
+    expect(results(rig)).toBeNull(); // reset card stays Draft
     rig.resume(2);
     rig.hostA.open(rig.cardId, rig.def() as never);
     rig.bridge();
