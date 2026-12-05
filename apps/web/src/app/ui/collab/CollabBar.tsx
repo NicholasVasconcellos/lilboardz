@@ -457,7 +457,7 @@ function PollForm({ session, editor }: { session: BoardSession; editor: Editor }
         />
       </div>
       <button className="ob-pill ob-pill-primary" type="submit" disabled={!ready}>Start poll</button>
-      <p className="ob-pop-help">Everyone on the board picks one option. The poll ends by itself; results stay until cleared.</p>
+      <p className="ob-pop-help">Everyone on the board picks one option. The poll ends by itself; results stay until cleared. For an audience on phones, add a Multiple choice activity instead.</p>
     </form>
   );
 }

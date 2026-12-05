@@ -268,12 +268,12 @@ describe("ScaleParticipant", () => {
 
 // ---------------- editor ----------------
 
-function EditorHarness({ initial, state, onDef }: { initial: ScaleDef; state?: "draft" | "open" | "closed"; onDef(d: ScaleDef): void }) {
+function EditorHarness({ initial, locked, onDef }: { initial: ScaleDef; locked?: boolean; onDef(d: ScaleDef): void }) {
   const [d, setD] = useState(initial);
   return (
     <ScaleEditor
       def={d}
-      state={state}
+      locked={locked}
       onChange={(next) => {
         setD(next);
         onDef(next);
@@ -283,9 +283,9 @@ function EditorHarness({ initial, state, onDef }: { initial: ScaleDef; state?: "
 }
 
 describe("ScaleEditor", () => {
-  const setup = (initial = def(), state?: "draft" | "open" | "closed") => {
+  const setup = (initial = def(), locked?: boolean) => {
     const defs: ScaleDef[] = [];
-    const m = mount(<EditorHarness initial={initial} state={state} onDef={(d) => defs.push(d)} />);
+    const m = mount(<EditorHarness initial={initial} locked={locked} onDef={(d) => defs.push(d)} />);
     const last = () => defs.at(-1)!;
     return { host: m.host, defs, last };
   };
@@ -359,8 +359,8 @@ describe("ScaleEditor", () => {
     expect(last().statements).toEqual([{ id: "a", text: "" }]);
   });
 
-  it("open: structural controls disabled with the hint; text edits still apply", () => {
-    const { host, last } = setup(def(), "open");
+  it("locked (has answers): structural controls disabled with the hint; text edits still apply", () => {
+    const { host, last } = setup(def(), true);
     expect(host.textContent).toContain(SCALE_EDITOR_COPY.locked);
     expect((byText(host, "Add statement") as HTMLButtonElement).disabled).toBe(true);
     expect((host.querySelector('[aria-label="Remove statement 1"]') as HTMLButtonElement).disabled).toBe(true);

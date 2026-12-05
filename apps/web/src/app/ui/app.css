@@ -1071,3 +1071,8 @@ html .ob-root :is(.ob-menu, .ob-pop, .ob-cm, .ob-picker, .ob-dialog, .ob-welcome
 .ob-engage-join-btn { margin-left: 4px; }
 /* A layer holding an Engage confirm or the join view goes to the dialog tier. */
 .ob-root > :has(.ob-engage-scrim) { z-index: var(--ob-z-dialog); }
+/* 100 points editor (engage). Tokens only. */
+.ob-points-edit-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.ob-points-edit-row { display: flex; align-items: center; gap: 4px; }
+.ob-points-edit-text { flex: 1; min-width: 0; }
+.ob-points-edit-color { width: 92px; flex: none; }

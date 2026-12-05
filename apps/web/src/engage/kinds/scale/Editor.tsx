@@ -1,7 +1,7 @@
 /**
  * Scales editor form (plan 05, 3.1): statements, label preset, steps, style, end labels.
  * Emits only valid defs: an emptied statement keeps its old text until blur, then the row is
- * dropped (the last row stays, as a single rating). While the activity is open, structural
+ * dropped (the last row stays, as a single rating). While the activity has answers, structural
  * controls (steps, style, add, remove, reorder) are disabled; text edits still apply.
  */
 import { useEffect, useId, useRef, useState } from "react";
@@ -16,7 +16,7 @@ import type { KindEditorUI, KindEditorProps } from "../types";
 
 const STYLE_NAMES: Record<ScaleStyle, string> = { numbers: "Numbers", stars: "Stars", faces: "Faces" };
 export const SCALE_EDITOR_COPY = {
-  locked: "Stop the activity to change the scale",
+  locked: "This activity has answers. Stop and reset it to change the scale.",
   maxStatements: `Up to ${MAX_SCALE_STATEMENTS} statements`,
   facesMax: `Faces go up to ${MAX_SCALE_FACE_STEPS}`,
 } as const;
@@ -58,9 +58,8 @@ function TextField(props: {
   );
 }
 
-export function ScaleEditor({ def, onChange, state }: KindEditorProps<ScaleDef>) {
+export function ScaleEditor({ def, onChange, locked = false }: KindEditorProps<ScaleDef>) {
   const uid = useId();
-  const locked = state === "open";
   const list = useRef<HTMLOListElement>(null);
   // After a row is removed, keep keyboard focus in the list (on the row now at that place).
   const [focusRow, setFocusRow] = useState<number | null>(null);
