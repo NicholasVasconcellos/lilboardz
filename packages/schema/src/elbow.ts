@@ -1,0 +1,106 @@
+/**
+ * Elbow (right-angle) arrow routing. Pure geometry, shared by the app (drawing)
+ * and the MCP server (flip keeps the bend on the right side).
+ *
+ * An end bound to a shape has an outward direction (`da` / `db`, a unit axis
+ * vector): the route leaves `a` along `da` and enters `b` against `db`, so an
+ * arrow attached to a shape's top goes up first. Free ends have no direction.
+ */
+
+export interface Pt {
+  x: number;
+  y: number;
+}
+
+/** Minimum straight run out of a bound side before the first turn. */
+export const ELBOW_STUB = 16;
+
+export interface ElbowLayout {
+  route: Pt[];
+  /** Index of the segment the bend handle moves (route[seg]..route[seg+1]); -1 if none. */
+  seg: number;
+  /** Coordinate that `bend` shifts on that segment: "x" moves a vertical segment sideways. */
+  axis: "x" | "y";
+}
+
+/** Snap a direction to the nearest axis, as a unit vector. */
+export function cardinal(n: Pt): Pt {
+  return Math.abs(n.x) >= Math.abs(n.y) ? { x: Math.sign(n.x) || 1, y: 0 } : { x: 0, y: Math.sign(n.y) || 1 };
+}
+
+/** Outward axis direction of a box-normalized anchor on a shape rotated by `rotation` (radians). */
+export function anchorDirection(anchor: Pt, rotation = 0): Pt {
+  const n = cardinal({ x: anchor.x - 0.5, y: anchor.y - 0.5 });
+  if (!rotation) return n;
+  const c = Math.cos(rotation), s = Math.sin(rotation);
+  return cardinal({ x: n.x * c - n.y * s, y: n.x * s + n.y * c });
+}
+
+const swap = (p: Pt): Pt => ({ x: p.y, y: p.x });
+const P = (x: number, y: number): Pt => ({ x, y });
+
+/**
+ * Right-angle route from `a` to `b`. `bend` shifts the handle's segment (page px).
+ * Without directions: dominant axis first, `bend` moves the middle segment.
+ */
+export function elbowLayout(a: Pt, b: Pt, bend: number, da?: Pt, db?: Pt): ElbowLayout {
+  if (!da && !db) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    if (Math.abs(dx) < 0.5 || Math.abs(dy) < 0.5) return { route: [a, b], seg: -1, axis: "x" };
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      const mx = a.x + dx / 2 + bend;
+      return { route: [a, P(mx, a.y), P(mx, b.y), b], seg: 1, axis: "x" };
+    }
+    const my = a.y + dy / 2 + bend;
+    return { route: [a, P(a.x, my), P(b.x, my), b], seg: 1, axis: "y" };
+  }
+  if (!da) {
+    // Only the end is bound: route from it, then reverse.
+    const r = elbowLayout(b, a, bend, db, undefined);
+    return { route: r.route.reverse(), seg: r.seg < 0 ? -1 : r.route.length - 2 - r.seg, axis: r.axis };
+  }
+  if (da.x === 0) {
+    // Vertical start: solve with axes swapped.
+    const r = elbowLayout(swap(a), swap(b), bend, swap(da), db && swap(db));
+    return { route: r.route.map(swap), seg: r.seg, axis: r.axis === "x" ? "y" : "x" };
+  }
+  return horizontalStart(a, b, bend, da.x, db);
+}
+
+/** `a` leaves horizontally in direction `s` (±1). */
+function horizontalStart(a: Pt, b: Pt, bend: number, s: number, db?: Pt): ElbowLayout {
+  const S = ELBOW_STUB;
+  const px = a.x + s * S;
+  /** Keep x at least a stub out from `a`. */
+  const outA = (x: number) => (s > 0 ? Math.max(x, px) : Math.min(x, px));
+  const z = (mx: number): ElbowLayout => ({ route: [a, P(mx, a.y), P(mx, b.y), b], seg: 1, axis: "x" });
+
+  if (!db) {
+    const ahead = (b.x - a.x) * s;
+    return z(outA(ahead >= 2 * S ? (a.x + b.x) / 2 + bend : px + bend));
+  }
+  if (db.y === 0) {
+    const t = db.x;
+    if (t === -s) {
+      // Ends face each other along x.
+      if ((b.x - a.x) * s >= 2 * S) {
+        const qx = b.x + t * S;
+        const lo = Math.min(px, qx), hi = Math.max(px, qx);
+        return z(Math.min(hi, Math.max(lo, (a.x + b.x) / 2 + bend)));
+      }
+      // `b` is behind `a`: out, across, back in.
+      const qx = b.x + t * S;
+      const m = (a.y + b.y) / 2 + bend;
+      return { route: [a, P(px, a.y), P(px, m), P(qx, m), P(qx, b.y), b], seg: 2, axis: "y" };
+    }
+    // Both face the same way: a U around the farther end.
+    const ext = s > 0 ? Math.max(a.x, b.x) + S : Math.min(a.x, b.x) - S;
+    return z(s > 0 ? Math.max(ext, ext + bend) : Math.min(ext, ext + bend));
+  }
+  // Perpendicular: `b` faces up or down (u = ±1).
+  const u = db.y;
+  if ((b.x - a.x) * s >= S && (a.y - b.y) * u >= S) return { route: [a, P(b.x, a.y), b], seg: -1, axis: "x" };
+  const qy = b.y + u * S;
+  const mx = outA(px + bend);
+  return { route: [a, P(mx, a.y), P(mx, qy), P(b.x, qy), b], seg: 1, axis: "x" };
+}

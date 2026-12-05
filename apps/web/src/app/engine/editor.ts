@@ -822,7 +822,9 @@ export class Editor {
       const [a, b] = g.outline as [Vec, Vec];
       const hs: Array<{ id: HandleId; p: Vec }> = [{ id: "start", p: a }, { id: "end", p: b }];
       // Bend handle only when the arrow is long enough on screen to grab it apart from the ends.
-      if (!s.isLocked && dist(a, b) * this.camera.z > 40) hs.push({ id: "mid", p: bendHandlePoint(g.path ?? g.outline) });
+      // Elbows routed as a plain L have no segment to move.
+      const bendable = s.props.kind !== "elbow" || (g.bendSeg ?? 1) >= 0;
+      if (!s.isLocked && bendable && dist(a, b) * this.camera.z > 40) hs.push({ id: "mid", p: bendHandlePoint(g.path ?? g.outline, g.bendSeg) });
       return hs;
     }
     const { box, rotation } = f;
