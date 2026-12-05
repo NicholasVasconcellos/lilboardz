@@ -24,6 +24,7 @@ import {
 import { beginGlassFrame, paintBackground } from "./effects";
 import type { SurfaceToken } from "@open-board/schema";
 import { activitySvg, joinCardSvg, NO_ENGAGE, type EngageCardContext } from "./activityCard";
+import { preloadPinImages } from "../../engage/kinds/pin/boardImages";
 
 const PAD = 32;
 const MAX_SIDE = 8192;
@@ -43,26 +44,55 @@ function exportBounds(editor: Editor, shapes: ShapeRecord[]): Box | null {
 }
 
 export async function exportPng(editor: Editor, ids?: Iterable<string> | null): Promise<Blob | null> {
-  const shapes = exportShapes(editor, ids);
-  const b = exportBounds(editor, shapes);
+  const canvas = await renderShapesToCanvas(editor, exportShapes(editor, ids), { scale: 2 });
+  if (!canvas) return null;
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
+}
+
+/**
+ * Draw shapes onto a new canvas (PNG export, pin picture capture). `maxSide` caps the longest
+ * side in px; `skipTypes` leaves shape types out; `pad` false crops to the shapes' bounds.
+ */
+export async function renderShapesToCanvas(
+  editor: Editor,
+  list: ShapeRecord[],
+  o: { scale?: number; maxSide?: number; skipTypes?: ReadonlySet<string>; pad?: boolean; background?: string } = {},
+): Promise<HTMLCanvasElement | null> {
+  const shapes = o.skipTypes ? list.filter((s) => !o.skipTypes!.has(s.type)) : list;
+  let b = exportBounds(editor, shapes);
   if (!b) return null;
-  let scale = 2;
+  if (o.pad === false) {
+    const c = editor.contentBounds(shapes.map((s) => s.id));
+    if (!c || c.w <= 0 || c.h <= 0) return null;
+    b = c;
+  }
+  let scale = o.scale ?? 2;
+  if (o.maxSide) scale = Math.min(scale, o.maxSide / Math.max(b.w, b.h));
   scale = Math.min(scale, MAX_SIDE / b.w, MAX_SIDE / b.h, Math.sqrt(MAX_AREA / (b.w * b.h)));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(b.w * scale));
   canvas.height = Math.max(1, Math.round(b.h * scale));
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  paintBackground(ctx, canvas.width, canvas.height, ACTIVE_THEME.canvas.background);
+  if (o.background) {
+    ctx.fillStyle = o.background;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  } else paintBackground(ctx, canvas.width, canvas.height, ACTIVE_THEME.canvas.background);
   ctx.setTransform(scale, 0, 0, scale, -b.x * scale, -b.y * scale);
   await preloadIcons(shapes);
+  await preloadPinImages(shapes);
   await ensureThemeFonts(ACTIVE_THEME);
   // Fonts may have just loaded: measure text with them now, not on the next frame.
   invalidateTextMetrics();
   const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false, animate: false, stillMedia: true, exporting: true };
   beginGlassFrame(Infinity);
   for (const s of shapes) drawShape(ctx, s, env);
-  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
+  return canvas;
+}
+
+/** Shapes a capture of `ids` draws (with frame children, z-ordered, visible). */
+export function shapesFor(editor: Editor, ids: Iterable<string>): ShapeRecord[] {
+  return exportShapes(editor, ids);
 }
 
 // ---------------------------------------------------------------------

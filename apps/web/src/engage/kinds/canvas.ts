@@ -6,6 +6,7 @@ import { makeUiRegistry, type KindCanvasUI } from "./types";
 import { choiceCard } from "./choice/card";
 import { wordcloudCard } from "./wordcloud/card";
 import { pointsCard } from "./points/card";
+import { pinCard } from "./pin/card";
 
 export const canvasKinds = makeUiRegistry<KindCanvasUI>();
 
@@ -16,5 +17,6 @@ const KINDS: KindCanvasUI[] = [
   rankingCard,
   pointsCard,
   scaleCard,
+  pinCard,
 ];
 for (const k of KINDS) canvasKinds.register(k);

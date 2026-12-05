@@ -6,6 +6,7 @@ import { makeUiRegistry, type KindEditorUI } from "./types";
 import { choiceEditor } from "./choice/Editor";
 import { wordcloudEditor } from "./wordcloud/Editor";
 import { pointsEditor } from "./points/Editor";
+import { pinEditor } from "./pin/Editor";
 
 export const editorKinds = makeUiRegistry<KindEditorUI>();
 
@@ -16,5 +17,6 @@ const KINDS: KindEditorUI[] = [
   rankingEditor,
   pointsEditor,
   scaleEditor,
+  pinEditor,
 ];
 for (const k of KINDS) editorKinds.register(k);

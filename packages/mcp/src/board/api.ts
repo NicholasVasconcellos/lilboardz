@@ -32,6 +32,7 @@ function withDefaults(i: ShapeInput, d: StyleDefaults): ShapeInput {
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
 import { CollabDoc } from '@open-board/schema/collab';
+import { boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, PinInput } from '@open-board/schema/engage';
 import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
 
 /** An activity card as the model sees it (plan 01, 6.1). */
@@ -96,6 +97,9 @@ const NEXT_GAP = 80;
 const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 /** Marker in `changed` for a board name/icon change (not a record id). */
 export const BOARD_META_ID = 'board:meta';
+
+/** The picture fields of a pin def (MCP input), checked for script callers. */
+const PIN_PICTURE_FIELDS = PinInput.pick({ imageBase64: true, imageMediaId: true, imageFromShapeIds: true, imageAlt: true });
 
 export class BoardApi {
   writes = 0;
@@ -347,6 +351,8 @@ export class BoardApi {
    * right of the board's content. Returns the card id.
    */
   createActivity(def: unknown, o: { x?: number; y?: number; w?: number; h?: number; parentId?: string } = {}): string {
+    this.assertWritable();
+    if (def && typeof def === 'object' && (def as { kind?: unknown }).kind === 'pin') def = this.pinPicture(def as PinInput);
     let { x, y } = o;
     if (x === undefined || y === undefined) {
       const parent = o.parentId ? this.get(o.parentId) : undefined;
@@ -358,6 +364,71 @@ export class BoardApi {
     if (o.w !== undefined) props.w = o.w;
     if (o.h !== undefined) props.h = o.h;
     return this.create({ type: 'activity', x, y, parentId: o.parentId, props })[0]!;
+  }
+
+  /**
+   * Pin on image (plan 11, 8): resolve one picture source of the MCP input into def.image (bytes go to
+   * the board's media map, never into props) or def.source (shapes a browser tab captures).
+   */
+  private pinPicture(input: PinInput): Record<string, unknown> {
+    const { imageBase64, imageMediaId, imageFromShapeIds, imageAlt, ...rest } = input;
+    // Script callers skip the tool's input schema: check the picture fields here.
+    const fields = PIN_PICTURE_FIELDS.safeParse({ imageBase64, imageMediaId, imageFromShapeIds, imageAlt });
+    if (!fields.success) {
+      const issue = fields.error.issues[0]!;
+      throw new BoardError('invalid_input', `${issue.path.join('.') || 'def'}: ${issue.message}`);
+    }
+    const given = [imageBase64, imageMediaId, imageFromShapeIds].filter((v) => v !== undefined).length;
+    if (given > 1) throw new BoardError('invalid_input', 'pass at most one of imageBase64, imageMediaId, imageFromShapeIds');
+    const alt = cleanText(imageAlt ?? '', 300);
+    const out: Record<string, unknown> = { ...rest };
+    if (imageAlt !== undefined && (given === 0 || imageFromShapeIds !== undefined)) {
+      const image = rest.image;
+      if (given === 0 && image && typeof image === 'object') out.image = { ...image, alt };
+      else {
+        throw new BoardError('invalid_input', 'imageAlt needs a picture: pass imageBase64 or imageMediaId with it (a captured picture takes its frame\'s name; change the description in the app)');
+      }
+    }
+    if (imageBase64 !== undefined) {
+      let bytes: Uint8Array;
+      try {
+        const clean = imageBase64.replace(/^data:image\/[a-z]+;base64,/, '').replace(/\s+/g, '');
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) throw new Error('bad base64');
+        bytes = new Uint8Array(Buffer.from(clean, 'base64'));
+      } catch {
+        throw new BoardError('invalid_input', 'imageBase64 is not valid base64');
+      }
+      const ref = putBoardMedia(this.store.doc, bytes, this.store.origin);
+      if (typeof ref === 'string') throw new BoardError('invalid_input', `${ref}; or pass imageFromShapeIds`);
+      out.image = { ...ref, alt };
+      out.source = { type: 'upload' };
+    } else if (imageMediaId !== undefined) {
+      const bytes = boardMedia(this.store.doc).get(imageMediaId);
+      const ref = bytes instanceof Uint8Array ? refFor(bytes) : null;
+      if (!ref || typeof ref === 'string' || ref.id !== imageMediaId || !mediaBytes(boardMedia(this.store.doc), ref)) {
+        throw new BoardError('not_found', `no picture ${imageMediaId} on this board`);
+      }
+      out.image = { ...ref, alt };
+      out.source = { type: 'upload' };
+    } else if (imageFromShapeIds !== undefined) {
+      for (const id of imageFromShapeIds) this.get(id);
+      out.image = null;
+      out.source = { type: 'shapes', ids: imageFromShapeIds };
+    }
+    return out;
+  }
+
+  /** Change display or reveal fields of a pin card's def (undoable). */
+  updatePin(id: string, patch: { display?: 'dots' | 'heatmap'; revealCorrect?: boolean }): Record<string, unknown> {
+    const s = this.activityCard(id);
+    const raw = (s.props as { def: Record<string, unknown> }).def;
+    if (raw.kind !== 'pin') throw new BoardError('invalid_input', 'this action is for pin on image activities only');
+    const cur = PinDef.safeParse(raw);
+    if (!cur.success) throw new BoardError('invalid_input', 'this card\'s definition is not valid; edit it first');
+    if (patch.revealCorrect && cur.data.correct.length === 0) throw new BoardError('invalid_input', 'this activity has no correct area');
+    const next = { ...cur.data, ...patch };
+    this.update({ id, props: { def: next } });
+    return next;
   }
 
   /**
