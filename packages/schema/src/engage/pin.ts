@@ -238,6 +238,12 @@ export function pinToPublic(def: PinDef): PinDef {
   return { ...def, source: null, correct: def.revealCorrect ? def.correct : [] };
 }
 
+/** "B3: 12 pins" -> "B3" (no regex: CSV text can be long). */
+function squareLabel(text: string): string {
+  const i = text.indexOf(": ");
+  return i < 0 ? text : text.slice(0, i);
+}
+
 export const pinKind: ActivityKind<PinDef, PinResponse, PinResults> = {
   kind: "pin",
   label: "Pin on image",
@@ -250,7 +256,7 @@ export const pinKind: ActivityKind<PinDef, PinResponse, PinResults> = {
   defaults: () => PinDef.parse({ kind: "pin", title: PIN_DEFAULT_TITLE }),
   aggregate: (def, entries) => aggregatePins(def, entries),
   exportRows: pinExportRows,
-  csvRows: (def, s) => [["square", "pins"], ...pinExportRows(def, s).map((r) => [r.text.replace(/: .*$/, ""), String(r.value ?? "")])],
+  csvRows: (def, s) => [["square", "pins"], ...pinExportRows(def, s).map((r) => [squareLabel(r.text), String(r.value ?? "")])],
   check: (def, data) => (data.pins.length <= def.maxPins ? true : `at most ${def.maxPins} ${def.maxPins === 1 ? "pin" : "pins"} per person`),
   toPublic: pinToPublic,
   // Areas follow def.revealCorrect, so the core reveal flag changes nothing; `source` never leaves the board.
