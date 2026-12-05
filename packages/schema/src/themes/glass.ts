@@ -30,14 +30,14 @@ export const glass: BoardTheme = {
     grid: { kind: "dots", color: "rgba(60, 72, 110, 0.18)", size: 24 },
   },
   palette: {
-    yellow: { solid: "#c99a06", semi: "#fdecaa", note: "#fff1b0", noteText: "#2a2410" },
-    orange: { solid: "#e0701a", semi: "#ffd6b4", note: "#ffd6b3", noteText: "#2d1a0b" },
-    red: { solid: "#d6455a", semi: "#ffc8d0", note: "#ffc7cf", noteText: "#2e1016" },
+    yellow: { solid: "#c99a06", semi: "#fdecaa", note: "#ffef9e", noteText: "#2a2410" },
+    orange: { solid: "#e0701a", semi: "#ffd6b4", note: "#ffd0a6", noteText: "#2d1a0b" },
+    red: { solid: "#d6455a", semi: "#ffc8d0", note: "#ffc0ca", noteText: "#2e1016" },
     pink: { solid: "#cf4a9b", semi: "#facde8", note: "#fbcde8", noteText: "#2c1023" },
     violet: { solid: "#6d5ae6", semi: "#dcd4ff", note: "#dcd4ff", noteText: "#1c1540" },
     blue: { solid: "#3a63e0", semi: "#ccdbff", note: "#cbdaff", noteText: "#101c3e" },
     "light-blue": { solid: "#1b93c4", semi: "#c4ecfa", note: "#c4ecfa", noteText: "#0b2531" },
-    green: { solid: "#1f9a66", semi: "#c4eed8", note: "#c6eed9", noteText: "#0b2a1c" },
+    green: { solid: "#1f9a66", semi: "#c4eed8", note: "#bdeccf", noteText: "#0b2a1c" },
     "light-green": { solid: "#62a92c", semi: "#def4c4", note: "#def4c4", noteText: "#1b2a0c" },
     grey: { solid: "#6b7389", semi: "#e2e6f0", note: "#e3e7f0", noteText: "#1e2230" },
     black: { solid: "#1c2233", semi: "#d6dbe8", note: "#343b52", noteText: "#f3f5fb" },
@@ -48,7 +48,7 @@ export const glass: BoardTheme = {
   sticky: {
     radius: 14,
     shadow: { color: "rgba(40, 52, 100, 0.14)", x: 0, y: 8, blur: 24 },
-    glass: { alpha: 0.72, highlight: "rgba(255, 255, 255, 0.75)" },
+    glass: { alpha: 0.84, highlight: "rgba(255, 255, 255, 0.8)" },
     border: null,
   },
   geo: {
