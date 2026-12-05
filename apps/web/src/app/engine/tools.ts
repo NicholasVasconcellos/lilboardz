@@ -660,6 +660,14 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
     };
     return new PointingInteraction(editor, e, make, () => {});
   }
+  const badge = !e.shift ? editor.badgeAt(e.page) : null;
+  if (badge) {
+    editor.setSelection([badge.shape.id]);
+    return new PointingInteraction(editor, e, (start) => new TranslateInteraction(editor, start), () => {
+      if (badge.kind === "comment") editor.requestPanel("comment");
+      else editor.openLink(badge.shape);
+    });
+  }
   const hit = editor.getShapeAt(e.page);
   if (hit) {
     const wasSelected = editor.selection.has(hit.id);
@@ -674,6 +682,12 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
         else if (!e.shift) editor.setSelection([hit.id]);
       },
     );
+  }
+  // Locked shapes: a click selects (to unlock or restyle), but never drags.
+  const locked = editor.getShapeAt(e.page, { includeLocked: true });
+  if (locked) {
+    editor.setSelection(e.shift ? [...editor.selection, locked.id] : [locked.id]);
+    return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {});
   }
   if (!e.shift) editor.setSelection([]);
   return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {});
