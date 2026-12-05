@@ -43,6 +43,12 @@ const shape = (n: number, type: "sticky" | "frame" = "sticky") => ({
     : { w: 100, h: 100, color: "yellow", size: "m", align: "middle", text: "" },
 }) as ShapeOf<"sticky">;
 
+/** Open the menu as a right-click would (on the shape, or on empty canvas). */
+function editorMenu(ed: Editor, onShape: boolean) {
+  const req = { client: { x: 50, y: 50 }, page: { x: 0, y: 0 }, targetId: onShape ? shape(1).id : null };
+  for (const l of (ed as unknown as { contextMenuListeners: Set<(r: typeof req) => void> }).contextMenuListeners) l(req);
+}
+
 describe("Select submenu", () => {
   it("lists Same type, Frame contents (disabled without a frame), Invert, Select all", () => {
     const ed = mk();
@@ -86,5 +92,42 @@ describe("Select submenu", () => {
       document.body.dispatchEvent(new E("pointerdown", { bubbles: true, button: 0 }));
     });
     expect(host.querySelector("[role=menu]")).toBeNull();
+  });
+
+  it("templates: false hides Save as template and Insert template (practice board)", async () => {
+    const ed = mk();
+    ed.store.put([shape(1)]);
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    let root!: Root;
+    const render = (templates?: boolean) => act(async () => {
+      root.render(<ContextMenu editor={ed} actions={{ exportCsv: () => {}, templates }} />);
+    });
+    await act(async () => {
+      root = createRoot(host);
+    });
+    cleanup.push(() => act(() => root.unmount()));
+    const labels = () => [...host.querySelectorAll("[role=menu] [role=menuitem]")].map((b) => b.textContent ?? "");
+    const open = async (selected: boolean) => {
+      await act(async () => {
+        ed.setSelection(selected ? [shape(1).id] : []);
+        editorMenu(ed, selected);
+      });
+    };
+    for (const templates of [undefined, false]) {
+      await render(templates);
+      await open(true);
+      expect(labels().some((l) => l.includes("Export to CSV"))).toBe(true);
+      expect(labels().some((l) => l.includes("Save as template"))).toBe(templates !== false);
+      await act(async () => {
+        document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+      });
+      await open(false);
+      expect(labels().some((l) => l.includes("Zoom to fit"))).toBe(true);
+      expect(labels().some((l) => l.includes("Insert template"))).toBe(templates !== false);
+      await act(async () => {
+        document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+      });
+    }
   });
 });

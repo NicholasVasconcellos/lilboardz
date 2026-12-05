@@ -11,6 +11,8 @@ import { useAction, useUi } from "./useEditor";
 
 export interface ContextActions {
   exportCsv(): void;
+  /** Show "Save as template" / "Insert template" (device templates). Default true; off on the practice board. */
+  templates?: boolean;
 }
 
 interface Item {
@@ -100,9 +102,9 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
     { label: locked ? "Unlock" : "Lock", action: "arrange.lock", run: () => cmd.toggleLock(editor) },
     { label: "Create frame", disabled: shapes.every((s) => s.type === "frame"), run: () => cmd.createFrame(editor) },
     "sep",
-    { label: "Save as template", run: () => cmd.saveTemplate(editor) },
-    { label: "Export to CSV (Excel)", run: actions.exportCsv },
   );
+  if (actions.templates !== false) entries.push({ label: "Save as template", run: () => cmd.saveTemplate(editor) });
+  entries.push({ label: "Export to CSV (Excel)", run: actions.exportCsv });
   return entries;
 }
 
@@ -143,9 +145,10 @@ function rotateMenu(editor: Editor): Item {
   };
 }
 
-function canvasEntries(editor: Editor, page: { x: number; y: number }, refresh: () => void): Entry[] {
+function canvasEntries(editor: Editor, page: { x: number; y: number }, refresh: () => void, actions: ContextActions): Entry[] {
   const ui = editor.getUi();
-  const templates = cmd.listTemplates();
+  const showTemplates = actions.templates !== false;
+  const templates = showTemplates ? cmd.listTemplates() : [];
   const entries: Entry[] = [
     { label: "Paste", action: "edit.paste", run: () => void cmd.pasteFromClipboard(editor, page) },
     { label: "Select all", action: "edit.selectAll", disabled: ui.isEmpty, run: () => editor.selectAll() },
@@ -153,7 +156,7 @@ function canvasEntries(editor: Editor, page: { x: number; y: number }, refresh: 
     { label: "Undo", action: "edit.undo", disabled: !ui.canUndo, run: () => editor.undo() },
     { label: "Redo", action: "edit.redo", disabled: !ui.canRedo, run: () => editor.redo() },
     "sep",
-    {
+    ...(showTemplates ? [{
       label: "Insert template",
       disabled: !templates.length,
       submenu: templates.map((t): Item => ({
@@ -161,7 +164,7 @@ function canvasEntries(editor: Editor, page: { x: number; y: number }, refresh: 
         run: () => cmd.insertTemplate(editor, t.id, page),
         aside: { label: `Remove template ${t.name}`, icon: "trash", run: () => { cmd.deleteTemplate(t.id); refresh(); } },
       })),
-    },
+    }] : []),
     { label: "Zoom to fit", action: "view.zoomFit", disabled: ui.isEmpty, run: () => editor.zoomToFit() },
   ];
   return entries;
@@ -371,7 +374,7 @@ export function ContextMenu({ editor, actions }: { editor: Editor; actions: Cont
   if (!req) return null;
   const entries = editor.selection.size
     ? selectionEntries(editor, actions)
-    : canvasEntries(editor, req.page, () => setTick((t) => t + 1));
+    : canvasEntries(editor, req.page, () => setTick((t) => t + 1), actions);
   const onRun = (fn: () => void) => {
     // Close first so focus is back on the board (copy/paste read it).
     close();

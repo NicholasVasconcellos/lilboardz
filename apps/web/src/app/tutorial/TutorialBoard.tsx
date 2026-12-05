@@ -107,6 +107,8 @@ export default function TutorialBoard({ tour }: { tour: string }) {
 
   const contextActions = useMemo<ContextActions>(() => ({
     exportCsv: () => editor?.toast("Not available on the practice board."),
+    // Templates live in this device's localStorage: the practice board neither reads nor writes them.
+    templates: false,
   }), [editor]);
 
   useAction(editor, "view.shapesPanel", () => toggleShapesPanel());
