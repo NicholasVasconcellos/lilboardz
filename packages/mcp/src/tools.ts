@@ -14,6 +14,7 @@ import { THEMES } from '@open-board/schema';
 import { describeCommands } from '@open-board/schema/commands';
 import { KEY_GROUPS, canRebind, getBinding, searchKeymap, type ActionId, type KeyPlatform } from '@open-board/schema/keymap';
 import { zodMessage } from './codemode/sandbox.js';
+import { listTutorials } from './tutorials.js';
 import { BOARD_API_DTS } from './codemode/typings.js';
 import { boardIdFromLink } from './board/webrtc.js';
 import { auditBoardId } from './audit.js';
@@ -36,7 +37,7 @@ const INSTRUCTIONS = `Lil Boardz: read and edit collaborative whiteboards.
 Start with list_boards, then get_board_summary. Organize boards with star_board, spaces (list_spaces, create_space, move_board_to_space) and rename_board. Use find_shapes to look things up (paged, compact; connectedTo follows arrows). get_flow walks a flowchart downstream in steps. list_comments shows comment threads; add_comment pins feedback to a shape; move_comment moves a thread you started. Themes: list_themes, set_board_theme (board look + defaults for new shapes), apply_theme_to_shapes; type:'node' creates the theme's default node. Text: omit props.font to use the theme's font (set one to override; null restores the theme font); omit props.fontSize so sticky and shape text auto-fits its box (a number fixes the size; null returns to auto-fit).
 For many edits in one go, prefer run_board_script: one script, one atomic change, far fewer tokens.
 For icons (UML, Kubernetes, brand logos, general icons) use search_pack_shapes then add_pack_shapes; import_shape_pack adds your own SVG set.
-Every change you make can be reverted with undo_last_change. list_shortcuts lists the app's keys and gestures for explaining manual steps. ${UNTRUSTED_NOTE}
+Every change you make can be reverted with undo_last_change. list_shortcuts lists the app's keys and gestures for explaining manual steps; list_tutorials gives the app's step-by-step lessons and links. ${UNTRUSTED_NOTE}
 Live session: get_session shows the timer, presentation, vote, poll, private mode, board note and recent chat. Use send_chat_message,
 send_reaction, timer, voting, poll, presentation, private_mode and set_board_note to facilitate. Session actions are seen live by everyone and are not undoable.`;
 
@@ -337,6 +338,16 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     const shortcuts = searchKeymap(query ?? '', p, { group }).map((r) => ({ ...r, customizable: canRebind(getBinding(r.id as ActionId)) }));
     return ok({ platform: platform ?? 'windows', note: SHORTCUTS_NOTE, shortcuts });
   }));
+
+  server.registerTool('list_tutorials', {
+    title: 'List tutorial lessons',
+    description: "List the app's guided tutorial lessons and steps. Use it to explain how a control works, or give the user the lesson link (path, relative to the app's site). Read-only; does not touch any board.",
+    inputSchema: z.object({
+      lesson: z.string().max(40).optional().describe('One lesson id, e.g. "connect-arrows"'),
+      platform: z.enum(['mac', 'windows', 'linux']).optional().describe('Key names for this OS (default windows)'),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, guarded('list_tutorials', async ({ lesson, platform }) => ok(listTutorials({ lesson, platform }))));
 
   server.registerTool('create_shapes', {
     title: 'Create shapes',

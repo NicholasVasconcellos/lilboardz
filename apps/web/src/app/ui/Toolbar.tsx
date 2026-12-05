@@ -77,12 +77,20 @@ interface Drag {
 /** Vertical follow: damped near the bar (floaty, stays on the bar), 1:1 once clearly lifted. */
 const liftY = (dy: number) => (Math.abs(dy) < 30 ? dy * 0.4 : Math.sign(dy) * (12 + Math.abs(dy) - 30));
 
-export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: ScreenRecorder }) {
+/**
+ * `layoutOverride` replaces the saved layout (tutorial sandbox); `customizable={false}`
+ * turns off the item menu and Customize mode, so the saved layout is never read for edits or written.
+ */
+export function Toolbar({ editor, recorder, layoutOverride, customizable = true }: {
+  editor: Editor; recorder?: ScreenRecorder; layoutOverride?: ToolbarLayout; customizable?: boolean;
+}) {
   useKeymapVersion(); // labels follow custom shortcuts
   const shapesOpen = useShapesPanelOpen();
   const ui = useUi(editor);
-  const layout = useToolbarLayout();
-  const editing = useToolbarEditing();
+  const stored = useToolbarLayout();
+  const layout = layoutOverride ?? stored;
+  const globalEditing = useToolbarEditing();
+  const editing = customizable && globalEditing;
   const [picker, setPicker] = useState(false);
   const [menu, setMenu] = useState<{ id: ToolbarItemId; x: number } | null>(null);
   const [said, say] = useState("");
@@ -394,7 +402,7 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
         </div>
       )}
       {ui.tool === "geo" && !editing && (
-        <div className="ob-island ob-subbar" role="toolbar" aria-label="Shapes">
+        <div className="ob-island ob-subbar" data-tour="geo-subbar" role="toolbar" aria-label="Shapes">
           {GEOS.map((g) => (
             <button
               key={g.id}
@@ -420,7 +428,7 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
             {...dragProps(id, "bar")}
             onKeyDown={(e) => onItemKey(e, id)}
             onContextMenu={(e) => {
-              if (editing) return e.preventDefault();
+              if (editing || !customizable) return e.preventDefault();
               e.preventDefault();
               const r = e.currentTarget.getBoundingClientRect();
               const w = wrapRef.current!.getBoundingClientRect();
@@ -435,16 +443,20 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
             )}
           </div>
         ))}
-        <span className="ob-sep" aria-hidden="true" />
-        <button
-          className="ob-btn"
-          aria-pressed={editing}
-          title={editing ? "Done customizing" : "Customize toolbar"}
-          aria-label="Customize toolbar"
-          onClick={() => setToolbarEditing(!editing)}
-        >
-          <Icon name="dots" />
-        </button>
+        {customizable && (
+          <>
+            <span className="ob-sep" aria-hidden="true" />
+            <button
+              className="ob-btn"
+              aria-pressed={editing}
+              title={editing ? "Done customizing" : "Customize toolbar"}
+              aria-label="Customize toolbar"
+              onClick={() => setToolbarEditing(!editing)}
+            >
+              <Icon name="dots" />
+            </button>
+          </>
+        )}
       </div>
       {editing && (
         <span id="ob-tb-help" className="ob-sr-only">

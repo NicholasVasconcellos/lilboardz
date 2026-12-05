@@ -22,12 +22,12 @@ export function ConnectSection({ editor }: SectionProps) {
       )}
       {groupable && (single
         ? (
-          <BarButton label={withKey("Ungroup", "arrange.ungroup")} onClick={() => cmd.ungroup(editor)}>
+          <BarButton tour="cb-group" label={withKey("Ungroup", "arrange.ungroup")} onClick={() => cmd.ungroup(editor)}>
             <CbIcon name="ungroup" />
           </BarButton>
         )
         : (
-          <BarButton label={withKey("Group", "arrange.group")} onClick={() => cmd.group(editor)}>
+          <BarButton tour="cb-group" label={withKey("Group", "arrange.group")} onClick={() => cmd.group(editor)}>
             <CbIcon name="group" />
           </BarButton>
         ))}

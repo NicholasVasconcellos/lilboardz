@@ -16,7 +16,7 @@ export function CommonSection({ editor, sel }: SectionProps) {
   return (
     <BarGroup label="More actions">
       {editor.getUi().canPlayFlow && (
-        <BarButton label={`Play flow${kbd("flow.play") ? ` · ${kbd("flow.play")}` : ""}`} onClick={() => void editor.playFlow()}>
+        <BarButton tour="flow-play" label={`Play flow${kbd("flow.play") ? ` · ${kbd("flow.play")}` : ""}`} onClick={() => void editor.playFlow()}>
           <Icon name="play" size={18} />
         </BarButton>
       )}

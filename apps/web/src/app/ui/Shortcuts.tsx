@@ -24,6 +24,7 @@ import { platform } from "../engine/platform";
 import { keyOverridesStore } from "../prefs/keyOverrides";
 import { RebindCell } from "./ShortcutRebind";
 import { shortcutSections } from "./shortcutSections";
+import { emitTourSignal } from "../tutorial/signals";
 
 export type ShortcutsPanelState = false | { group?: KeyGroup; seq?: number; customize?: boolean };
 
@@ -103,6 +104,7 @@ export function ShortcutsPanel({ editor, onClose, focusGroup, focusSeq, customiz
   const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
   useEffect(() => onKeyOverridesChange(() => setTick((t) => t + 1)), []);
+  useEffect(() => emitTourSignal("shortcuts-open"), []);
   useEffect(() => {
     if (startCustomize) setCustomize(true);
   }, [startCustomize, focusSeq]);

@@ -15,6 +15,7 @@
 - Text being edited is merged against the exact base (the Yjs item a remote `props` write replaced; see `TextEditor.remoteChanged`). Text stays one string per record; don't switch to Y.Text (schema and MCP depend on it).
 - Shortcuts: every key or gesture is an entry in `packages/schema/src/keymap.ts`; handlers register with the dispatcher (`apps/web/src/app/engine/keymap.ts`). No new `keydown` listeners for board actions; labels via `kbd(id)`.
 - Graph helpers (edges from bindings, downstream, connected, flow order) live in `packages/schema/src/graph.ts`; web and MCP both use them. Flow play-through is overlay-only: it never writes to the doc.
+- Tutorial: practice board on a non-persisted store at `/app/?tour=<lessonId|menu>` (`apps/web/src/app/tutorial/`, lazy chunk). Lesson text in `packages/schema/src/tutorial.ts` (MCP `list_tutorials`); every step needs a `simulate`; progress in localStorage `ob:tutorial`. Anchor controls with `data-tour` / `data-tb-id`.
 - CSP is injected at build (`vite.config.ts`). New external origins (signaling, embeds, fonts) must be added there.
 - No inline `<script>`; no `eval`/`new Function`. Actions pinned to commit SHAs.
 - Deps: no GPL/AGPL/BUSL; no tldraw packages.
