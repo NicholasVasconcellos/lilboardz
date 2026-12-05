@@ -600,11 +600,12 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
                 onLostPointerCapture={(e) => {
                   if (pressRef.current?.pointerId === e.pointerId) endDrag();
                 }}
-                onClick={() => {
-                  if (suppressClick.current) {
-                    suppressClick.current = false;
-                    return;
-                  }
+                onClick={(e) => {
+                  // Only a pointer click (detail > 0) can follow a drag; keyboard
+                  // activation (detail 0) always toggles and clears a stale flag.
+                  const swallow = suppressClick.current && e.detail !== 0;
+                  suppressClick.current = false;
+                  if (swallow) return;
                   setDraft(null);
                   setOpenId(t.id === openId ? null : t.id);
                 }}
