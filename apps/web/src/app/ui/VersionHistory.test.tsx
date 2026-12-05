@@ -74,6 +74,21 @@ describe("HistoryMode", () => {
     expect(host.querySelector(".ob-ver-ai")?.textContent).toBe("AI");
   });
 
+  it("follows private mode changes made while history is open", () => {
+    const spy = vi.spyOn(Editor.prototype, "setHidden");
+    try {
+      const hide = () => true;
+      act(() => editor.setHidden(hide));
+      // The live editor, then the preview one.
+      expect(spy.mock.contexts.filter((c) => c !== editor)).toHaveLength(1);
+      expect(spy.mock.calls.map((c) => c[0])).toEqual([hide, hide]);
+      act(() => editor.setHidden(null));
+      expect(spy.mock.calls.at(-1)?.[0]).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("expands a run of autosaves in place", () => {
     const more = buttons("2 more autosaves")[0]!;
     click(more);

@@ -56,6 +56,8 @@ export interface ServiceOptions {
   libraryDir?: string;
   /** Version saves and renames per board per minute, across all users. */
   versionWritesPerBoardPerMinute?: number;
+  /** Versions opened (get_version) per board per minute, across all users. */
+  versionReadsPerBoardPerMinute?: number;
   /** Version restores per board per minute, across all users. */
   restoresPerBoardPerMinute?: number;
 }
@@ -94,6 +96,7 @@ export class BoardService {
   readonly library: LibraryStore;
   private readonly versionWrites: RateLimiter;
   private readonly restores: RateLimiter;
+  private readonly versionReads: RateLimiter;
 
   constructor(o: ServiceOptions) {
     this.backend = o.backend;
@@ -113,6 +116,8 @@ export class BoardService {
     const vpm = o.versionWritesPerBoardPerMinute ?? 10, rpm = o.restoresPerBoardPerMinute ?? 3;
     this.versionWrites = new RateLimiter(vpm, vpm / 60);
     this.restores = new RateLimiter(rpm, rpm / 60);
+    const vrm = o.versionReadsPerBoardPerMinute ?? 30;
+    this.versionReads = new RateLimiter(vrm, vrm / 60);
   }
 
   /** How this principal's AI shows up in chat, votes and reactions. The key is stable per user and client, and reveals neither. */
@@ -189,6 +194,13 @@ export class BoardService {
     } catch (e) {
       throw versionError(e);
     } finally { h.release(); }
+  }
+
+  /** Take a token from the per-board version-open limit (opening one inflates up to 16 MB). Call after authorizing. */
+  takeVersionRead(boardId: string) {
+    if (!this.versionReads.take(boardId)) {
+      throw new BoardError('rate_limited', 'too many versions opened on this board in the last minute; wait and retry');
+    }
   }
 
   /**

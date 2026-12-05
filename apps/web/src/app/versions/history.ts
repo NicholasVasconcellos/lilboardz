@@ -43,6 +43,8 @@ export class VersionHistory {
   /** When this user first edited a board that has no versions yet. */
   private firstEditAt: number | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Last autosave that couldn't be kept (board too big, history full): wait a full interval before retrying. */
+  private failedAt: number | null = null;
   private restoring = false;
   private markQueued = false;
   private readonly now: () => number;
@@ -156,6 +158,7 @@ export class VersionHistory {
 
   private clean() {
     this.dirty = false;
+    this.failedAt = null;
     clearTimeout(this.timer);
     this.timer = undefined;
   }
@@ -182,7 +185,7 @@ export class VersionHistory {
 
   /** When an autosave is due: the interval after the newest version (with none, after the first edit). */
   private dueAt(): number {
-    const base = this.list[0]?.at ?? this.firstEditAt ?? this.now();
+    const base = Math.max(this.list[0]?.at ?? this.firstEditAt ?? this.now(), this.failedAt ?? -Infinity);
     return base + AUTO_VERSION_INTERVAL_MS;
   }
 
@@ -204,6 +207,8 @@ export class VersionHistory {
     if (!this.loaded || this.destroyed || this.store.doc.isDestroyed || this.opts.privateMode()) return false;
     const r = createVersion(this.store.doc, { by: this.opts.me(), kind: "auto", content: this.current(), now: this.now() }, VERSIONS_ORIGIN);
     if (r.ok || r.reason === "duplicate" || r.reason === "empty") this.clean();
+    // Encoding a big board is costly: don't retry on every edit.
+    else this.failedAt = this.now();
     return r.ok;
   }
 
@@ -211,6 +216,7 @@ export class VersionHistory {
     if (document.visibilityState !== "hidden" || !this.dirty) return;
     const newest = this.list[0];
     if (newest && this.now() - newest.at < AUTO_VERSION_HIDDEN_MIN_MS) return;
+    if (this.failedAt !== null && this.now() - this.failedAt < AUTO_VERSION_INTERVAL_MS) return;
     this.autosave();
   };
 }

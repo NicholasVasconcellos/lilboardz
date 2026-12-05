@@ -721,7 +721,10 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, guarded('get_version', async ({ boardId, versionId, find }) => ok(capped({
-    ...(await svc.read(p, boardId, (api) => api.version(versionId, find))),
+    ...(await svc.read(p, boardId, (api) => {
+      svc.takeVersionRead(boardId);
+      return api.version(versionId, find);
+    })),
     note: UNTRUSTED_NOTE,
   }))));
 

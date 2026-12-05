@@ -14,7 +14,7 @@ import { principal } from './helpers.js';
 const open: Client[] = [];
 afterEach(async () => { await Promise.all(open.splice(0).map((c) => c.close())); });
 
-function setup(o: { versionWritesPerBoardPerMinute?: number; restoresPerBoardPerMinute?: number } = {}) {
+function setup(o: { versionWritesPerBoardPerMinute?: number; restoresPerBoardPerMinute?: number; versionReadsPerBoardPerMinute?: number } = {}) {
   const backend = new MemoryBackend();
   const doc = backend.addBoard('b1', 'Board 1', { alice: 'owner', bob: 'viewer', carol: 'editor' });
   const svc = new BoardService({ backend, audit: () => {}, callsPerMinute: 10_000, scriptsPerMinute: 10_000, ...o });
@@ -210,6 +210,27 @@ describe('version history tools', () => {
     expect((await alice('restore_version', { versionId: v2, dryRun: true })).data).toMatchObject({ dryRun: true, added: 1 });
     expect((await alice('restore_version', { versionId: v2 })).error).toMatch(/^rate_limited/);
     expect(stickies(doc)).toEqual(['a']);
+  });
+
+  it('opening versions is rate limited per board, and capped per call or script', async () => {
+    const { svc } = setup({ versionReadsPerBoardPerMinute: 2 });
+    const alice = await connect(svc);
+    await alice('create_shapes', { shapes: [{ type: 'sticky', props: { text: 'a' } }] });
+    const { id } = (await alice('save_version', { name: 'one' })).data;
+    expect((await alice('get_version', { versionId: id })).error).toBeUndefined();
+    // Across users too.
+    const carol = await connect(svc, principal('carol'));
+    expect((await carol('get_version', { versionId: id })).error).toBeUndefined();
+    expect((await alice('get_version', { versionId: id })).error).toMatch(/^rate_limited/);
+    try {
+      const r = await svc.script(principal('alice'), 'b1', `
+        const id = board.versions().versions[0].id;
+        for (let i = 0; i < 3; i++) board.version(id);
+        try { board.version(id); return 'opened'; } catch (e) { return String(e.message ?? e); }
+      `);
+      expect(r.ok).toBe(true);
+      expect(String(r.result)).toMatch(/at most 3 versions/);
+    } finally { await svc.close(); }
   });
 
   it('refuses a forged oversized or damaged version', async () => {

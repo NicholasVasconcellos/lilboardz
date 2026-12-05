@@ -346,13 +346,16 @@ export function HistoryMode({ editor, history, onExit }: { editor: Editor; histo
     editor.setSuspended(true);
     const store = new BoardStore("version-preview", { persist: false });
     const ed = new Editor(store, stageRef.current!, { readOnly: true });
+    // Hide what the live board hides (private mode), following changes while history is open.
     if (editor.hidden) ed.setHidden(editor.hidden);
+    const offHidden = editor.subscribeHidden(() => ed.setHidden(editor.hidden));
     const camera = { ...editor.camera };
     void store.whenLoaded.then(() => {
       if (!store.doc.isDestroyed) ed.setCamera(camera);
     });
     setPreview(ed);
     return () => {
+      offHidden();
       setPreview(null);
       ed.destroy();
       store.destroy();

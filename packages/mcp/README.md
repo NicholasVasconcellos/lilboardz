@@ -23,7 +23,7 @@ Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Co
   - `rename_version` `{versionId, name (0-80)}` → `{id, name}`: `""` removes the name, so the version can be pruned.
   - `restore_version` `{versionId, dryRun?}` → `{restored, dryRun, added, updated, removed, beforeVersionId?, newVersionId?, warning?}`. Puts back shapes, connections, board name, icon and theme; comments and session state stay. Saves the current board as a `before-restore` version first and the result as a `restore` version, all in one atomic change that `undo_last_change` reverts (the versions stay). Needs `board:delete`.
 
-  Save and rename share a limit of 10 per board per minute; restores 3 per board per minute (dry runs don't count) and charge at most 1,000 to the board's change budget. Saving and naming versions write the board directly and are not undone by `undo_last_change`. In code mode, `board.versions()` and `board.version(id, find?)` are read-only.
+  Save and rename share a limit of 10 per board per minute; `get_version` 30 per board per minute (and at most 3 versions opened per call or script); restores 3 per board per minute (dry runs don't count) and charge at most 1,000 to the board's change budget. Saving and naming versions write the board directly and are not undone by `undo_last_change`. In code mode, `board.versions()` and `board.version(id, find?)` are read-only.
 
 - Geo shapes cover basic, flowchart and BPMN kinds (`list_shape_kinds`).
 - Per-device app preferences (mouse or trackpad, snapping, grid, minimap, alerts, reduced motion, high contrast) live in the browser's localStorage, not on the board, so there is nothing for an agent to read or change.

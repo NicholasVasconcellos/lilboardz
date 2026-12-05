@@ -83,6 +83,9 @@ const SAVE_FAILURE: Record<Exclude<SaveResult, { ok: true }>['reason'], string> 
   too_many_named: `${MAX_NAMED_VERSIONS} named versions is the limit`,
   full: 'version history is full',
 };
+/** Versions one call or script may open (each inflates up to 16 MB). */
+export const MAX_VERSION_READS_PER_CALL = 3;
+
 export const saveFailure = (r: Exclude<SaveResult, { ok: true }>) => SAVE_FAILURE[r.reason];
 
 export interface Limits {
@@ -139,6 +142,8 @@ export class BoardApi {
   deletes = 0;
   /** Set once a limit is hit. A poisoned run must never be committed, even if the caller caught the error. */
   poisoned = false;
+  /** Versions opened by this call or script (see MAX_VERSION_READS_PER_CALL). */
+  private versionReads = 0;
   readonly changed = new Set<string>();
   readonly commentStore: CommentsStore;
   constructor(
@@ -270,6 +275,9 @@ export class BoardApi {
    * its shapes (find query). Reads a throwaway copy; the board is untouched.
    */
   version(id: string, find?: FindQuery) {
+    if (++this.versionReads > MAX_VERSION_READS_PER_CALL) {
+      throw new BoardError('limit_exceeded', `at most ${MAX_VERSION_READS_PER_CALL} versions can be opened per call or script`);
+    }
     const v = readVersion(this.store.doc, String(id));
     const cur = docContent(this.store.doc);
     const plan = restorePlan(cur.records, cur.meta, v);

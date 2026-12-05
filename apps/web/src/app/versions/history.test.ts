@@ -91,6 +91,33 @@ describe("VersionHistory autosave", () => {
     expect(versions(store)).toHaveLength(1);
   });
 
+  it("waits a full interval after an autosave that didn't fit (history full)", async () => {
+    const { store, h } = await mk();
+    // Six forged named versions of 1 MiB each: the named budget is used up.
+    const map = store.doc.getMap<unknown>(VERSIONS_MAP);
+    store.doc.transact(() => {
+      for (let i = 0; i < 6; i++) {
+        const id = `named-${i}`;
+        const at = T0 - (i + 1) * MIN;
+        map.set(`h:${id}`, { v: 1, id, at, by: bo, kind: "manual", name: `n${i}`, counts: { records: 0 }, bytes: 1024 * 1024, rawBytes: 1, hash: "0123456789abcdef" });
+        map.set(`d:${id}`, new Uint8Array(1024 * 1024));
+      }
+    });
+    const current = vi.spyOn(h, "current");
+    store.put([sticky("shape:aaaaaa01")]);
+    await vi.advanceTimersByTimeAsync(AUTO_VERSION_INTERVAL_MS + AUTO_JITTER_MAX_MS);
+    expect(current).toHaveBeenCalledTimes(1);
+    // Edits right after the failure don't re-encode the board every few seconds.
+    for (let i = 0; i < 5; i++) {
+      store.update("shape:aaaaaa01", { x: i + 1 });
+      await vi.advanceTimersByTimeAsync(AUTO_JITTER_MAX_MS);
+    }
+    expect(current).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(AUTO_VERSION_INTERVAL_MS);
+    expect(current).toHaveBeenCalledTimes(2);
+    expect(versions(store).filter((v) => v.kind === "auto")).toHaveLength(0);
+  });
+
   it("saves when the tab is hidden after edits (newest at least 5 min old)", async () => {
     const { store } = await mk();
     const hide = (state: "hidden" | "visible") => {

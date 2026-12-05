@@ -177,8 +177,17 @@ export class Editor {
   isHidden(s: ShapeRecord): boolean {
     return !!this.hidden?.(s);
   }
+  private hiddenListeners = new Set<() => void>();
+  /** Called after setHidden (private mode turned on, off or changed). */
+  subscribeHidden(l: () => void) {
+    this.hiddenListeners.add(l);
+    return () => {
+      this.hiddenListeners.delete(l);
+    };
+  }
   setHidden(fn: ((s: ShapeRecord) => boolean) | null) {
     this.hidden = fn;
+    for (const l of this.hiddenListeners) l();
     if (fn) {
       const keep = [...this.selection].filter((id) => {
         const s = this.store.getShape(id);
