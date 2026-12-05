@@ -20,6 +20,7 @@ export function hostMethods(api: BoardApi): HostMethods {
     comment: (i) => api.comment((i ?? {}) as Parameters<BoardApi['comment']>[0]),
     reply: (id, text) => api.reply(String(id), text as string),
     resolveComment: (id, r) => api.resolveComment(String(id), r !== false),
+    moveComment: (id, to) => api.moveComment(String(id), (to ?? {}) as Parameters<BoardApi['moveComment']>[1]),
     deleteComment: (id) => api.deleteComment(String(id)),
     info: () => api.info(),
     themes: () => api.themes(),

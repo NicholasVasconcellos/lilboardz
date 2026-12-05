@@ -14,6 +14,19 @@
   --ob-hover: color-mix(in srgb, var(--ob-ink) 6%, transparent);
   --ob-on-ink: #ffffff;
   --ob-on-accent: #ffffff;
+  /* Layer scale: board-space layers always sit below app chrome. Use only these.
+     .ob-contextbar is in the bar tier and after the top bars and style bar in the DOM, so it paints above those. */
+  --ob-z-board: 0;
+  --ob-z-board-ui: 1;
+  --ob-z-reactions: 2;
+  --ob-z-floating: 10;
+  --ob-z-bar: 20;
+  --ob-z-panel: 30;
+  --ob-z-popover: 40;
+  --ob-z-context-menu: 50;
+  --ob-z-dialog: 60;
+  --ob-z-toast: 70;
+  --ob-z-raised: 1;
 }
 
 * { box-sizing: border-box; }
@@ -79,7 +92,7 @@ body {
   outline: 2px solid var(--ob-accent); outline-offset: 1px;
 }
 .ob-btn[aria-pressed="true"] { background: var(--ob-accent-soft); color: var(--ob-accent); }
-.ob-btn:disabled { opacity: 0.35; cursor: default; background: transparent; }
+.ob-btn:disabled, .ob-btn[aria-disabled="true"] { opacity: 0.35; cursor: default; background: transparent; }
 .ob-btn-sm { min-width: 36px; height: 36px; padding: 0 6px; }
 .ob-text-btn { font-size: 13px; font-weight: 550; }
 .ob-zoom { min-width: 58px; font-variant-numeric: tabular-nums; font-size: 13px; }
@@ -180,7 +193,7 @@ body {
 }
 .ob-pop-wrap { position: relative; display: inline-flex; }
 .ob-pop {
-  top: 46px; right: -4px; width: 280px; z-index: 5;
+  top: 46px; right: -4px; width: 280px;
   flex-direction: column; align-items: stretch; gap: 8px; padding: 14px;
 }
 .ob-share-pop { width: 320px; }
@@ -220,7 +233,7 @@ body {
   top: calc(max(12px, env(safe-area-inset-top)) + 60px); left: max(12px, env(safe-area-inset-left));
   bottom: calc(max(14px, env(safe-area-inset-bottom)) + 70px);
   width: 300px; max-width: calc(100vw - 24px);
-  flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; z-index: 4;
+  flex-direction: column; align-items: stretch; gap: 8px; padding: 12px;
 }
 .ob-shapes-top { display: flex; align-items: center; justify-content: space-between; font-size: 15px; }
 .ob-shapes-scroll { flex: 1; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
@@ -258,7 +271,7 @@ body {
 
 /* Context toolbar (floating above the selection) */
 .ob-contextbar {
-  left: 0; top: 0; z-index: 4;
+  left: 0; top: 0;
   gap: 0; padding: 4px; border-radius: 14px;
   max-width: calc(100vw - 16px); flex-wrap: wrap;
   will-change: transform;
@@ -300,7 +313,7 @@ body {
 
 .ob-cb-pop-wrap { position: relative; display: inline-flex; }
 .ob-cb-pop {
-  position: absolute; top: calc(100% + 10px); left: -4px; z-index: 6;
+  position: absolute; top: calc(100% + 10px); left: -4px;
   display: flex; flex-direction: column; align-items: stretch; gap: 8px;
   width: 264px; padding: 12px;
   background: var(--ob-panel); border: 1px solid var(--ob-line); border-radius: 14px; box-shadow: var(--ob-shadow);
@@ -359,7 +372,7 @@ body {
 }
 .ob-cb-btn-text { font-size: 13px; padding: 0 2px; }
 /* Right-click menu */
-.ob-cm-wrap { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
+.ob-cm-wrap { position: fixed; inset: 0; pointer-events: none; }
 .ob-cm {
   position: fixed; pointer-events: auto;
   flex-direction: column; align-items: stretch; gap: 0;
@@ -394,7 +407,7 @@ body {
 /* Boards sidebar */
 .ob-sidebar {
   top: max(12px, env(safe-area-inset-top)); bottom: max(12px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left));
-  width: 280px; z-index: 6;
+  width: 280px;
   flex-direction: column; align-items: stretch; gap: 0; padding: 8px;
 }
 .ob-has-sidebar .ob-topleft { left: calc(max(12px, env(safe-area-inset-left)) + 292px); }
@@ -432,7 +445,7 @@ body {
 .ob-side-board:not(:hover):not(:focus-within) .ob-side-icon[aria-haspopup] { opacity: 0; }
 .ob-side-edit { height: 32px; margin: 2px 0; }
 .ob-side-empty { padding: 0 10px; }
-.ob-side-menu { top: 36px; right: 0; left: auto; width: 220px; z-index: 7; }
+.ob-side-menu { top: 36px; right: 0; left: auto; width: 220px; }
 .ob-side-move { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; font-size: 12px; color: var(--ob-muted); }
 .ob-danger { color: #c92a2a !important; }
 .ob-pill-danger { background: #e03131; border-color: #e03131; color: #fff; }
@@ -451,8 +464,7 @@ body {
 
 /* Comments */
 .ob-cmt-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.ob-cmt-anchor { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 1; }
-.ob-cmt-anchor.is-open { z-index: 3; }
+.ob-cmt-anchor { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .ob-cmt-pin {
   position: absolute; left: 0; bottom: 0; pointer-events: auto; cursor: pointer;
   display: inline-flex; padding: 3px; border: 0; background: var(--ob-panel);
@@ -463,6 +475,8 @@ body {
 .ob-cmt-pin:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
 .ob-cmt-pin.is-resolved { opacity: .55; }
 .ob-cmt-pin.is-draft { cursor: default; }
+.ob-cmt-pin.is-mine { cursor: grab; touch-action: none; }
+.ob-cmt-pin.is-dragging { cursor: grabbing; transition: none; }
 .ob-cmt-count {
   position: absolute; right: -6px; top: -6px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px;
   background: var(--ob-ink); color: #fff; font-size: 11px; font-weight: 650; line-height: 18px; text-align: center;
@@ -520,7 +534,7 @@ body {
   border: 0; background: var(--ob-ink); color: #fff; cursor: pointer; line-height: 22px; padding: 0;
 }
 .ob-cmt-pop {
-  position: absolute; left: 0; top: calc(100% + 6px); z-index: 2; background: var(--ob-panel);
+  position: absolute; left: 0; top: calc(100% + 6px); background: var(--ob-panel);
   border: 1px solid var(--ob-line); border-radius: 12px; box-shadow: var(--ob-shadow); padding: 4px;
 }
 .ob-cmt-mentions { min-width: 180px; display: flex; flex-direction: column; }
@@ -541,7 +555,7 @@ body {
 .ob-cmt-panel {
   position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 60px); right: max(12px, env(safe-area-inset-right));
   /* Ends above the bottom-right zoom bar (.ob-zoombar). */
-  bottom: 72px; width: 340px; max-width: calc(100vw - 24px); padding: 10px 6px 6px; border-radius: 18px; z-index: 5;
+  bottom: 72px; width: 340px; max-width: calc(100vw - 24px); padding: 10px 6px 6px; border-radius: 18px;
   display: flex; flex-direction: column; align-items: stretch; gap: 8px;
 }
 .ob-cmt-tabs { display: flex; gap: 4px; padding: 0 10px; }
@@ -560,7 +574,7 @@ body {
 .ob-cmt-bar-title { flex: 1; font-weight: 650; }
 .ob-cmt-menu-wrap { position: relative; }
 .ob-cmt-menu {
-  position: absolute; right: 0; top: calc(100% + 6px); z-index: 3; min-width: 220px; padding: 4px;
+  position: absolute; right: 0; top: calc(100% + 6px); min-width: 220px; padding: 4px;
   display: flex; flex-direction: column; background: var(--ob-panel); border: 1px solid var(--ob-line); border-radius: 12px; box-shadow: var(--ob-shadow);
 }
 .ob-cmt-menu > button { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 8px; font: inherit; cursor: pointer; color: var(--ob-ink); }
@@ -577,7 +591,6 @@ body {
 .ob-cmt-replies { font-size: 12px; color: var(--ob-accent); }
 /* Main menu and popovers */
 .ob-topleft { gap: 2px; }
-.ob-menu { z-index: 10; }
 .ob-menu > button, .ob-menu > a, .ob-mi-wrap > button {
   display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%;
   min-height: 40px; padding: 0 10px; border: 0; border-radius: 8px;
@@ -621,7 +634,7 @@ body {
 .ob-minimap canvas { display: block; border-radius: 8px; background: var(--ob-bg); cursor: pointer; touch-action: none; }
 
 /* Dialog */
-.ob-scrim { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(29, 31, 35, 0.28); }
+.ob-scrim { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(29, 31, 35, 0.28); }
 .ob-dialog {
   position: relative; flex-direction: column; align-items: stretch; gap: 8px;
   width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 48px); overflow: auto; padding: 18px 20px;
@@ -679,7 +692,7 @@ body {
 .ob-pick-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 4px; }
 .ob-pick-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  position: sticky; top: 0; z-index: 1; background: var(--ob-panel); padding: 8px 2px 4px; min-height: 36px;
+  position: sticky; top: 0; background: var(--ob-panel); padding: 8px 2px 4px; min-height: 36px;
 }
 .ob-pick-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .ob-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); }
@@ -714,7 +727,7 @@ body {
 /* Theme picker */
 .ob-theme-panel {
   top: 52px; right: -4px; width: 340px; max-height: min(640px, calc(100vh - 80px)); overflow: auto; position: absolute;
-  flex-direction: column; align-items: stretch; gap: 8px; padding: 10px; z-index: 20;
+  flex-direction: column; align-items: stretch; gap: 8px; padding: 10px;
 }
 .ob-theme-title { font-weight: 650; padding: 2px 4px; }
 .ob-theme-list { display: grid; gap: 6px; }
@@ -733,7 +746,6 @@ body {
 .ob-theme-actions { display: flex; gap: 6px; }
 .ob-theme-actions > .ob-pill { flex: 1; }
 .ob-theme-note { font-size: 12px; color: var(--ob-muted); min-height: 16px; padding: 0 4px; }
-.ob-topright:has(.ob-theme-panel) { z-index: 30; }
 /* Shape packs (inside the Shapes panel) */
 .ob-shapes-count { margin: 6px 0; font-size: 12px; color: var(--ob-muted); }
 .ob-pack + .ob-pack { margin-top: 10px; }
@@ -798,7 +810,7 @@ body {
 .ob-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 
 /* Collaboration tools menu */
-.ob-collab-menu { top: 46px; left: -4px; right: auto; width: 280px; z-index: 7; }
+.ob-collab-menu { top: 46px; left: -4px; right: auto; width: 280px; }
 .ob-collab-menu > button { display: flex; align-items: center; justify-content: flex-start; gap: 10px; text-align: left; }
 .ob-menu-on { margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--ob-accent-soft); color: var(--ob-accent); font-size: 11.5px; font-weight: 650; }
 .ob-reactions { display: flex; justify-content: space-between; padding: 4px 2px; }
@@ -813,7 +825,7 @@ body {
 /* Side panels (timer, voting, poll, private mode, note, chat) */
 .ob-panel {
   top: calc(max(12px, env(safe-area-inset-top)) + 64px); right: max(12px, env(safe-area-inset-right));
-  width: 300px; max-height: calc(100vh - 160px); z-index: 6;
+  width: 300px; max-height: calc(100vh - 160px);
   flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px 14px;
 }
 .ob-panel-wide { width: 340px; }
@@ -881,7 +893,7 @@ body {
 /* Session chips under the top-left bar: timer, voting, poll, private mode, presenter */
 .ob-center-stack {
   position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 64px); left: max(12px, env(safe-area-inset-left));
-  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: calc(100vw - 24px); pointer-events: none; z-index: 4;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: calc(100vw - 24px); pointer-events: none;
 }
 .ob-has-sidebar .ob-center-stack { left: calc(max(12px, env(safe-area-inset-left)) + 292px); }
 .ob-center-stack:empty { display: none; }
@@ -908,11 +920,11 @@ body {
 .ob-presenting .ob-topleft, .ob-presenting .ob-topright, .ob-presenting .ob-toolbar-wrap, .ob-presenting .ob-stylebar,
 .ob-presenting .ob-zoombar, .ob-presenting .ob-minimap, .ob-presenting .ob-panel, .ob-presenting .ob-center-stack,
 .ob-presenting .ob-contextbar { display: none !important; }
-.ob-presenter { left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 8; padding: 4px 8px 4px 4px; }
+.ob-presenter { left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 4px 8px 4px 4px; }
 .ob-presenter-label { min-width: 90px; padding: 0 8px; text-align: center; font-variant-numeric: tabular-nums; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Reactions */
-.ob-reaction-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 30; }
+.ob-reaction-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .ob-floater {
   position: absolute; bottom: 80px; display: flex; flex-direction: column; align-items: center; gap: 2px;
   animation: ob-float 3.2s ease-out forwards;
@@ -952,3 +964,30 @@ body {
   .ob-chip-title { max-width: 110px; }
 }
 .ob-share { gap: 6px; }
+
+/* ---- Layers ----
+   Each layer below is a direct child of .ob-root with an explicit tier, so it is its own
+   stacking context: z-indexes inside a layer only order things within it. Board-space layers
+   (canvas, comment pins, reactions) never beat app chrome. A layer that holds an open popup
+   is lifted to the popover tier (popups are only rendered while open). */
+.ob-stage { z-index: var(--ob-z-board); isolation: isolate; }
+.ob-cmt-layer { z-index: var(--ob-z-board-ui); }
+.ob-reaction-layer { z-index: var(--ob-z-reactions); }
+.ob-center-stack, .ob-follow, .ob-welcome { z-index: var(--ob-z-floating); }
+.ob-topleft, .ob-topright, .ob-zoombar, .ob-toolbar-wrap, .ob-stylebar, .ob-contextbar, .ob-minimap, .ob-cmt-toggle, .ob-presenter { z-index: var(--ob-z-bar); }
+.ob-sidebar, .ob-shapes, .ob-panel, .ob-cmt-panel { z-index: var(--ob-z-panel); }
+.ob-cm-wrap { z-index: var(--ob-z-context-menu); }
+.ob-scrim { z-index: var(--ob-z-dialog); }
+.ob-toast-region { z-index: var(--ob-z-toast); }
+.ob-menu, .ob-pop, .ob-theme-panel, .ob-cb-pop, .ob-cmt-menu, .ob-cmt-pop, .ob-pick-head, .ob-cmt-anchor.is-open { z-index: var(--ob-z-raised); }
+.ob-root > :has(:is(.ob-menu, .ob-pop, .ob-theme-panel, .ob-cb-pop, .ob-picker, .ob-cmt-menu)) { z-index: var(--ob-z-popover); }
+/* A popup island nested in another island (submenus, theme panel, context-bar popovers) must not
+   carry its own backdrop-filter: inside the parent's backdrop root it can't blur the board and
+   Chromium paints overlapping layers through it. Give it an opaque base instead, so translucent
+   theme panels (glass, amorphous) don't show board objects through the popup. */
+.ob-root .ob-island .ob-island {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background-color: var(--ob-bg);
+  background-image: linear-gradient(var(--ob-panel), var(--ob-panel));
+}

@@ -27,7 +27,7 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 //  draw   {points:[x,y][],color,size,isHighlighter}
 //  emoji  {emoji:'🎉' (one emoji, skin tones/ZWJ ok),sticker:boolean=false /*white die-cut look*/,w=96,h=96}
 //  gif    {gifId:'<GIPHY media id>',alt,w=240,h=180,provider:'giphy'} // id only, never a URL
-//  icon   {svg:'<svg viewBox=...>…</svg>' (cleaned; currentColor follows color),name,color,w=64,h=64} — for pack shapes use the add_pack_shapes tool
+//  icon   {svg:'<svg viewBox=...>…</svg>' (cleaned; currentColor follows color),name,color,fill?:'none'|'semi'|'solid'|'white'(background box, default none),fillColor?:Color(default white),strokeColor?:Color(box outline),w=64,h=64} — for pack shapes use the add_pack_shapes tool
 declare const board: {
   summary(): {name:string,icon:string,shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
   find(q?:{type?:Type|Type[],parentId?:string,text?:string,within?:Box,ids?:string[],limit?:number/*<=500*/,offset?:number}):{shapes:Shape[],total:number,nextOffset:number|null};
@@ -58,6 +58,7 @@ declare const board: {
   comment(c:{text:string,shapeId?:string,x?:number,y?:number}): string; // new thread id
   reply(threadId:string,text:string): string;
   resolveComment(threadId:string,resolved?:boolean/*default true*/): string;
+  moveComment(threadId:string,to:{shapeId?:string,x?:number,y?:number}): string; // only your own threads
   deleteComment(id:string): string[];     // thread (with replies) or one reply
   info(): {name:string,icon:string};
   setInfo(p:{name?:string,icon?:string/*icon id from update_board's list, '' removes*/}): {name:string,icon:string};

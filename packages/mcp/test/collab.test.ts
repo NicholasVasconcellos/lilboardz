@@ -138,6 +138,12 @@ describe('collaboration tools', () => {
     expect((await alice('capture_view', { frameId: frame, limit: 1 })).data.shapes).toHaveLength(1);
     expect((await alice('capture_view', { frameId: inside })).error).toMatch(/not_found/);
     expect((await alice('capture_view', { frameId: 'shape:nope' })).error).toMatch(/not_found/);
+
+    // The presented frame was deleted: whole board, not an error.
+    await svc.write(principal('alice'), 'b1', (api) => api.remove(frame!));
+    const after = (await alice('capture_view')).data;
+    expect(after.frame).toBeNull();
+    expect(after.shapes.map((s: any) => s.id)).toContain(outside);
   });
 
   it('poll: start, vote alongside a human, close, results stay, clear', async () => {

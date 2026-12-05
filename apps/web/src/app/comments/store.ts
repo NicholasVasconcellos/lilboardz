@@ -95,20 +95,33 @@ export class CommentStore {
     return c.id;
   }
 
-  private patchThread(id: string, patch: Partial<Pick<CommentThread, "resolved" | "x" | "y" | "anchor">>) {
+  /** Writes the patched thread if it still parses. True if written. */
+  private patchThread(id: string, patch: Partial<Pick<CommentThread, "resolved" | "x" | "y" | "anchor">>): boolean {
     const t = this.getThread(id);
-    if (!t) return;
+    if (!t) return false;
     const { comments: _c, ...base } = t;
     const next = { ...base, ...patch };
-    if (parseCommentValue(id, next)) this.write(() => this.map.set(id, next));
+    if (!parseCommentValue(id, next)) return false;
+    this.write(() => this.map.set(id, next));
+    return true;
   }
 
   setResolved(id: string, resolved: boolean) {
     this.patchThread(id, { resolved });
   }
 
-  move(id: string, pos: { x: number; y: number; anchor: CommentThread["anchor"] }) {
-    this.patchThread(id, pos);
+  /**
+   * Move a thread's pin. Only its author may (a local write rule, like delete:
+   * author ids can't be verified between peers). False if the thread is gone,
+   * `authorId` isn't its author, nothing changed, or the position is invalid.
+   */
+  move(id: string, authorId: string, pos: { x: number; y: number; anchor: CommentThread["anchor"] }): boolean {
+    const t = this.getThread(id);
+    if (!t || t.author.id !== authorId) return false;
+    const a = t.anchor, b = pos.anchor;
+    const sameAnchor = a === b || (!!a && !!b && a.id === b.id && a.nx === b.nx && a.ny === b.ny);
+    if (t.x === pos.x && t.y === pos.y && sameAnchor) return false;
+    return this.patchThread(id, { x: pos.x, y: pos.y, anchor: pos.anchor });
   }
 
   deleteComment(commentId: string) {
