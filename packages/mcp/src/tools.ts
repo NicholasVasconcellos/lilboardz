@@ -331,6 +331,17 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     return ok({ updated: result });
   }));
 
+  server.registerTool('reset_aspect_ratio', {
+    title: 'Reset aspect ratio',
+    description: 'Undo stretching: give shapes their natural width:height again (the ratio they get when placed with a click; circles round, stickies square, icons as drawn). Keeps each center and longer side. Skips locked shapes and ones with no fixed ratio (text, arrows, drawings, frames, GIFs). Returns { updated: ids }.',
+    inputSchema: z.object({ boardId, ids: z.array(z.string()).min(1).max(500) }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, guarded('reset_aspect_ratio', async ({ boardId, ids }) => {
+    const { result } = await svc.write(p, boardId, (api) => api.resetAspect(ids));
+    return ok({ updated: result });
+  }));
+
   server.registerTool('delete_shapes', {
     title: 'Delete shapes',
     description: 'Delete shapes by id. Deleting a frame deletes its contents. Max 200 per call. Confirm with the user before deleting things they did not ask to remove.',
