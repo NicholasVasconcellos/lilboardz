@@ -6,6 +6,7 @@ import type { z } from "zod";
 import type { ColorName } from "../colors";
 import { KIND_RE, MAX_DEF_BYTES } from "./constants";
 import type { EngageDoc } from "./doc";
+import type { StampSeal } from "./stampAuth";
 import type { AnyDef, PublishedActivity, ResponseEnvelope, StoredDef } from "./types";
 
 export interface ExportRow {
@@ -42,6 +43,11 @@ export interface AggregateCtx {
   openedAt?: number;
   /** Results are hidden from the audience (kinds may withhold text from the board snapshot). */
   hidden?: boolean;
+  /**
+   * Bridges only: checks stamp signatures (participants can't make valid ones). Absent on phones,
+   * which read stamps for display only.
+   */
+  seal?: StampSeal;
 }
 
 /** Positioned export (00, 5.4; plan 07). Coordinates relative to the new frame's top left. */
@@ -90,9 +96,10 @@ export interface StampInput {
 /**
  * Bridge-only step (plan 08): returns writes under the activity's prefix (keys relative to
  * `${activityId}|`, first segment one of the kind's `reservedKeys`). The bridge writes only
- * keys that are absent (the first stamp is final). `arrival(participantKey)` is ms on this
- * bridge's monotonic clock between seeing the activity open and seeing that answer, or null
- * when it did not see the open live. `sweep` is the one-time pass at close.
+ * keys that are absent, or that hold a value the kind marked `replace` (invalid: junk, stale,
+ * unsigned); a valid stamp is final. `arrival(participantKey)` is ms on this bridge's monotonic
+ * clock between seeing the activity open and seeing that answer, or null when it did not see
+ * the open live. `sweep` is the one-time pass at close. `seal` signs stamps (bridges pass it).
  */
 export type StampFn<D> = (
   def: D,
@@ -101,7 +108,8 @@ export type StampFn<D> = (
   arrival: (key: string) => number | null,
   now: number,
   sweep: boolean,
-) => Array<{ key: string; value: ResponseEnvelope }>;
+  seal?: StampSeal,
+) => Array<{ key: string; value: ResponseEnvelope; replace?: boolean }>;
 
 export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   /** KIND_RE; equals the literal in def.kind. */

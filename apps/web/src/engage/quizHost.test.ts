@@ -174,3 +174,68 @@ describe("EngageHost: quiz reopen", () => {
     expect(t.host.engage!.activity(id)!.state).toBe("open");
   });
 });
+
+describe("EngageHost: quiz integrity (review fixes)", () => {
+  const pubMap = (t: ReturnType<typeof mk>) => t.host.engage!.doc.getMap<any>("activities");
+  const forge = (t: ReturnType<typeof mk>, id: string, patch: Record<string, unknown>) =>
+    t.host.engage!.doc.transact(() => pubMap(t).set(id, { ...pubMap(t).get(id), ...patch }), "participant");
+
+  it("a participant's revealed:true never republishes the answers", async () => {
+    const t = mk();
+    const id = quiz(t);
+    await t.host.start(id);
+    answer(t.host, id, "p1", 1, 1000);
+    t.host.stop(id);
+    vi.advanceTimersByTime(CLOSE_SETTLE_MS + 10);
+    forge(t, id, { revealed: true });
+    // A board edit makes the bridge republish the def.
+    t.store.update(id, { props: { def: { ...def(t, id), title: "Edited" } } });
+    const pub = t.host.engage!.activity(id)!;
+    expect(pub).toMatchObject({ revealed: false, def: { title: "Edited", correct: [] } });
+    vi.advanceTimersByTime(1100);
+    expect(t.results(id)).toMatchObject({ revealed: false, data: { revealed: false, scores: [] } });
+    // The facilitator's reveal is recorded on the board and survives the same forgery the other way.
+    t.host.reveal(id);
+    expect(t.results(id)).toMatchObject({ revealed: true, data: { revealed: true, correctCount: 1 } });
+    forge(t, id, { revealed: false });
+    t.store.update(id, { props: { def: { ...def(t, id), title: "Edited again" } } });
+    expect(t.host.engage!.activity(id)).toMatchObject({ revealed: true, def: { correct: [1] } });
+  });
+
+  it("a rewritten openedAt neither restarts nor shortens the host's clock", async () => {
+    const t = mk();
+    const id = quiz(t);
+    await t.host.start(id);
+    vi.advanceTimersByTime(10_000);
+    forge(t, id, { openedAt: Date.now() + 60_000 });
+    answer(t.host, id, "late", 1, 0); // claims 0 ms at 10 s
+    expect(stampOf(t.host, id, "late")).toBe(8000);
+    vi.advanceTimersByTime(10_000 + QUIZ_GRACE_MS + 10);
+    expect(t.host.engage!.activity(id)!.state).toBe("closed");
+  });
+
+  it("starting another activity stops the quiz through the bridge (sweep + auto reveal)", async () => {
+    const t = mk();
+    const a = quiz(t, { reveal: "auto" });
+    const b = quiz(t);
+    await t.host.start(a);
+    t.host.engage!.doc.getMap(RESPONSES_MAP).set(`${a}|p1`, { rev: 0, at: 1, name: "p1", data: { option: 1, elapsedMs: 100 } });
+    t.host.engage!.doc.getMap(RESPONSES_MAP).delete(`${a}|stamp|p1`);
+    await t.host.start(b);
+    expect(t.host.engage!.activity(a)).toMatchObject({ state: "closed", revealed: true, def: { correct: [1] } });
+    expect(stampOf(t.host, a, "p1")).toBeDefined();
+    vi.advanceTimersByTime(CLOSE_SETTLE_MS + 10);
+    expect(t.results(a)).toMatchObject({ revealed: true, data: { revealed: true, correctCount: 1 } });
+  });
+
+  it("ending the session stops an open auto-reveal quiz through the bridge", async () => {
+    const t = mk();
+    const id = quiz(t, { reveal: "auto" });
+    await t.host.start(id);
+    answer(t.host, id, "p1", 1, 100);
+    const e = t.host.engage!;
+    t.host.endSession();
+    expect(e.activity(id)).toMatchObject({ state: "closed", revealed: true });
+    expect(t.results(id)).toMatchObject({ state: "closed", revealed: true, data: { correctCount: 1 } });
+  });
+});

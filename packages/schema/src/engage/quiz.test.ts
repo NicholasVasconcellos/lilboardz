@@ -4,8 +4,9 @@ import type { AggregateCtx, ExtraEntry, ResponseEntry } from "./registry";
 import {
   LeaderboardDef, LeaderboardResponse, LeaderboardResults, MAX_QUIZ_ELAPSED_MS, QuizAnswer, QuizDef, QuizResults, QuizStamp,
   aggregateQuiz, cleanQuizDef, leaderboardKind, quizCsvRows, quizFromInput, quizKind, quizPoints, quizReady, redactQuiz,
-  stampQuiz, standings, type QuizDef as QuizDefT,
+  readStamps, stampQuiz, standings, type QuizDef as QuizDefT,
 } from "./quiz";
+import { stampAuth } from "./stampAuth";
 import { MAX_RESPONDENTS } from "./constants";
 import "./kinds";
 
@@ -121,6 +122,47 @@ describe("stampQuiz", () => {
     const extra = Array.from({ length: MAX_RESPONDENTS - 1 }, (_, i) => stamp(`p${String(i).padStart(3, "0")}`, 0, 10));
     const w = stampQuiz(d, open, { responses: [answer("zz1", 1, 1), answer("zz2", 1, 1)], extra }, none, 1);
     expect(w.map((x) => x.key)).toEqual(["stamp|zz1"]);
+  });
+});
+
+describe("stampQuiz: invalid stamps (review fixes)", () => {
+  const d = def();
+  const none = () => null;
+  const seal = stampAuth("board").seal("s1", "shape:q");
+  it("junk, stale and (with a seal) unsigned stamps are replaced, not final", () => {
+    const extra: ExtraEntry[] = [
+      { key: "stamp|ana", value: "junk" },
+      stamp("bo", 1, 0, 3),
+      stamp("cy", 1, 0),
+    ];
+    const rs = [answer("ana", 1, 2000), answer("bo", 0, 3000), answer("cy", 1, 4000)];
+    const w = stampQuiz(d, open, { responses: rs, extra }, none, 9, false, seal);
+    expect(w.map((x) => [x.key, x.replace ?? false, x.value.data.ms])).toEqual([
+      ["stamp|ana", true, 2000], ["stamp|bo", true, 3000], ["stamp|cy", true, 4000],
+    ]);
+    // Without a seal (no key) an unsigned well-formed stamp is still final.
+    expect(stampQuiz(d, open, { responses: rs, extra }, none, 9).map((x) => x.key)).toEqual(["stamp|ana", "stamp|bo"]);
+  });
+  it("fake stamps don't use up the room", () => {
+    const extra = Array.from({ length: MAX_RESPONDENTS }, (_, i) => stamp(`f${String(i).padStart(3, "0")}`, 0, 10));
+    const w = stampQuiz(d, open, { responses: [answer("real", 1, 1)], extra }, none, 1, false, seal);
+    expect(w.map((x) => x.key)).toEqual(["stamp|real"]);
+  });
+  it("signed stamps verify; tampering, other keys and late stamps fail", () => {
+    const [w] = stampQuiz(d, open, { responses: [answer("ana", 1, 2000)], extra: [] }, none, 9, false, seal);
+    const ok: ExtraEntry = { key: w!.key, value: w!.value };
+    expect(readStamps(d, [ok], 0, { seal })).toHaveLength(1);
+    expect(readStamps(d, [ok], 0, { seal, closedAt: 9 })).toHaveLength(1);
+    expect(readStamps(d, [ok], 0, { seal, closedAt: 8 })).toHaveLength(0);
+    expect(readStamps(d, [{ ...ok, key: "stamp|bo" }], 0, { seal })).toHaveLength(0);
+    expect(readStamps(d, [{ ...ok, value: { ...w!.value, data: { ...w!.value.data, ms: 0 } } }], 0, { seal })).toHaveLength(0);
+    expect(readStamps(d, [{ ...ok, value: { ...w!.value, name: "Other" } }], 0, { seal })).toHaveLength(0);
+    expect(readStamps(d, [ok], 0, { seal: stampAuth("board").seal("s2", "shape:q") })).toHaveLength(0);
+    expect(readStamps(d, [ok], 0, { seal: stampAuth("board2").seal("s1", "shape:q") })).toHaveLength(0);
+    // Phones (no key) read it for display.
+    expect(readStamps(d, [ok], 0)).toHaveLength(1);
+    expect(aggregateQuiz(d, [], ctx({ extra: [ok], seal })).correctCount).toBe(1);
+    expect(aggregateQuiz(d, [], ctx({ extra: [stamp("x", 1, 0)], seal })).answered).toBe(0);
   });
 });
 

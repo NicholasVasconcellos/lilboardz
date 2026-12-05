@@ -1,5 +1,5 @@
 /** MCP parity for `quiz` and `leaderboard` (plan 08, sections 6 and 8). */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import type { Client } from '@modelcontextprotocol/client';
 import { CollabDoc } from '@open-board/schema/collab';
 import { EngageDoc, quizKind } from '@open-board/schema/engage';
@@ -92,14 +92,78 @@ describe('quiz over MCP', () => {
     const { alice, engageDoc } = await ctx();
     const id = (await alice('create_activity', { def: { ...Q, timeLimitSec: 5, reveal: 'auto' } })).data.activity.id;
     await alice('activity', { id, action: 'start' });
-    // Move the open time back 10 s on the engage doc.
+    void engageDoc;
+    // 10 s pass on the wall clock.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 10_000);
+      expect((await alice('respond_activity', { id, response: { option: 1 } })).error).toMatch(/not open/);
+      const res = (await alice('get_activity_results', { id })).data;
+      expect(res.activity.state).toBe('closed');
+      expect(res.results.revealed).toBe(true);
+      expect((engageDoc().activity(id)!.def as any).correct).toEqual([1]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a participant rewriting openedAt neither closes the quiz early nor reveals it', async () => {
+    const { alice, engageDoc } = await ctx();
+    const id = (await alice('create_activity', { def: { ...Q, timeLimitSec: 5, reveal: 'auto' } })).data.activity.id;
+    await alice('activity', { id, action: 'start' });
     const e = engageDoc();
-    const pub = e.activity(id)!;
-    e.activitiesMap.set(id, { ...pub, openedAt: pub.openedAt - 10_000 });
-    expect((await alice('respond_activity', { id, response: { option: 1 } })).error).toMatch(/not open/);
+    e.activitiesMap.set(id, { ...e.activity(id)!, openedAt: e.activity(id)!.openedAt - 60_000 });
+    expect((await alice('respond_activity', { id, response: { option: 1 } })).data.accepted).toBe(true);
     const res = (await alice('get_activity_results', { id })).data;
-    expect(res.activity.state).toBe('closed');
-    expect(res.results.revealed).toBe(true);
+    expect(res.activity.state).toBe('open');
+    expect((engageDoc().activity(id)!.def as any).correct).toEqual([]);
+  });
+
+  it("a participant's revealed:true is put back; the answers stay on the board", async () => {
+    const { alice, carol, engageDoc } = await ctx();
+    const id = (await alice('create_activity', { def: Q })).data.activity.id;
+    await alice('activity', { id, action: 'start' });
+    await carol('respond_activity', { id, response: { option: 1, elapsedMs: 1000 } });
+    await alice('activity', { id, action: 'stop' });
+    const e = engageDoc();
+    e.activitiesMap.set(id, { ...e.activity(id)!, revealed: true });
+    const res = (await alice('get_activity_results', { id })).data;
+    expect(res.results).toMatchObject({ revealed: false, scores: [] });
+    // Any write call runs the bridge, which republishes the redacted def.
+    await alice('activity', { id, action: 'hide_results' });
+    expect(engageDoc().activity(id)).toMatchObject({ revealed: false, def: { correct: [] } });
+    // The facilitator's reveal sticks even if a participant flips the flag back.
+    await alice('activity', { id, action: 'reveal' });
+    e.activitiesMap.set(id, { ...engageDoc().activity(id)!, revealed: false });
+    await alice('activity', { id, action: 'show_results' });
+    expect(engageDoc().activity(id)).toMatchObject({ revealed: true, def: { correct: [1] } });
+    expect((await alice('get_activity_results', { id })).data.results).toMatchObject({ revealed: true, correctCount: 1 });
+  });
+
+  it('quiz answers are final: retract is refused', async () => {
+    const { alice } = await ctx();
+    const id = (await alice('create_activity', { def: Q })).data.activity.id;
+    await alice('activity', { id, action: 'start' });
+    expect((await alice('respond_activity', { id, response: { option: 0 } })).data.accepted).toBe(true);
+    const r = await alice('respond_activity', { id, retract: true });
+    expect(r.error).toMatch(/invalid_input.*final/);
+    expect((await alice('respond_activity', { id, response: { option: 1 } })).error).toMatch(/already answered/);
+  });
+
+  it('starting another card or ending the session stops a quiz through the bridge (auto reveal)', async () => {
+    const { alice, carol, engageDoc } = await ctx();
+    const a = (await alice('create_activity', { def: { ...Q, reveal: 'auto' } })).data.activity.id;
+    const b = (await alice('create_activity', { def: { ...Q, reveal: 'auto' } })).data.activity.id;
+    await alice('activity', { id: a, action: 'start' });
+    await carol('respond_activity', { id: a, response: { option: 1, elapsedMs: 1000 } });
+    await alice('activity', { id: b, action: 'start' });
+    expect(engageDoc().activity(a)).toMatchObject({ state: 'closed', revealed: true, def: { correct: [1] } });
+    expect((await alice('get_activity_results', { id: a })).data.results).toMatchObject({ revealed: true, correctCount: 1 });
+    await carol('respond_activity', { id: b, response: { option: 1, elapsedMs: 1000 } });
+    const e = engageDoc();
+    expect((await alice('engage_session', { action: 'end' })).error).toBeUndefined();
+    expect(e.activity(b)).toMatchObject({ state: 'closed', revealed: true });
+    expect((await alice('get_activity_results', { id: b })).data.results).toMatchObject({ revealed: true, correctCount: 1 });
   });
 
   it('leaderboard sums quizzes; reset and hide are refused; respond is refused', async () => {

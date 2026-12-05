@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const repo = resolve(web, "../..");
-const ALLOWED = new Set(["react", "react-dom", "yjs", "y-webrtc", "y-protocols", "y-indexeddb", "zod"]);
+// lib0: yjs's own dependency (already in the bundle); the schema uses its sha256 for quiz stamp signatures.
+const ALLOWED = new Set(["react", "react-dom", "yjs", "y-webrtc", "y-protocols", "y-indexeddb", "zod", "lib0"]);
 
 const SPEC = [
   /\bimport\s+(?:type\s+)?[^'"`;]*?\sfrom\s*["']([^"']+)["']/g,

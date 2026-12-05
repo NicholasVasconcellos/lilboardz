@@ -29,6 +29,7 @@ import {
   RESPONSES_MAP,
 } from "./constants";
 import { getKind, isBackground, isStorableDef, parseDef, publicDef, type AggregateCtx, type ActivityKind } from "./registry";
+import type { StampAuth } from "./stampAuth";
 import {
   EngageSession,
   PublishedActivity,
@@ -53,6 +54,15 @@ export interface SnapshotOpts {
   /** Other activities on the board, for kinds with `derive` (leaderboard). */
   peers?: Array<{ def: AnyDef; results: unknown }>;
   full?: boolean;
+  /**
+   * Bridges: the host's reveal decision (kept on the board, see `boardRevealed`). Default: the
+   * engage doc's `revealed`, which participants can rewrite (phones use it for display only).
+   */
+  revealed?: boolean;
+  /** Bridges: the open time this bridge trusts (participants can rewrite `openedAt`). */
+  openedAt?: number;
+  /** Bridges: checks stamp signatures. */
+  auth?: StampAuth;
 }
 
 export class EngageDoc {
@@ -199,11 +209,13 @@ export class EngageDoc {
     });
     return pub;
   }
-  /** Replace the published def only; no-op when equal. */
-  republish(id: string, def: StoredDef) {
+  /** Replace the published def (and the revealed flag, when given); no-op when equal. */
+  republish(id: string, def: StoredDef, revealed?: boolean) {
     const pub = this.activity(id);
-    if (!pub || !isStorableDef(def) || jsonEq(pub.def, def)) return;
-    this.tx(() => this.activitiesMap.set(id, { ...pub, def }));
+    if (!pub || !isStorableDef(def)) return;
+    const rv = revealed ?? pub.revealed;
+    if (jsonEq(pub.def, def) && pub.revealed === rv) return;
+    this.tx(() => this.activitiesMap.set(id, { ...pub, def, revealed: rv }));
   }
   close(id: string, now = Date.now()) {
     const pub = this.activity(id);
@@ -292,15 +304,16 @@ export class EngageDoc {
   /**
    * Write a kind's stamp entries for one activity. Keys are relative to `${id}|`; the first
    * segment must be one of the kind's `reservedKeys` (never `mod`), every segment KEY. Keys
-   * that already exist are left alone (first stamp is final). Returns the number written.
+   * that already exist are left alone (first stamp is final) unless the kind marked the write
+   * `replace` (the value there is not a valid stamp). Returns the number written.
    */
-  writeStamps(id: string, kind: ActivityKind, writes: Array<{ key: string; value: unknown }>): number {
+  writeStamps(id: string, kind: ActivityKind, writes: Array<{ key: string; value: unknown; replace?: boolean }>): number {
     const reserved = new Set(kind.reservedKeys ?? []);
-    const ok = writes.filter(({ key, value }) => {
+    const ok = writes.filter(({ key, value, replace }) => {
       const parts = key.split("|");
       if (!reserved.has(parts[0]!) || parts[0] === MOD_SEGMENT || !parts.every((p) => KEY.test(p))) return false;
       if ((JSON.stringify(value) ?? "").length > MAX_RESPONSE_BYTES) return false;
-      return !this.responses.has(`${id}|${key}`);
+      return replace === true || !this.responses.has(`${id}|${key}`);
     });
     if (!ok.length) return 0;
     this.tx(() => {
@@ -409,13 +422,14 @@ export class EngageDoc {
         revision: pub.revision,
         state: pub.state,
         closedAt: pub.closedAt,
-        revealed: pub.revealed,
+        revealed: opts?.revealed ?? pub.revealed,
         sessionId: s.id,
         extra: c.extra,
         full: opts?.full,
-        openedAt: pub.openedAt,
+        openedAt: opts?.openedAt ?? pub.openedAt,
         hidden: pub.hideResults,
       };
+      if (opts?.auth) ctx.seal = opts.auth.seal(s.id, id);
       try {
         const raw = r.kind.derive ? r.kind.derive(r.def, ctx, opts?.peers ?? []) : r.kind.aggregate(r.def, c.responses, ctx);
         data = r.kind.results.parse(raw);
@@ -432,7 +446,7 @@ export class EngageDoc {
       respondents: c?.respondents ?? 0,
       data,
     };
-    if (r?.kind.toPublic) snap.revealed = pub.revealed;
+    if (r?.kind.toPublic) snap.revealed = opts?.revealed ?? pub.revealed;
     return snap;
   }
 

@@ -8,7 +8,8 @@
  * Players write `${id}|${participantKey}` -> answer `{ option, elapsedMs }`. A bridge (host
  * tab or MCP call) stamps each answer once: `${id}|stamp|${participantKey}` -> `{ option, ms }`
  * with the time it measured. Scores come from stamps only, so an answer changed after its
- * stamp has no effect.
+ * stamp has no effect. Participants can write any key, so bridges sign stamps (`StampSeal`,
+ * keyed by the board id) and count only signed stamps of this revision written before the close.
  *
  * The leaderboard has no responses: `derive` sums the revealed quiz results of the session.
  */
@@ -17,6 +18,7 @@ import { HEX, KEY, cleanText } from "../text";
 import { ChoiceOption, MAX_CHOICE_OPTION_TEXT } from "./choice";
 import { MAX_ACTIVITY_TITLE, MAX_RESPONDENTS } from "./constants";
 import type { ActivityKind, AggregateCtx, ExportRow, ExtraEntry, ResponseEntry, StampInput } from "./registry";
+import { STAMP_SIG_RE, type StampSeal } from "./stampAuth";
 import { CommonDef, ResponseEnvelope, type PublishedActivity } from "./types";
 
 z.config({ jitless: true });
@@ -83,6 +85,8 @@ export const QuizStamp = z.object({
   option: optionIndex,
   /** Elapsed ms used for scoring. */
   ms: elapsed,
+  /** The bridge's signature (`stampFields`); bridges ignore stamps without a valid one. */
+  sig: z.string().regex(STAMP_SIG_RE).optional(),
 });
 export type QuizStamp = z.infer<typeof QuizStamp>;
 
@@ -186,49 +190,88 @@ const STAMP_KEY = /^stamp\|([A-Za-z0-9_:-]{1,64})$/;
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/** Valid stamps of the current revision from reserved entries, sorted by participant key, capped. */
-export function readStamps(def: Pick<QuizDef, "options">, extra: ExtraEntry[], revision: number): Array<{ key: string; env: ResponseEnvelope<QuizStamp> }> {
+/** The signed fields of a stamp (the seal adds session and activity id). */
+const stampFields = (pk: string, env: { rev: number; at: number; name?: string; color?: string }, data: { option: number; ms: number }) =>
+  [env.rev, pk, env.at, data.option, data.ms, env.name ?? "", env.color ?? ""];
+
+export interface StampCheck {
+  /** Stamps written after this host-clock time (late, or forged) are dropped. */
+  closedAt?: number | null;
+  /** Bridges: only stamps with a valid signature count. Phones (no key) read every well-formed stamp. */
+  seal?: StampSeal;
+}
+
+/** Is this one reserved entry a valid stamp for this revision? Returns the participant key and stamp. */
+function validStamp(
+  def: Pick<QuizDef, "options">,
+  e: ExtraEntry,
+  revision: number,
+  check: StampCheck,
+): { key: string; env: ResponseEnvelope<QuizStamp> } | null {
+  const m = STAMP_KEY.exec(e.key);
+  if (!m) return null;
+  const env = ResponseEnvelope.safeParse(e.value);
+  if (!env.success || env.data.rev !== revision) return null;
+  if (check.closedAt !== undefined && check.closedAt !== null && env.data.at > check.closedAt) return null;
+  const data = QuizStamp.safeParse(env.data.data);
+  if (!data.success || data.data.option >= def.options.length) return null;
+  const name = cleanText(env.data.name, MAX_QUIZ_NAME);
+  if (!name) return null;
+  if (check.seal && !check.seal.verify(stampFields(m[1]!, env.data, data.data), data.data.sig)) return null;
+  const stamped: ResponseEnvelope<QuizStamp> = { rev: env.data.rev, at: env.data.at, name, data: { option: data.data.option, ms: data.data.ms } };
+  if (env.data.color) stamped.color = env.data.color;
+  return { key: m[1]!, env: stamped };
+}
+
+/**
+ * Valid stamps of the current revision from reserved entries, sorted by participant key, capped.
+ * Junk, stale, late (after `closedAt`) and, with a seal, unsigned or forged stamps are skipped,
+ * so they never take a place under the cap.
+ */
+export function readStamps(
+  def: Pick<QuizDef, "options">,
+  extra: ExtraEntry[],
+  revision: number,
+  check: StampCheck = {},
+): Array<{ key: string; env: ResponseEnvelope<QuizStamp> }> {
   const out: Array<{ key: string; env: ResponseEnvelope<QuizStamp> }> = [];
   const sorted = [...extra].sort((a, b) => byCodeUnit(a.key, b.key));
   for (const e of sorted) {
-    const m = STAMP_KEY.exec(e.key);
-    if (!m) continue;
-    const env = ResponseEnvelope.safeParse(e.value);
-    if (!env.success || env.data.rev !== revision) continue;
-    const data = QuizStamp.safeParse(env.data.data);
-    if (!data.success || data.data.option >= def.options.length) continue;
-    const name = cleanText(env.data.name, MAX_QUIZ_NAME);
-    if (!name) continue;
-    const stamped: ResponseEnvelope<QuizStamp> = { rev: env.data.rev, at: env.data.at, name, data: data.data };
-    if (env.data.color) stamped.color = env.data.color;
-    out.push({ key: m[1]!, env: stamped });
+    const s = validStamp(def, e, revision, check);
+    if (!s) continue;
+    out.push(s);
     if (out.length >= MAX_RESPONDENTS) break;
   }
   return out;
 }
 
 /**
- * Stamp new answers (bridge only). The first stamp per player is final; answers past the time
- * limit plus grace are never stamped. A bridge that saw the question open pulls a claimed time
- * up to its own measurement minus the latency allowance.
+ * Stamp new answers (bridge only). The first valid stamp per player is final; an invalid value
+ * under a stamp key (junk, stale, unsigned, forged) is replaced. Answers past the time limit
+ * plus grace are never stamped. A bridge that saw the question open pulls a claimed time up to
+ * its own measurement minus the latency allowance. With a seal, stamps are signed.
  */
 export function stampQuiz(
   def: QuizDef,
-  pub: Pick<PublishedActivity, "state" | "revision">,
+  pub: Pick<PublishedActivity, "state" | "revision"> & { closedAt?: number | null },
   input: StampInput,
   arrival: (key: string) => number | null,
   now: number,
   sweep = false,
-): Array<{ key: string; value: ResponseEnvelope<QuizStamp> }> {
+  seal?: StampSeal,
+): Array<{ key: string; value: ResponseEnvelope<QuizStamp>; replace?: boolean }> {
   if (pub.state !== "open" && !sweep) return [];
-  const stamped = new Set<string>();
+  // Only valid stamps count as stamped or take room: fake ones can neither block nor fill the cap.
+  const valid = readStamps(def, input.extra, pub.revision, { closedAt: pub.state === "closed" ? pub.closedAt ?? null : null, seal });
+  const stamped = new Set(valid.map((s) => s.key));
+  const taken = new Set<string>();
   for (const e of input.extra) {
     const m = STAMP_KEY.exec(e.key);
-    if (m) stamped.add(m[1]!);
+    if (m) taken.add(m[1]!);
   }
   const limit = def.timeLimitSec === null ? null : def.timeLimitSec * 1000;
-  let room = MAX_RESPONDENTS - readStamps(def, input.extra, pub.revision).length;
-  const out: Array<{ key: string; value: ResponseEnvelope<QuizStamp> }> = [];
+  let room = MAX_RESPONDENTS - valid.length;
+  const out: Array<{ key: string; value: ResponseEnvelope<QuizStamp>; replace?: boolean }> = [];
   const answers = [...input.responses].sort((a, b) => byCodeUnit(a.key, b.key));
   for (const e of answers) {
     if (room <= 0) break;
@@ -245,7 +288,10 @@ export function stampQuiz(
     ms = Math.round(clamp(ms, 0, limit ?? MAX_QUIZ_ELAPSED_MS));
     const value: ResponseEnvelope<QuizStamp> = { rev: pub.revision, at: now, name, data: { option: a.data.option, ms } };
     if (e.env.color && HEX.test(e.env.color)) value.color = e.env.color;
-    out.push({ key: `${STAMP_SEGMENT}|${pk}`, value });
+    if (seal) value.data.sig = seal.sign(stampFields(pk, value, value.data));
+    const w: { key: string; value: ResponseEnvelope<QuizStamp>; replace?: boolean } = { key: `${STAMP_SEGMENT}|${pk}`, value };
+    if (taken.has(pk)) w.replace = true;
+    out.push(w);
     stamped.add(pk);
     room--;
   }
@@ -254,7 +300,7 @@ export function stampQuiz(
 
 /** Board snapshot of one quiz. Open: answered count only. Closed: counts. Revealed: scores. */
 export function aggregateQuiz(def: QuizDef, _responses: ResponseEntry[], ctx: AggregateCtx): QuizResults {
-  const stamps = readStamps(def, ctx.extra, ctx.revision);
+  const stamps = readStamps(def, ctx.extra, ctx.revision, { closedAt: ctx.closedAt, seal: ctx.seal });
   const base = {
     sessionId: ctx.sessionId,
     rev: ctx.revision,
@@ -439,7 +485,7 @@ export const quizKind: ActivityKind<QuizDef, QuizAnswer, QuizResults> = {
   ready: quizReady,
   check: (def, data) => (data.option < def.options.length ? true : `option must be 0 to ${def.options.length - 1}`),
   toPublic: redactQuiz,
-  stamp: (def, pub, input, arrival, now, sweep) => stampQuiz(def, pub, input, arrival, now, sweep),
+  stamp: (def, pub, input, arrival, now, sweep, seal) => stampQuiz(def, pub, input, arrival, now, sweep, seal),
   closeAfterMs: (def) => (def.timeLimitSec === null ? null : def.timeLimitSec * 1000 + QUIZ_GRACE_MS),
   revealOnClose: (def) => def.reveal === "auto",
   fillResponse(def, data, { openedAt, now }) {
