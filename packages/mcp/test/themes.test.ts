@@ -56,4 +56,47 @@ describe('themes (MCP parity with the theme picker)', () => {
     expect(api.get(a!).props).toMatchObject({ color: theme.defaults.geo.color });
     expect(api.get(a!).props).not.toHaveProperty('textColor');
   });
+
+  it('exposes each theme\'s fonts and typography', () => {
+    for (const t of fresh().themes()) {
+      const theme = THEMES.find((x) => x.id === t.id)!;
+      expect(t.typography).toEqual(theme.typography);
+      expect(t.fonts).toEqual(theme.fonts);
+      for (const k of ['sticky', 'geo', 'text', 'label'] as const) expect(t.typography[k]).toMatchObject({ font: expect.any(String), weight: expect.any(Number), lineHeight: expect.any(Number) });
+    }
+  });
+
+  it('new text shapes follow the theme font (no font written) and auto-fit (no fontSize)', () => {
+    const api = fresh();
+    const withFont = THEMES.find((t) => t.defaults.sticky.font && t.defaults.sticky.font !== 'sans')!;
+    api.setTheme(withFont.id);
+    const [s, g, own] = api.create([{ type: 'sticky' }, { type: 'geo' }, { type: 'sticky', props: { font: 'mono', fontSize: 30 } }]);
+    for (const id of [s, g]) {
+      expect(api.get(id!).props).not.toHaveProperty('font');
+      expect(api.get(id!).props).not.toHaveProperty('fontSize');
+    }
+    expect(api.get(own!).props).toMatchObject({ font: 'mono', fontSize: 30 });
+  });
+
+  it('font and fontSize overrides clear with null (back to theme font and auto-fit)', () => {
+    const api = fresh();
+    const [s] = api.create([{ type: 'sticky', props: { font: 'serif', fontSize: 40 } }]);
+    api.update([{ id: s!, props: { font: null, fontSize: null } as never }]);
+    expect(api.get(s!).props).not.toHaveProperty('font');
+    expect(api.get(s!).props).not.toHaveProperty('fontSize');
+  });
+
+  it('apply to all drops own fonts, and sizes only with sizes:true', () => {
+    const api = fresh();
+    const [a, b] = api.create([
+      { type: 'geo', props: { font: 'mono', fontSize: 30 } },
+      { type: 'sticky', props: { font: 'hand', fontSize: 50 } },
+    ]);
+    api.setTheme(custom.id, { applyToAll: true });
+    expect(api.get(a!).props).not.toHaveProperty('font');
+    expect(api.get(a!).props).toMatchObject({ fontSize: 30 });
+    api.applyTheme({ ids: [b!], sizes: true });
+    expect(api.get(b!).props).not.toHaveProperty('font');
+    expect(api.get(b!).props).not.toHaveProperty('fontSize');
+  });
 });

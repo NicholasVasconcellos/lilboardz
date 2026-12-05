@@ -5,13 +5,13 @@ import { shapeParts, trace } from "@open-board/shapes";
 import { headFrom, polylineMid } from "./arrows";
 import { boxCenter } from "./geom";
 import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
-import { fitText, layoutText, measure, type TextLayout } from "./text";
-import { cssFont, fontSizeOf, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
+import { autoFitText, fitText, layoutText, measure, type TextLayout } from "./text";
+import { cssFont, fontSizeOf, isAutoFit, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import { drawEmoji, drawGif } from "./media";
 import { iconColor, iconImage } from "./iconImages";
 import {
   ACCENT, ACTIVE_THEME, CANVAS_BG, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, HANDLE_FILL, INK, LABEL_BG,
-  OUTLINE, PALETTE, STICKY_MIN_FONT, STICKY_PADDING, STROKE_WIDTH, font, type ColorName,
+  OUTLINE, PALETTE, STICKY_MIN_FONT, STICKY_PADDING, STROKE_WIDTH, autoFitMax, font, GEO_MIN_FONT, type ColorName,
 } from "./theme";
 import { cachedPath, densify, EFFECT_MIN_ZOOM, ellipseRing, fillSurface, glassOver, luminance, rectSurfacePath, wobblePath } from "./effects";
 import type { SurfaceToken } from "@open-board/schema";
@@ -35,14 +35,12 @@ export interface RenderEnv {
 
 // ---------- shared layout helpers (also used by SVG export and the text editor) ----------
 export function stickyLayout(s: ShapeOf<"sticky">): TextLayout {
-  return fitText(
-    s.props.text,
-    fontSizeOf("sticky", s.props),
-    Math.max(1, s.props.w - STICKY_PADDING * 2),
-    Math.max(1, s.props.h - STICKY_PADDING * 2),
-    STICKY_MIN_FONT,
-    textStyleOf(s.props),
-  );
+  const w = Math.max(1, s.props.w - STICKY_PADDING * 2);
+  const h = Math.max(1, s.props.h - STICKY_PADDING * 2);
+  const st = textStyleOf(s.props, "sticky");
+  // Auto (no fontSize): grow or shrink to fill the note. Own size: shrink only.
+  if (isAutoFit(s.props)) return autoFitText(s.props.text, w, h, STICKY_MIN_FONT, autoFitMax(s.props.size, h), st);
+  return fitText(s.props.text, fontSizeOf("sticky", s.props), w, h, STICKY_MIN_FONT, st);
 }
 
 /** Geometry of a geo shape at its size, mirrored by its flipX / flipY. */
@@ -55,7 +53,7 @@ export function geoTextBox(s: ShapeOf<"geo">): Box {
   const t = geoParts(s).text;
   if (t.y >= s.props.h) {
     // Label under the shape: grows downward from just below it.
-    const l = layoutText(s.props.text, fontSizeOf("geo", s.props), t.w, textStyleOf(s.props));
+    const l = layoutText(s.props.text, fontSizeOf("geo", s.props), t.w, textStyleOf(s.props, "geo"));
     return { x: s.x + t.x, y: s.y + t.y, w: t.w, h: Math.max(l.height, l.lineHeight) };
   }
   const pad = Math.min(GEO_PADDING, t.w / 4, t.h / 4);
@@ -69,7 +67,14 @@ function geoTextWidth(s: ShapeOf<"geo">): number {
 }
 
 export function geoLayout(s: ShapeOf<"geo">): TextLayout {
-  return layoutText(s.props.text, fontSizeOf("geo", s.props), geoTextWidth(s), textStyleOf(s.props));
+  const st = textStyleOf(s.props, "geo");
+  const t = geoParts(s).text;
+  // Auto (no fontSize) fits the shape's text area; labels under the shape and own sizes don't fit.
+  if (isAutoFit(s.props) && t.y < s.props.h) {
+    const box = geoTextBox(s);
+    return autoFitText(s.props.text, box.w, box.h, GEO_MIN_FONT, autoFitMax(s.props.size, box.h), st);
+  }
+  return layoutText(s.props.text, fontSizeOf("geo", s.props), geoTextWidth(s), st);
 }
 
 /** Border width of a geo shape (0 = no border). */
@@ -205,6 +210,12 @@ function withRotation(ctx: CanvasRenderingContext2D, box: Box, r: number) {
   ctx.translate(-c.x, -c.y);
 }
 
+/** Canvas tracking where supported (Chrome, Safari 18+, Firefox 115+); older browsers draw untracked. */
+function setLetterSpacing(ctx: CanvasRenderingContext2D, px: number) {
+  const c = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
+  if ("letterSpacing" in c) c.letterSpacing = `${px}px`;
+}
+
 function drawLines(
   ctx: CanvasRenderingContext2D, l: TextLayout, box: Box, align: string, color: string, zoom: number, vCenter: boolean,
   st: TextStyle = PLAIN, highlight: string | null = null,
@@ -241,10 +252,12 @@ function drawLines(
     });
   }
   ctx.font = cssFont(l.fontSize, st);
+  setLetterSpacing(ctx, st.letterSpacing * l.fontSize);
   ctx.fillStyle = color;
   ctx.textBaseline = "middle";
   ctx.textAlign = t.align;
   l.lines.forEach((line, i) => ctx.fillText(line, t.x, top + i * l.lineHeight + l.lineHeight / 2));
+  setLetterSpacing(ctx, 0);
   if (spans && (st.underline || st.strike)) {
     const th = Math.max(1, l.fontSize / 15);
     l.lines.forEach((line, i) => {
@@ -446,7 +459,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
         ctx.save();
         ctx.clip(path);
         const paint = textPaint(s);
-        drawLines(ctx, stickyLayout(s), inner, s.props.align, paint.color, z, true, textStyleOf(s.props), paint.highlight);
+        drawLines(ctx, stickyLayout(s), inner, s.props.align, paint.color, z, true, textStyleOf(s.props, "sticky"), paint.highlight);
         ctx.restore();
       }
       break;
@@ -456,14 +469,14 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       const l = textLayoutFor(s);
       const b = g.box;
       const paint = textPaint(s);
-      drawLines(ctx, l, { x: b.x + TEXT_PAD, y: b.y + TEXT_PAD, w: b.w - TEXT_PAD * 2, h: b.h }, s.props.align, paint.color, z, false, textStyleOf(s.props), paint.highlight);
+      drawLines(ctx, l, { x: b.x + TEXT_PAD, y: b.y + TEXT_PAD, w: b.w - TEXT_PAD * 2, h: b.h }, s.props.align, paint.color, z, false, textStyleOf(s.props, "text"), paint.highlight);
       break;
     }
     case "geo": {
       paintGeo(ctx, s, z, env.frost !== false);
       if (s.props.text && env.editingId !== s.id) {
         const paint = textPaint(s);
-        drawLines(ctx, geoLayout(s), geoTextBox(s), s.props.align, paint.color, z, true, textStyleOf(s.props), paint.highlight);
+        drawLines(ctx, geoLayout(s), geoTextBox(s), s.props.align, paint.color, z, true, textStyleOf(s.props, "geo"), paint.highlight);
       }
       break;
     }
@@ -504,7 +517,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       head(b, headFrom(route, "end"), s.props.arrowheadEnd);
       head(a, headFrom(route, "start"), s.props.arrowheadStart);
       if (s.props.text && env.editingId !== s.id) {
-        const l = layoutText(s.props.text, FONT_SIZE[s.props.size], 240);
+        const l = layoutText(s.props.text, FONT_SIZE[s.props.size], 240, PLAIN);
         const m = polylineMid(route);
         const box = { x: m.x - l.width / 2, y: m.y - l.height / 2, w: l.width, h: l.height };
         ctx.shadowColor = "transparent";
@@ -573,7 +586,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       ctx.stroke(path);
       if (env.editingId !== s.id) {
         const lb = frameLabelBox(s, z);
-        ctx.font = font(FRAME_LABEL_PX / z, 500);
+        ctx.font = cssFont(FRAME_LABEL_PX / z, PLAIN);
         ctx.fillStyle = FRAME_LABEL;
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";

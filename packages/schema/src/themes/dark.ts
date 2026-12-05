@@ -21,6 +21,16 @@ export const dark: BoardTheme = {
   name: "Dark",
   description: "Low-glare charcoal canvas with luminous accents.",
   mode: "dark",
+  fonts: {
+    ...classic.fonts,
+    mono: `"JetBrains Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace`,
+  },
+  typography: {
+    sticky: { font: "sans", weight: 500, boldWeight: 800, letterSpacing: 0.005, lineHeight: 1.35 },
+    geo: { font: "mono", weight: 400, boldWeight: 700, letterSpacing: -0.01, lineHeight: 1.35 },
+    text: { font: "sans", weight: 500, boldWeight: 800, letterSpacing: 0.005, lineHeight: 1.35 },
+    label: { font: "mono", weight: 500, boldWeight: 700, letterSpacing: 0, lineHeight: 1.3 },
+  },
   canvas: {
     background: { kind: "solid", color: BG },
     grid: { kind: "dots", color: "#343842", size: 24 },
@@ -52,7 +62,7 @@ export const dark: BoardTheme = {
   },
   defaults: {
     sticky: { color: "yellow", font: "sans" },
-    geo: { color: "black", fill: "white", dash: "solid", font: "sans" },
+    geo: { color: "black", fill: "white", dash: "solid", font: "mono" },
     text: { color: "black", font: "sans" },
     arrow: { color: "black", dash: "solid", kind: "straight" },
     draw: { color: "black" },

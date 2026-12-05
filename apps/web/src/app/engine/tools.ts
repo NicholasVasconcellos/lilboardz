@@ -10,7 +10,7 @@ import { boundsOfPoints, boxCenter, dist, distToPolyline, rotateAround, unionBox
 import { snapBox } from "./snapping";
 import { keepsAspect } from "./shapes";
 import { normalizeRotation, pivotOf, rotatePatches, snapAngle, type Turnable } from "./transform";
-import { STICKY_SIZE, FONT_SIZE, LINE_HEIGHT, themeFont, geoStrokeDefault } from "./theme";
+import { STICKY_SIZE, FONT_SIZE, ACTIVE_THEME, geoStrokeDefault } from "./theme";
 
 const SNAP_PX = 8;
 const dragThreshold = (e: PointerInfo) => (e.pointerType === "touch" ? 6 : 4);
@@ -612,13 +612,13 @@ export class CreateBoxInteraction implements Interaction {
     const base = editor.baseShape(b.x, b.y);
     switch (this.kind) {
       case "sticky":
-        return { ...base, type: "sticky", props: { w: STICKY_SIZE, h: STICKY_SIZE, color: styles.stickyColor, size: "m", align: "middle", text: "", ...themeFont("sticky") } };
+        return { ...base, type: "sticky", props: { w: STICKY_SIZE, h: STICKY_SIZE, color: styles.stickyColor, size: "m", align: "middle", text: "" } };
       case "text":
-        return { ...base, type: "text", props: { w: Math.max(b.w, 20), color: styles.color, size: styles.size, align: "start", autoSize: !dragged, text: "", ...themeFont("text") } };
+        return { ...base, type: "text", props: { w: Math.max(b.w, 20), color: styles.color, size: styles.size, align: "start", autoSize: !dragged, text: "" } };
       case "geo":
         return {
           ...base, type: "geo",
-          props: { w: b.w, h: b.h, geo: styles.geo, color: styles.color, fill: styles.fill, dash: styles.dash, size: styles.size, align: "middle", text: "", ...themeFont("geo"), ...geoStrokeDefault() },
+          props: { w: b.w, h: b.h, geo: styles.geo, color: styles.color, fill: styles.fill, dash: styles.dash, size: styles.size, align: "middle", text: "", ...geoStrokeDefault() },
         };
       case "frame":
         return { ...base, index: editor.indexBelow(1)[0]!, type: "frame", props: { w: b.w, h: b.h, name: "Frame" } };
@@ -648,7 +648,7 @@ export class CreateBoxInteraction implements Interaction {
       let b: Box;
       if (this.kind === "sticky") b = { x: p.x - STICKY_SIZE / 2, y: p.y - STICKY_SIZE / 2, w: STICKY_SIZE, h: STICKY_SIZE };
       else if (this.kind === "text") {
-        const lh = FONT_SIZE[editor.styles.size] * LINE_HEIGHT;
+        const lh = FONT_SIZE[editor.styles.size] * ACTIVE_THEME.typography.text.lineHeight;
         b = { x: p.x, y: p.y - lh / 2 - 4, w: 20, h: lh };
       } else if (this.kind === "frame") {
         const w = 640 / Math.max(z, 0.5), h = 400 / Math.max(z, 0.5);

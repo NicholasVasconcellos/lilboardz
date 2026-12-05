@@ -304,6 +304,7 @@ body {
   font: inherit; font-variant-numeric: tabular-nums; text-align: center; color: var(--ob-ink);
 }
 .ob-cb-num:focus { outline: none; border-color: var(--ob-accent); background: var(--ob-panel); }
+.ob-cb-num.is-auto { color: var(--ob-muted); font-size: 12px; }
 .ob-cb-arrows { display: flex; flex-direction: column; }
 .ob-cb-arrows button {
   width: 22px; height: 16px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--ob-muted);

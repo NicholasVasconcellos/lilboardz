@@ -93,6 +93,25 @@ export interface UiToken {
   font: FontName;      // --ob-font (from `fonts`)
 }
 
+/**
+ * How text looks in one place on the board. Objects without their own `font`
+ * use `font` from here, so switching theme restyles them.
+ */
+export interface TypeToken {
+  font: FontName;
+  /** CSS font-weight for regular text (100..900). */
+  weight: number;
+  /** Weight when the object is bold. */
+  boldWeight: number;
+  /** Tracking in em (keep within ±0.03 so the editor textarea matches the canvas). */
+  letterSpacing: number;
+  /** Line height as a multiple of the font size. */
+  lineHeight: number;
+}
+
+/** Text settings per place: sticky notes, shapes, text boxes, and labels (frame names, arrow labels). */
+export type Typography = Record<"sticky" | "geo" | "text" | "label", TypeToken>;
+
 /** Props new objects get, and that "apply to all objects" writes. Only listed keys change. */
 export interface ThemeDefaults {
   sticky: { color: ColorName; font?: FontName };
@@ -114,6 +133,8 @@ export interface BoardTheme {
   palette: Record<ColorName, Swatch>;
   /** CSS font stacks per font slot. System fonts only (CSP blocks font downloads). */
   fonts: Record<FontName, string>;
+  /** Font slot, weight, tracking and line height per kind of text. */
+  typography: Typography;
   ink: {
     /** Default text on clear/semi shapes and frame contents. */
     text: string;
@@ -150,6 +171,13 @@ const surface = z.object({
   wobble: z.number().min(0).optional(),
   border: color.nullable().optional(),
 });
+const typeToken = z.object({
+  font: z.enum(["sans", "serif", "mono", "hand"]),
+  weight: z.number().int().min(100).max(900),
+  boldWeight: z.number().int().min(100).max(900),
+  letterSpacing: z.number().min(-0.03).max(0.03),
+  lineHeight: z.number().min(1).max(2),
+});
 const swatch = z.object({ solid: color, semi: color, note: color, noteText: color });
 
 /** Runtime check for theme files (used in tests). */
@@ -171,6 +199,7 @@ export const BoardThemeSchema = z.object({
     "light-blue": swatch, green: swatch, "light-green": swatch, grey: swatch, black: swatch, white: swatch,
   }),
   fonts: z.object({ sans: z.string(), serif: z.string(), mono: z.string(), hand: z.string() }),
+  typography: z.object({ sticky: typeToken, geo: typeToken, text: typeToken, label: typeToken }),
   ink: z.object({ text: color, labelBg: color, outline: color.optional() }),
   sticky: surface,
   geo: surface,

@@ -46,6 +46,15 @@ describe("SVG glass", () => {
     expect(doc.getElementsByTagName("parsererror")).toHaveLength(0);
   });
 
+  it("text exports with the theme's font, weight and tracking", () => {
+    const theme = getTheme("3d");
+    setActiveTheme(theme);
+    const out = shapeToSvg({ ...sticky, props: { ...sticky.props, text: "Hello" } }, g);
+    expect(out).toContain(`font-weight="${theme.typography.sticky.weight}"`);
+    expect(out).toContain("letter-spacing=");
+    expect(out).toContain("SF Pro Rounded");
+  });
+
   it("other themes export opaque stickies and no glass defs", () => {
     setActiveTheme(classic);
     expect(shapeToSvg(sticky, g)).not.toContain("fill-opacity");

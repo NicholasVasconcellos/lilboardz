@@ -22,6 +22,7 @@ export function ThemePicker({ editor }: { editor: Editor }) {
   const ui = useUi(editor);
   const [open, setOpen] = useState(false);
   const [colors, setColors] = useState(false);
+  const [sizes, setSizes] = useState(false);
   const [def, setDef] = useState(getDefaultThemeId);
   const [note, setNote] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -75,11 +76,15 @@ export function ThemePicker({ editor }: { editor: Editor }) {
             <input type="checkbox" checked={colors} onChange={(e) => setColors(e.target.checked)} />
             Also reset object colors
           </label>
+          <label className="ob-theme-check">
+            <input type="checkbox" checked={sizes} onChange={(e) => setSizes(e.target.checked)} />
+            Also reset font sizes to auto-fit
+          </label>
           <div className="ob-theme-actions">
             <button
               className="ob-pill"
               onClick={() => {
-                const n = editor.applyTheme(current.id, { toAll: true, colors });
+                const n = editor.applyTheme(current.id, { toAll: true, colors, sizes });
                 setNote(n ? `Restyled ${n} object${n === 1 ? "" : "s"}.` : "Everything already matches.");
               }}
             >

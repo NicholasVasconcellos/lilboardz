@@ -8,6 +8,7 @@ const P: Record<string, ReactNode> = {
   italic: <path d="M10 5h8M6 19h8M14 5l-4 14" />,
   underline: <path d="M7 4v7a5 5 0 0010 0V4M5 20h14" />,
   strike: <path d="M4 12h16M16.5 7.5C16 5.8 14.3 5 12 5 9.5 5 7.5 6.2 7.5 8.3c0 1.4.9 2.4 2.6 3.1M8 16.5c.6 1.7 2.3 2.5 4.3 2.5 2.6 0 4.5-1.3 4.5-3.4 0-.7-.2-1.3-.6-1.8" />,
+  autofit: <path d="M3 4h18v16H3zM8.5 16l3.5-8 3.5 8M9.8 13h4.4" />,
   "align-start": <path d="M4 6h16M4 10h10M4 14h16M4 18h10" />,
   "align-middle": <path d="M4 6h16M7 10h10M4 14h16M7 18h10" />,
   "align-end": <path d="M4 6h16M10 10h10M4 14h16M10 18h10" />,

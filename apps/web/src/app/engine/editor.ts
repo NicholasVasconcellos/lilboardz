@@ -17,7 +17,8 @@ import {
 import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, resolveArrowEnds } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
-import { drawShape, shapeBadges, type RenderEnv } from "./render";
+import { drawShape, geoLayout, shapeBadges, stickyLayout, type RenderEnv } from "./render";
+import { isAutoFit } from "./textStyle";
 import { beginMediaFrame, endMediaFrame, onMediaReady } from "./media";
 import { computeGeom, hitShape, keepsAspect, shapeTouchesBox, type ShapeGeom } from "./shapes";
 import { SpatialIndex } from "./spatial";
@@ -25,7 +26,7 @@ import { canTurn, flipPatches, pivotOf, rotatePatches, setRotationPatches, toDeg
 import type { Guide } from "./snapping";
 import { prefs as defaultPrefs, type PrefsStore } from "../prefs/prefs";
 import { WheelDetector, wheelAction } from "../prefs/wheel";
-import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, themeFont, type ColorName, type SizeName } from "./theme";
+import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
 import { beginGlassFrame, drawGrid, paintBackgroundCached, withAlpha } from "./effects";
 import { getTheme, themePatch, type BoardTheme, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
@@ -78,6 +79,8 @@ export interface SelectionStyle {
   props: Record<string, unknown>;
   /** Every selected shape is locked. */
   locked: boolean;
+  /** Auto-fit font size (page px) of the first selected sticky/shape without its own fontSize; null if none. */
+  autoFontSize: number | null;
 }
 
 /** Panel the context toolbar should open (bumped `seq` = open again). */
@@ -420,11 +423,15 @@ export class Editor {
     const sharedKeys = new Set<string>();
     let first = true;
     let locked = true;
+    let autoFontSize: number | null = null;
     for (const id of this.selection) {
       const s = this.store.getShape(id);
       if (!s) continue;
       types.add(s.type);
       if (!s.isLocked) locked = false;
+      if (autoFontSize === null && (s.type === "sticky" || s.type === "geo") && isAutoFit(s.props)) {
+        autoFontSize = Math.round((s.type === "sticky" ? stickyLayout(s) : geoLayout(s)).fontSize);
+      }
       const entries = Object.entries(s.props).filter(([k]) => !SELECTION_SKIP.has(k));
       if (first) for (const [k, v] of entries) shared.set(k, JSON.stringify(v));
       else {
@@ -452,7 +459,7 @@ export class Editor {
       types: [...types].sort(),
       color: common(colors), fill: common(fills), dash: common(dashes), size: common(sizes), geo: common(geos),
       kind: common(kinds), arrowheadStart: common(startHeads), arrowheadEnd: common(endHeads),
-      props, locked: types.size > 0 && locked,
+      props, locked: types.size > 0 && locked, autoFontSize,
     };
   }
 
@@ -1737,7 +1744,7 @@ export class Editor {
     const s: ShapeOf<"sticky"> = {
       ...this.baseShape(center.x - STICKY_SIZE / 2, center.y - STICKY_SIZE / 2),
       type: "sticky",
-      props: { w: STICKY_SIZE, h: STICKY_SIZE, color, size: "m", align: "middle", text: "", ...themeFont("sticky") },
+      props: { w: STICKY_SIZE, h: STICKY_SIZE, color, size: "m", align: "middle", text: "" },
     };
     const frame = this.frameAt(center, new Set());
     if (frame) s.parentId = frame.id;

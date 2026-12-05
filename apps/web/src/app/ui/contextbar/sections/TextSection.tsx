@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { FONTS } from "@open-board/schema";
 import { safeLinkHref } from "../../../../security/links";
-import { PALETTE, type ColorName } from "../../../engine/theme";
+import { ACTIVE_THEME, PALETTE, type ColorName } from "../../../engine/theme";
 import { FONT_LABEL, FONT_STACKS, fontSizeOf, type FontName } from "../../../engine/textStyle";
 import type { SectionProps } from "../ContextBar";
 import { CbIcon } from "../icons";
@@ -24,10 +24,17 @@ function nextSize(v: number, dir: 1 | -1): number {
 export function TextSection({ editor, sel }: SectionProps) {
   const p = sel.props;
   const set = (patch: Record<string, unknown>) => editor.setProps(patch, TEXT_TYPES);
-  const font = (typeof p.font === "string" ? p.font : p.font === undefined && sameAll(sel, "font") ? "sans" : null) as FontName | null;
   const only = sel.types.length === 1 ? sel.types[0]! : null;
+  // No own font: the theme's font for this kind of object ("Theme font").
+  const kind = (only ?? "geo") as "sticky" | "geo" | "text";
+  const themeFont = ACTIVE_THEME.typography[kind].font;
+  const ownFont = typeof p.font === "string" ? (p.font as FontName) : null;
+  const followsTheme = !ownFont && sameAll(sel, "font");
+  const font = ownFont ?? (followsTheme ? themeFont : null);
+  // Font size: own number, else auto-fit (stickies and shapes), else the text box's size preset.
+  const auto = !("fontSize" in p) && sameAll(sel, "fontSize") && only !== "text";
   const size = typeof p.fontSize === "number" ? p.fontSize
-    : only && sel.size && !("fontSize" in p) && sameAll(sel, "fontSize") ? fontSizeOf(only, { size: sel.size }) : null;
+    : only === "text" && sel.size && sameAll(sel, "fontSize") ? fontSizeOf(only, { size: sel.size }) : null;
   const flag = (k: string) => p[k] === true;
   const textColor = (p.textColor as ColorName | undefined) ?? null;
   const highlight = (p.highlight as ColorName | undefined) ?? null;
@@ -36,13 +43,21 @@ export function TextSection({ editor, sel }: SectionProps) {
   return (
     <>
       <BarGroup label="Font">
-        <Popover id="font" label="Font" wide button={<span className="ob-cb-font" style={{ fontFamily: font ? FONT_STACKS[font] : undefined }}>{font ? FONT_LABEL[font] : "Mixed"}</span>} width={200}>
+        <Popover id="font" label="Font" wide button={<span className="ob-cb-font" style={{ fontFamily: font ? FONT_STACKS[font] : undefined }}>{font ? FONT_LABEL[font] : "Mixed"}</span>} width={220}>
+          <MenuItem label={`Theme font (${FONT_LABEL[themeFont]})`} pressed={followsTheme} onClick={() => set({ font: undefined })}
+            icon={<span style={{ fontFamily: FONT_STACKS[themeFont], fontSize: 16 }}>Aa</span>} />
           {FONTS.map((f) => (
-            <MenuItem key={f} label={FONT_LABEL[f]} pressed={font === f} onClick={() => set({ font: f === "sans" ? undefined : f })}
+            <MenuItem key={f} label={FONT_LABEL[f]} pressed={ownFont === f} onClick={() => set({ font: f })}
               icon={<span style={{ fontFamily: FONT_STACKS[f], fontSize: 16 }}>Aa</span>} />
           ))}
         </Popover>
-        <Stepper label="Font size" value={size} min={4} max={400} step={nextSize} onChange={(v) => set({ fontSize: v })} />
+        <Stepper label="Font size" value={size} min={4} max={400} step={nextSize} onChange={(v) => set({ fontSize: v })}
+          auto={auto ? sel.autoFontSize ?? 0 : null} onAuto={only === "text" ? undefined : () => set({ fontSize: undefined })} />
+        {only !== "text" && (
+          <BarButton label="Auto-fit text to shape" pressed={auto} onClick={() => set({ fontSize: auto ? sel.autoFontSize ?? fontSizeOf(kind, { size: sel.size ?? "m" }) : undefined })}>
+            <CbIcon name="autofit" />
+          </BarButton>
+        )}
       </BarGroup>
       <BarGroup label="Text style">
         <BarButton label="Bold · Ctrl+B" pressed={flag("bold")} onClick={() => set({ bold: flag("bold") ? undefined : true })}><CbIcon name="bold" /></BarButton>

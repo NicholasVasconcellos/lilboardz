@@ -95,7 +95,8 @@ function svgText(l: TextLayout, box: Box, align: string, color: string, vCenter:
     .map((line, i) => `<tspan x="${n(t.x)}" y="${n(top + i * l.lineHeight + l.lineHeight / 2)}">${esc(line) || " "}</tspan>`)
     .join("");
   const deco = [st.underline && "underline", st.strike && "line-through"].filter(Boolean).join(" ");
-  const style = (st.key ? ` font-family="${esc(st.family)}"` : "") + (st.bold ? ` font-weight="700"` : "")
+  const style = ` font-family="${esc(st.family)}" font-weight="${st.weight}"`
+    + (st.letterSpacing ? ` letter-spacing="${n(st.letterSpacing * l.fontSize)}"` : "")
     + (st.italic ? ` font-style="italic"` : "") + (deco ? ` text-decoration="${deco}"` : "");
   return `<text font-size="${n(l.fontSize)}"${style} fill="${color}" text-anchor="${anchor}" dominant-baseline="central" xml:space="preserve">${spans}</text>`;
 }
@@ -154,17 +155,17 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       return `${open}` + (sh && !tok.glass ? `<rect x="${n(x + sh.x)}" y="${n(y + sh.y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(sh.color)}"/>` : "")
         + `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(sw.note)}"${fillOpacity(tok.glass?.alpha)}${border ? ` stroke="${esc(border)}"` : ""}/>`
         + glassRectSvg(x, y, w, h, rx, tok)
-        + (s.props.text ? svgText(stickyLayout(s), inner, s.props.align, textPaint(s).color, true, textStyleOf(s.props)) : "")
+        + (s.props.text ? svgText(stickyLayout(s), inner, s.props.align, textPaint(s).color, true, textStyleOf(s.props, "sticky")) : "")
         + `</g>`;
     }
     case "text": {
       const b = g.box;
       const c = textPaint(s).color;
-      return `${open}${svgText(textLayoutFor(s), { x: b.x + TEXT_PAD, y: b.y + TEXT_PAD, w: b.w - TEXT_PAD * 2, h: b.h }, s.props.align, c, false, textStyleOf(s.props))}</g>`;
+      return `${open}${svgText(textLayoutFor(s), { x: b.x + TEXT_PAD, y: b.y + TEXT_PAD, w: b.w - TEXT_PAD * 2, h: b.h }, s.props.align, c, false, textStyleOf(s.props, "text"))}</g>`;
     }
     case "geo": {
       return `${open}${geoSvg(s)}`
-        + (s.props.text ? svgText(geoLayout(s), geoTextBox(s), s.props.align, textPaint(s).color, true, textStyleOf(s.props)) : "")
+        + (s.props.text ? svgText(geoLayout(s), geoTextBox(s), s.props.align, textPaint(s).color, true, textStyleOf(s.props, "geo")) : "")
         + `</g>`;
     }
     case "arrow": {
@@ -183,7 +184,7 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       };
       let label = "";
       if (s.props.text) {
-        const l = layoutText(s.props.text, FONT_SIZE[s.props.size], 240);
+        const l = layoutText(s.props.text, FONT_SIZE[s.props.size], 240, PLAIN);
         const m = polylineMid(route);
         const box = { x: m.x - l.width / 2, y: m.y - l.height / 2, w: l.width, h: l.height };
         label = `<rect x="${n(box.x - 4)}" y="${n(box.y - 2)}" width="${n(box.w + 8)}" height="${n(box.h + 4)}" fill="${esc(LABEL_BG)}"/>` + svgText(l, box, "middle", color, false);

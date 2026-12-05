@@ -45,6 +45,12 @@ export const amorphous: BoardTheme = {
     serif: `"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif`,
     hand: `"Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", cursive`,
   },
+  typography: {
+    sticky: { font: "hand", weight: 400, boldWeight: 700, letterSpacing: 0, lineHeight: 1.2 },
+    geo: { font: "serif", weight: 400, boldWeight: 700, letterSpacing: 0.005, lineHeight: 1.35 },
+    text: { font: "serif", weight: 400, boldWeight: 700, letterSpacing: 0.005, lineHeight: 1.35 },
+    label: { font: "serif", weight: 500, boldWeight: 700, letterSpacing: 0.005, lineHeight: 1.3 },
+  },
   ink: { text: "#2e2430", labelBg: "rgba(251, 244, 234, 0.85)" },
   sticky: {
     radius: 28,

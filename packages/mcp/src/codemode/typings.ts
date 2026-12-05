@@ -16,7 +16,7 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 //  sticky {text,color='yellow'(paper),size,align,w=200,h=200,...TextStyle}
 //  text   {text,color,size,align,w,autoSize,...TextStyle}
 //  geo    {geo:GeoKind,text,color(border),fill:'none'|'semi'|'solid'|'white',fillColor?:Color,strokeWidth?:0-40(0=no border),dash:'solid'|'dashed'|'dotted',size,align,w,h(default: the kind's natural size),flipX?,flipY?:boolean(mirrored),...TextStyle}
-//  TextStyle (optional, whole shape): {font:'sans'|'serif'|'mono'|'hand',fontSize:4-400,bold,italic,underline,strike:boolean,textColor:Color,highlight:Color,link:'https://…'|'mailto:…'}
+//  TextStyle (optional, whole shape; omit font = theme font, omit fontSize = auto-fit to the sticky/shape, null clears): {font:'sans'|'serif'|'mono'|'hand',fontSize:4-400,bold,italic,underline,strike:boolean,textColor:Color,highlight:Color,link:'https://…'|'mailto:…'}
 // GeoKind: basic ${BASIC}
 //   flowchart ${FLOWCHART}
 //   bpmn ${BPMN}
@@ -65,10 +65,10 @@ declare const board: {
   info(): {name:string,icon:string};
   setInfo(p:{name?:string,icon?:string/*icon id from update_board's list, '' removes*/}): {name:string,icon:string};
   // Themes restyle the whole board (colors, fonts, effects). New shapes get the theme's defaults.
-  themes(): {id,name,description,mode,current:boolean,defaults}[];
+  themes(): {id,name,description,mode,current:boolean,defaults,fonts,typography/*per sticky|geo|text|label: {font,weight,boldWeight,letterSpacing,lineHeight}*/}[];
   theme(): string;                        // current theme id
-  setTheme(id:string,o?:{applyToAll?:boolean,colors?:boolean}): {theme:string,restyled:string[]};
-  applyTheme(o?:{ids?:string[],colors?:boolean/*also reset colors*/}): string[]; // restyle to theme defaults
+  setTheme(id:string,o?:{applyToAll?:boolean,colors?:boolean,sizes?:boolean/*reset fontSize to auto-fit*/}): {theme:string,restyled:string[]};
+  applyTheme(o?:{ids?:string[],colors?:boolean/*also reset colors*/,sizes?:boolean/*reset fontSize to auto-fit*/}): string[]; // restyle to theme defaults (text drops own font)
 };
 // console.log output and the return value (JSON) come back to you.
 // All writes save together only if the script finishes without throwing and without hitting a limit.`;

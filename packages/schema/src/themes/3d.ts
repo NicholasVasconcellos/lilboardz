@@ -20,6 +20,16 @@ export const rendered3d: BoardTheme = {
   name: "3D",
   description: "Lit, beveled objects with depth and soft shadows.",
   mode: "light",
+  fonts: {
+    ...classic.fonts,
+    sans: `ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Nunito", "Varela Round", "Segoe UI", system-ui, sans-serif`,
+  },
+  typography: {
+    sticky: { font: "sans", weight: 800, boldWeight: 900, letterSpacing: 0.01, lineHeight: 1.15 },
+    geo: { font: "sans", weight: 800, boldWeight: 900, letterSpacing: 0.01, lineHeight: 1.15 },
+    text: { font: "sans", weight: 700, boldWeight: 900, letterSpacing: 0.01, lineHeight: 1.2 },
+    label: { font: "sans", weight: 700, boldWeight: 800, letterSpacing: 0.01, lineHeight: 1.2 },
+  },
   canvas: {
     // Studio backdrop: cool grey with a soft overhead light and a shaded corner.
     background: {

@@ -32,6 +32,12 @@ export const classic: BoardTheme = {
     mono: `ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace`,
     hand: `"Segoe Print", "Bradley Hand", "Comic Sans MS", "Chalkboard SE", cursive`,
   },
+  typography: {
+    sticky: { font: "sans", weight: 400, boldWeight: 700, letterSpacing: 0, lineHeight: 1.3 },
+    geo: { font: "sans", weight: 400, boldWeight: 700, letterSpacing: 0, lineHeight: 1.3 },
+    text: { font: "sans", weight: 400, boldWeight: 700, letterSpacing: 0, lineHeight: 1.3 },
+    label: { font: "sans", weight: 500, boldWeight: 700, letterSpacing: 0, lineHeight: 1.3 },
+  },
   ink: { text: "#1d1f23", labelBg: "#ffffff" },
   sticky: { radius: 0, shadow: { color: "rgba(40, 32, 10, 0.10)", x: 2, y: 5, blur: 0 } },
   geo: {},
