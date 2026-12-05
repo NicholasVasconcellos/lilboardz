@@ -3,7 +3,8 @@
  * timer, voting, polls, presentation, chat and reactions.
  *
  * Y.Doc layout (next to the records map, outside the undo scope):
- *   doc.getMap(COLLAB_MAP)       -> { timer: Timer|null, presentation: Presentation|null, vote: Vote|null, poll: Poll|null }
+ *   doc.getMap(COLLAB_MAP)       -> { timer: Timer|null, presentation: Presentation|null, vote: Vote|null, poll: Poll|null,
+ *                                     engage: EngageLink|null, ... }
  *                                   (whole JSON values, last writer wins)
  *   doc.getMap(BALLOTS_MAP)      -> `${voteId}|${voterKey}` -> shape ids, and
  *                                   `${pollId}|${voterKey}` -> option index (each voter writes only their keys)
@@ -18,6 +19,7 @@ import { z } from "zod";
 import { randomId } from "./ids";
 import { ShapeIdRef, isShapeIdRef } from "./comments";
 import { Author, KEY, cleanText, time } from "./text";
+import { EngageLink } from "./engage/types";
 
 export { Author, cleanText } from "./text";
 
@@ -211,6 +213,8 @@ export interface CollabState {
   poll: Poll | null;
   privateMode: PrivateMode | null;
   note: BoardNote | null;
+  /** Live engage session link (audience activities), or null. */
+  engage: EngageLink | null;
 }
 
 /**
@@ -270,6 +274,7 @@ export class CollabDoc {
       poll: this.poll(now),
       privateMode: this.privateMode(),
       note: this.note(),
+      engage: this.engage(),
     };
   }
 
@@ -287,6 +292,20 @@ export class CollabDoc {
   /** End private mode: everyone's hidden shapes show. */
   revealPrivate() {
     this.tx(() => this.map.set("privateMode", null));
+  }
+
+  // ---- engage session link ----
+  /** The board's live engage session link, or null. Malformed values read as null. */
+  engage(): EngageLink | null {
+    return parse(EngageLink, this.map.get("engage"));
+  }
+  setEngage(link: EngageLink): EngageLink {
+    const l = EngageLink.parse(link);
+    this.tx(() => this.map.set("engage", l));
+    return l;
+  }
+  clearEngage() {
+    this.tx(() => this.map.set("engage", null));
   }
 
   // ---- note ----

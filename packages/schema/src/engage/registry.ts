@@ -1,0 +1,198 @@
+/**
+ * Activity kind registry, shared by the web app, the join page and the MCP server.
+ * Pure; no yjs. Production kinds register in `kinds.ts`.
+ */
+import type { z } from "zod";
+import type { ColorName } from "../colors";
+import { KIND_RE, MAX_DEF_BYTES } from "./constants";
+import type { AnyDef, PublishedActivity, ResponseEnvelope, StoredDef } from "./types";
+
+export interface ExportRow {
+  text: string;
+  color?: ColorName;
+  value?: number;
+}
+
+/** One validated response entry. `key` is the part after `${activityId}|`. */
+export interface ResponseEntry<R = unknown> {
+  key: string;
+  env: ResponseEnvelope<R>;
+}
+
+/** Raw value under a reserved key segment (`mod|...`, kind `reservedKeys`). Kinds validate it. */
+export interface ExtraEntry {
+  key: string;
+  value: unknown;
+}
+
+/** Context passed to `aggregate` (00, 5.2 + plan 08). */
+export interface AggregateCtx {
+  revision: number;
+  state: "open" | "closed";
+  closedAt: number | null;
+  revealed: boolean;
+  /** EngageSession.id, or null outside a session. */
+  sessionId: string | null;
+  /** Entries under reserved key segments, sorted by key. */
+  extra: ExtraEntry[];
+  /** True when the caller wants the full (not open-phase) result. */
+  full?: boolean;
+}
+
+/** Positioned export (00, 5.4; plan 07). Coordinates relative to the new frame's top left. */
+export interface ExportPlan {
+  frame: { w: number; h: number; name: string };
+  shapes: Array<
+    | { type: "sticky"; x: number; y: number; props: { w: number; h: number; text: string; color: ColorName; size: "s" | "m" } }
+    | { type: "text"; x: number; y: number; props: { w: number; text: string; color: ColorName; size: "s" | "m"; align: "start" | "middle" | "end" } }
+    | {
+        type: "arrow";
+        x: number;
+        y: number;
+        props: { start: { x: number; y: number }; end: { x: number; y: number }; dash: "solid" | "dashed"; color: ColorName; arrowheadEnd: "none" | "arrow" };
+      }
+  >;
+}
+
+/** A kind-specific facilitator op (00, 5.4). Writes go to `${activityId}|mod|...` keys through `ctx`. */
+export interface KindActionCtx<D> {
+  def: D;
+  activityId: string;
+  /** Write (or with undefined, delete) a facilitator key `${activityId}|mod|${suffix}`. */
+  setMod(suffix: string, value: unknown): void;
+  getMod(suffix: string): unknown;
+  now: number;
+}
+export interface KindAction<D = any, P extends { op: string } = { op: string }> {
+  /** Payload schema, including the `op` literal(s). */
+  schema: z.ZodType<P>;
+  apply(ctx: KindActionCtx<D>, payload: P): void;
+}
+
+/** Bridge-only step (plan 08): writes under the activity's prefix before aggregation. */
+export type StampFn<D> = (
+  def: D,
+  pub: PublishedActivity,
+  entries: ResponseEntry[],
+  arrival: (key: string) => number | null,
+  now: number,
+) => Array<{ key: string; env: ResponseEnvelope }>;
+
+export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
+  /** KIND_RE; equals the literal in def.kind. */
+  kind: string;
+  /** "Multiple choice" (UI and MCP descriptions). */
+  label: string;
+  /** CommonDef.extend({ kind: z.literal(...), ... }). */
+  def: z.ZodType<D>;
+  response: z.ZodType<R>;
+  results: z.ZodType<S>;
+  /** "single": key `${activityId}|${participantKey}`. "multi": `...|${participantKey}|${itemId}`. */
+  keys: "single" | "multi";
+  /** multi only: items one participant may have (<= MAX_ITEMS_PER_PARTICIPANT). */
+  maxItems?(def: D): number;
+  /** May a participant replace their answer while the activity is open? */
+  canChange: boolean;
+  /** Def fields that may be edited while open (republished at once). Any other edit needs Stop + Reset. */
+  liveFields: readonly string[];
+  defaults(): D;
+  aggregate(def: D, responses: ResponseEntry<R>[], ctx: AggregateCtx): S; // pure
+  exportRows(def: D, results: S): ExportRow[]; // pure
+  /** Small valid examples; used by the MCP tool description and by the contract tests. */
+  examples: { def: D; responses: R[] };
+
+  // ---- optional hooks (00, 5.4). 01 declares and calls them; the plan that needs one implements it. ----
+  /** Redact before publishing (quiz answers, pin correct area). Published until `revealed`. */
+  toPublic?(def: D): D;
+  /** Kind-specific facilitator ops. MCP: `activity` action `kind_op`. */
+  kindAction?: KindAction<D, any>;
+  /** Positioned export; falls back to `exportRows`. */
+  exportPlan?(def: D, results: S): ExportPlan;
+  /** CSV rows, first row is the header; falls back to `exportRows`. */
+  csvRows?(def: D, results: S): string[][];
+  /** MCP input (plain texts); `fromInput` makes a def with stable generated ids. */
+  input?: z.ZodType<any>;
+  fromInput?(input: any): D;
+  /** Def-aware response check (budget, option count). True or an error message. */
+  check?(def: D, data: R): true | string;
+  /** Bridge arrival stamps (quiz). */
+  stamp?: StampFn<D>;
+  /** Results computed from other activities on the board (leaderboard); used instead of aggregate. */
+  derive?(def: D, ctx: AggregateCtx, peers: Array<{ def: AnyDef; results: unknown }>): S;
+  /** Stays open in the background while foreground activities run (Q&A). */
+  background?(def: D): boolean;
+  /** First key segments this kind writes besides participant keys (for example "stamp", "up"). */
+  reservedKeys?: readonly string[];
+}
+
+const registry = new Map<string, ActivityKind>();
+
+/** Register a kind. Returns unregister. Throws on a duplicate or a bad kind name. */
+export function registerKind(k: ActivityKind): () => void {
+  if (!KIND_RE.test(k.kind)) throw new Error(`bad kind name: ${k.kind}`);
+  if (registry.has(k.kind)) throw new Error(`kind already registered: ${k.kind}`);
+  registry.set(k.kind, k);
+  return () => {
+    if (registry.get(k.kind) === k) registry.delete(k.kind);
+  };
+}
+
+export function getKind(kind: unknown): ActivityKind | undefined {
+  return typeof kind === "string" ? registry.get(kind) : undefined;
+}
+
+/** Registration order. */
+export function listKinds(): ActivityKind[] {
+  return [...registry.values()];
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
+}
+
+function jsonLength(v: unknown): number {
+  try {
+    return (JSON.stringify(v) ?? "").length;
+  } catch {
+    return Infinity;
+  }
+}
+
+/** A def this client understands, parsed (defaults applied), or null. */
+export function parseDef(v: unknown): AnyDef | null {
+  if (!isPlainObject(v) || jsonLength(v) > MAX_DEF_BYTES) return null;
+  const k = getKind(v.kind);
+  if (!k) return null;
+  const r = k.def.safeParse(v);
+  return r.success ? (r.data as AnyDef) : null;
+}
+
+/** Loose check used by the record schema: known kind and valid, or unknown kind within MAX_DEF_BYTES. */
+export function isStorableDef(v: unknown): v is StoredDef {
+  if (!isPlainObject(v) || typeof v.kind !== "string" || !KIND_RE.test(v.kind)) return false;
+  if (jsonLength(v) > MAX_DEF_BYTES) return false;
+  const k = getKind(v.kind);
+  return k ? k.def.safeParse(v).success : true;
+}
+
+/** Snapshot data for a def: parsed by the kind, or null. */
+export function parseResults(def: unknown, data: unknown): unknown | null {
+  if (data === null || data === undefined || !isPlainObject(def)) return null;
+  const k = getKind(def.kind);
+  if (!k) return null;
+  const r = k.results.safeParse(data);
+  return r.success ? r.data : null;
+}
+
+/** The def to publish for a board def: redacted by `toPublic` until revealed. */
+export function publicDef(def: AnyDef, revealed: boolean): AnyDef {
+  const k = getKind(def.kind);
+  return k?.toPublic && !revealed ? (k.toPublic(def) as AnyDef) : def;
+}
+
+/** Whether an activity runs in the background (00, 5.5). */
+export function isBackground(def: unknown): boolean {
+  const d = parseDef(def);
+  const k = d && getKind(d.kind);
+  return !!(k && d && k.background?.(d));
+}

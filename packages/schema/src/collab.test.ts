@@ -248,3 +248,21 @@ describe("polls", () => {
     expect(c.poll()?.id).toBe(p.id);
   });
 });
+
+describe("engage link", () => {
+  it("set, read, clear; malformed reads as null; state includes it", async () => {
+    const { CollabDoc } = await import("./collab");
+    const c = new CollabDoc(new Y.Doc());
+    expect(c.engage()).toBeNull();
+    const link = { engageId: "AbCdEfGhIjKlMnOpQrStUv", sessionId: "s1", by: { key: "u1", name: "A", color: "#112233" }, startedAt: 5 };
+    c.setEngage(link);
+    expect(c.engage()).toEqual(link);
+    expect(c.state().engage).toEqual(link);
+    c.map.set("engage", { ...link, engageId: "x" });
+    expect(c.engage()).toBeNull();
+    c.setEngage(link);
+    c.clearEngage();
+    expect(c.engage()).toBeNull();
+    expect(() => c.setEngage({ ...link, sessionId: "a|b" })).toThrow();
+  });
+});
