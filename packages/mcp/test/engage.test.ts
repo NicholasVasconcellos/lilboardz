@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { z } from 'zod';
 import type { Client } from '@modelcontextprotocol/client';
 import { CollabDoc, COLLAB_MAP } from '@open-board/schema/collab';
-import { CommonDef, EngageDoc, MAX_RESPONDENTS, RESPONSES_MAP, registerKind, getKind, suspendKinds, type ActivityKind } from '@open-board/schema/engage';
+import { CommonDef, EngageDoc, MAX_RESPONDENTS, RESPONSES_MAP, registerKind, getKind, listKinds, type ActivityKind } from '@open-board/schema/engage';
 import { testKind } from '@open-board/schema/engage/testkind';
 import { MemoryBackend } from '../src/board/backend.js';
 import { BoardService } from '../src/session.js';
@@ -147,12 +147,14 @@ describe('engage tools', () => {
       expect(join).toMatchObject({ name: 'Join instructions', w: 360, h: 420 });
     });
 
-    it('with an empty registry says no kinds are available', async () => {
-      const restore = suspendKinds();
+    it('a kind this server does not have is refused', async () => {
+      for (const u of unregister) u();
       try {
         const { alice } = await ctx();
-        expect((await alice('create_activity', { def: { kind: 'test', title: 'x' } })).error).toMatch(/no activity kinds are available/);
-      } finally { restore(); }
+        // Production kinds (kinds.ts) are always registered; the empty-registry message only shows without them.
+        const msg = listKinds().length ? /validation error|invalid_input/i : /no activity kinds are available/;
+        expect((await alice('create_activity', { def: { kind: 'test', title: 'x' } })).error).toMatch(msg);
+      } finally { unregister = [registerKind(testKind), registerKind(bigKind)]; }
     });
 
     it('frameId parents the card; undo removes it', async () => {

@@ -4,9 +4,11 @@
  */
 import { registerKind, type ActivityKind } from "./registry";
 import { choiceKind } from "./choice";
+import { pointsKind } from "./points";
 
 const PRODUCTION_KINDS: ActivityKind[] = [
   choiceKind,
+  pointsKind,
 ];
 
 for (const k of PRODUCTION_KINDS) registerKind(k);

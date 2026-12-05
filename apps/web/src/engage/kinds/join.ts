@@ -5,10 +5,12 @@
  */
 import { makeUiRegistry, type KindJoinUI } from "./types";
 import { choiceJoin } from "./choice/Participant";
+import { pointsJoin } from "./points/Participant";
 
 export const joinKinds = makeUiRegistry<KindJoinUI>();
 
 const KINDS: KindJoinUI[] = [
   choiceJoin,
+  pointsJoin,
 ];
 for (const k of KINDS) joinKinds.register(k);
