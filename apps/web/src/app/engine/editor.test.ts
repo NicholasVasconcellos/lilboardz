@@ -772,13 +772,34 @@ describe("fast build", () => {
     const store = ed.store as unknown as { fits: (r: { id: string }) => boolean };
     const fits = vi.spyOn(store, "fits").mockImplementation((r) => !r.id.startsWith("binding:"));
     const before = ed.store.shapes().length;
+    const steps = ed.store.undoManager.undoStack.length;
     const e = alt(ed, "right", false, "canvas");
     fits.mockRestore();
     expect(e.defaultPrevented).toBe(true);
     expect(ed.store.shapes().length).toBe(before);
+    expect(ed.store.bindings()).toHaveLength(0);
+    expect(ed.store.undoManager.undoStack.length).toBe(steps);
+    expect(ed.store.undoManager.redoStack.length).toBe(0);
     expect(ed.textEditor.editingId).toBeNull();
     expect([...ed.selection]).toEqual([A]);
     expect(ed.flow).toBeNull();
+  });
+
+  it("board full while connecting to a neighbour leaves no half-made arrow and still moves into it", () => {
+    const ed = mk();
+    const B = "shape:aaaaaa02";
+    ready(ed, geo(A), geo(B, 200, 0));
+    const store = ed.store as unknown as { fits: (r: { id: string }) => boolean };
+    const fits = vi.spyOn(store, "fits").mockImplementation((r) => !r.id.startsWith("binding:"));
+    const steps = ed.store.undoManager.undoStack.length;
+    alt(ed, "right", false, "canvas");
+    fits.mockRestore();
+    expect(arrows(ed)).toHaveLength(0);
+    expect(ed.store.bindings()).toHaveLength(0);
+    expect(ed.store.undoManager.undoStack.length).toBe(steps);
+    expect(ed.store.undoManager.redoStack.length).toBe(0);
+    expect(ed.textEditor.editingId).toBe(B);
+    expect(ed.flow).toMatchObject({ current: B, step: null });
   });
 
   it("Tab during an IME composition does not add a shape", () => {
@@ -869,6 +890,25 @@ describe("fast build", () => {
     expect([...ed.selection]).toEqual([A]);
     expect(ed.flow).toBeNull();
     expect(ed.textEditor.editingId).toBeNull();
+  });
+
+  it("Esc on the second empty new shape rolls back only that one; the first keeps its text and undo step", () => {
+    const ed = mk();
+    ready(ed);
+    const before = ed.store.undoManager.undoStack.length;
+    alt(ed, "right", false, "canvas");
+    const b = ed.textEditor.editingId!;
+    type(ed, "x");
+    alt(ed, "right");
+    type(ed, "y");
+    type(ed, "");
+    editKey(ed, "Escape");
+    expect(nonArrows(ed).map((s) => s.id).sort()).toEqual([A, b].sort());
+    expect(ends(ed)).toEqual([[A, b]]);
+    expect(ed.store.getShape(b)?.props).toMatchObject({ text: "x" });
+    expect(ed.store.undoManager.undoStack.length).toBe(before + 1);
+    expect(ed.store.undoManager.redoStack.length).toBe(0);
+    expect([...ed.selection]).toEqual([b]);
   });
 
   it("Esc with text keeps the shape and ends the session", () => {
