@@ -3,7 +3,8 @@
  * timer, voting, polls, presentation, chat and reactions.
  *
  * Y.Doc layout (next to the records map, outside the undo scope):
- *   doc.getMap(COLLAB_MAP)       -> { timer: Timer|null, presentation: Presentation|null, vote: Vote|null, poll: Poll|null }
+ *   doc.getMap(COLLAB_MAP)       -> { timer: Timer|null, presentation: Presentation|null, vote: Vote|null, poll: Poll|null,
+ *                                     engage: EngageLink|null, ... }
  *                                   (whole JSON values, last writer wins)
  *   doc.getMap(BALLOTS_MAP)      -> `${voteId}|${voterKey}` -> shape ids, and
  *                                   `${pollId}|${voterKey}` -> option index (each voter writes only their keys)
@@ -17,6 +18,10 @@ import * as Y from "yjs";
 import { z } from "zod";
 import { randomId } from "./ids";
 import { ShapeIdRef, isShapeIdRef } from "./comments";
+import { Author, KEY, cleanText, time } from "./text";
+import { EngageLink } from "./engage/types";
+
+export { Author, cleanText } from "./text";
 
 z.config({ jitless: true });
 
@@ -47,26 +52,6 @@ export const REACTION_EMOJIS = ["👍", "❤️", "🔥", "🤯", "🎉", "👋"
 export type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
 /** The "celebrate" reaction: clients also throw confetti. */
 export const CELEBRATE: ReactionEmoji = "🎉";
-
-const HEX = /^#[0-9a-f]{6}$/i;
-const KEY = /^[A-Za-z0-9_:-]{1,64}$/;
-const time = z.number().int().min(0).max(8.64e15);
-
-/** Strip control and bidi-override characters, trim, cut by code points. */
-export function cleanText(v: unknown, max: number): string {
-  if (typeof v !== "string") return "";
-  const clean = v.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, "").trim();
-  return [...clean].slice(0, max).join("").trim();
-}
-
-export const Author = z.object({
-  /** Stable per-browser (or per-agent) key; not secret, only for "is this mine". */
-  key: z.string().regex(KEY),
-  name: z.string().min(1).max(64),
-  color: z.string().regex(HEX),
-  isAgent: z.boolean().optional(),
-});
-export type Author = z.infer<typeof Author>;
 
 export const Timer = z.object({
   id: z.string().regex(KEY),
@@ -228,6 +213,8 @@ export interface CollabState {
   poll: Poll | null;
   privateMode: PrivateMode | null;
   note: BoardNote | null;
+  /** Live engage session link (audience activities), or null. */
+  engage: EngageLink | null;
 }
 
 /**
@@ -287,6 +274,7 @@ export class CollabDoc {
       poll: this.poll(now),
       privateMode: this.privateMode(),
       note: this.note(),
+      engage: this.engage(),
     };
   }
 
@@ -304,6 +292,20 @@ export class CollabDoc {
   /** End private mode: everyone's hidden shapes show. */
   revealPrivate() {
     this.tx(() => this.map.set("privateMode", null));
+  }
+
+  // ---- engage session link ----
+  /** The board's live engage session link, or null. Malformed values read as null. */
+  engage(): EngageLink | null {
+    return parse(EngageLink, this.map.get("engage"));
+  }
+  setEngage(link: EngageLink): EngageLink {
+    const l = EngageLink.parse(link);
+    this.tx(() => this.map.set("engage", l));
+    return l;
+  }
+  clearEngage() {
+    this.tx(() => this.map.set("engage", null));
   }
 
   // ---- note ----

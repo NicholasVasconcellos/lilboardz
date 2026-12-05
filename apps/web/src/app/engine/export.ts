@@ -21,6 +21,7 @@ import {
 } from "./theme";
 import { beginGlassFrame, paintBackground } from "./effects";
 import type { SurfaceToken } from "@open-board/schema";
+import { activitySvg, joinCardSvg, NO_ENGAGE, type EngageCardContext } from "./activityCard";
 
 const PAD = 32;
 const MAX_SIDE = 8192;
@@ -138,7 +139,7 @@ function splitSubpaths(ops: Ops): Ops[] {
   return out;
 }
 
-export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
+export function shapeToSvg(s: ShapeRecord, g: ShapeGeom, engage: EngageCardContext = NO_ENGAGE): string {
   const op = s.opacity < 1 ? ` opacity="${n(s.opacity)}"` : "";
   const open = `<g${rotAttr(g)}${op}>`;
   switch (s.type) {
@@ -230,6 +231,10 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       // Links to GIPHY's static .gif; viewers that block remote images show nothing.
       return `${open}<image x="${n(s.x)}" y="${n(s.y)}" width="${n(w)}" height="${n(h)}" href="${esc(gifMediaUrl(gifId, "gif"))}" preserveAspectRatio="xMidYMid slice"><title>${esc(alt)}</title></image></g>`;
     }
+    case "activity":
+      return `${open}${activitySvg(s, engage)}</g>`;
+    case "joincard":
+      return `${open}${joinCardSvg(s, engage)}</g>`;
     case "frame": {
       const { x, y } = s;
       const { w, h } = s.props;
@@ -254,7 +259,7 @@ export function exportSvg(editor: Editor, ids?: Iterable<string> | null): string
   const shapes = exportShapes(editor, ids);
   const b = exportBounds(editor, shapes);
   if (!b) return null;
-  const body = shapes.map((s) => shapeToSvg(s, editor.geom(s))).join("\n");
+  const body = shapes.map((s) => shapeToSvg(s, editor.geom(s), editor.engageCard)).join("\n");
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n(b.x)} ${n(b.y)} ${n(b.w)} ${n(b.h)}" width="${n(b.w)}" height="${n(b.h)}" font-family="${esc(FONT_FAMILY)}">\n`
     + glassDefs()
     + `<rect x="${n(b.x)}" y="${n(b.y)}" width="${n(b.w)}" height="${n(b.h)}" fill="${esc(CANVAS_BG)}"/>\n${body}\n</svg>`;

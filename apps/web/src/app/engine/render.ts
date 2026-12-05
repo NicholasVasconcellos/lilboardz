@@ -15,6 +15,7 @@ import {
 } from "./theme";
 import { cachedPath, densify, EFFECT_MIN_ZOOM, ellipseRing, fillSurface, glassOver, luminance, rectSurfacePath, wobblePath } from "./effects";
 import type { SurfaceToken } from "@open-board/schema";
+import { drawActivity, drawJoinCard, NO_ENGAGE, type EngageCardContext } from "./activityCard";
 
 export interface RenderEnv {
   zoom: number;
@@ -31,6 +32,8 @@ export interface RenderEnv {
   stillMedia?: boolean;
   /** Frosted glass backdrop blur (Glass theme). Off while dragging a crowded board. Default on. */
   frost?: boolean;
+  /** Live engage session info for activity and join cards (read at draw time). */
+  engage?: EngageCardContext;
 }
 
 // ---------- shared layout helpers (also used by SVG export and the text editor) ----------
@@ -580,6 +583,12 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       break;
     case "gif":
       drawGif(ctx, s, { animate: !!env.animate, still: !!env.stillMedia });
+      break;
+    case "activity":
+      drawActivity(ctx, s, { zoom: z, engage: env.engage ?? NO_ENGAGE, frost: env.frost !== false });
+      break;
+    case "joincard":
+      drawJoinCard(ctx, s, { zoom: z, engage: env.engage ?? NO_ENGAGE, frost: env.frost !== false });
       break;
     case "frame": {
       const { x, y } = s;

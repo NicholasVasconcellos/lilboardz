@@ -207,3 +207,24 @@ executors don't have to:
    "can't reach this session" screen.
 10. **Product-owner questions**: each plan's section 11 lists them with a recommendation. Executors use the
     recommendation unless the owner answered otherwise in the project thread.
+
+## 6. As built in 01 (reference for plans 02 to 11)
+
+Where 01's code differs in detail from the text above, the code wins. Signatures:
+
+- `ActivityKind` (`packages/schema/src/engage/registry.ts`): required `kind`, `label`, `def`, `response`,
+  `results`, `keys`, `canChange`, `liveFields`, `defaults`, `aggregate`, `exportRows`, `examples`; optional
+  `maxItems`, `toPublic`, `kindAction` (`{ schema, apply(ctx, payload) }`, ctx has `setMod/getMod`),
+  `exportPlan`, `csvRows`, `input`/`fromInput`, `check`, `stamp`, `derive`, `background`, `reservedKeys`.
+- `aggregate(def, entries, ctx)` with `ctx = { revision, state, closedAt, revealed, sessionId, extra, full? }`.
+  `entries` are already filtered by `collect` (stale rev, malformed, caps, `check`). `ctx.extra` holds raw values
+  under reserved first key segments (`mod` always, plus the kind's `reservedKeys`), sorted by key; kinds validate them.
+- `PublishedActivity.revealed` (default false). `EngageDoc.setRevealed`, `kindAction`, `setMod/getMod`,
+  `setCurrent`. `EngageDoc.snapshot(id, { def, peers })`: kinds with `toPublic` aggregate from the board def.
+- Bridge: `syncDefs`, `enforceOneOpen` (background activities exempt), `nextSnapshot`, `bridgeOnce`,
+  `planExport` (uses `exportPlan` or the sticky grid), `activityCsv` (uses `csvRows` or `item,value`).
+- Registries to append to (one line each): `packages/schema/src/engage/kinds.ts`,
+  `apps/web/src/engage/kinds/join.ts`, `canvas.ts`, `editor.ts`.
+- Test helpers: `createRig` and `kindContract` (`@open-board/schema/engage/testing`), `mountJoin`
+  (`apps/web/src/join/testing.tsx`), `runKindContract` (`packages/mcp/test/engage-harness.ts`),
+  `render/click/type` (`apps/web/src/test/render.tsx`).

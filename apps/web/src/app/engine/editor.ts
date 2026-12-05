@@ -34,8 +34,17 @@ import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
 import { expandGroups, handleCommandKey } from "./commands";
 import type { Peer } from "../../sync/presence";
 import { safeLinkHref } from "../../security/links";
+import { cardState } from "@open-board/schema/engage";
+import { NO_ENGAGE, type EngageCardContext } from "./activityCard";
 
 /** DataTransfer type for dragging a shape from the shapes panel onto the board. */
+/** A record without the activity `results` field (copies, pastes, duplicates). */
+export function withoutResults<T extends AnyRecord>(r: T): T {
+  if (!("results" in r)) return r;
+  const { results: _drop, ...rest } = r as T & { results?: unknown };
+  return rest as T;
+}
+
 export const SHAPE_DRAG_TYPE = "application/x-lilboardz-shape";
 
 /** What the emoji / sticker / GIF picker hands to the board. */
@@ -1151,7 +1160,38 @@ export class Editor {
   }
 
   renderEnv(zoom = this.camera.z): RenderEnv {
-    return { zoom, geom: this.geom, editingId: this.textEditor.editingId, faded: this.faded, animate: true };
+    return { zoom, geom: this.geom, editingId: this.textEditor.editingId, faded: this.faded, animate: true, engage: this.engageCard };
+  }
+
+  // ===================================================================
+  // Engage cards (activity, join card)
+  // ===================================================================
+  /** Live engage session info the cards draw with. Set by EngageHost; never stored on cards. */
+  engageCard: EngageCardContext = NO_ENGAGE;
+  setEngageCard(c: EngageCardContext) {
+    const cur = this.engageCard;
+    if (cur.liveSessionId === c.liveSessionId && cur.joinUrl === c.joinUrl && cur.participants === c.participants) return;
+    this.engageCard = c;
+    if (this.store.shapes().some((s) => s.type === "activity" || s.type === "joincard")) this.requestRender();
+  }
+  private activityEditListeners = new Set<(id: string) => void>();
+  /** Double click on a draft or closed activity card asks the app to open its editor. */
+  subscribeActivityEdit(l: (id: string) => void) {
+    this.activityEditListeners.add(l);
+    return () => {
+      this.activityEditListeners.delete(l);
+    };
+  }
+  /** Open the editor for an activity card, or toast when it is live. */
+  editActivity(id: string): boolean {
+    const s = this.store.getShape(id);
+    if (s?.type !== "activity") return false;
+    if (cardState(s.results ?? null, this.engageCard.liveSessionId) === "open") {
+      this.toast("Stop the activity to edit it.");
+      return false;
+    }
+    for (const l of this.activityEditListeners) l(id);
+    return true;
   }
 
   private renderScene() {
@@ -1955,9 +1995,10 @@ export class Editor {
     const keys = this.indexAbove(sorted.length);
     const out: AnyRecord[] = sorted.map((s, i) => {
       const parent = idMap.get(s.parentId);
-      return {
+      // Copies of activity cards start as drafts: their results stay with the original.
+      return withoutResults({
         ...s, id: idMap.get(s.id)!, parentId: parent ?? DEFAULT_PAGE_ID, index: keys[i]!, x: s.x + dx, y: s.y + dy, meta: regroup(s.meta),
-      } as ShapeRecord;
+      } as ShapeRecord);
     });
     for (const b of bindings) {
       const from = idMap.get(b.fromId);
@@ -2203,6 +2244,9 @@ export class Editor {
       if (hit.type === "sticky" || hit.type === "text" || hit.type === "geo" || hit.type === "frame" || hit.type === "arrow") {
         this.setSelection([hit.id]);
         this.textEditor.start(hit.id, true);
+      } else if (hit.type === "activity") {
+        this.setSelection([hit.id]);
+        this.editActivity(hit.id);
       }
       return;
     }
