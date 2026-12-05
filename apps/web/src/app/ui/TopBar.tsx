@@ -7,7 +7,7 @@ import type { Editor } from "../engine/editor";
 import { Icon } from "./icons";
 import { BoardIconGlyph, boardIconLabel } from "./boardIcons";
 import { useUi } from "./useEditor";
-import { isMac } from "../engine/editor";
+import { kbd } from "../engine/keymap";
 import type { LiveSync } from "../../sync/live";
 import type { BoardSession } from "../../sync/session";
 import type { ScreenRecorder } from "./collab/recorder";
@@ -29,8 +29,6 @@ const LEGAL = (path: string) => `${REPO_URL}/blob/main/${path}`;
 /** Placeholder until a real abuse inbox exists. */
 const REPORT_EMAIL = "report@example.org";
 export const BOARD_NAME_INPUT_ID = "ob-board-name";
-
-const mod = isMac ? "⌘" : "Ctrl+";
 
 export function usePrefs(): Prefs {
   return useSyncExternalStore(prefs.subscribe, prefs.get);
@@ -190,7 +188,7 @@ function ExportButton({ editor, actions }: { editor: Editor; actions: MenuAction
           items={[
             { kind: "action", label: `Image (PNG)${scope}`, icon: "board", onSelect: actions.exportPng },
             { kind: "action", label: `Vector (SVG)${scope}`, icon: "pencil", onSelect: actions.exportSvg },
-            { kind: "action", label: "Board file", icon: "file", kbd: `${mod}S`, onSelect: actions.saveFile },
+            { kind: "action", label: "Board file", icon: "file", kbd: kbd("file.save"), onSelect: actions.saveFile },
           ]}
         />
       )}
@@ -252,7 +250,7 @@ export function mainMenuItems(o: {
         { kind: "action", label: "New board", icon: "newboard", onSelect: actions.newBoard },
         { kind: "action", label: "Duplicate board", icon: "duplicate", onSelect: actions.duplicateBoard },
         { kind: "action", label: "Open file…", icon: "file", onSelect: actions.openFile },
-        { kind: "action", label: "Save as file", icon: "file", kbd: `${mod}S`, onSelect: actions.saveFile },
+        { kind: "action", label: "Save as file", icon: "file", kbd: kbd("file.save"), onSelect: actions.saveFile },
         { kind: "sep" },
         { kind: "action", label: `Export PNG${scope}`, icon: "export", onSelect: actions.exportPng },
         { kind: "action", label: `Export SVG${scope}`, icon: "export", onSelect: actions.exportSvg },
@@ -260,15 +258,15 @@ export function mainMenuItems(o: {
     },
     {
       kind: "sub", label: "Edit", icon: "pencil", items: [
-        { kind: "action", label: "Undo", icon: "undo", kbd: `${mod}Z`, disabled: !o.canUndo, onSelect: () => editor.undo() },
-        { kind: "action", label: "Redo", icon: "redo", kbd: `${mod}Shift+Z`, disabled: !o.canRedo, onSelect: () => editor.redo() },
+        { kind: "action", label: "Undo", icon: "undo", kbd: kbd("edit.undo"), disabled: !o.canUndo, onSelect: () => editor.undo() },
+        { kind: "action", label: "Redo", icon: "redo", kbd: kbd("edit.redo"), disabled: !o.canRedo, onSelect: () => editor.redo() },
         { kind: "sep" },
-        { kind: "action", label: "Select all", icon: "select", kbd: `${mod}A`, onSelect: () => editor.selectAll() },
-        { kind: "action", label: "Duplicate", icon: "duplicate", kbd: `${mod}D`, disabled: !sel, onSelect: () => editor.duplicate() },
-        { kind: "action", label: "Delete", icon: "trash", kbd: "Del", disabled: !sel, onSelect: () => editor.deleteSelection() },
+        { kind: "action", label: "Select all", icon: "select", kbd: kbd("edit.selectAll"), onSelect: () => editor.selectAll() },
+        { kind: "action", label: "Duplicate", icon: "duplicate", kbd: kbd("edit.duplicate"), disabled: !sel, onSelect: () => editor.duplicate() },
+        { kind: "action", label: "Delete", icon: "trash", kbd: kbd("edit.delete"), disabled: !sel, onSelect: () => editor.deleteSelection() },
         { kind: "sep" },
-        { kind: "action", label: "Bring to front", icon: "front", kbd: "]", disabled: !sel, onSelect: () => editor.bringToFront() },
-        { kind: "action", label: "Send to back", icon: "back", kbd: "[", disabled: !sel, onSelect: () => editor.sendToBack() },
+        { kind: "action", label: "Bring to front", icon: "front", kbd: kbd("arrange.front"), disabled: !sel, onSelect: () => editor.bringToFront() },
+        { kind: "action", label: "Send to back", icon: "back", kbd: kbd("arrange.back"), disabled: !sel, onSelect: () => editor.sendToBack() },
       ],
     },
     {
@@ -279,10 +277,10 @@ export function mainMenuItems(o: {
           ? [{ kind: "toggle", label: "Full screen", icon: "fullscreen", checked: o.fullscreen, onChange: () => o.toggleFullscreen() } as MenuItem]
           : []),
         { kind: "sep" },
-        { kind: "action", label: "Zoom in", icon: "plus", kbd: `${mod}+`, onSelect: () => editor.zoomStep(1) },
-        { kind: "action", label: "Zoom out", icon: "minus", kbd: `${mod}-`, onSelect: () => editor.zoomStep(-1) },
-        { kind: "action", label: "Zoom to fit", icon: "fit", kbd: "Shift+1", onSelect: () => editor.zoomToFit() },
-        { kind: "action", label: "Zoom to 100%", kbd: `${mod}0`, onSelect: () => editor.resetZoom() },
+        { kind: "action", label: "Zoom in", icon: "plus", kbd: kbd("view.zoomIn"), onSelect: () => editor.zoomStep(1) },
+        { kind: "action", label: "Zoom out", icon: "minus", kbd: kbd("view.zoomOut"), onSelect: () => editor.zoomStep(-1) },
+        { kind: "action", label: "Zoom to fit", icon: "fit", kbd: kbd("view.zoomFit"), onSelect: () => editor.zoomToFit() },
+        { kind: "action", label: "Zoom to 100%", kbd: kbd("view.zoom100"), onSelect: () => editor.resetZoom() },
       ],
     },
     {
@@ -306,7 +304,7 @@ export function mainMenuItems(o: {
       kind: "sub", label: "Accessibility", icon: "access", items: [
         { kind: "toggle", label: "Reduce motion", icon: "motion", checked: p.reducedMotion, onChange: (v) => set({ reducedMotion: v }) },
         { kind: "toggle", label: "High contrast", icon: "contrast", checked: p.highContrast, onChange: (v) => set({ highContrast: v }) },
-        { kind: "action", label: "Keyboard shortcuts", icon: "keyboard", kbd: "?", onSelect: actions.showShortcuts },
+        { kind: "action", label: "Keyboard shortcuts", icon: "keyboard", kbd: kbd("view.shortcuts"), onSelect: actions.showShortcuts },
       ],
     },
     { kind: "sep" },
@@ -390,20 +388,20 @@ export function TopBar({ editor, actions, live, boardId, sidebar, session, recor
       </div>
       <CollabBar editor={editor} live={live} session={session} recorder={recorder} />
       <div className="ob-island ob-zoombar">
-        <button className="ob-btn" title={`Undo · ${mod}Z`} aria-label="Undo" disabled={!ui.canUndo} onClick={() => editor.undo()}>
+        <button className="ob-btn" title={`Undo · ${kbd("edit.undo")}`} aria-label="Undo" disabled={!ui.canUndo} onClick={() => editor.undo()}>
           <Icon name="undo" />
         </button>
-        <button className="ob-btn" title={`Redo · ${mod}Shift+Z`} aria-label="Redo" disabled={!ui.canRedo} onClick={() => editor.redo()}>
+        <button className="ob-btn" title={`Redo · ${kbd("edit.redo")}`} aria-label="Redo" disabled={!ui.canRedo} onClick={() => editor.redo()}>
           <Icon name="redo" />
         </button>
         <span className="ob-sep" />
-        <button className="ob-btn" title="Zoom out" aria-label="Zoom out" onClick={() => editor.zoomStep(-1)}>
+        <button className="ob-btn" title={`Zoom out · ${kbd("view.zoomOut")}`} aria-label="Zoom out" onClick={() => editor.zoomStep(-1)}>
           <Icon name="minus" />
         </button>
-        <button className="ob-btn ob-zoom" title={`Zoom to 100% · ${mod}0`} aria-label="Zoom to 100%" onClick={() => editor.resetZoom()}>
+        <button className="ob-btn ob-zoom" title={`Zoom to 100% · ${kbd("view.zoom100")}`} aria-label="Zoom to 100%" onClick={() => editor.resetZoom()}>
           <ZoomLabel editor={editor} />
         </button>
-        <button className="ob-btn" title="Zoom in" aria-label="Zoom in" onClick={() => editor.zoomStep(1)}>
+        <button className="ob-btn" title={`Zoom in · ${kbd("view.zoomIn")}`} aria-label="Zoom in" onClick={() => editor.zoomStep(1)}>
           <Icon name="plus" />
         </button>
         <button className="ob-btn" title="Zoom to fit · Shift+1" aria-label="Zoom to fit" onClick={() => editor.zoomToFit()}>

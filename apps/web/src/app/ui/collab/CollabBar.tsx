@@ -5,7 +5,7 @@ import {
   pollOpen, timerRemaining, type Poll,
 } from "@open-board/schema/collab";
 import type { Editor } from "../../engine/editor";
-import { isMac } from "../../engine/editor";
+import { kbd } from "../../engine/keymap";
 import type { LiveSync, PeerInfo } from "../../../sync/live";
 import type { BoardSession, Panel } from "../../../sync/session";
 import { cleanName, initials, MAX_USER_NAME, PRESENCE_COLORS, type PeerUser } from "../../../sync/presence";
@@ -17,9 +17,7 @@ import { beginRecording } from "./RecordingBar";
 import { recordingSupported, type ScreenRecorder } from "./recorder";
 import { shapeLabel } from "./labels";
 
-const alt = isMac ? "⌥" : "Alt+";
-const mod = isMac ? "⌘" : "Ctrl+";
-export const PRESENT_KEYS = `${mod}${alt}P`;
+export const presentKeys = () => kbd("present.toggle");
 
 export function CollabBar(props: { editor: Editor; live: LiveSync; session: BoardSession; recorder: ScreenRecorder }) {
   const { editor, live, session, recorder } = props;
@@ -61,7 +59,7 @@ export function CollabBar(props: { editor: Editor; live: LiveSync; session: Boar
         <button
           className="ob-btn ob-present-btn"
           aria-label="Start presenting the board"
-          title={`Start presenting the board · ${PRESENT_KEYS}`}
+          title={`Start presenting the board · ${presentKeys()}`}
           aria-pressed={view.presenting}
           onClick={() => {
             if (view.presenting) session.stopPresenting();

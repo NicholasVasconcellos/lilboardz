@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ArrowKind } from "@open-board/schema";
-import { isMac, type ContextMenuRequest, type Editor } from "../engine/editor";
+import type { ActionId } from "@open-board/schema/keymap";
+import type { ContextMenuRequest, Editor } from "../engine/editor";
+import { ariaKbd, kbd } from "../engine/keymap";
 import * as cmd from "../engine/commands";
 import { Icon } from "./icons";
-import { useUi } from "./useEditor";
+import { useAction, useUi } from "./useEditor";
 
 export interface ContextActions {
   exportCsv(): void;
@@ -11,7 +13,7 @@ export interface ContextActions {
 
 interface Item {
   label: string;
-  keys?: cmd.Key[];
+  action?: ActionId;
   disabled?: boolean;
   run?: () => void;
   submenu?: Entry[];
@@ -32,15 +34,15 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
   const locked = cmd.allLocked(editor);
   const arrows = shapes.filter((s) => s.type === "arrow" && !s.isLocked);
   const entries: Entry[] = [
-    { label: "Copy", keys: ["mod", "C"], run: () => cmd.copySelection(editor) },
-    { label: "Copy link", keys: ["mod", "alt", "shift", "C"], run: () => void cmd.copyLink(editor) },
-    { label: "Copy as image (PNG)", keys: ["mod", "shift", "C"], run: () => void cmd.copyAsImage(editor) },
-    { label: "Duplicate", keys: ["mod", "D"], disabled: locked, run: () => editor.duplicate() },
-    { label: "Delete", keys: ["Delete"], disabled: locked, run: () => editor.deleteSelection() },
+    { label: "Copy", action: "edit.copy", run: () => cmd.copySelection(editor) },
+    { label: "Copy link", action: "edit.copyLink", run: () => void cmd.copyLink(editor) },
+    { label: "Copy as image (PNG)", action: "edit.copyImage", run: () => void cmd.copyAsImage(editor) },
+    { label: "Duplicate", action: "edit.duplicate", disabled: locked, run: () => editor.duplicate() },
+    { label: "Delete", action: "edit.delete", disabled: locked, run: () => editor.deleteSelection() },
     "sep",
-    { label: "Copy style", keys: ["mod", "alt", "C"], run: () => cmd.copyStyle(editor) },
-    { label: "Paste style", keys: ["mod", "alt", "V"], disabled: !cmd.hasCopiedStyle(editor) || locked, run: () => cmd.pasteStyle(editor) },
-    { label: "Clear content", keys: ["mod", "Backspace"], disabled: !cmd.hasText(editor), run: () => cmd.clearContent(editor) },
+    { label: "Copy style", action: "edit.copyStyle", run: () => cmd.copyStyle(editor) },
+    { label: "Paste style", action: "edit.pasteStyle", disabled: !cmd.hasCopiedStyle(editor) || locked, run: () => cmd.pasteStyle(editor) },
+    { label: "Clear content", action: "edit.clearText", disabled: !cmd.hasText(editor), run: () => cmd.clearContent(editor) },
     "sep",
   ];
   if (arrows.length) {
@@ -61,32 +63,32 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
     {
       label: "Arrange",
       submenu: [
-        { label: "Bring to front", keys: ["]"], run: () => editor.bringToFront() },
-        { label: "Bring forward", keys: ["mod", "]"], run: () => cmd.shiftZ(editor, 1) },
-        { label: "Send backward", keys: ["mod", "["], run: () => cmd.shiftZ(editor, -1) },
-        { label: "Send to back", keys: ["["], run: () => editor.sendToBack() },
+        { label: "Bring to front", action: "arrange.front", run: () => editor.bringToFront() },
+        { label: "Bring forward", action: "arrange.forward", run: () => cmd.shiftZ(editor, 1) },
+        { label: "Send backward", action: "arrange.backward", run: () => cmd.shiftZ(editor, -1) },
+        { label: "Send to back", action: "arrange.back", run: () => editor.sendToBack() },
         "sep",
-        { label: "Align left", keys: ["alt", "A"], disabled: n < 2, run: () => cmd.align(editor, "left") },
-        { label: "Align center", keys: ["alt", "H"], disabled: n < 2, run: () => cmd.align(editor, "center") },
-        { label: "Align right", keys: ["alt", "D"], disabled: n < 2, run: () => cmd.align(editor, "right") },
-        { label: "Align top", keys: ["alt", "W"], disabled: n < 2, run: () => cmd.align(editor, "top") },
-        { label: "Align middle", keys: ["alt", "V"], disabled: n < 2, run: () => cmd.align(editor, "middle") },
-        { label: "Align bottom", keys: ["alt", "S"], disabled: n < 2, run: () => cmd.align(editor, "bottom") },
+        { label: "Align left", action: "arrange.align.left", disabled: n < 2, run: () => cmd.align(editor, "left") },
+        { label: "Align center", action: "arrange.align.center", disabled: n < 2, run: () => cmd.align(editor, "center") },
+        { label: "Align right", action: "arrange.align.right", disabled: n < 2, run: () => cmd.align(editor, "right") },
+        { label: "Align top", action: "arrange.align.top", disabled: n < 2, run: () => cmd.align(editor, "top") },
+        { label: "Align middle", action: "arrange.align.middle", disabled: n < 2, run: () => cmd.align(editor, "middle") },
+        { label: "Align bottom", action: "arrange.align.bottom", disabled: n < 2, run: () => cmd.align(editor, "bottom") },
         "sep",
-        { label: "Distribute horizontally", keys: ["alt", "shift", "H"], disabled: n < 3, run: () => cmd.distribute(editor, "x") },
-        { label: "Distribute vertically", keys: ["alt", "shift", "V"], disabled: n < 3, run: () => cmd.distribute(editor, "y") },
+        { label: "Distribute horizontally", action: "arrange.distribute.h", disabled: n < 3, run: () => cmd.distribute(editor, "x") },
+        { label: "Distribute vertically", action: "arrange.distribute.v", disabled: n < 3, run: () => cmd.distribute(editor, "y") },
       ],
     },
     rotateMenu(editor),
     "sep",
   );
-  if (cmd.isSingleGroup(editor)) entries.push({ label: "Ungroup", keys: ["mod", "shift", "G"], run: () => cmd.ungroup(editor) });
+  if (cmd.isSingleGroup(editor)) entries.push({ label: "Ungroup", action: "arrange.ungroup", run: () => cmd.ungroup(editor) });
   else {
-    entries.push({ label: "Group", keys: ["mod", "G"], disabled: n < 2, run: () => cmd.group(editor) });
-    if (cmd.hasGroup(editor)) entries.push({ label: "Ungroup", keys: ["mod", "shift", "G"], run: () => cmd.ungroup(editor) });
+    entries.push({ label: "Group", action: "arrange.group", disabled: n < 2, run: () => cmd.group(editor) });
+    if (cmd.hasGroup(editor)) entries.push({ label: "Ungroup", action: "arrange.ungroup", run: () => cmd.ungroup(editor) });
   }
   entries.push(
-    { label: locked ? "Unlock" : "Lock", keys: ["mod", "shift", "L"], run: () => cmd.toggleLock(editor) },
+    { label: locked ? "Unlock" : "Lock", action: "arrange.lock", run: () => cmd.toggleLock(editor) },
     { label: "Create frame", disabled: shapes.every((s) => s.type === "frame"), run: () => cmd.createFrame(editor) },
     "sep",
     { label: "Save as template", run: () => cmd.saveTemplate(editor) },
@@ -104,16 +106,16 @@ function rotateMenu(editor: Editor): Item {
     label: "Rotate & flip",
     disabled: none,
     submenu: [
-      { label: "Rotate 90° right", keys: ["shift", "R"], run: () => editor.rotateSelection(90) },
-      { label: "Rotate 90° left", keys: ["alt", "shift", "R"], run: () => editor.rotateSelection(-90) },
+      { label: "Rotate 90° right", action: "arrange.rotateRight", run: () => editor.rotateSelection(90) },
+      { label: "Rotate 90° left", action: "arrange.rotateLeft", run: () => editor.rotateSelection(-90) },
       { label: "Rotate 180°", run: () => editor.rotateSelection(180) },
       { label: "Rotate 45° right", run: () => editor.rotateSelection(45) },
       { label: "Rotate 45° left", run: () => editor.rotateSelection(-45) },
       { label: "Rotate freely…", run: () => editor.startFreeRotate() },
       { label: "Reset rotation", disabled: upright, run: () => editor.setRotation(0) },
       "sep",
-      { label: "Flip horizontal", keys: ["shift", "H"], run: () => editor.flipSelection("horizontal") },
-      { label: "Flip vertical", keys: ["shift", "V"], run: () => editor.flipSelection("vertical") },
+      { label: "Flip horizontal", action: "arrange.flipH", run: () => editor.flipSelection("horizontal") },
+      { label: "Flip vertical", action: "arrange.flipV", run: () => editor.flipSelection("vertical") },
     ],
   };
 }
@@ -122,11 +124,11 @@ function canvasEntries(editor: Editor, page: { x: number; y: number }, refresh: 
   const ui = editor.getUi();
   const templates = cmd.listTemplates();
   const entries: Entry[] = [
-    { label: "Paste", keys: ["mod", "V"], run: () => void cmd.pasteFromClipboard(editor, page) },
-    { label: "Select all", keys: ["mod", "A"], disabled: ui.isEmpty, run: () => editor.selectAll() },
+    { label: "Paste", action: "edit.paste", run: () => void cmd.pasteFromClipboard(editor, page) },
+    { label: "Select all", action: "edit.selectAll", disabled: ui.isEmpty, run: () => editor.selectAll() },
     "sep",
-    { label: "Undo", keys: ["mod", "Z"], disabled: !ui.canUndo, run: () => editor.undo() },
-    { label: "Redo", keys: ["mod", "shift", "Z"], disabled: !ui.canRedo, run: () => editor.redo() },
+    { label: "Undo", action: "edit.undo", disabled: !ui.canUndo, run: () => editor.undo() },
+    { label: "Redo", action: "edit.redo", disabled: !ui.canRedo, run: () => editor.redo() },
     "sep",
     {
       label: "Insert template",
@@ -137,7 +139,7 @@ function canvasEntries(editor: Editor, page: { x: number; y: number }, refresh: 
         aside: { label: `Remove template ${t.name}`, icon: "trash", run: () => { cmd.deleteTemplate(t.id); refresh(); } },
       })),
     },
-    { label: "Zoom to fit", keys: ["shift", "1"], disabled: ui.isEmpty, run: () => editor.zoomToFit() },
+    { label: "Zoom to fit", action: "view.zoomFit", disabled: ui.isEmpty, run: () => editor.zoomToFit() },
   ];
   return entries;
 }
@@ -232,7 +234,7 @@ function MenuList({
                 data-index={index}
                 aria-haspopup={hasSub ? "menu" : undefined}
                 aria-expanded={hasSub ? active : undefined}
-                aria-keyshortcuts={it.keys ? ariaKeys(it.keys) : undefined}
+                aria-keyshortcuts={it.action ? ariaKbd(it.action) : undefined}
                 className={active ? "ob-cm-active" : undefined}
                 disabled={it.disabled || (hasSub && !it.submenu!.length)}
                 onPointerEnter={(e) => {
@@ -247,7 +249,7 @@ function MenuList({
                 }}
               >
                 <span className="ob-cm-label">{it.label}</span>
-                {it.keys && <kbd>{cmd.shortcutLabel(it.keys)}</kbd>}
+                {it.action && kbd(it.action) && <kbd>{kbd(it.action)}</kbd>}
                 {hasSub && <span className="ob-cm-chevron" aria-hidden="true">›</span>}
               </button>
               {it.aside && (
@@ -283,11 +285,6 @@ function MenuList({
       )}
     </>
   );
-}
-
-function ariaKeys(keys: cmd.Key[]): string {
-  const map: Record<string, string> = { mod: isMac ? "Meta" : "Control", alt: "Alt", shift: "Shift" };
-  return keys.map((k) => map[k] ?? k).join("+");
 }
 
 /** Right-click menu for the selection or the empty canvas. */
@@ -330,21 +327,14 @@ export function ContextMenu({ editor, actions }: { editor: Editor; actions: Cont
   }, [req, close, editor]);
 
   // Shift+F10 / the context-menu key open the menu from the keyboard.
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (!(e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) return;
-      if (!editor.isCanvasTarget(e.target)) return;
-      e.preventDefault();
-      const b = editor.selection.size ? editor.contentBounds(editor.selection) : null;
-      const r = editor.overlayCanvas.getBoundingClientRect();
-      const page = b ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : editor.screenToPage({ x: r.width / 2, y: r.height / 2 });
-      const s = editor.pageToScreen(page);
-      opener.current = "keyboard";
-      setReq({ client: { x: r.left + s.x, y: r.top + s.y }, page, targetId: [...editor.selection][0] ?? null });
-    };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [editor]);
+  useAction(editor, "view.contextMenu", () => {
+    const b = editor.selection.size ? editor.contentBounds(editor.selection) : null;
+    const r = editor.overlayCanvas.getBoundingClientRect();
+    const page = b ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : editor.screenToPage({ x: r.width / 2, y: r.height / 2 });
+    const s = editor.pageToScreen(page);
+    opener.current = "keyboard";
+    setReq({ client: { x: r.left + s.x, y: r.top + s.y }, page, targetId: [...editor.selection][0] ?? null });
+  });
 
   // Selection cleared elsewhere (e.g. a peer deleted it): close.
   useEffect(() => {

@@ -14,26 +14,28 @@ import { flip, slideFor, targetIndex } from "./toolbarDrag";
 import { ShapeIcon } from "./ShapeIcon";
 import { MoreShapesButton, toggleShapesPanel, useShapesPanelOpen } from "./ShapesPanel";
 import { useUi } from "./useEditor";
+import type { ActionId } from "@open-board/schema/keymap";
+import { ariaKbd, kbd } from "../engine/keymap";
 
-const TOOLS: Array<{ id: ToolId; icon: string; label: string; key: string }> = [
-  { id: "select", icon: "select", label: "Select", key: "V" },
-  { id: "hand", icon: "hand", label: "Hand", key: "H" },
-  { id: "sticky", icon: "sticky", label: "Sticky note", key: "N" },
-  { id: "text", icon: "text", label: "Text", key: "T" },
-  { id: "geo", icon: "rectangle", label: "Shape", key: "R" },
-  { id: "arrow", icon: "arrow", label: "Connector", key: "A" },
-  { id: "draw", icon: "draw", label: "Pen", key: "P" },
-  { id: "eraser", icon: "eraser", label: "Eraser", key: "E" },
-  { id: "frame", icon: "frame", label: "Frame", key: "F" },
-  { id: "comment", icon: "comment", label: "Comment", key: "C" },
+const TOOLS: Array<{ id: ToolId; icon: string; label: string; action: ActionId }> = [
+  { id: "select", icon: "select", label: "Select", action: "tool.select" },
+  { id: "hand", icon: "hand", label: "Hand", action: "tool.hand" },
+  { id: "sticky", icon: "sticky", label: "Sticky note", action: "tool.sticky" },
+  { id: "text", icon: "text", label: "Text", action: "tool.text" },
+  { id: "geo", icon: "rectangle", label: "Shape", action: "tool.rectangle" },
+  { id: "arrow", icon: "arrow", label: "Connector", action: "tool.arrow" },
+  { id: "draw", icon: "draw", label: "Pen", action: "tool.pen" },
+  { id: "eraser", icon: "eraser", label: "Eraser", action: "tool.eraser" },
+  { id: "frame", icon: "frame", label: "Frame", action: "tool.frame" },
+  { id: "comment", icon: "comment", label: "Comment", action: "tool.comment" },
 ];
 
-const GEOS: Array<{ id: GeoKind; label: string; key?: string }> = [
-  { id: "rectangle", label: "Rectangle", key: "R" },
+const GEOS: Array<{ id: GeoKind; label: string; action?: ActionId }> = [
+  { id: "rectangle", label: "Rectangle", action: "tool.rectangle" },
   { id: "rounded", label: "Rounded rectangle" },
-  { id: "ellipse", label: "Ellipse", key: "O" },
+  { id: "ellipse", label: "Ellipse", action: "tool.ellipse" },
   { id: "triangle", label: "Triangle" },
-  { id: "diamond", label: "Diamond", key: "D" },
+  { id: "diamond", label: "Diamond", action: "tool.diamond" },
 ];
 
 /** Stop mouse clicks on chrome buttons from taking focus away from the board. */
@@ -297,8 +299,9 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
         <button
           className="ob-btn"
           aria-pressed={ui.tool === id}
-          title={editing ? label : `${label} · ${t.key}`}
+          title={editing ? label : `${label} · ${kbd(t.action)}`}
           aria-label={label}
+          aria-keyshortcuts={editing ? undefined : ariaKbd(t.action)}
           onClick={() => !editing && editor.setTool(id, id === "geo" ? ui.styles.geo : undefined)}
         >
           {icon(id)}
@@ -322,7 +325,7 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
       );
     }
     return (
-      <button className="ob-btn" aria-pressed={shapesOpen} title={editing ? label : `${label} · S`} aria-label={label} onClick={() => !editing && toggleShapesPanel()}>
+      <button className="ob-btn" aria-pressed={shapesOpen} title={editing ? label : `${label} · ${kbd("view.shapesPanel")}`} aria-label={label} aria-keyshortcuts={editing ? undefined : ariaKbd("view.shapesPanel")} onClick={() => !editing && toggleShapesPanel()}>
         {icon(id)}
       </button>
     );
@@ -397,8 +400,9 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
               key={g.id}
               className="ob-btn"
               aria-pressed={ui.styles.geo === g.id}
-              title={g.key ? `${g.label} · ${g.key}` : g.label}
+              title={g.action ? `${g.label} · ${kbd(g.action)}` : g.label}
               aria-label={g.label}
+              aria-keyshortcuts={g.action ? ariaKbd(g.action) : undefined}
               onClick={() => editor.setTool("geo", g.id)}
             >
               <ShapeIcon geo={g.id} />

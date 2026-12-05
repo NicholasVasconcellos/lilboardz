@@ -4,9 +4,9 @@ import { CELEBRATE, type Reaction } from "@open-board/schema/collab";
 import type { Editor } from "../../engine/editor";
 import type { BoardSession } from "../../../sync/session";
 import { Icon } from "../icons";
-import { useUi } from "../useEditor";
+import { useAction, useKeyScope, useUi } from "../useEditor";
 import { chime, useSession } from "./useSession";
-import { PollCountdown, RecClock, TimerReadout, PRESENT_KEYS } from "./CollabBar";
+import { PollCountdown, RecClock, TimerReadout, presentKeys } from "./CollabBar";
 import { shapeLabel } from "./labels";
 import { beginRecording } from "./RecordingBar";
 import { recordingSupported, type ScreenRecorder } from "./recorder";
@@ -15,7 +15,7 @@ import { downloadBlob } from "../../engine/file";
 
 export function SessionOverlays({ editor, session, recorder }: { editor: Editor; session: BoardSession; recorder: ScreenRecorder }) {
   const view = useSession(session);
-  usePresentShortcut(session, editor);
+  usePresentShortcut(session, editor, view.presenting);
   useTimerAlarm(session, editor);
   useEffect(() => {
     document.documentElement.classList.toggle("ob-presenting", view.presenting);
@@ -176,7 +176,7 @@ export function PresenterBar({ session, editor, recorder }: { session: BoardSess
       )}
       <CaptureControls editor={editor} recorder={recorder} />
       <span className="ob-sep" />
-      <button className="ob-pill ob-pill-sm" onClick={() => session.stopPresenting()} title={`Stop presenting · ${PRESENT_KEYS} or Esc`}>
+      <button className="ob-pill ob-pill-sm" onClick={() => session.stopPresenting()} title={`Stop presenting · ${presentKeys()} or Esc`}>
         Stop presenting
       </button>
     </div>
@@ -239,32 +239,23 @@ function CaptureControls({ editor, recorder }: { editor: Editor; recorder: Scree
 }
 
 /** Cmd/Ctrl+Alt+P toggles presenting; while presenting, arrows/space/PageUp/PageDown move and Esc stops. */
-function usePresentShortcut(session: BoardSession, editor: Editor) {
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      const typing = !!t && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT");
-      if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === "KeyP") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        const v = session.getView();
-        if (v.presenting) session.stopPresenting();
-        else if (!session.startPresenting()) editor.toast("Couldn't start presenting.");
-        return;
-      }
-      if (!session.getView().presenting || typing || e.metaKey || e.ctrlKey || e.altKey) return;
-      const next = ["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key);
-      const prev = ["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key);
-      if (!next && !prev && e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (e.key === "Escape") {
-        if (!document.fullscreenElement) session.stopPresenting();
-      } else session.step(next ? 1 : -1);
-    };
-    window.addEventListener("keydown", on, true);
-    return () => window.removeEventListener("keydown", on, true);
-  }, [session, editor]);
+function usePresentShortcut(session: BoardSession, editor: Editor, presenting: boolean) {
+  useKeyScope(editor, "present", presenting);
+  useAction(editor, "present.toggle", () => {
+    if (session.getView().presenting) session.stopPresenting();
+    else if (!session.startPresenting()) editor.toast("Couldn't start presenting.");
+  });
+  const step = (dir: 1 | -1) => () => {
+    if (!session.getView().presenting) return false;
+    session.step(dir);
+  };
+  useAction(editor, "present.next", step(1));
+  useAction(editor, "present.prev", step(-1));
+  useAction(editor, "present.stop", () => {
+    if (!session.getView().presenting) return false;
+    // In fullscreen, Esc leaves fullscreen first (the browser does that).
+    if (!document.fullscreenElement) session.stopPresenting();
+  });
 }
 
 /** Longest delay setTimeout takes (2^31-1 ms); longer ones fire at once. */

@@ -1,4 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { setPlatformForTests } from "./platform";
+import { kbd } from "./keymap";
 import type { ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor } from "./editor";
@@ -19,7 +21,7 @@ afterEach(() => {
     e.destroy();
     e.store.destroy();
   }
-  cmd.setMacForTests(null);
+  setPlatformForTests(null);
   localStorage.clear();
 });
 
@@ -189,11 +191,11 @@ describe("links and labels", () => {
     expect(cmd.readItemParam("?item=<script>")).toBeNull();
   });
 
-  it("formats shortcuts per platform", () => {
-    cmd.setMacForTests(true);
-    expect(cmd.shortcutLabel(["mod", "alt", "shift", "C"])).toBe("⌘⌥⇧C");
-    cmd.setMacForTests(false);
-    expect(cmd.shortcutLabel(["mod", "alt", "shift", "C"])).toBe("Ctrl+Alt+Shift+C");
-    expect(cmd.shortcutLabel(["mod", "Backspace"])).toBe("Ctrl+Backspace");
+  it("toasts name the platform's paste key", () => {
+    setPlatformForTests("mac");
+    expect(kbd("edit.paste")).toBe("⌘V");
+    setPlatformForTests("other");
+    expect(kbd("edit.paste")).toBe("Ctrl+V");
   });
+
 });

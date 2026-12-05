@@ -5,7 +5,6 @@ import { BoardStore } from "../store";
 import { Editor, type PointerInfo } from "./editor";
 import { normalizeRotation, snapAngle, toDegrees } from "./transform";
 import { FreeRotateInteraction } from "./tools";
-import { handleCommandKey } from "./commands";
 
 beforeAll(() => {
   const ctx = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10 }) : () => {}) });
@@ -144,7 +143,7 @@ describe("rotate & flip commands", () => {
     ed.store.put([geo("shape:aaaaaa01", 0, 0)]);
     ed.setSelection(["shape:aaaaaa01"]);
     const key = (code: string, alt = false) =>
-      handleCommandKey(ed, new KeyboardEvent("keydown", { code, shiftKey: true, altKey: alt }));
+      ed.keymap.dispatchBoard(new KeyboardEvent("keydown", { code, key: code.slice(3), shiftKey: true, altKey: alt }));
     expect(key("KeyR")).toBe(true);
     expect(ed.store.getShape("shape:aaaaaa01")!.rotation).toBe(Math.PI / 2);
     expect(key("KeyR", true)).toBe(true);

@@ -1,0 +1,411 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  KEYMAP,
+  POINTER_MODS,
+  chordsOf,
+  parseChord,
+  scopesOf,
+  type ActionId,
+  type KeyBinding,
+  type KeyPlatform,
+} from "@open-board/schema/keymap";
+import type { ShapeOf } from "@open-board/schema";
+import { BoardStore } from "../store";
+import { Editor } from "./editor";
+import { kbd, keyOverrides, setKeyOverrides } from "./keymap";
+import { setPlatformForTests } from "./platform";
+
+beforeAll(() => {
+  const ctx = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10 }) : () => {}) });
+  HTMLCanvasElement.prototype.getContext = (() => ctx) as never;
+  (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class {
+    observe() {}
+    disconnect() {}
+  };
+});
+
+const editors: Editor[] = [];
+afterEach(() => {
+  for (const e of editors.splice(0)) {
+    e.destroy();
+    e.store.destroy();
+  }
+  setPlatformForTests(null);
+  setKeyOverrides({});
+});
+
+function mk() {
+  const store = new BoardStore("test-board", { persist: false });
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  const ed = new Editor(store, el);
+  editors.push(ed);
+  return ed;
+}
+
+const sticky = (id: string, x = 0): ShapeOf<"sticky"> => ({
+  id, type: "sticky", parentId: "page:main", index: `a${x}`, x, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+  props: { w: 200, h: 200, color: "yellow", size: "m", align: "middle", text: "" },
+});
+const geo = (id: string, x = 0): ShapeOf<"geo"> => ({
+  id, type: "geo", parentId: "page:main", index: `a${x}`, x, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+  props: { w: 100, h: 100, geo: "rectangle", color: "black", fill: "none", dash: "solid", size: "m", align: "middle", text: "" },
+});
+
+const NAMED: Record<string, [string, string]> = {
+  enter: ["Enter", "Enter"], escape: ["Escape", "Escape"], backspace: ["Backspace", "Backspace"], delete: ["Delete", "Delete"],
+  tab: ["Tab", "Tab"], space: [" ", "Space"], left: ["ArrowLeft", "ArrowLeft"], right: ["ArrowRight", "ArrowRight"],
+  up: ["ArrowUp", "ArrowUp"], down: ["ArrowDown", "ArrowDown"], pageup: ["PageUp", "PageUp"], pagedown: ["PageDown", "PageDown"],
+  contextmenu: ["ContextMenu", "ContextMenu"], f1: ["F1", "F1"], f10: ["F10", "F10"],
+  "[": ["[", "BracketLeft"], "]": ["]", "BracketRight"], "=": ["=", "Equal"], "-": ["-", "Minus"], "/": ["/", "Slash"],
+  "?": ["?", "Slash"], "#": ["#", "Digit3"], plus: ["+", "Equal"],
+};
+
+/** A KeyboardEvent that types this chord on this platform. */
+function eventFor(chord: string, p: KeyPlatform, init: KeyboardEventInit = {}): KeyboardEvent {
+  const c = parseChord(chord);
+  const [key, code] = NAMED[c.key] ?? [c.key, /\d/.test(c.key) ? `Digit${c.key}` : `Key${c.key.toUpperCase()}`];
+  return new KeyboardEvent("keydown", {
+    key: c.shift && key.length === 1 ? key.toUpperCase() : key,
+    code,
+    ctrlKey: c.ctrl || (c.mod && p === "other"),
+    metaKey: c.meta || (c.mod && p === "mac"),
+    altKey: c.alt,
+    shiftKey: c.shift || c.key === "?" || c.key === "plus",
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+}
+
+const MAP = KEYMAP as readonly KeyBinding[];
+const engineIds = MAP.filter((b) => b.dispatch !== false && b.host !== "ui").map((b) => b.id);
+
+describe("KeymapDispatcher", () => {
+  it("every engine action has a handler", () => {
+    const ed = mk();
+    const missing = ed.keymap.unhandled();
+    for (const id of missing) expect(MAP.find((b) => b.id === id)!.host, id).toBe("ui");
+    for (const id of engineIds) expect(missing).not.toContain(id);
+  });
+
+  it("dispatch table: every dispatched entry fires from its first chord on both platforms", () => {
+    for (const p of ["mac", "other"] as const) {
+      setPlatformForTests(p);
+      const ed = mk();
+      for (const b of MAP.filter((x) => x.dispatch !== false)) {
+        const chord = chordsOf(b, p)[0]!;
+        const spy = vi.fn();
+        const off = ed.keymap.register(b.id as ActionId, spy);
+        const e = eventFor(chord, p);
+        const scope = scopesOf(b)[0]!;
+        let pop = () => {};
+        if (scope === "present") pop = ed.keymap.pushScope("present");
+        if (scope === "board") ed.keymap.dispatchBoard(e);
+        else if (scope === "text") ed.keymap.dispatchText(e);
+        else ed.keymap.dispatchCapture(e);
+        pop();
+        off();
+        expect(spy, `${p} ${b.id} ${chord}`).toHaveBeenCalledTimes(1);
+        expect(e.defaultPrevented, `${p} ${b.id} preventDefault`).toBe(b.preventDefault !== false);
+      }
+    }
+  });
+
+  it("handler returning false falls through without preventDefault", () => {
+    const ed = mk();
+    ed.keymap.register("edit.undo", () => false);
+    const e = eventFor("mod+z", "other");
+    setPlatformForTests("other");
+    expect(ed.keymap.dispatchBoard(e)).toBe(false);
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("repeat:false entries ignore e.repeat", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    const spy = vi.fn();
+    ed.keymap.register("arrange.group", spy);
+    const e = eventFor("mod+g", "other", { repeat: true });
+    ed.keymap.dispatchBoard(e);
+    expect(spy).not.toHaveBeenCalled();
+    expect(e.defaultPrevented).toBe(true);
+    // Repeating keys (undo) still repeat.
+    const undo = vi.fn();
+    ed.keymap.register("edit.undo", undo);
+    ed.keymap.dispatchBoard(eventFor("mod+z", "other", { repeat: true }));
+    expect(undo).toHaveBeenCalledOnce();
+  });
+
+  it("modal scope beats board: Escape runs present.stop while the present scope is pushed, edit.escape after pop", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    const stop = vi.fn();
+    ed.keymap.register("present.stop", stop);
+    const pop = ed.keymap.pushScope("present");
+    expect(ed.keymap.hasScope("present")).toBe(true);
+    document.body.dispatchEvent(eventFor("escape", "other"));
+    expect(stop).toHaveBeenCalledOnce();
+    pop();
+    ed.setTool("hand");
+    document.body.dispatchEvent(eventFor("escape", "other"));
+    expect(stop).toHaveBeenCalledOnce();
+    expect(ed.tool).toBe("select");
+  });
+
+  it("app scope fires from an input; board scope does not", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    const save = vi.fn();
+    const undo = vi.fn();
+    ed.keymap.register("file.save", save);
+    ed.keymap.register("edit.undo", undo);
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.dispatchEvent(eventFor("mod+s", "other"));
+    input.dispatchEvent(eventFor("mod+z", "other"));
+    expect(save).toHaveBeenCalledOnce();
+    expect(undo).not.toHaveBeenCalled();
+    input.remove();
+  });
+
+  it("mod chords fire from a toolbar button but not inside role=menu", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    const undo = vi.fn();
+    const tool = vi.fn();
+    ed.keymap.register("edit.undo", undo);
+    ed.keymap.register("tool.hand", tool);
+    const btn = document.createElement("button");
+    document.body.appendChild(btn);
+    btn.dispatchEvent(eventFor("mod+z", "other"));
+    btn.dispatchEvent(eventFor("h", "other"));
+    expect(undo).toHaveBeenCalledOnce();
+    expect(tool).not.toHaveBeenCalled();
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    const item = document.createElement("button");
+    menu.appendChild(item);
+    document.body.appendChild(menu);
+    item.dispatchEvent(eventFor("mod+z", "other"));
+    expect(undo).toHaveBeenCalledOnce();
+    btn.remove();
+    menu.remove();
+  });
+
+  it("intercept swallows keys and release restores dispatch", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.setTool("select");
+    const seen: string[] = [];
+    const release = ed.keymap.intercept((e) => seen.push(e.key));
+    document.body.dispatchEvent(eventFor("h", "other"));
+    expect(seen).toEqual(["h"]);
+    expect(ed.tool).toBe("select");
+    release();
+    document.body.dispatchEvent(eventFor("h", "other"));
+    expect(ed.tool).toBe("hand");
+  });
+
+  it("resolve lists ids for a chord across scopes", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    const ids = ed.keymap.resolve(eventFor("escape", "other"));
+    expect(ids).toEqual(expect.arrayContaining(["edit.escape", "text.finish", "present.stop"]));
+    expect(ed.keymap.resolve(eventFor("mod+k", "other"))).toEqual([]);
+  });
+
+  it("run calls a handler without a key event", () => {
+    const ed = mk();
+    expect(ed.keymap.run("tool.pen")).toBe(true);
+    expect(ed.tool).toBe("draw");
+  });
+
+  it("overrides rebind a chord and its label", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.setTool("select");
+    setKeyOverrides({ "tool.hand": ["k"] });
+    expect(keyOverrides()).toEqual({ "tool.hand": ["k"] });
+    expect(kbd("tool.hand")).toBe("K");
+    document.body.dispatchEvent(eventFor("h", "other"));
+    expect(ed.tool).toBe("select");
+    document.body.dispatchEvent(eventFor("k", "other"));
+    expect(ed.tool).toBe("hand");
+  });
+});
+
+describe("shortcut behavior (real handlers)", () => {
+  const press = (chord: string, init: KeyboardEventInit = {}) => {
+    const e = eventFor(chord, "other", init);
+    document.body.dispatchEvent(e);
+    return e;
+  };
+
+  it("mod+Z undoes, mod+Shift+Z and mod+Y redo", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01")]);
+    expect(ed.store.getShape("shape:aaaaaa01")).toBeTruthy();
+    const undo = vi.spyOn(ed, "undo");
+    const redo = vi.spyOn(ed, "redo");
+    press("mod+z");
+    expect(undo).toHaveBeenCalledOnce();
+    press("mod+shift+z");
+    press("mod+y");
+    expect(redo).toHaveBeenCalledTimes(2);
+  });
+
+  it("Shift+S does not toggle tools or panels; S runs the shapes panel action", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.setTool("select");
+    const panel = vi.fn();
+    ed.keymap.register("view.shapesPanel", panel);
+    press("shift+s");
+    expect(panel).not.toHaveBeenCalled();
+    expect(ed.tool).toBe("select");
+    press("s");
+    expect(panel).toHaveBeenCalledOnce();
+  });
+
+  it("Alt+A aligns left only with a selection", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.store.put([geo("shape:aaaaaa01", 0), geo("shape:aaaaaa02", 300)]);
+    ed.store.update("shape:aaaaaa02", { y: 50 });
+    let e = press("alt+a");
+    expect(e.defaultPrevented).toBe(false);
+    ed.setSelection(["shape:aaaaaa01", "shape:aaaaaa02"]);
+    e = press("alt+a");
+    expect(e.defaultPrevented).toBe(true);
+    expect(ed.store.getShape("shape:aaaaaa02")!.x).toBe(0);
+  });
+
+  it("Shift+R rotates only when something can turn", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.store.put([geo("shape:aaaaaa01")]);
+    expect(press("shift+r").defaultPrevented).toBe(false);
+    ed.setSelection(["shape:aaaaaa01"]);
+    expect(press("shift+r").defaultPrevented).toBe(true);
+    expect(ed.store.getShape("shape:aaaaaa01")!.rotation).toBeCloseTo(Math.PI / 2);
+  });
+
+  it("Enter edits text only with one shape selected", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01"), sticky("shape:aaaaaa02", 300)]);
+    expect(press("enter").defaultPrevented).toBe(false);
+    ed.setSelection(["shape:aaaaaa01", "shape:aaaaaa02"]);
+    expect(press("enter").defaultPrevented).toBe(false);
+    ed.setSelection(["shape:aaaaaa01"]);
+    expect(press("enter").defaultPrevented).toBe(true);
+    expect(ed.textEditor.editingId).toBe("shape:aaaaaa01");
+  });
+
+  it("Escape cascade: selection, then tool", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01")]);
+    ed.setTool("hand");
+    ed.setSelection(["shape:aaaaaa01"]);
+    press("escape");
+    expect(ed.selection.size).toBe(0);
+    expect(ed.tool).toBe("hand");
+    press("escape");
+    expect(ed.tool).toBe("select");
+  });
+
+  it("arrows nudge only with a selection", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01")]);
+    expect(press("right").defaultPrevented).toBe(false);
+    ed.setSelection(["shape:aaaaaa01"]);
+    press("right");
+    press("shift+down");
+    const s = ed.store.getShape("shape:aaaaaa01")!;
+    expect([s.x, s.y]).toEqual([1, 10]);
+  });
+
+  it("Tab while editing a sticky makes the next sticky; Esc finishes", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01")]);
+    ed.textEditor.start("shape:aaaaaa01", true);
+    const ta = ed.textEditor.el;
+    ta.dispatchEvent(eventFor("tab", "other"));
+    const next = ed.textEditor.editingId;
+    expect(next).toBeTruthy();
+    expect(next).not.toBe("shape:aaaaaa01");
+    expect(ed.store.getShape(next!)!.x).toBeGreaterThan(200);
+    ta.dispatchEvent(eventFor("escape", "other"));
+    expect(ed.textEditor.editingId).toBeNull();
+  });
+
+  it("tool keys pick tools; mod+0 and shift+1 zoom", () => {
+    setPlatformForTests("mac");
+    const ed = mk();
+    ed.setTool("select");
+    document.body.dispatchEvent(eventFor("r", "mac"));
+    expect(ed.tool).toBe("geo");
+    const fit = vi.spyOn(ed, "zoomToFit");
+    document.body.dispatchEvent(eventFor("shift+1", "mac", { key: "!" }));
+    expect(fit).toHaveBeenCalledOnce();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Source scans: keep every board key going through the registry.
+// ---------------------------------------------------------------------------
+const APP_DIR = join(process.cwd(), "src/app");
+function sources(dir = APP_DIR): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) out.push(...sources(p));
+    else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) out.push(p);
+  }
+  return out;
+}
+const rel = (p: string) => relative(APP_DIR, p).split("\\").join("/");
+
+describe("keymap source rules", () => {
+  it("no stray key listeners", () => {
+    const allow = new Set([
+      "engine/editor.ts", "engine/textEditor.ts", "ui/Shortcuts.tsx", "ui/Toolbar.tsx", "ui/Comments.tsx", "ui/Sidebar.tsx",
+      "ui/ThemePicker.tsx", "ui/Collab.tsx", "ui/ContextMenu.tsx", "ui/MenuList.tsx", "ui/collab/CollabBar.tsx",
+      "ui/collab/useSession.ts", "ui/contextbar/eyedropper.ts", "ui/contextbar/parts.tsx",
+    ]);
+    const found = sources().filter((f) => /addEventListener\(\s*["']keydown["']|on\([^,]+,\s*["']keydown["']/.test(readFileSync(f, "utf8")));
+    const stray = found.map(rel).filter((f) => !allow.has(f));
+    expect(stray, "New keydown listener: register a keymap entry instead (packages/schema/src/keymap.ts)").toEqual([]);
+  });
+
+  it("every ui action is registered with useAction", () => {
+    const all = sources().filter((f) => rel(f).startsWith("ui/")).map((f) => readFileSync(f, "utf8")).join("\n");
+    for (const b of MAP.filter((x) => x.host === "ui")) {
+      const direct = all.includes(`useAction(editor, "${b.id}"`);
+      expect(direct, `${b.id} needs useAction(editor, "${b.id}", ...)`).toBe(true);
+    }
+  });
+
+  it("pointer mods are read from the registry", () => {
+    const src = readFileSync(join(APP_DIR, "engine/tools.ts"), "utf8");
+    for (const k of Object.keys(POINTER_MODS)) expect(src, k).toContain(`POINTER_MODS.${k}`);
+    expect(src).not.toMatch(/\b(e|start|this\.start)\.(shift|mod)\b/);
+  });
+
+  it("no hand-written key labels", () => {
+    for (const f of sources()) {
+      const r = rel(f);
+      if (!r.startsWith("ui/") && !r.startsWith("engine/")) continue;
+      if (r === "engine/platform.ts") continue;
+      const src = readFileSync(f, "utf8");
+      expect(src, r).not.toMatch(/["'`]Ctrl\+|["'`][^"'`\n]*⌘/);
+    }
+  });
+});

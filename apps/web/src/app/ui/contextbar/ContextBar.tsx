@@ -11,7 +11,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Editor, SelectionStyle } from "../../engine/editor";
-import { useUi } from "../useEditor";
+import { useAction, useUi } from "../useEditor";
 import { keepCanvasFocus } from "../Toolbar";
 import { PopoverContext } from "./parts";
 import { LiveEditContext } from "./ColorPicker";
@@ -201,20 +201,12 @@ export function ContextBar({ editor }: { editor: Editor }) {
 
 /** Ctrl/Cmd+B, I, U toggle bold, italic, underline on selected text shapes (also while typing). */
 function useTextShortcuts(editor: Editor) {
-  useEffect(() => {
-    const keys: Record<string, string> = { b: "bold", i: "italic", u: "underline" };
-    const on = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-      const prop = keys[e.key.toLowerCase()];
-      if (!prop) return;
-      const t = e.target as HTMLElement | null;
-      if (t && t !== editor.textEditor.el && t.closest?.("input, textarea, [contenteditable]")) return;
-      const sel = editor.getUi().selectionStyle;
-      if (!sel || sel.locked || !sel.types.some((x) => x === "sticky" || x === "text" || x === "geo")) return;
-      e.preventDefault();
-      editor.setProps({ [prop]: sel.props[prop] === true ? undefined : true }, ["sticky", "text", "geo"]);
-    };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [editor]);
+  const toggle = (prop: "bold" | "italic" | "underline") => () => {
+    const sel = editor.getUi().selectionStyle;
+    if (!sel || sel.locked || !sel.types.some((x) => x === "sticky" || x === "text" || x === "geo")) return false;
+    editor.setProps({ [prop]: sel.props[prop] === true ? undefined : true }, ["sticky", "text", "geo"]);
+  };
+  useAction(editor, "text.bold", toggle("bold"));
+  useAction(editor, "text.italic", toggle("italic"));
+  useAction(editor, "text.underline", toggle("underline"));
 }
