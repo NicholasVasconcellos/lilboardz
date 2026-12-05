@@ -115,6 +115,11 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   fromInput?(input: any): D;
   /** Def-aware response check (budget, option count). True or an error message. */
   check?(def: D, data: R): true | string;
+  /**
+   * Stricter check for a new answer only (join form, MCP, `EngageDoc.respond`); not applied when
+   * reading, so answers given before a def edit still count (ranking: removed items, partial off).
+   */
+  checkSubmit?(def: D, data: R): true | string;
   /** Bridge arrival stamps (quiz). */
   stamp?: StampFn<D>;
   /** Results computed from other activities on the board (leaderboard); used instead of aggregate. */
