@@ -21,6 +21,8 @@ export function hostMethods(api: BoardApi): HostMethods {
     reply: (id, text) => api.reply(String(id), text as string),
     resolveComment: (id, r) => api.resolveComment(String(id), r !== false),
     deleteComment: (id) => api.deleteComment(String(id)),
+    info: () => api.info(),
+    setInfo: (patch) => api.setInfo((patch ?? {}) as Parameters<BoardApi['setInfo']>[0]),
     arrange: (ids, o) => api.arrange(ids as string[], (o ?? {}) as Parameters<BoardApi['arrange']>[1]),
     group: (ids) => api.group(ids as string[]),
     ungroup: (ids) => api.ungroup(ids as string[]),

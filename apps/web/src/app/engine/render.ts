@@ -7,6 +7,7 @@ import { boxCenter } from "./geom";
 import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
 import { fitText, layoutText, measure, type TextLayout } from "./text";
 import { cssFont, fontSizeOf, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
+import { drawEmoji, drawGif } from "./media";
 import {
   ACCENT, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, PALETTE, STICKY_MIN_FONT,
   STICKY_PADDING, STROKE_WIDTH, font, type ColorName,
@@ -21,6 +22,8 @@ export interface RenderEnv {
   faded?: ReadonlySet<string>;
   /** Draw link badges (off for export). */
   badges?: boolean;
+  /** Play GIFs (live canvas). Off for exports, which take the current frame. */
+  animate?: boolean;
 }
 
 // ---------- shared layout helpers (also used by SVG export and the text editor) ----------
@@ -442,6 +445,12 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       ctx.fill(drawPath(s));
       break;
     }
+    case "emoji":
+      drawEmoji(ctx, s, z);
+      break;
+    case "gif":
+      drawGif(ctx, s, { animate: !!env.animate });
+      break;
     case "frame": {
       const { x, y } = s;
       const { w, h } = s.props;

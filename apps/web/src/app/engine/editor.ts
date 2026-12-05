@@ -5,7 +5,7 @@ import { getShapeDef, hasShape } from "@open-board/shapes";
  * `getUi()/subscribeUi()` (discrete state) and never re-renders per frame.
  */
 import {
-  createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape,
+  createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape, parseRecord,
   type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
 import type { BoardStore, RecordPatch, StoreChange } from "../store";
@@ -17,9 +17,12 @@ import { bendHandlePoint, resolveArrowEnds } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawDotGrid, drawShape, shapeBadges, type RenderEnv } from "./render";
-import { computeGeom, hitShape, shapeTouchesBox, type ShapeGeom } from "./shapes";
+import { beginMediaFrame, endMediaFrame, onMediaReady } from "./media";
+import { computeGeom, hitShape, keepsAspect, shapeTouchesBox, type ShapeGeom } from "./shapes";
 import { SpatialIndex } from "./spatial";
 import type { Guide } from "./snapping";
+import { prefs as defaultPrefs, type PrefsStore } from "../prefs/prefs";
+import { WheelDetector, wheelAction } from "../prefs/wheel";
 import { ACCENT, CANVAS_BG, FONT_FAMILY, GRID_DOT, PALETTE, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
 import { TextEditor } from "./textEditor";
 import * as tools from "./tools";
@@ -30,6 +33,11 @@ import { safeLinkHref } from "../../security/links";
 
 /** DataTransfer type for dragging a shape from the shapes panel onto the board. */
 export const SHAPE_DRAG_TYPE = "application/x-lilboardz-shape";
+
+/** What the emoji / sticker / GIF picker hands to the board. */
+export type MediaItem =
+  | { kind: "emoji" | "sticker"; emoji: string }
+  | { kind: "gif"; id: string; title: string; w: number; h: number };
 
 export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "draw" | "eraser" | "frame" | "comment";
 /** Shape kind id from the shape registry (@open-board/shapes). */
@@ -86,6 +94,8 @@ export interface UiState {
   loaded: boolean;
   toast: string | null;
   panelRequest: PanelRequest | null;
+  /** Updates (comments) sidebar is open. */
+  updatesOpen: boolean;
 }
 
 export interface PointerInfo {
@@ -155,6 +165,8 @@ export class Editor {
   transient: { ids: Set<string>; dx: number; dy: number } | null = null;
   interaction: Interaction | null = null;
   spaceHeld = false;
+  private mediaFan: { center: Vec | null; n: number } = { center: null, n: 0 };
+  private gifTimer: ReturnType<typeof setTimeout> | 0 = 0;
 
   /** Boards open with the Shape tool on; it returns to Select after one shape. */
   tool: ToolId = "geo";
@@ -201,6 +213,8 @@ export class Editor {
   private lastDown = { t: 0, p: { x: 0, y: 0 } };
   private pinch: { d0: number; z0: number; page: Vec } | null = null;
   lastPointer: Vec = { x: 0, y: 0 };
+  /** Per-device settings (wheel behavior, snapping, grid). */
+  readonly prefs: PrefsStore = defaultPrefs;
 
   constructor(readonly store: BoardStore, readonly container: HTMLElement) {
     this.sceneCanvas = document.createElement("canvas");
@@ -220,6 +234,7 @@ export class Editor {
     this.rebuildAll();
     this.disposers.push(store.subscribe(this.onStoreChange));
     this.disposers.push(store.subscribeMeta(() => this.emitUi()));
+    this.disposers.push(onMediaReady(() => this.requestRender()));
     this.disposers.push(store.subscribeRejected((n) => {
       this.toast(n === 1 ? "One item couldn't be saved." : `${n} items couldn't be saved.`);
     }));
@@ -236,6 +251,13 @@ export class Editor {
     });
     this.attachInput();
     this.attachShapeDrop();
+    let grid = this.prefs.get().grid;
+    this.disposers.push(this.prefs.subscribe(() => {
+      if (this.prefs.get().grid !== grid) {
+        grid = this.prefs.get().grid;
+        this.requestRender();
+      }
+    }));
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(container);
     this.disposers.push(() => ro.disconnect());
@@ -355,6 +377,7 @@ export class Editor {
       loaded: this.loaded,
       toast: this.toastMsg,
       panelRequest: this.panelReq,
+      updatesOpen: this.updatesOpen,
     };
   }
 
@@ -729,7 +752,7 @@ export class Editor {
       ["nw", 0, 0], ["n", 0.5, 0], ["ne", 1, 0], ["e", 1, 0.5], ["se", 1, 1], ["s", 0.5, 1], ["sw", 0, 1], ["w", 0, 0.5],
     ];
     let allowed: HandleId[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
-    if (s?.type === "sticky") allowed = ["nw", "ne", "se", "sw"];
+    if (s?.type === "sticky" || (s && keepsAspect(s))) allowed = ["nw", "ne", "se", "sw"];
     if (s?.type === "text") allowed = ["e", "w"];
     const screenW = box.w * this.camera.z;
     const screenH = box.h * this.camera.z;
@@ -1010,7 +1033,7 @@ export class Editor {
   }
 
   renderEnv(zoom = this.camera.z): RenderEnv {
-    return { zoom, geom: this.geom, editingId: this.textEditor.editingId, faded: this.faded };
+    return { zoom, geom: this.geom, editingId: this.textEditor.editingId, faded: this.faded, animate: true };
   }
 
   private renderScene() {
@@ -1019,7 +1042,7 @@ export class Editor {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = CANVAS_BG;
     ctx.fillRect(0, 0, this.width, this.height);
-    drawDotGrid(ctx, c, this.width, this.height, GRID_DOT, dpr);
+    if (this.prefs.get().grid) drawDotGrid(ctx, c, this.width, this.height, GRID_DOT, dpr);
     ctx.setTransform(dpr * c.z, 0, 0, dpr * c.z, dpr * c.z * c.x, dpr * c.z * c.y);
     const vp = expandBox(this.viewport, 64 / c.z);
     const visible = new Set(this.spatial.query(vp));
@@ -1027,6 +1050,7 @@ export class Editor {
     if (t) for (const id of t.ids) visible.add(id);
     for (const id of this.selection) visible.add(id);
     const env = this.renderEnv();
+    beginMediaFrame();
     for (const id of this.sortByZ(visible)) {
       const s = this.store.getShape(id);
       if (!s) continue;
@@ -1036,6 +1060,13 @@ export class Editor {
         drawShape(ctx, s, env);
         ctx.restore();
       } else drawShape(ctx, s, env);
+    }
+    // Keep visible GIFs moving (~15 fps) without redrawing every display frame.
+    if (endMediaFrame() && !this.gifTimer) {
+      this.gifTimer = setTimeout(() => {
+        this.gifTimer = 0;
+        this.requestRender();
+      }, 66);
     }
   }
 
@@ -1387,6 +1418,28 @@ export class Editor {
   }
   private panelReq: PanelRequest | null = null;
 
+  /** Updates (comments) sidebar, opened from the top bar. */
+  updatesOpen = false;
+  /** Set by a top bar that renders its own Updates button; hides the fallback floating button. */
+  hasUpdatesButton = false;
+  /** Open comment threads on this board (kept current by the comments layer). */
+  private openComments = 0;
+  openCommentCount() {
+    return this.openComments;
+  }
+  setOpenCommentCount(n: number) {
+    if (n === this.openComments) return;
+    this.openComments = n;
+    this.emitUi();
+  }
+  setUpdatesOpen(open: boolean) {
+    this.updatesOpen = open;
+    this.emitUi();
+  }
+  toggleUpdates() {
+    this.setUpdatesOpen(!this.updatesOpen);
+  }
+
   // ===================================================================
   // Commands
   // ===================================================================
@@ -1468,6 +1521,46 @@ export class Editor {
     if (frame) s.parentId = frame.id;
     this.store.put([s]);
     return s;
+  }
+
+  /**
+   * Place an emoji, sticker or GIF from the picker at the viewport center (or `at`),
+   * select it and switch to Select. Repeated picks fan out so they don't stack.
+   */
+  insertMedia(item: MediaItem, at?: Vec): ShapeRecord | null {
+    let w: number, h: number;
+    let s: ShapeRecord;
+    const c = at ?? boxCenter(this.viewport);
+    if (!at) {
+      const n = this.mediaFan.center && dist(this.mediaFan.center, c) < 1 ? this.mediaFan.n + 1 : 0;
+      this.mediaFan = { center: c, n };
+      c.x += (n % 6) * 36;
+      c.y += (n % 6) * 24;
+    }
+    if (item.kind === "gif") {
+      // Show GIFs ~240 px wide on screen, whatever the zoom.
+      const aspect = item.w > 0 && item.h > 0 ? item.h / item.w : 0.75;
+      w = Math.round(Math.min(2000, Math.max(40, 240 / this.camera.z)));
+      h = Math.max(1, Math.round(w * aspect));
+      s = {
+        ...this.baseShape(c.x - w / 2, c.y - h / 2), type: "gif",
+        props: { w, h, provider: "giphy", gifId: item.id, alt: item.title.slice(0, 200) },
+      };
+    } else {
+      w = h = Math.round(Math.min(2000, Math.max(16, (item.kind === "sticker" ? 160 : 96) / this.camera.z)));
+      s = {
+        ...this.baseShape(c.x - w / 2, c.y - h / 2), type: "emoji",
+        props: { w, h, emoji: item.emoji, sticker: item.kind === "sticker" },
+      };
+    }
+    const parsed = parseRecord(s);
+    if (!parsed || !isShape(parsed)) return null;
+    const frame = this.frameAt(c, new Set());
+    if (frame) parsed.parentId = frame.id;
+    this.store.put([parsed]);
+    this.setTool("select");
+    this.setSelection([parsed.id]);
+    return parsed;
   }
 
   deleteShapes(ids: Iterable<string>) {
@@ -1853,18 +1946,18 @@ export class Editor {
     for (const l of this.contextMenuListeners) l(req);
   };
 
+  private wheelDetector = new WheelDetector();
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const r = this.overlayCanvas.getBoundingClientRect();
     const at = { x: e.clientX - r.left, y: e.clientY - r.top };
     const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.height : 1;
-    if (e.ctrlKey || e.metaKey) {
-      this.setCamera(zoomAt(this.camera, at, this.camera.z * wheelZoomFactor(e.deltaY * k)));
+    this.prefs.setDetected(this.wheelDetector.feed(e, e.timeStamp || performance.now()));
+    const act = wheelAction(e, this.prefs.device(), k);
+    if (act.kind === "zoom") {
+      this.setCamera(zoomAt(this.camera, at, this.camera.z * wheelZoomFactor(act.deltaY)));
     } else {
-      let dx = e.deltaX * k;
-      let dy = e.deltaY * k;
-      if (e.shiftKey && !dx) [dx, dy] = [dy, 0];
-      this.setCamera(panBy(this.camera, -dx, -dy));
+      this.setCamera(panBy(this.camera, -act.dx, -act.dy));
     }
   };
 
@@ -1887,6 +1980,11 @@ export class Editor {
   }
 
   /** True when a key press is aimed at the board, not at a focused control. */
+  /** Give keyboard focus back to the board (e.g. after closing a popover). */
+  focus() {
+    this.overlayCanvas.focus({ preventScroll: true });
+  }
+
   isCanvasTarget(t: EventTarget | null) {
     if (!t || t === window || t === document) return true;
     const el = t as HTMLElement;
@@ -2042,6 +2140,7 @@ export class Editor {
     this.interaction = null;
     cancelAnimationFrame(this.frame);
     clearTimeout(this.toastTimer);
+    if (this.gifTimer) clearTimeout(this.gifTimer);
     this.textEditor.destroy();
     for (const d of this.disposers) d();
     this.sceneCanvas.remove();
