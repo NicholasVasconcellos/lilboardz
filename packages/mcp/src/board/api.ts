@@ -365,6 +365,30 @@ export class BoardApi {
   }
 
   /**
+   * Kind-specific facilitator op that edits the card's definition (the kind's `defAction`, e.g. word
+   * cloud hide / unhide / merge / unmerge). Undoable; works on drafts; a live session republishes it.
+   * Returns the new def.
+   */
+  activityKindOp(id: string, payload: unknown): Record<string, unknown> {
+    const s = this.activityCard(id);
+    const def = parseDef((s.props as { def: unknown }).def);
+    const kind = def ? getKind(def.kind) : undefined;
+    if (!def || !kind?.defAction) throw new BoardError('invalid_input', 'this activity kind has no definition ops');
+    const op = kind.defAction.schema.safeParse(payload);
+    if (!op.success) throw new BoardError('invalid_input', `bad op: ${op.error.issues.map((i) => `${i.path.join('.') || 'payload'}: ${i.message}`).join('; ').slice(0, 300)}`);
+    let next: unknown;
+    try {
+      next = kind.defAction.apply(def, op.data);
+    } catch (e) {
+      throw new BoardError('invalid_input', e instanceof Error ? e.message : 'op failed');
+    }
+    const checked = kind.def.safeParse(next);
+    if (!checked.success) throw new BoardError('invalid_input', 'the op would make the definition invalid');
+    if (JSON.stringify(checked.data) !== JSON.stringify(def)) this.update({ id, props: { def: checked.data } });
+    return checked.data as Record<string, unknown>;
+  }
+
+  /**
    * Export a card's stored results as a new frame to the right of the card: the kind's own layout,
    * or one sticky per result row. Returns the frame id and the number of shapes in it.
    */

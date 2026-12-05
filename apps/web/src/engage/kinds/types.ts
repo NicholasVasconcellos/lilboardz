@@ -63,6 +63,8 @@ export interface KindEditorProps<D = any> {
   onChange(def: D): void;
   /** The activity has answers (open, or stopped with answers): only `liveFields` edits are safe. */
   locked?: boolean;
+  /** The card's parsed results data, when any (word cloud Words list). */
+  results?: unknown;
 }
 
 export interface KindEditorUI<D = any> {

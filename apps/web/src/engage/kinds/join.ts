@@ -5,16 +5,20 @@
  */
 import { matrixJoin } from "./matrix/Participant";
 import { rankingJoin } from "./ranking/Participant";
+import { scaleJoin } from "./scale/Participant";
 import { makeUiRegistry, type KindJoinUI } from "./types";
 import { choiceJoin } from "./choice/Participant";
+import { wordcloudJoin } from "./wordcloud/Participant";
 import { pointsJoin } from "./points/Participant";
 
 export const joinKinds = makeUiRegistry<KindJoinUI>();
 
 const KINDS: KindJoinUI[] = [
   choiceJoin,
+  wordcloudJoin,
   rankingJoin,
   pointsJoin,
   matrixJoin,
+  scaleJoin,
 ];
 for (const k of KINDS) joinKinds.register(k);
