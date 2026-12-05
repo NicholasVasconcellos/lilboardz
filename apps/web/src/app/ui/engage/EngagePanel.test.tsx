@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerKind } from "@open-board/schema/engage";
+import { registerKind, suspendKinds } from "@open-board/schema/engage";
 import { testKind } from "@open-board/schema/engage/testkind";
 import { byText, click, flush, render } from "../../../test/render";
 import { EngagePanel } from "./EngagePanel";
@@ -122,6 +122,7 @@ describe("EngagePanel", () => {
   });
 
   it('empty registry shows "No activity types yet."', () => {
+    un.push(suspendKinds());
     const { el } = mount();
     click(byText(el, "Add activity"));
     expect(el.querySelector('[role="menu"]')!.textContent).toBe("No activity types yet.");
@@ -131,8 +132,8 @@ describe("EngagePanel", () => {
     un.push(registerKind(testKind));
     const { el, editor } = mount();
     click(byText(el, "Add activity"));
-    const item = el.querySelector<HTMLElement>('[role="menuitem"]')!;
-    expect(item.textContent).toContain("Test activity");
+    const item = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.includes("Test activity"))!;
+    expect(item).toBeTruthy();
     click(item);
     expect(insertActivity).toHaveBeenCalledWith(editor, "test");
     click(byText(el, "Add join card"));
