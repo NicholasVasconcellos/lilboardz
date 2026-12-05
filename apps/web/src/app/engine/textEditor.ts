@@ -10,11 +10,12 @@ import type { UndoStep } from "../store";
 import type { Box } from "./camera";
 import type { Editor } from "./editor";
 import { boxCenter, rotateAround } from "./geom";
-import { geoColors, geoLayout, geoTextBox, stickyLayout } from "./render";
+import { geoLayout, geoTextBox, stickyLayout, textPaint } from "./render";
+import { PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD } from "./shapes";
 import { layoutText } from "./text";
 import { mapOffset, MAX_SEEN, merge3, pickBase } from "./textMerge";
-import { FONT_FAMILY, FONT_SIZE, LINE_HEIGHT, PALETTE, STICKY_PADDING, STICKY_SIZE } from "./theme";
+import { FONT_SIZE, LINE_HEIGHT, PALETTE, STICKY_PADDING, STICKY_SIZE } from "./theme";
 
 const MAX_TEXT = 20_000;
 /** Recorded `props` items per edit (exact merge bases). */
@@ -289,7 +290,7 @@ export class TextEditor {
   }
 
   /** Layout of the edit area for a shape, in page units. */
-  private area(s: ShapeRecord): { box: Box; rotBox: Box; rotation: number; font: number; align: string; color: string; vpad: number; wrap: boolean } {
+  private area(s: ShapeRecord): { box: Box; rotBox: Box; rotation: number; font: number; align: string; color: string; vpad: number; wrap: boolean; st?: TextStyle } {
     const z = this.editor.camera.z;
     const g = this.editor.geom(s);
     const rotation = g.rotation;
@@ -298,19 +299,18 @@ export class TextEditor {
       case "sticky": {
         const l = stickyLayout(s);
         const box = { x: s.x + STICKY_PADDING, y: s.y + STICKY_PADDING, w: s.props.w - STICKY_PADDING * 2, h: s.props.h - STICKY_PADDING * 2 };
-        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: PALETTE[s.props.color].noteText, vpad: Math.max(0, (box.h - l.height) / 2), wrap: true };
+        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: textPaint(s).color, vpad: Math.max(0, (box.h - l.height) / 2), wrap: true, st: textStyleOf(s.props) };
       }
       case "geo": {
         const l = geoLayout(s);
         const box = geoTextBox(s);
-        const color = geoColors(s).text;
-        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color, vpad: Math.max(0, (box.h - Math.max(l.height, l.lineHeight)) / 2), wrap: true };
+        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: textPaint(s).color, vpad: Math.max(0, (box.h - Math.max(l.height, l.lineHeight)) / 2), wrap: true, st: textStyleOf(s.props) };
       }
       case "text": {
         const l = textLayoutFor(s);
         const box = { x: g.box.x + TEXT_PAD, y: g.box.y + TEXT_PAD, w: Math.max(g.box.w - TEXT_PAD * 2, l.fontSize) + (s.props.autoSize ? l.fontSize : 0), h: Math.max(l.height, l.lineHeight) };
-        const c = PALETTE[s.props.color].solid;
-        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: c === "#ffffff" ? "#1d1f23" : c, vpad: 0, wrap: !s.props.autoSize };
+        const c = textPaint(s).color;
+        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: c === "#ffffff" ? "#1d1f23" : c, vpad: 0, wrap: !s.props.autoSize, st: textStyleOf(s.props) };
       }
       case "frame": {
         const lb = frameLabelBox(s, z);
@@ -350,7 +350,11 @@ export class TextEditor {
     st.height = `${Math.max(1, a.box.h)}px`;
     st.fontSize = `${a.font}px`;
     st.lineHeight = String(LINE_HEIGHT);
-    st.fontFamily = FONT_FAMILY;
+    const ts = a.st ?? PLAIN;
+    st.fontFamily = ts.family;
+    st.fontWeight = ts.bold ? "700" : "400";
+    st.fontStyle = ts.italic ? "italic" : "normal";
+    st.textDecoration = [ts.underline && "underline", ts.strike && "line-through"].filter(Boolean).join(" ") || "none";
     st.textAlign = a.align;
     st.color = a.color;
     st.paddingTop = `${a.vpad}px`;

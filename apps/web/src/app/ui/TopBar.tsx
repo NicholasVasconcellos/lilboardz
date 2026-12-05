@@ -131,11 +131,18 @@ function Menu({ editor, actions }: { editor: Editor; actions: MenuActions }) {
   );
 }
 
-export function TopBar({ editor, actions, live }: { editor: Editor; actions: MenuActions; live: LiveSync }) {
+export function TopBar({ editor, actions, live, sidebarOpen, onToggleSidebar }: {
+  editor: Editor; actions: MenuActions; live: LiveSync; sidebarOpen: boolean; onToggleSidebar: () => void;
+}) {
   const ui = useUi(editor);
   return (
     <>
       <div className="ob-island ob-topleft">
+        {!sidebarOpen && (
+          <button className="ob-btn" aria-label="Open boards sidebar" title="Boards" aria-expanded={false} onClick={onToggleSidebar}>
+            <Icon name="sidebar" />
+          </button>
+        )}
         <Menu editor={editor} actions={actions} />
         <span className="ob-brand" aria-hidden="true">{APP_NAME}</span>
         <BoardName editor={editor} />

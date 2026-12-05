@@ -7,7 +7,8 @@ import {
 } from "./geom";
 import { arrowRoute } from "./arrows";
 import { layoutText, measure } from "./text";
-import { DRAW_SIZE, FONT_SIZE, STROKE_WIDTH } from "./theme";
+import { DRAW_SIZE, STROKE_WIDTH } from "./theme";
+import { fontSizeOf, textStyleOf } from "./textStyle";
 
 export interface ShapeGeom {
   /** Page-space box before rotation. */
@@ -32,14 +33,14 @@ export type ArrowResolver = (s: ShapeOf<"arrow">) => ArrowEnds;
 export const TEXT_PAD = 4;
 
 export function textLayoutFor(s: ShapeOf<"text">) {
-  const size = FONT_SIZE[s.props.size];
+  const size = fontSizeOf("text", s.props);
   const t = s.props.text || " ";
-  return layoutText(t, size, s.props.autoSize ? Infinity : Math.max(1, s.props.w - TEXT_PAD * 2));
+  return layoutText(t, size, s.props.autoSize ? Infinity : Math.max(1, s.props.w - TEXT_PAD * 2), textStyleOf(s.props));
 }
 
 export function textBox(s: ShapeOf<"text">): Box {
   const l = textLayoutFor(s);
-  const w = s.props.autoSize ? Math.max(l.width + TEXT_PAD * 2, FONT_SIZE[s.props.size]) : s.props.w;
+  const w = s.props.autoSize ? Math.max(l.width + TEXT_PAD * 2, fontSizeOf("text", s.props)) : s.props.w;
   return { x: s.x, y: s.y, w, h: l.height + TEXT_PAD * 2 };
 }
 
@@ -55,8 +56,9 @@ export function geoPolygon(geo: string, b: Box): Vec[] {
 function strokePad(s: ShapeRecord): number {
   switch (s.type) {
     case "geo":
+      return s.props.strokeWidth ?? STROKE_WIDTH[s.props.size];
     case "arrow":
-      return STROKE_WIDTH[s.props.size] + (s.type === "arrow" ? 12 : 0);
+      return STROKE_WIDTH[s.props.size] + 12;
     case "draw":
       return DRAW_SIZE[s.props.size];
     case "sticky":

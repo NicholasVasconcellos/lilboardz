@@ -5,7 +5,9 @@
  */
 import { BoardStore, bounds, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
-import { SHAPE_TYPES, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
+import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
+import type { CommentAuthor } from '@open-board/schema';
+import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 
 export interface Limits {
   /** Max created + updated shapes per call or script. */
@@ -21,8 +23,12 @@ export const DEFAULT_LIMITS: Limits = { maxWrites: 2000, maxDeletes: 200, maxFin
 export interface ShapeSummary {
   id: string; type: string; x: number; y: number; w: number; h: number;
   text?: string; color?: string; parentId?: string; geo?: string; name?: string;
-  locked?: true;
+  locked?: true; groupId?: string; link?: string;
+  /** Open comment threads pinned to this shape. */
+  comments?: number;
 }
+
+export type AlignKind = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
 
 export interface FindQuery {
   type?: ShapeType | ShapeType[];
@@ -36,13 +42,26 @@ export interface FindQuery {
   offset?: number;
 }
 
+export type NextDir = 'top' | 'right' | 'bottom' | 'left';
+const NEXT_STEP: Record<string, [number, number]> = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] };
+/** Same gap the app's quick-create uses. */
+const NEXT_GAP = 80;
+const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
 export class BoardApi {
   writes = 0;
   deletes = 0;
   /** Set once a limit is hit. A poisoned run must never be committed, even if the caller caught the error. */
   poisoned = false;
   readonly changed = new Set<string>();
-  constructor(readonly store: BoardStore, readonly readonly: boolean, readonly limits: Limits = DEFAULT_LIMITS) {}
+  readonly commentStore: CommentsStore;
+  constructor(
+    readonly store: BoardStore, readonly readonly: boolean, readonly limits: Limits = DEFAULT_LIMITS,
+    /** Who new comments are from. */
+    readonly author: CommentAuthor = agentAuthor('anonymous'),
+  ) {
+    this.commentStore = new CommentsStore(store.doc);
+  }
 
   // ---------------- reads ----------------
 
@@ -84,7 +103,15 @@ export class BoardApi {
       if (q.within && !intersects(bounds(s), q.within)) return false;
       return true;
     });
-    const page = hits.slice(offset, offset + limit).map(summarize);
+    // Open comment threads pinned to each shape.
+    const counts = new Map<string, number>();
+    for (const t of this.commentStore.threads()) if (t.anchor && !t.resolved) counts.set(t.anchor.id, (counts.get(t.anchor.id) ?? 0) + 1);
+    const page = hits.slice(offset, offset + limit).map((s) => {
+      const o = summarize(s);
+      const n = counts.get(s.id);
+      if (n) o.comments = n;
+      return o;
+    });
     return { shapes: page, total: hits.length, nextOffset: offset + limit < hits.length ? offset + limit : null };
   }
 
@@ -113,7 +140,70 @@ export class BoardApi {
     return out.slice(0, this.limits.maxFind);
   }
 
+  /** Comment threads, oldest first. Default: open threads only. Pictures are not returned (hasImage flag). */
+  comments(q: CommentQuery = {}): { threads: ThreadView[]; total: number; nextOffset: number | null } {
+    const status = q.status ?? 'open';
+    if (!['open', 'resolved', 'all'].includes(status)) throw new BoardError('invalid_input', 'status must be open, resolved or all');
+    const needle = q.text?.toLowerCase();
+    const limit = Math.min(Math.max(1, q.limit ?? 50), this.limits.maxFind);
+    const offset = Math.max(0, q.offset ?? 0);
+    const hits = this.commentStore.threads().filter((t) => {
+      if (status === 'open' && t.resolved) return false;
+      if (status === 'resolved' && !t.resolved) return false;
+      if (q.shapeId && t.anchor?.id !== q.shapeId) return false;
+      if (needle && !t.comments.some((c) => c.text.toLowerCase().includes(needle))) return false;
+      return true;
+    });
+    return { threads: hits.slice(offset, offset + limit).map((t) => viewThread(t)), total: hits.length, nextOffset: offset + limit < hits.length ? offset + limit : null };
+  }
+
   // ---------------- writes ----------------
+
+  /** Start a comment thread pinned to a shape (top-right corner, moves with it) or at a board point. */
+  comment(input: { text: string; shapeId?: string; x?: number; y?: number }): string {
+    this.spend(1);
+    let pos: { x: number; y: number; anchor: { id: string; nx: number; ny: number } | null };
+    if (input.shapeId) {
+      const b = bounds(this.get(input.shapeId));
+      pos = { x: b.x + b.w, y: b.y, anchor: { id: input.shapeId, nx: 1, ny: 0 } };
+    } else {
+      const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= WORLD_LIMIT;
+      if (!ok(input.x) || !ok(input.y)) throw new BoardError('invalid_input', 'give shapeId, or x and y');
+      pos = { x: input.x, y: input.y, anchor: null };
+    }
+    const { threadId, commentId } = this.commentStore.createThread(pos, this.author, input.text);
+    this.changed.add(threadId).add(commentId);
+    return threadId;
+  }
+
+  reply(threadId: string, text: string): string {
+    this.spend(1);
+    const id = this.commentStore.reply(String(threadId), this.author, text);
+    this.changed.add(id);
+    return id;
+  }
+
+  resolveComment(threadId: string, resolved = true): string {
+    this.spend(1);
+    this.commentStore.setResolved(String(threadId), resolved !== false);
+    this.changed.add(String(threadId));
+    return String(threadId);
+  }
+
+  /** Delete a thread (with its replies) or a single reply. */
+  deleteComment(id: string): string[] {
+    this.assertWritable();
+    const t = String(id);
+    const n = t.startsWith('thread:') ? 1 + this.commentStore.thread(t).comments.length : 1;
+    if (this.deletes + n > this.limits.maxDeletes) {
+      this.poisoned = true;
+      throw new BoardError('limit_exceeded', `more than ${this.limits.maxDeletes} deletions in one call`);
+    }
+    const gone = this.commentStore.delete(t);
+    this.deletes += gone.length;
+    for (const k of gone) this.changed.add(k);
+    return gone;
+  }
 
   create(input: ShapeInput | ShapeInput[]): string[] {
     const list = Array.isArray(input) ? input : [input];
@@ -153,6 +243,41 @@ export class BoardApi {
     return shapeKinds({ query: typeof q.query === 'string' ? q.query.slice(0, 200) : undefined, category: typeof q.category === 'string' ? q.category : undefined });
   }
 
+  /** Flip arrows' direction by swapping their start and end heads (same as the app's Reverse button). */
+  reverse(ids: string | string[]): string[] {
+    const list = (Array.isArray(ids) ? ids : [ids]).map(String);
+    const arrows = list.map((id) => this.get(id));
+    for (const a of arrows) if (a.type !== 'arrow') throw new BoardError('invalid_input', `${a.id} is not an arrow`);
+    return this.update(arrows.map((a) => {
+      const p = a.props as Record<string, unknown>;
+      return { id: a.id, props: { arrowheadStart: p.arrowheadEnd, arrowheadEnd: p.arrowheadStart } };
+    }));
+  }
+
+  /**
+   * Add a copy of a sticky or shape beside it, joined by a bound arrow (the app's hover dots).
+   * Skips over occupied spots in that direction. Returns the new shape and arrow ids.
+   */
+  next(fromId: string, dir: NextDir, opts: { text?: string; props?: Record<string, unknown>; arrow?: Record<string, unknown> } = {}): { id: string; arrow: string } {
+    const src = this.get(String(fromId));
+    if (src.type !== 'sticky' && src.type !== 'geo') throw new BoardError('invalid_input', 'next() works on stickies and geo shapes');
+    const step = NEXT_STEP[dir];
+    if (!step) throw new BoardError('invalid_input', "dir must be 'top', 'right', 'bottom' or 'left'");
+    const b = bounds(src);
+    const dx = step[0] * (b.w + NEXT_GAP), dy = step[1] * (b.h + NEXT_GAP);
+    let box = { x: b.x + dx, y: b.y + dy, w: b.w, h: b.h };
+    for (let i = 0; i < 10; i++) {
+      const blocked = this.store.shapes().some((o) => o.id !== src.id && o.type !== 'arrow' && o.type !== 'frame' && overlaps(bounds(o), box));
+      if (!blocked) break;
+      box = { ...box, x: box.x + dx, y: box.y + dy };
+    }
+    const props = { ...(src.props as Record<string, unknown>), text: opts.text ?? '', ...(opts.props ?? {}) };
+    const parentId = src.parentId.startsWith('page:') ? undefined : src.parentId;
+    const [id] = this.create({ type: src.type, x: box.x, y: box.y, parentId, props });
+    const arrow = this.connect(src.id, id!, opts.arrow ?? {});
+    return { id: id!, arrow };
+  }
+
   /** Bulk-create stickies in a grid. One sticky per text. */
   stickies(texts: string[], opts: { x?: number; y?: number; cols?: number; gap?: number; color?: string; parentId?: string } = {}): string[] {
     if (!Array.isArray(texts)) throw new BoardError('invalid_input', 'texts must be an array of strings');
@@ -176,6 +301,95 @@ export class BoardApi {
     const cellH = Math.max(...shapes.map((s) => bounds(s).h), 1) + gap;
     const x0 = opts.x ?? Math.min(...shapes.map((s) => s.x)), y0 = opts.y ?? Math.min(...shapes.map((s) => s.y));
     return this.update(shapes.map((s, i) => ({ id: s.id, x: x0 + (i % cols) * cellW, y: y0 + Math.floor(i / cols) * cellH })));
+  }
+
+  // ---------------- organize (same results as the app's right-click menu) ----------------
+
+  /** Group shapes so the app selects and moves them together. Returns the group id. */
+  group(ids: string[]): string {
+    const list = this.uniqueIds(ids, 2);
+    const groupId = createShapeId().slice('shape:'.length);
+    this.update(list.map((id) => ({ id, meta: { groupId } })));
+    return groupId;
+  }
+
+  /** Remove shapes from their groups. */
+  ungroup(ids: string[]): string[] {
+    return this.update(this.uniqueIds(ids, 1).map((id) => ({ id, meta: { groupId: null } })));
+  }
+
+  /** Every shape in the same group as each id (ids included). */
+  groupMembers(ids: string[]): string[] {
+    const groups = new Set(ids.map((id) => groupOf(this.get(id))).filter((g): g is string => !!g));
+    const out = new Set(ids);
+    if (groups.size) for (const s of this.store.shapes()) { const g = groupOf(s); if (g && groups.has(g)) out.add(s.id); }
+    return [...out];
+  }
+
+  lock(ids: string[], locked = true): string[] {
+    const todo = this.uniqueIds(ids, 1).filter((id) => this.get(id).isLocked !== locked);
+    return todo.length ? this.update(todo.map((id) => ({ id, isLocked: locked }))) : [];
+  }
+
+  /** Line shapes up along one edge or center of their combined bounds. */
+  align(ids: string[], kind: AlignKind): string[] {
+    const shapes = this.uniqueIds(ids, 2).map((id) => this.get(id));
+    const all = union(shapes.map(bounds));
+    return this.update(shapes.map((s) => {
+      const b = bounds(s);
+      let dx = 0, dy = 0;
+      switch (kind) {
+        case 'left': dx = all.x - b.x; break;
+        case 'center': dx = all.x + all.w / 2 - (b.x + b.w / 2); break;
+        case 'right': dx = all.x + all.w - (b.x + b.w); break;
+        case 'top': dy = all.y - b.y; break;
+        case 'middle': dy = all.y + all.h / 2 - (b.y + b.h / 2); break;
+        case 'bottom': dy = all.y + all.h - (b.y + b.h); break;
+        default: throw new BoardError('invalid_input', `unknown align ${String(kind)}`);
+      }
+      return { id: s.id, x: s.x + dx, y: s.y + dy };
+    }));
+  }
+
+  /** Equal gaps between shapes along x or y; the outermost two stay put. */
+  distribute(ids: string[], axis: 'x' | 'y'): string[] {
+    if (axis !== 'x' && axis !== 'y') throw new BoardError('invalid_input', 'axis must be x or y');
+    const items = this.uniqueIds(ids, 3).map((id) => { const s = this.get(id); return { s, b: bounds(s) }; });
+    const pos = (b: Bounds) => (axis === 'x' ? b.x : b.y);
+    const len = (b: Bounds) => (axis === 'x' ? b.w : b.h);
+    items.sort((p, q) => pos(p.b) + len(p.b) / 2 - (pos(q.b) + len(q.b) / 2));
+    const first = items[0]!.b, last = items[items.length - 1]!.b;
+    const gap = (pos(last) + len(last) - pos(first) - items.reduce((a, i) => a + len(i.b), 0)) / (items.length - 1);
+    let cursor = pos(first);
+    const patches = items.map(({ s, b }) => {
+      const d = cursor - pos(b);
+      cursor += len(b) + gap;
+      return axis === 'x' ? { id: s.id, x: s.x + d } : { id: s.id, y: s.y + d };
+    });
+    return this.update(patches);
+  }
+
+  /** Put a new frame around shapes and move them into it. Returns the frame id. */
+  frame(ids: string[], opts: { name?: string; padding?: number } = {}): string {
+    const shapes = this.uniqueIds(ids, 1).map((id) => this.get(id)).filter((s) => s.type !== 'frame');
+    if (!shapes.length) throw new BoardError('invalid_input', 'no non-frame shapes to wrap');
+    const pad = Math.max(0, Math.min(1000, opts.padding ?? 40));
+    const b = union(shapes.map(bounds));
+    const [frameId] = this.create({
+      type: 'frame', x: b.x - pad, y: b.y - pad,
+      props: { name: String(opts.name ?? 'Frame').slice(0, 200), w: Math.max(1, b.w + pad * 2), h: Math.max(1, b.h + pad * 2) },
+    });
+    const inSet = new Set(shapes.map((s) => s.id));
+    this.update(shapes.filter((s) => !inSet.has(s.parentId)).map((s) => ({ id: s.id, parentId: frameId! })));
+    return frameId!;
+  }
+
+  private uniqueIds(ids: string[], min: number): string[] {
+    if (!Array.isArray(ids)) throw new BoardError('invalid_input', 'ids must be an array');
+    const list = [...new Set(ids.map(String))];
+    if (list.length < min) throw new BoardError('invalid_input', `needs at least ${min} shape${min > 1 ? 's' : ''}`);
+    for (const id of list) this.get(id);
+    return list;
   }
 
   private assertWritable() {
@@ -202,9 +416,21 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (s.type === 'frame') o.name = String(p.name ?? '');
   if (!s.parentId.startsWith('page:')) o.parentId = s.parentId;
   if (s.isLocked) o.locked = true;
+  const g = groupOf(s);
+  if (g) o.groupId = g;
+  if (typeof p.link === 'string' && p.link) o.link = p.link;
   return o;
 }
 
+function groupOf(s: ShapeRecord): string | null {
+  const g = (s.meta as Record<string, unknown> | undefined)?.groupId;
+  return typeof g === 'string' && g ? g : null;
+}
+function union(list: Bounds[]): Bounds {
+  const x0 = Math.min(...list.map((b) => b.x)), y0 = Math.min(...list.map((b) => b.y));
+  const x1 = Math.max(...list.map((b) => b.x + b.w)), y1 = Math.max(...list.map((b) => b.y + b.h));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
 function searchText(s: ShapeRecord): string {
   const p = s.props as Record<string, unknown>;
   return [p.text, p.name].filter((v) => typeof v === 'string').join(' ');
