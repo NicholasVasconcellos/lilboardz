@@ -53,6 +53,30 @@ body {
   caret-color: var(--ob-accent);
   user-select: text; -webkit-user-select: text;
 }
+/* Live web embed (engine/embedLayer.ts): one iframe over the active embed card. */
+.ob-embed { position: absolute; left: 0; top: 0; transform-origin: 0 0; touch-action: auto; z-index: 1; }
+.ob-embed-frame {
+  position: relative; box-sizing: border-box; background: #fff;
+  border: 1px solid var(--ob-line); border-radius: 8px; overflow: hidden;
+}
+.ob-embed-frame iframe { width: 100%; height: 100%; border: 0; display: block; }
+.ob-embed .ob-embed-bar {
+  position: absolute; left: 0; height: 36px; box-sizing: border-box;
+  display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; white-space: nowrap; font-size: 13px;
+}
+.ob-embed-host { font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.ob-embed-hint { opacity: 0.7; font-size: 12px; }
+.ob-embed-btn {
+  min-height: 28px; padding: 0 10px; border: 0; border-radius: 6px; cursor: pointer;
+  background: transparent; color: inherit; font: inherit;
+}
+.ob-embed-btn:hover { background: var(--ob-hover); }
+.ob-embed-done { font-weight: 600; }
+@media (pointer: coarse) {
+  .ob-embed-bar { height: 48px; }
+  .ob-embed-btn { min-height: 44px; min-width: 44px; }
+}
+
 
 /* Islands */
 .ob-island {

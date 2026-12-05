@@ -1,5 +1,5 @@
 /** Own JSON clipboard: records travel in text/html, readable text in text/plain. */
-import { SCHEMA_VERSION, isShape, parseRecord, type AnyRecord } from "@open-board/schema";
+import { SCHEMA_VERSION, isShape, parseEmbedUrl, parseRecord, type AnyRecord, type EmbedRef } from "@open-board/schema";
 
 export const CLIPBOARD_TYPE = "open-board/clipboard";
 const MAX_RECORDS = 50_000;
@@ -70,4 +70,18 @@ export function parseClipboardData(html: string, plain: string): ClipboardConten
 
 export function readClipboardEvent(dt: DataTransfer): ClipboardContent | null {
   return parseClipboardData(dt.getData("text/html") || "", dt.getData("text/plain") || "");
+}
+
+/** A lone URL, or <iframe> embed code, -> embed. null for anything else (paste then makes stickies as before). */
+export function embedRefFromText(text: string): EmbedRef | null {
+  if (typeof text !== "string") return null;
+  let t = text.trim();
+  if (/^<iframe[\s>]/i.test(t)) {
+    if (t.length > 4096) return null;
+    // Detached document: nothing is loaded or run, and the markup never reaches the page.
+    const src = new DOMParser().parseFromString(t, "text/html").querySelector("iframe")?.getAttribute("src")?.trim() ?? "";
+    t = src.startsWith("//") ? `https:${src}` : src;
+  }
+  if (!t || /\s/.test(t)) return null;
+  return parseEmbedUrl(t);
 }
