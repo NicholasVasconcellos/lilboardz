@@ -527,7 +527,7 @@ flip_horizontal | flip_vertical (mirror across the combined center; text isn't m
 
   server.registerTool('list_themes', {
     title: 'List board themes',
-    description: 'The theme library (id, name, description, light/dark, default styles for new shapes, fonts and typography: font slot, weight, letter spacing and line height for sticky/geo/text/label text). With boardId, marks the board\'s current theme. Themes restyle the whole board: canvas, colors, fonts and effects. Text without its own font follows the theme\'s typography.',
+    description: 'The theme library (id, name, description, light/dark, default styles for new shapes, fonts and typography: font slot, weight, letter spacing and line height for sticky/geo/text/label text). With boardId, marks the board\'s current theme. Themes restyle the whole board: canvas, colors, fonts and effects. Text without its own font follows the theme\'s typography (defaults.*.font mirrors it; new shapes don\'t store a font).',
     inputSchema: z.object({ boardId: boardId.optional() }),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, guarded('list_themes', async ({ boardId }) => {

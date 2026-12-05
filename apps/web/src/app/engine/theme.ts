@@ -22,6 +22,7 @@ export const DRAW_SIZE: Record<SizeName, number> = { s: 4, m: 7, l: 12, xl: 20 }
 export const LINE_HEIGHT = 1.3;
 /** Auto-fit text (stickies and shapes without their own font size). */
 export const GEO_MIN_FONT = 10;
+/** Auto-fit cap at size "m" (the size preset scales it: up to 72 x 1.6 at "xl"). */
 export const AUTO_FIT_MAX = 72;
 /** The size preset scales how big auto-fit text may grow. */
 export const AUTO_FIT_SCALE: Record<SizeName, number> = { s: 0.75, m: 1, l: 1.3, xl: 1.6 };

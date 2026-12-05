@@ -117,7 +117,12 @@ describe('HTTP transport', () => {
     }
     const themes = await c.callTool({ name: 'list_themes', arguments: { boardId: 'b1' } });
     expect((themes.structuredContent as { themes: Array<{ id: string; current: boolean }> }).themes.find((t) => t.current)?.id).toBe('classic');
-    const themed = await c.callTool({ name: 'set_board_theme', arguments: { boardId: 'b1', themeId: 'dark', applyToAll: true } });
+    expect((themes.structuredContent as { themes: Array<{ typography: { sticky: { font: string } } }> }).themes[0]!.typography.sticky.font).toBeTruthy();
+    const sized = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'sticky', props: { text: 'sized', font: 'serif', fontSize: 40 } }] } });
+    const sizedId = (sized.structuredContent as { ids: string[] }).ids[0]!;
+    const themed = await c.callTool({ name: 'set_board_theme', arguments: { boardId: 'b1', themeId: 'dark', applyToAll: true, resetTextSizes: true } });
+    const sizedProps = new BoardStore(ctx.doc).get(sizedId)!.props as Record<string, unknown>;
+    expect('font' in sizedProps || 'fontSize' in sizedProps).toBe(false);
     expect(themed.structuredContent).toMatchObject({ theme: 'dark' });
     expect(new BoardStore(ctx.doc).themeId()).toBe('dark');
     expect((await c.callTool({ name: 'set_board_theme', arguments: { boardId: 'b1', themeId: 'nope' } })).isError).toBe(true);

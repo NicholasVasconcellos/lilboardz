@@ -39,8 +39,15 @@ export function stickyLayout(s: ShapeOf<"sticky">): TextLayout {
   const h = Math.max(1, s.props.h - STICKY_PADDING * 2);
   const st = textStyleOf(s.props, "sticky");
   // Auto (no fontSize): grow or shrink to fill the note. Own size: shrink only.
-  if (isAutoFit(s.props)) return autoFitText(s.props.text, w, h, STICKY_MIN_FONT, autoFitMax(s.props.size, h), st);
+  if (fitsText(s)) return autoFitText(s.props.text, w, h, STICKY_MIN_FONT, autoFitMax(s.props.size, h), st);
   return fitText(s.props.text, fontSizeOf("sticky", s.props), w, h, STICKY_MIN_FONT, st);
+}
+
+/** True when the shape's text auto-fits its box: stickies and shapes without their own fontSize (not labels under a shape). */
+export function fitsText(s: ShapeRecord): boolean {
+  if (s.type === "sticky") return isAutoFit(s.props);
+  if (s.type === "geo") return isAutoFit(s.props) && geoParts(s).text.y < s.props.h;
+  return false;
 }
 
 /** Geometry of a geo shape at its size, mirrored by its flipX / flipY. */
@@ -68,9 +75,8 @@ function geoTextWidth(s: ShapeOf<"geo">): number {
 
 export function geoLayout(s: ShapeOf<"geo">): TextLayout {
   const st = textStyleOf(s.props, "geo");
-  const t = geoParts(s).text;
   // Auto (no fontSize) fits the shape's text area; labels under the shape and own sizes don't fit.
-  if (isAutoFit(s.props) && t.y < s.props.h) {
+  if (fitsText(s)) {
     const box = geoTextBox(s);
     return autoFitText(s.props.text, box.w, box.h, GEO_MIN_FONT, autoFitMax(s.props.size, box.h), st);
   }
@@ -587,6 +593,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       if (env.editingId !== s.id) {
         const lb = frameLabelBox(s, z);
         ctx.font = cssFont(FRAME_LABEL_PX / z, PLAIN);
+        setLetterSpacing(ctx, PLAIN.letterSpacing * (FRAME_LABEL_PX / z));
         ctx.fillStyle = FRAME_LABEL;
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
@@ -596,6 +603,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
         ctx.clip();
         ctx.fillText(s.props.name || "Frame", lb.x, lb.y + lb.h / 2);
         ctx.restore();
+        setLetterSpacing(ctx, 0);
       }
       break;
     }

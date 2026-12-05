@@ -60,6 +60,14 @@ export function layoutText(text: string, fontSize: number, maxWidth: number, st:
   const key = `${st.key}|${fontSize}|${maxWidth}|${text}`;
   const hit = layoutCache.get(key);
   if (hit) return hit;
+  const layout = wrap(text, fontSize, maxWidth, st);
+  if (layoutCache.size > 20_000) layoutCache.clear();
+  layoutCache.set(key, layout);
+  return layout;
+}
+
+/** Uncached layout (auto-fit trials use this so they don't flood the layout cache). */
+function wrap(text: string, fontSize: number, maxWidth: number, st: TextStyle): TextLayout {
   const lines: string[] = [];
   let width = 0;
   for (const para of text.split("\n")) {
@@ -94,10 +102,7 @@ export function layoutText(text: string, fontSize: number, maxWidth: number, st:
   }
   for (const l of lines) width = Math.max(width, measure(l, fontSize, st));
   const lineHeight = fontSize * st.lineHeight;
-  const layout = { lines, fontSize, lineHeight, width, height: lines.length * lineHeight };
-  if (layoutCache.size > 20_000) layoutCache.clear();
-  layoutCache.set(key, layout);
-  return layout;
+  return { lines, fontSize, lineHeight, width, height: lines.length * lineHeight };
 }
 
 /** Largest font (<= base, >= min) at which text fits in w x h; wraps at min size. */
@@ -127,17 +132,21 @@ function longestWord100(text: string, st: TextStyle): number {
  */
 export function autoFitText(text: string, w: number, h: number, min: number, max: number, st: TextStyle = PLAIN): TextLayout {
   max = Math.max(min, max);
-  const key = `${st.key}|${min}|${max}|${Math.round(w)}|${Math.round(h)}|${text}`;
+  const key = `${st.key}|${min}|${max}|${w}|${h}|${text}`;
   const hit = fitCache.get(key);
   if (hit) return hit;
   const sample = text.trim() ? text : "Ag";
   const word = longestWord100(sample, st);
-  const fits = (size: number) => (word * size) / 100 <= w && layoutText(sample, size, w, st).height <= h;
+  const fits = (size: number) => (word * size) / 100 <= w && wrap(sample, size, w, st).height <= h;
+  // Wrapping only adds lines, so text whose one-line width needs more than w x h
+  // of area can't fit: cap the search there (cuts trials for long text).
+  const flat = sample.split("\n").reduce((a, p) => a + measure(p, 100, st), 0);
+  const cap = Math.max(min, Math.min(max, flat > 0 ? Math.sqrt((100 * w * h) / (flat * st.lineHeight)) : max));
   let best = min;
-  if (fits(max)) best = max;
+  if (fits(cap)) best = cap;
   else if (fits(min)) {
     // Binary search over half-pixel steps: lo always fits, hi never does.
-    let lo = Math.round(min * 2), hi = Math.round(max * 2);
+    let lo = Math.round(min * 2), hi = Math.ceil(cap * 2);
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1;
       if (fits(mid / 2)) lo = mid;

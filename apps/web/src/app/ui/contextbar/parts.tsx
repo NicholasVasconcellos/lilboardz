@@ -188,14 +188,14 @@ export function Stepper({
   onChange: (v: number) => void;
   /** When set and `value` is null, the field shows "Auto" and steps start from this size. */
   auto?: number | null;
-  /** Typing "auto" or clearing the field and leaving it calls this (back to automatic). */
+  /** Typing "auto", or clearing the field, then Enter or leaving it calls this (back to automatic). */
   onAuto?: () => void;
 }) {
   const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v)));
   const isAuto = value == null && auto != null;
   const shown = value != null ? String(Math.round(value)) : isAuto ? "Auto" : "";
   // While focused the field holds what the user typed, so it can be cleared and
-  // retyped; values below `min` (e.g. "1" on the way to "12") wait for commit.
+  // retyped. Typed values apply on Enter or blur (one undo step); Escape cancels.
   const [draft, setDraft] = useState<string | null>(null);
   const cancel = useRef(false);
   const bump = (dir: 1 | -1) => {
@@ -206,9 +206,12 @@ export function Stepper({
   const commit = (text: string) => {
     setDraft(null);
     const t = text.trim();
-    if (onAuto && (/^a(uto?)?$/i.test(t) || (!t && isAuto))) return onAuto();
-    const v = Number(t.replace(/[^0-9.]/g, ""));
-    if (t && Number.isFinite(v) && v > 0 && clamp(v) !== value) onChange(clamp(v));
+    if (onAuto && (!t || /^a(u(to?)?)?$/i.test(t))) {
+      if (!isAuto) onAuto();
+      return;
+    }
+    const v = parseFloat(t.replace(/[^0-9.]/g, ""));
+    if (Number.isFinite(v) && clamp(v) !== value) onChange(clamp(v));
   };
   return (
     <div className="ob-cb-stepper" role="group" aria-label={label}>
@@ -224,12 +227,7 @@ export function Stepper({
           setDraft(shown);
           e.currentTarget.select();
         }}
-        onChange={(e) => {
-          const text = e.target.value;
-          setDraft(text);
-          const v = Number(text.replace(/[^0-9]/g, ""));
-          if (/\d/.test(text) && Number.isFinite(v) && v >= min && v <= max) onChange(v);
-        }}
+        onChange={(e) => setDraft(e.target.value)}
         onBlur={(e) => {
           if (cancel.current) {
             cancel.current = false;

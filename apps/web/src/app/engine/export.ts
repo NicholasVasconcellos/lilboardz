@@ -237,7 +237,7 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       const rx = tok.radius ? ` rx="${n(tok.radius)}"` : "";
       return `${open}<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(FRAME_BG)}"${fillOpacity(tok.glass?.alpha)} stroke="${esc(FRAME_BORDER)}"/>`
         + glassRectSvg(x, y, w, h, rx, tok)
-        + `<text x="${n(x)}" y="${n(y - 8)}" font-size="13" font-weight="500" fill="${FRAME_LABEL}">${esc(s.props.name || "Frame")}</text></g>`;
+        + `<text x="${n(x)}" y="${n(y - 8)}" font-size="13" font-family="${esc(PLAIN.family)}" font-weight="${PLAIN.weight}"${PLAIN.letterSpacing ? ` letter-spacing="${n(PLAIN.letterSpacing * 13)}"` : ""} fill="${FRAME_LABEL}">${esc(s.props.name || "Frame")}</text></g>`;
     }
   }
 }

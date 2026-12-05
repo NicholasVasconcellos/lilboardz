@@ -32,9 +32,9 @@ export function TextSection({ editor, sel }: SectionProps) {
   const followsTheme = !ownFont && sameAll(sel, "font");
   const font = ownFont ?? (followsTheme ? themeFont : null);
   // Font size: own number, else auto-fit (stickies and shapes), else the text box's size preset.
-  const auto = !("fontSize" in p) && sameAll(sel, "fontSize") && only !== "text";
+  const auto = sameAll(sel, "fontSize") && sel.autoFontSize !== null;
   const size = typeof p.fontSize === "number" ? p.fontSize
-    : only === "text" && sel.size && sameAll(sel, "fontSize") ? fontSizeOf(only, { size: sel.size }) : null;
+    : !auto && only && sel.size && sameAll(sel, "fontSize") ? fontSizeOf(only, { size: sel.size }) : null;
   const flag = (k: string) => p[k] === true;
   const textColor = (p.textColor as ColorName | undefined) ?? null;
   const highlight = (p.highlight as ColorName | undefined) ?? null;
@@ -52,9 +52,9 @@ export function TextSection({ editor, sel }: SectionProps) {
           ))}
         </Popover>
         <Stepper label="Font size" value={size} min={4} max={400} step={nextSize} onChange={(v) => set({ fontSize: v })}
-          auto={auto ? sel.autoFontSize ?? 0 : null} onAuto={only === "text" ? undefined : () => set({ fontSize: undefined })} />
+          auto={auto ? sel.autoFontSize : null} onAuto={only === "text" ? undefined : () => set({ fontSize: undefined })} />
         {only !== "text" && (
-          <BarButton label="Auto-fit text to shape" pressed={auto} onClick={() => set({ fontSize: auto ? sel.autoFontSize ?? fontSizeOf(kind, { size: sel.size ?? "m" }) : undefined })}>
+          <BarButton label="Auto-fit text to shape" pressed={auto} onClick={() => set({ fontSize: auto ? sel.autoFontSize! : undefined })}>
             <CbIcon name="autofit" />
           </BarButton>
         )}
@@ -87,7 +87,7 @@ export function TextSection({ editor, sel }: SectionProps) {
 
 /** True when no selected shape has its own value for `key` (all use the default). */
 function sameAll(sel: SectionProps["sel"], key: string) {
-  return !(key in sel.props);
+  return !(key in sel.props) && !sel.mixed.includes(key);
 }
 
 function LinkButton({ editor, sel }: SectionProps) {
