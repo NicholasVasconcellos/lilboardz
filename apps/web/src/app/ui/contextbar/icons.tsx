@@ -21,6 +21,7 @@ const P: Record<string, ReactNode> = {
   more: <path d="M12 5.5h.01M12 12h.01M12 18.5h.01" />,
   "border-none": <path d="M5 5l14 14M4 4h16v16H4z" />,
   external: <path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5" />,
+  play: <path d="M8 5.5v13l11-6.5z" />,
   "sticky-shape": <path d="M4.5 4.5h15v9.5l-5.5 5.5H4.5zM14 19.5V14h5.5" />,
   "text-shape": <path d="M5 7V5h14v2M12 5v14M9 19h6" />,
   move: <path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5" />,

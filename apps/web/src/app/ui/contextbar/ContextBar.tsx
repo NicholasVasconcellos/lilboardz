@@ -19,6 +19,7 @@ import { CbIcon } from "./icons";
 import { IconSection } from "./sections/IconSection";
 import { ArrowSection } from "./sections/ArrowSection";
 import { CommonSection } from "./sections/CommonSection";
+import { EmbedSection } from "./sections/EmbedSection";
 import { ShapeSection } from "./sections/ShapeSection";
 import { TextSection } from "./sections/TextSection";
 
@@ -164,6 +165,8 @@ export function ContextBar({ editor }: { editor: Editor }) {
     sections.push(<IconSection key="icon" editor={editor} sel={sel} tintable={tintable} />);
   }
   if (has("arrow") && sel.types.every((t) => t === "arrow")) sections.push(<ArrowSection key="arrow" editor={editor} sel={sel} />);
+  // Not has(): Open must show for locked embeds too.
+  if (sel.types.length === 1 && sel.types[0] === "embed" && editor.selectedShapes().length === 1) sections.push(<EmbedSection key="embed" editor={editor} sel={sel} openId={ui.embedOpenId} />);
   sections.push(<CommonSection key="common" editor={editor} sel={sel} />);
 
   return (
