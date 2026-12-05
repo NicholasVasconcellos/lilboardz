@@ -11,7 +11,7 @@ type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'
 type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'emoji'|'gif'|'icon';
 type Box={x:number,y:number,w:number,h:number};
 type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,emoji?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true,groupId?:string,link?:string,comments?:number,rotation?:number/*deg*/,flipX?:true,flipY?:true};
-type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?:number/*radians*/,isLocked?:boolean,props?:object,meta?:object};
+type Input={type:Type|'node'/*theme's default node*/,x?:number,y?:number,parentId?:string/*frame id*/,rotation?:number/*radians*/,isLocked?:boolean,props?:object,meta?:object};
 // props (all optional; size:'s'|'m'|'l'|'xl'; align:'start'|'middle'|'end'):
 //  sticky {text,color='yellow'(paper),size,align,w=200,h=200,...TextStyle}
 //  text   {text,color,size,align,w,autoSize,...TextStyle}
@@ -65,7 +65,8 @@ declare const board: {
   info(): {name:string,icon:string};
   setInfo(p:{name?:string,icon?:string/*icon id from update_board's list, '' removes*/}): {name:string,icon:string};
   // Themes restyle the whole board (colors, fonts, effects). New shapes get the theme's defaults.
-  themes(): {id,name,description,mode,current:boolean,defaults,fonts,typography/*per sticky|geo|text|label: {font,weight,boldWeight,letterSpacing,lineHeight}*/}[];
+  defaultNode(): {type:'sticky'}|{type:'geo',geo:string}; // what a new node is on this board (theme default)
+  themes(): {id,name,description,mode,current:boolean,defaults/*incl. node?:'sticky'|'geo', geo.geo?*/,fonts,typography/*per sticky|geo|text|label: {font,weight,boldWeight,letterSpacing,lineHeight}*/}[];
   theme(): string;                        // current theme id
   setTheme(id:string,o?:{applyToAll?:boolean,colors?:boolean,sizes?:boolean/*reset fontSize to auto-fit*/}): {theme:string,restyled:string[]};
   applyTheme(o?:{ids?:string[],colors?:boolean/*also reset colors*/,sizes?:boolean/*reset fontSize to auto-fit*/}): string[]; // restyle to theme defaults (text drops own font)
