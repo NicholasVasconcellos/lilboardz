@@ -8,6 +8,7 @@ import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD, type ShapeGeom 
 import { fitText, layoutText, measure, type TextLayout } from "./text";
 import { cssFont, fontSizeOf, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import { drawEmoji, drawGif } from "./media";
+import { iconColor, iconImage } from "./iconImages";
 import {
   ACCENT, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, PALETTE, STICKY_MIN_FONT,
   STICKY_PADDING, STROKE_WIDTH, font, type ColorName,
@@ -443,6 +444,18 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       ctx.fillStyle = color;
       if (s.props.isHighlighter) ctx.globalAlpha *= 0.35;
       ctx.fill(drawPath(s));
+      break;
+    }
+    case "icon": {
+      const { x, y } = s;
+      const { w, h } = s.props;
+      const img = iconImage(s.props.svg, iconColor(s));
+      if (img) ctx.drawImage(img, x, y, w, h);
+      else {
+        // Still decoding: a soft placeholder so the shape is visible and clickable.
+        ctx.fillStyle = "rgba(29, 31, 35, 0.06)";
+        ctx.fillRect(x, y, w, h);
+      }
       break;
     }
     case "emoji":

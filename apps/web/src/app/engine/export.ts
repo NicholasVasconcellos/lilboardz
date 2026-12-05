@@ -11,6 +11,8 @@ import {
 } from "./render";
 import { textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
 import { layoutText, type TextLayout } from "./text";
+import { iconColor, preloadIcons } from "./iconImages";
+import { svgDataUrl, tintSvg } from "@open-board/schema";
 import { PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import {
   FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, PALETTE, STICKY_PADDING, STROKE_WIDTH,
@@ -47,6 +49,7 @@ export async function exportPng(editor: Editor, ids?: Iterable<string> | null): 
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(scale, 0, 0, scale, -b.x * scale, -b.y * scale);
+  await preloadIcons(shapes);
   const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false, animate: false };
   for (const s of shapes) drawShape(ctx, s, env);
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
@@ -168,6 +171,11 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       const d = "M" + o.map((p) => `${n(p[0]! + s.x)},${n(p[1]! + s.y)}`).join("L") + "Z";
       const alpha = s.props.isHighlighter ? ` fill-opacity="0.35"` : "";
       return `${open}<path d="${d}" fill="${PALETTE[s.props.color].solid}"${alpha}/></g>`;
+    }
+    case "icon": {
+      // Embedded as an image: the icon's SVG stays isolated from the exported document.
+      const href = esc(svgDataUrl(tintSvg(s.props.svg, iconColor(s))));
+      return `${open}<image x="${n(s.x)}" y="${n(s.y)}" width="${n(s.props.w)}" height="${n(s.props.h)}" preserveAspectRatio="none" href="${href}"/></g>`;
     }
     case "emoji": {
       const { w, h, emoji, sticker } = s.props;

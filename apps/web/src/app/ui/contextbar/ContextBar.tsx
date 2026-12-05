@@ -9,6 +9,7 @@ import type { Editor, SelectionStyle } from "../../engine/editor";
 import { useUi } from "../useEditor";
 import { keepCanvasFocus } from "../Toolbar";
 import { PopoverContext } from "./parts";
+import { IconSection } from "./sections/IconSection";
 import { ArrowSection } from "./sections/ArrowSection";
 import { CommonSection } from "./sections/CommonSection";
 import { ShapeSection } from "./sections/ShapeSection";
@@ -84,6 +85,9 @@ export function ContextBar({ editor }: { editor: Editor }) {
   const sections: ReactNode[] = [];
   if (has("geo", "sticky", "text")) sections.push(<ShapeSection key="shape" editor={editor} sel={sel} />);
   if (has("geo", "sticky", "text")) sections.push(<TextSection key="text" editor={editor} sel={sel} />);
+  if (has("icon") && sel.types.every((t) => t === "icon") && editor.selectedShapes().some((s) => s.type === "icon" && /currentColor/i.test(s.props.svg))) {
+    sections.push(<IconSection key="icon" editor={editor} sel={sel} />);
+  }
   if (has("arrow") && sel.types.every((t) => t === "arrow")) sections.push(<ArrowSection key="arrow" editor={editor} sel={sel} />);
   sections.push(<CommonSection key="common" editor={editor} sel={sel} />);
 
