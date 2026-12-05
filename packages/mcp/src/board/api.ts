@@ -5,9 +5,10 @@
  */
 import { BoardStore, bounds, type AnchorInput, type Binding, type ConnectEnds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
-import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, hasGeoKind, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
+import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, hasGeoKind, parseProps, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
 import { CONNECTION_SIDES, OPPOSITE_SIDE, placeNext, type PlaceMode } from '@open-board/schema';
+import { arrowEndAim, arrowEndBox, arrowEndSide, sideMidpoint, type ElbowBoxes } from '@open-board/schema';
 import {
   ALIGN_KINDS, alignMoves, collectUnits, distributeMoves, flowSides, layoutMoves, rotatedAabb, SIDE_ANCHORS, tidyMoves,
   type AlignKind, type LayoutDirection, type LayoutEdge, type LayoutItem, type LayoutMove, type UnitSet,
@@ -109,6 +110,16 @@ export interface FindQuery {
 }
 
 export type NextDir = 'top' | 'right' | 'bottom' | 'left';
+export interface ArrowEndShapeOptions {
+  /** Which loose end. Default: 'end' if loose, else 'start'. */
+  terminal?: 'start' | 'end';
+  /** Shape kind. Default: a copy of the shape at the other end, else geo. */
+  type?: 'geo' | 'sticky';
+  geo?: string;
+  text?: string;
+  props?: Record<string, unknown>;
+}
+
 export interface FlowStep { dir: NextDir; text?: string; branch?: boolean; from?: number | 'start'; props?: Record<string, unknown> }
 export const MAX_FLOW_STEPS = 200;
 /** Marker in `changed` for a board name/icon change (not a record id). */
@@ -403,6 +414,15 @@ export class BoardApi {
    * their side; legacy ends approximate the side facing the other end.
    */
   private elbowAxis(arrow: ShapeRecord, a0: Pt, b0: Pt, bend: number): 'x' | 'y' {
+    const e = this.resolvedEnds(arrow, a0, b0);
+    return elbowLayout(e.a, e.b, bend, e.da, e.db, e.boxes).axis;
+  }
+
+  /**
+   * Resolved page ends of an arrow (bound ends at their anchors), the outward side
+   * direction of each bound end, and the bound shapes' boxes. `a0`/`b0`: the stored ends.
+   */
+  private resolvedEnds(arrow: ShapeRecord, a0: Pt, b0: Pt): { a: Pt; b: Pt; da?: Pt; db?: Pt; boxes: ElbowBoxes; bound: { start?: string; end?: string } } {
     const bs = this.store.bindings().filter((x) => x.fromId === arrow.id);
     const end = (terminal: 'start' | 'end') => {
       const bd = bs.find((x) => x.terminal === terminal);
@@ -426,7 +446,7 @@ export class BoardApi {
       return cardinal({ x: (other.x - e.c.x) / Math.max(e.box.w, 1), y: (other.y - e.c.y) / Math.max(e.box.h, 1) });
     };
     const da = dirOf(ea, b), db = dirOf(eb, a);
-    return elbowLayout(a, b, bend, da, db, { a: da && ea?.box, b: db && eb?.box }).axis;
+    return { a, b, da, db, boxes: { a: da && ea?.box, b: db && eb?.box }, bound: { start: ea?.toId, end: eb?.toId } };
   }
 
   /**
@@ -533,6 +553,61 @@ export class BoardApi {
     const [id] = this.create({ type: src.type, x: box.x, y: box.y, parentId, props });
     const arrow = this.connect(src.id, id!, opts.arrow ?? {}, { from: dir, to: OPPOSITE_SIDE[dir] });
     return { id: id!, arrow };
+  }
+
+  /**
+   * Add a shape at a loose (unattached) arrow end and attach the arrow to it (the app's "+" on an
+   * arrow end). Copies the shape at the other end (geo or sticky, no text) unless type/geo is given;
+   * otherwise a default geo. Skips occupied spots along the arrow's direction.
+   */
+  addShapeAtArrowEnd(arrowId: string, opts: ArrowEndShapeOptions = {}): { id: string; terminal: 'start' | 'end' } {
+    this.assertWritable();
+    const arrow = this.get(String(arrowId));
+    if (arrow.type !== 'arrow') throw new BoardError('invalid_input', `${arrow.id} is not an arrow`);
+    if (arrow.isLocked) throw new BoardError('locked', `${arrow.id} is locked; unlock it first with isLocked:false`);
+    const o = opts ?? {};
+    if (o.terminal !== undefined && o.terminal !== 'start' && o.terminal !== 'end') throw new BoardError('invalid_input', "terminal must be 'start' or 'end'");
+    if (o.type !== undefined && o.type !== 'geo' && o.type !== 'sticky') throw new BoardError('invalid_input', "type must be 'geo' or 'sticky'");
+    const [a0, b0] = arrowEnds(arrow);
+    const ends = this.resolvedEnds(arrow, a0, b0);
+    const terminal = o.terminal ?? (!ends.bound.end ? 'end' : !ends.bound.start ? 'start' : null);
+    if (!terminal) throw new BoardError('invalid_input', `both ends of ${arrow.id} are already connected`);
+    if (ends.bound[terminal]) throw new BoardError('invalid_input', `the ${terminal} of ${arrow.id} is already connected`);
+    this.store.assertRoom(2);
+    // Template: the shape at the other end, unless the caller picked a type.
+    const otherId = ends.bound[terminal === 'end' ? 'start' : 'end'];
+    const other = otherId ? this.store.get(otherId) : undefined;
+    const copy = !o.type && (other?.type === 'geo' || other?.type === 'sticky') ? other : undefined;
+    const type: 'geo' | 'sticky' = copy ? (copy.type as 'geo' | 'sticky') : o.type ?? 'geo';
+    let props: Record<string, unknown> = {
+      ...(copy ? (copy.props as Record<string, unknown>) : {}),
+      ...(o.geo !== undefined ? { geo: o.geo } : {}),
+      ...(o.props ?? {}),
+      text: o.text ?? '',
+    };
+    if (!copy) {
+      const theme = this.themedDefaults();
+      if (theme) props = withThemeDefaults({ type, props }, theme).props as Record<string, unknown>;
+    }
+    const full = parseProps(type, props);
+    const size = { w: Number(full.w), h: Number(full.h) };
+    const tip = terminal === 'end' ? ends.b : ends.a;
+    const p = arrow.props;
+    const aim = arrowEndAim(p.kind, ends.a, ends.b, p.bend, terminal, ends.da, ends.db, ends.boxes);
+    const side = arrowEndSide(aim, tip, terminal);
+    const box = arrowEndBox(tip, side, size, this.store.shapes().filter((s) => s.type !== 'arrow' && s.type !== 'frame').map(bounds));
+    const parentId = this.frameAtPoint({ x: box.x + box.w / 2, y: box.y + box.h / 2 });
+    const [id] = this.create({ type, x: box.x, y: box.y, parentId, props });
+    const facing = OPPOSITE_SIDE[side];
+    this.spend(1);
+    this.store.bindTerminal(arrow.id, terminal, id!, SIDE_ANCHORS[facing]);
+    const contact = sideMidpoint(box, facing);
+    const cur = arrow.props[terminal];
+    const rel = { x: contact.x - arrow.x, y: contact.y - arrow.y };
+    // Keep the stored end at the contact, so the arrow stays put if the binding is removed later.
+    if (Math.abs(cur.x - rel.x) > 1e-6 || Math.abs(cur.y - rel.y) > 1e-6) this.update({ id: arrow.id, props: { [terminal]: rel } });
+    this.changed.add(arrow.id);
+    return { id: id!, terminal };
   }
 
   /** Frame under a page point: `prefer` if it contains it, else the smallest one that does. */

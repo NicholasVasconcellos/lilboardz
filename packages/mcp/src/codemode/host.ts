@@ -18,6 +18,7 @@ export function hostMethods(api: BoardApi): HostMethods {
     shapeKinds: (q) => api.shapeKinds((q ?? {}) as Parameters<BoardApi['shapeKinds']>[0]),
     reverse: (ids) => api.reverse(ids as string[]),
     next: (id, dir, o) => api.next(String(id), dir as Parameters<BoardApi['next']>[1], (o ?? {}) as Parameters<BoardApi['next']>[2]),
+    addAtArrowEnd: (id, o) => api.addShapeAtArrowEnd(String(id), (o ?? {}) as Parameters<BoardApi['addShapeAtArrowEnd']>[1]),
     flow: (id, steps, o) => api.flow(String(id), steps as Parameters<BoardApi['flow']>[1], (o ?? {}) as Parameters<BoardApi['flow']>[2]),
     comments: (q) => api.comments((q ?? {}) as Parameters<BoardApi['comments']>[0]),
     comment: (i) => api.comment((i ?? {}) as Parameters<BoardApi['comment']>[0]),

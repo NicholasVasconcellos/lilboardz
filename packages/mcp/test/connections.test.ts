@@ -5,6 +5,7 @@ import { BoardStore } from '../src/board/store.js';
 import { BoardApi } from '../src/board/api.js';
 import { buildServer } from '../src/tools.js';
 import { setup, principal } from './helpers.js';
+import { arrowEndBox, PLACE_GAP } from '@open-board/schema';
 
 const fresh = () => { const doc = new Y.Doc(); return { doc, api: new BoardApi(new BoardStore(doc), false) }; };
 const binding = (api: BoardApi, arrow: string, terminal: 'start' | 'end') =>
@@ -119,5 +120,126 @@ describe('connection tools', () => {
     expect(r.isError).toBeFalsy();
     const [conn] = JSON.parse(text).result;
     expect(conn).toMatchObject({ fromAnchor: { x: 0, y: 0.25 }, toAnchor: { x: 0.5, y: 0 } });
+  });
+});
+
+describe('addShapeAtArrowEnd', () => {
+  const store = (api: BoardApi) => (api as unknown as { store: BoardStore }).store;
+  const looseArrow = (api: BoardApi, end = { x: 200, y: 0 }, props: Record<string, unknown> = {}) =>
+    api.create({ type: 'arrow', x: 0, y: 0, props: { start: { x: 0, y: 0 }, end, ...props } })[0]!;
+
+  it('puts a default geo on the tip of a loose arrow and binds it', () => {
+    const { api } = fresh();
+    const a = looseArrow(api);
+    const r = api.addShapeAtArrowEnd(a);
+    expect(r.terminal).toBe('end');
+    const s = api.get(r.id) as { type: string; x: number; y: number; props: { w: number; h: number; text: string } };
+    expect(s.type).toBe('geo');
+    expect(s.x).toBe(200);
+    expect(s.y + s.props.h / 2).toBe(0);
+    expect(s.props.text).toBe('');
+    expect(binding(api, a, 'end')).toMatchObject({ toId: r.id, normalizedAnchor: { x: 0, y: 0.5 }, isPrecise: true });
+  });
+
+  it('copies the shape at the other end', () => {
+    const { api } = fresh();
+    const [src] = api.create({ type: 'sticky', x: -400, y: -100, props: { color: 'green', text: 'hello' } });
+    const [dst] = api.create({ type: 'geo', x: 400, y: -30 });
+    api.connect(src!, dst!);
+    const a = looseArrow(api, { x: 0, y: 300 });
+    store(api).bindTerminal(a, 'start', src!, { x: 0.5, y: 1 });
+    const r = api.addShapeAtArrowEnd(a);
+    const s = api.get(r.id) as { type: string; props: Record<string, unknown> };
+    expect(s.type).toBe('sticky');
+    expect(s.props).toMatchObject({ color: 'green', text: '' });
+  });
+
+  it('honours terminal, type, geo, text and props', () => {
+    const { api } = fresh();
+    const a = looseArrow(api);
+    const r = api.addShapeAtArrowEnd(a, { terminal: 'start', type: 'geo', geo: 'diamond', text: 'Go?', props: { color: 'blue' } });
+    expect(r.terminal).toBe('start');
+    const s = api.get(r.id) as { x: number; props: Record<string, unknown> };
+    expect(s.props).toMatchObject({ geo: 'diamond', text: 'Go?', color: 'blue' });
+    expect(s.x + (s.props.w as number)).toBe(0);
+    expect(binding(api, a, 'start').normalizedAnchor).toEqual({ x: 1, y: 0.5 });
+    const st = api.addShapeAtArrowEnd(a, { type: 'sticky' });
+    expect(api.get(st.id).type).toBe('sticky');
+  });
+
+  it('defaults to the start when only the start is loose', () => {
+    const { api } = fresh();
+    const a = looseArrow(api);
+    const [g] = api.create({ type: 'geo', x: 200, y: -30, props: { w: 100, h: 60 } });
+    store(api).bindTerminal(a, 'end', g!, { x: 0, y: 0.5 });
+    const r = api.addShapeAtArrowEnd(a);
+    expect(r.terminal).toBe('start');
+    // Copies the geo at the end.
+    expect(api.get(r.id).props).toMatchObject({ w: 100, h: 60 });
+  });
+
+  it('skips occupied spots and moves the stored end to the shape', () => {
+    const { api } = fresh();
+    const a = looseArrow(api);
+    api.create({ type: 'geo', x: 210, y: -20, props: { w: 40, h: 40 } });
+    const r = api.addShapeAtArrowEnd(a);
+    const s = api.get(r.id) as { x: number; y: number; props: { w: number; h: number } };
+    expect(s.x).toBe(200 + s.props.w + PLACE_GAP);
+    expect((api.get(a).props as { end: unknown }).end).toEqual({ x: s.x, y: 0 });
+  });
+
+  it('box equals arrowEndBox for the same inputs (parity with the app)', () => {
+    const { api } = fresh();
+    const a = looseArrow(api, { x: 0, y: -200 });
+    const [blk] = api.create({ type: 'geo', x: -10, y: -230, props: { w: 20, h: 20 } });
+    const r = api.addShapeAtArrowEnd(a, { props: { w: 120, h: 80 } });
+    const s = api.get(r.id);
+    const b = api.get(blk!);
+    const want = arrowEndBox({ x: 0, y: -200 }, 'top', { w: 120, h: 80 }, [{ x: b.x, y: b.y, w: 20, h: 20 }]);
+    expect({ x: s.x, y: s.y }).toEqual({ x: want.x, y: want.y });
+  });
+
+  it('places into the frame under the new shape', () => {
+    const { api } = fresh();
+    const [f] = api.create({ type: 'frame', x: 0, y: -500, props: { w: 1000, h: 1000 } });
+    const a = looseArrow(api);
+    const r = api.addShapeAtArrowEnd(a);
+    expect(api.get(r.id).parentId).toBe(f);
+  });
+
+  it('errors: both ends bound, locked arrow, not an arrow, bound terminal', () => {
+    const { api } = fresh();
+    const [x, y] = api.create([{ type: 'geo', x: 0, y: 0 }, { type: 'geo', x: 400, y: 0 }]);
+    const both = api.connect(x!, y!);
+    expect(() => api.addShapeAtArrowEnd(both)).toThrow(/both ends/);
+    expect(() => api.addShapeAtArrowEnd(x!)).toThrow(/not an arrow/);
+    const a = looseArrow(api);
+    expect(() => api.addShapeAtArrowEnd(a, { terminal: 'middle' as never })).toThrow(/terminal must be/);
+    expect(() => api.addShapeAtArrowEnd(a, { type: 'text' as never })).toThrow(/type must be/);
+    api.addShapeAtArrowEnd(a, { terminal: 'end' });
+    expect(() => api.addShapeAtArrowEnd(a, { terminal: 'end' })).toThrow(/already connected/);
+    api.update({ id: a, isLocked: true });
+    expect(() => api.addShapeAtArrowEnd(a)).toThrow(/locked/);
+  });
+
+  it('tool add_shape_at_arrow_end returns { id, terminal }', async () => {
+    const { svc } = setup();
+    const [t1, t2] = InMemoryTransport.createLinkedPair();
+    await buildServer(svc, principal('alice')).connect(t2);
+    const c = new Client({ name: 'test', version: '1' });
+    await c.connect(t1);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const r = await c.callTool({ name, arguments: { boardId: 'b1', ...args } });
+      const text = (r.content as Array<{ text: string }>)[0]?.text ?? '';
+      return { error: r.isError ? text : undefined, data: r.isError ? undefined : (JSON.parse(text) as any) };
+    };
+    const [arrow] = (await call('create_shapes', { shapes: [{ type: 'arrow', x: 0, y: 0, props: { start: { x: 0, y: 0 }, end: { x: 300, y: 0 } } }] })).data.ids;
+    const r = await call('add_shape_at_arrow_end', { arrowId: arrow, text: 'next' });
+    expect(r.error).toBeUndefined();
+    expect(r.data).toMatchObject({ terminal: 'end' });
+    expect(typeof r.data.id).toBe('string');
+    const bad = await call('add_shape_at_arrow_end', { arrowId: arrow, terminal: 'end' });
+    expect(bad.error).toMatch(/already connected/);
+    await c.close();
   });
 });

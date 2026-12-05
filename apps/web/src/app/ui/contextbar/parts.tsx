@@ -40,7 +40,7 @@ export function BarGroup({ label, children }: { label: string; children: ReactNo
 }
 
 export function BarButton({
-  label, onClick, pressed, disabled, children, wide, hasPopup, expanded,
+  label, onClick, pressed, disabled, children, wide, hasPopup, expanded, tour,
 }: {
   label: string;
   onClick: () => void;
@@ -51,10 +51,13 @@ export function BarButton({
   wide?: boolean;
   hasPopup?: boolean;
   expanded?: boolean;
+  /** Anchor for the guided tutorial (data-tour). */
+  tour?: string;
 }) {
   return (
     <button
       type="button"
+      data-tour={tour}
       className={`ob-cb-btn${wide ? " ob-cb-wide" : ""}`}
       title={label}
       aria-label={wide ? undefined : label}

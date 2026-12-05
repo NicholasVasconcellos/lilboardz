@@ -30,6 +30,7 @@ import { WheelDetector, wheelAction } from "../prefs/wheel";
 import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, geoStrokeDefault, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
 import { beginGlassFrame, drawGrid, paintBackgroundCached, withAlpha } from "./effects";
 import { OPPOSITE_SIDE, PLACE_GAP, placeNext, placeReach, slotNeighbor, type PlaceMode } from "@open-board/schema";
+import { arrowEndAim, arrowEndBox, arrowEndReach, arrowEndSide, boxAtArrowEnd, sideMidpoint } from "@open-board/schema";
 import { defaultNodeOf, getTheme, resolveNodeDefaults, themeNodeLayer, themePatch, type BoardTheme, type DefaultNode, type DefaultNodeType, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
 import { EmbedLayer } from "./embedLayer";
@@ -149,6 +150,8 @@ export type HandleId = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "star
 export type QuickDir = "top" | "right" | "bottom" | "left";
 /** Screen px from a shape edge to its quick-create dot. */
 const QUICK_DOT_OFFSET = 22;
+/** Screen px from a loose arrow tip to its "+" (outside the end handle). */
+const ARROW_ADD_OFFSET = 22;
 /** Page units between a shape and the one quick-create makes. */
 export const QUICK_GAP = PLACE_GAP;
 
@@ -1342,6 +1345,186 @@ export class Editor {
     return !!dot;
   }
 
+  // ===================================================================
+  // Arrow "+": a loose arrow end shows a "+"; click adds a shape there, bound (plan 10).
+  // ===================================================================
+  /** Arrow under the mouse whose loose ends show a "+". */
+  arrowAddId: string | null = null;
+  /** "+" under the pointer: its ghost is previewed. */
+  arrowAddHover: { id: string; terminal: "start" | "end" } | null = null;
+
+  /** Ends of an unlocked, visible arrow that no shape is attached to. */
+  private freeEnds(s: ShapeRecord | null | undefined): Array<"start" | "end"> {
+    if (s?.type !== "arrow" || s.isLocked || this.isHidden(s)) return [];
+    const bound = new Set(this.bindingsOf(s.id).map((b) => b.terminal));
+    return (["start", "end"] as const).filter((t) => !bound.has(t));
+  }
+
+  /** The loose end the toolbar button and Mod+Enter act on: end first. Null if none. */
+  arrowFreeEnd(id: string): "start" | "end" | null {
+    const free = this.freeEnds(this.store.getShape(id));
+    return free.includes("end") ? "end" : free[0] ?? null;
+  }
+
+  /** Arrow whose "+" is showing now, with its loose ends; null if none. */
+  arrowAddTarget(): { arrow: ShapeOf<"arrow">; terminals: Array<"start" | "end"> } | null {
+    if (this.tool !== "select" || this.textEditor.editingId) return null;
+    if (this.interaction && !(this.interaction instanceof tools.PointingInteraction && !this.interaction.inner)) return null;
+    let s: ShapeRecord | null = null;
+    if (this.selection.size === 1) {
+      const only = this.store.getShape([...this.selection][0]!);
+      if (this.freeEnds(only).length) s = only!;
+    }
+    if (!s && this.arrowAddId) {
+      const h = this.store.getShape(this.arrowAddId);
+      if (!h) this.arrowAddId = null;
+      else if (this.freeEnds(h).length) s = h;
+    }
+    if (s?.type !== "arrow") return null;
+    const [a, b] = this.geom(s).outline as [Vec, Vec];
+    // Too short on screen: the "+" would crowd the end handles.
+    if (dist(a, b) * this.camera.z < 40) return null;
+    return { arrow: s, terminals: this.freeEnds(s) };
+  }
+
+  /** Tip of an arrow end and the point its route approaches it from. */
+  private arrowEndInfo(arrow: ShapeOf<"arrow">, terminal: "start" | "end"): { tip: Vec; aim: Vec } {
+    const g = this.geom(arrow);
+    const [a, b] = g.outline as [Vec, Vec];
+    const aim = arrowEndAim(arrow.props.kind, a, b, arrow.props.bend, terminal, g.ends?.da, g.ends?.db, g.ends?.boxes);
+    return { tip: terminal === "end" ? b : a, aim };
+  }
+
+  /** "+" positions in page space, ARROW_ADD_OFFSET screen px past each loose tip. */
+  arrowAddDots(): Array<{ id: string; terminal: "start" | "end"; p: Vec }> {
+    const t = this.arrowAddTarget();
+    if (!t) return [];
+    const z = this.camera.z;
+    const handles = this.selection.has(t.arrow.id) ? this.handles() : [];
+    const out: Array<{ id: string; terminal: "start" | "end"; p: Vec }> = [];
+    for (const terminal of t.terminals) {
+      const { tip, aim } = this.arrowEndInfo(t.arrow, terminal);
+      const dx = tip.x - aim.x, dy = tip.y - aim.y;
+      const len = Math.hypot(dx, dy);
+      const u = len > 1e-9 ? { x: dx / len, y: dy / len } : { x: terminal === "end" ? 1 : -1, y: 0 };
+      const p = { x: tip.x + (u.x * ARROW_ADD_OFFSET) / z, y: tip.y + (u.y * ARROW_ADD_OFFSET) / z };
+      // Other handles (bend, future segment handles) win when close.
+      if (handles.some((h) => h.id !== terminal && dist(h.p, p) * z < 16)) continue;
+      out.push({ id: t.arrow.id, terminal, p });
+    }
+    return out;
+  }
+
+  /** "+" under a screen point. */
+  arrowAddAt(screen: Vec, touch = false): { id: string; terminal: "start" | "end" } | null {
+    const r = touch ? 18 : 11;
+    for (const d of this.arrowAddDots()) if (dist(this.pageToScreen(d.p), screen) <= r) return { id: d.id, terminal: d.terminal };
+    return null;
+  }
+
+  /**
+   * The shape a "+" click would add, positioned (writes nothing). `side`: where the arrow points;
+   * `contact`: where the arrow end meets the shape; `stepped`: pushed past an occupied spot.
+   */
+  arrowAddPlan(arrowId: string, terminal: "start" | "end"): { shape: ShapeRecord; side: QuickDir; contact: Vec; stepped: boolean } | null {
+    const arrow = this.store.getShape(arrowId);
+    if (arrow?.type !== "arrow" || !this.freeEnds(arrow).includes(terminal)) return null;
+    const other = this.bindingsOf(arrowId).find((b) => b.terminal !== terminal);
+    const src = other ? this.store.getShape(other.toId) : null;
+    const copy = src && (src.type === "geo" || src.type === "sticky") ? src : null;
+    const size = copy ? { w: copy.props.w, h: copy.props.h } : (() => {
+      const d = tools.defaultBox(this, "geo", { x: 0, y: 0 });
+      return { w: d.w, h: d.h };
+    })();
+    const { tip, aim } = this.arrowEndInfo(arrow, terminal);
+    const side = arrowEndSide(aim, tip, terminal);
+    const first = boxAtArrowEnd(tip, side, size);
+    const occupied: Box[] = [];
+    for (const id of this.spatial.query(arrowEndReach(tip, side, size))) {
+      const o = this.store.getShape(id);
+      if (!o || o.type === "arrow" || o.type === "frame") continue;
+      occupied.push(this.geom(o).bounds);
+    }
+    const box = arrowEndBox(tip, side, size, occupied);
+    const base = this.baseShape(box.x, box.y);
+    const shape = copy
+      ? ({ ...base, type: copy.type, props: { ...copy.props, text: "" } } as ShapeRecord)
+      : tools.buildBoxShape(this, "geo", box, false, base);
+    const frame = this.frameAt(boxCenter(box), new Set());
+    if (frame) shape.parentId = frame.id;
+    const contact = sideMidpoint(box, OPPOSITE_SIDE[side]);
+    return { shape, side, contact, stepped: box.x !== first.x || box.y !== first.y };
+  }
+
+  /** Add a shape at a loose arrow end (default: end, else start), bind it, select it and edit its text. */
+  arrowAddShape(arrowId: string, terminal?: "start" | "end"): string | null {
+    const t = terminal ?? this.arrowFreeEnd(arrowId);
+    if (!t) return null;
+    const plan = this.arrowAddPlan(arrowId, t);
+    if (!plan) return null;
+    const arrow = this.store.getShape(arrowId) as ShapeOf<"arrow">;
+    const { shape, side, contact } = plan;
+    const binding = this.makeBinding(arrowId, t, shape.id, EDGE_MIDPOINTS[OPPOSITE_SIDE[side]]);
+    // Keep the stored end at the contact, so the arrow stays put if the binding is removed later.
+    const rel = { x: contact.x - arrow.x, y: contact.y - arrow.y };
+    const cur = arrow.props[t];
+    const moved = Math.abs(cur.x - rel.x) > 1e-6 || Math.abs(cur.y - rel.y) > 1e-6;
+    const step = this.store.beginStep();
+    this.store.transact(() => {
+      this.store.put([shape]);
+      this.store.put([binding]);
+      if (moved) this.store.update(arrowId, { props: { [t]: rel } });
+    }, { merge: step });
+    // Board full: the store refused part of the write. Never leave half of it behind.
+    if (!this.allStored([shape.id, binding.id])) {
+      this.store.rollbackStep(step);
+      return null;
+    }
+    this.arrowAddId = null;
+    this.arrowAddHover = null;
+    this.setSelection([shape.id]);
+    this.quickId = shape.id;
+    this.quickHover = null;
+    this.ensureVisible(this.geom(shape).box);
+    this.textEditor.start(shape.id, false, step);
+    this.requestRender(false);
+    return shape.id;
+  }
+
+  /** Hide the arrow "+" hover (the pointer is on a quick dot). Always false. */
+  private clearArrowAddHover(): false {
+    if (this.arrowAddHover || this.arrowAddId) {
+      this.arrowAddHover = null;
+      this.arrowAddId = null;
+      this.requestRender(false);
+    }
+    return false;
+  }
+
+  /** Mouse hover for arrow "+": true if the pointer is on one. */
+  private updateArrowAddHover(info: PointerInfo, hoverShape: string | null): boolean {
+    const prevId = this.arrowAddId, prevHover = this.arrowAddHover;
+    const plus = this.arrowAddAt(info.screen);
+    if (plus) {
+      this.arrowAddHover = plus;
+      if (!this.selection.has(plus.id)) this.arrowAddId = plus.id;
+    } else {
+      this.arrowAddHover = null;
+      const hs = hoverShape ? this.store.getShape(hoverShape) : null;
+      if (this.freeEnds(hs).length) this.arrowAddId = hs!.id;
+      else if (this.arrowAddId) {
+        // Keep the "+" while the pointer travels from the line out to it.
+        const cur = this.store.getShape(this.arrowAddId);
+        const near = cur && expandBox(this.geom(cur).bounds, (ARROW_ADD_OFFSET + 14) / this.camera.z);
+        const p = info.page;
+        if (!near || p.x < near.x || p.y < near.y || p.x > near.x + near.w || p.y > near.y + near.h) this.arrowAddId = null;
+      }
+    }
+    const same = prevHover?.id === this.arrowAddHover?.id && prevHover?.terminal === this.arrowAddHover?.terminal;
+    if (prevId !== this.arrowAddId || !same) this.requestRender(false);
+    return !!plus;
+  }
+
   handleAt(screen: Vec, touch = false): HandleId | null {
     const r = touch ? 20 : 10;
     for (const h of this.handles()) {
@@ -1620,6 +1803,7 @@ export class Editor {
       }
     }
     this.renderQuick(ctx);
+    this.renderArrowAdd(ctx);
     this.renderFlow(ctx);
     if (this.interaction instanceof tools.FreeRotateInteraction) this.renderFreeRotate(ctx, this.interaction);
     // Marquee
@@ -1650,7 +1834,11 @@ export class Editor {
   /** Translucent ghost of the shape a click would place, under the cursor. */
   private renderPlacePreview(ctx: CanvasRenderingContext2D) {
     const s = this.placePreview();
-    if (!s) return;
+    if (s) this.renderGhost(ctx, s);
+  }
+
+  /** Draw a record that is not in the store (a ghost), in page space. */
+  private renderGhost(ctx: CanvasRenderingContext2D, s: ShapeRecord) {
     const { dpr, camera: c } = this;
     const resolve = this.resolveArrow;
     ctx.save();
@@ -1701,6 +1889,53 @@ export class Editor {
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 4]);
     ctx.strokeRect(tl.x - pad, tl.y - pad, b.w * this.camera.z + pad * 2, b.h * this.camera.z + pad * 2);
+    ctx.restore();
+  }
+
+  /** Arrow "+" dots; on hover, a ghost of the shape a click adds (and a dashed lead if it was pushed along). */
+  private renderArrowAdd(ctx: CanvasRenderingContext2D) {
+    const dots = this.arrowAddDots();
+    if (!dots.length) return;
+    const hov = this.arrowAddHover;
+    const on = hov && dots.some((d) => d.id === hov.id && d.terminal === hov.terminal) ? hov : null;
+    const plan = on ? this.arrowAddPlan(on.id, on.terminal) : null;
+    if (plan) {
+      this.renderGhost(ctx, { ...plan.shape, id: tools.PLACE_PREVIEW_ID, opacity: tools.PREVIEW_OPACITY } as ShapeRecord);
+      if (plan.stepped) {
+        const arrow = this.store.getShape(on!.id) as ShapeOf<"arrow">;
+        const a = this.pageToScreen(this.arrowEndInfo(arrow, on!.terminal).tip);
+        const b = this.pageToScreen(plan.contact);
+        ctx.save();
+        ctx.strokeStyle = ACCENT;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    ctx.save();
+    ctx.lineWidth = 1.5;
+    for (const d of dots) {
+      const p = this.pageToScreen(d.p);
+      const hot = !!on && d.id === on.id && d.terminal === on.terminal;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, hot ? 7 : 5, 0, Math.PI * 2);
+      ctx.fillStyle = hot ? ACCENT : HANDLE_FILL;
+      ctx.strokeStyle = ACCENT;
+      ctx.fill();
+      ctx.stroke();
+      const k = hot ? 3.5 : 2.5;
+      ctx.beginPath();
+      ctx.moveTo(p.x - k, p.y);
+      ctx.lineTo(p.x + k, p.y);
+      ctx.moveTo(p.x, p.y - k);
+      ctx.lineTo(p.x, p.y + k);
+      ctx.strokeStyle = hot ? HANDLE_FILL : ACCENT;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1899,6 +2134,8 @@ export class Editor {
     this.tool = tool;
     this.quickId = null;
     this.quickHover = null;
+    this.arrowAddId = null;
+    this.arrowAddHover = null;
     if (!tools.isBoxTool(tool) && tool !== "icon") this.placeAt = null;
     this.pendingIcon = null;
     if (geo) this.styles.geo = geo;
@@ -2712,7 +2949,9 @@ export class Editor {
     if (e.pointerType === "mouse" && this.tool === "select") {
       const handle = this.handleAt(info.screen);
       const hover = handle ? null : this.getShapeAt(info.page)?.id ?? null;
-      const onDot = this.updateQuickHover(info, hover);
+      const onQuick = this.updateQuickHover(info, hover);
+      const onPlus = onQuick ? this.clearArrowAddHover() : this.updateArrowAddHover(info, hover);
+      const onDot = onQuick || onPlus;
       const shown = onDot ? null : hover;
       if (shown !== this.hoverId) {
         this.hoverId = shown;

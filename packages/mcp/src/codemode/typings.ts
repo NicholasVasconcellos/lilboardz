@@ -46,6 +46,7 @@ declare const board: {
   arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // grid in the order given (see tidy for existing layouts)
   reverse(arrowIds:string|string[]): string[];            // swap arrowheads
   next(fromId:string,dir:'top'|'right'|'bottom'|'left',o?:{text?,props?,arrow?:object,mode?:'chain'|'fork'}): {id,arrow}; // copy beside + bound arrow; mode 'fork' stacks siblings
+  addAtArrowEnd(arrowId:string,o?:{terminal?:'start'|'end',type?:'geo'|'sticky',geo?:string,text?,props?}): {id,terminal}; // shape at a loose arrow end, bound (copies the other end's shape)
   flow(fromId:string,steps:{dir:'top'|'right'|'bottom'|'left',text?,branch?:boolean,from?:number|'start',props?}[],o?:{arrow?:object}): {nodes:string[],arrows:string[]}; // fast build: chain, branch forks, from jumps back
   group(ids:string[]): string;            // >=2 shapes; returns groupId (selected/moved together in the app)
   ungroup(ids:string[]): string[];
