@@ -23,5 +23,8 @@
   "devDependencies": {
     "typescript": "^5.9.0",
     "vitest": "^4.1.12"
-  }
+  },
+  "sideEffects": [
+    "./src/engage/kinds.ts"
+  ]
 }

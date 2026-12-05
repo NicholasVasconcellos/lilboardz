@@ -265,7 +265,14 @@ export class EngageDoc {
     const p = kind.kindAction.schema.parse(payload);
     this.tx(() =>
       kind.kindAction!.apply(
-        { def: d, activityId: id, now, setMod: (s, v) => this.setMod(id, s, v), getMod: (s) => this.getMod(id, s) },
+        {
+          def: d,
+          activityId: id,
+          now,
+          setMod: (s, v) => this.setMod(id, s, v),
+          getMod: (s) => this.getMod(id, s),
+          entries: () => this.collect(id, { def: d })?.responses ?? [],
+        },
         p,
       ),
     );
@@ -375,6 +382,7 @@ export class EngageDoc {
         sessionId: s.id,
         extra: c.extra,
         full: opts?.full,
+        hidden: pub.hideResults,
       };
       try {
         const raw = r.kind.derive ? r.kind.derive(r.def, ctx, opts?.peers ?? []) : r.kind.aggregate(r.def, c.responses, ctx);

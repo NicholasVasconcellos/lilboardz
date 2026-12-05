@@ -54,6 +54,8 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
   const def = shape.props.def as StoredDef;
   const ui = editorKinds.get(def.kind);
   const known = a ? a.known : true;
+  /** Anonymity is locked while the card holds answers (changing it would mislabel them). */
+  const answered = !!a && a.state !== "draft" && a.respondents > 0;
 
   /** Write a new def. `merge` folds it into the running field step. */
   const write = (next: StoredDef, merge: boolean) => {
@@ -124,8 +126,15 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
             </KindFields>
           )}
           <label className="ob-check">
-            <input type="checkbox" checked={flag("anonymous", true)} onChange={(e) => write({ ...def, anonymous: e.target.checked }, false)} /> Anonymous answers
+            <input
+              type="checkbox"
+              checked={flag("anonymous", true)}
+              disabled={answered}
+              aria-describedby={answered ? "ob-engage-anon-lock" : undefined}
+              onChange={(e) => write({ ...def, anonymous: e.target.checked }, false)}
+            /> Anonymous answers
           </label>
+          {answered && <p id="ob-engage-anon-lock" className="ob-pop-help">Answers exist. Reset to change this.</p>}
           <p className="ob-pop-help">Names are not saved with answers. Each device still has a random id in the session data.</p>
           <label className="ob-check">
             <input type="checkbox" checked={flag("hideResults", false)} onChange={(e) => write({ ...def, hideResults: e.target.checked }, false)} /> Hide results until I show them
