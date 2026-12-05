@@ -6,6 +6,7 @@ import { Editor } from "../engine/editor";
 import { exportPng, exportSvg } from "../engine/export";
 import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, safeFileName, serializeBoard } from "../engine/file";
 import { StyleBar } from "./StyleBar";
+import { ContextBar } from "./contextbar/ContextBar";
 import { Toolbar } from "./Toolbar";
 import { TopBar, type MenuActions } from "./TopBar";
 import { FollowBanner } from "./Collab";
@@ -135,6 +136,7 @@ function Board({ boardId }: { boardId: string }) {
           <TopBar editor={editor} actions={actions} live={live} />
           <FollowBanner live={live} />
           <StyleBar editor={editor} />
+          <ContextBar editor={editor} />
           <Toolbar editor={editor} />
           <EmptyState editor={editor} onOpen={actions.openFile} />
           <Toast editor={editor} />
