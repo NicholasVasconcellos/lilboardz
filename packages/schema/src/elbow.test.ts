@@ -113,6 +113,16 @@ describe("going around bound shapes", () => {
     expect(crosses(r.route, B)).toBe(false);
   });
 
+  it("behind with stacked shapes runs through the gap between them", () => {
+    const A2 = { x: -40, y: -40, w: 80, h: 80 };
+    const B = { x: -54, y: 50, w: 80, h: 80 };
+    const r = elbowLayout({ x: 46, y: 0 }, { x: -60, y: 90 }, 0, R, L, { a: A2, b: B });
+    check(r.route, R, L);
+    expect(r.route[2]!.y).toBe(45);
+    expect(crosses(r.route, A2)).toBe(false);
+    expect(crosses(r.route, B)).toBe(false);
+  });
+
   it("a loop between opposite sides of one shape goes around it", () => {
     const r = elbowLayout({ x: 106, y: 30 }, { x: -6, y: 30 }, 0, R, L, { a: A, b: A });
     check(r.route, R, L);

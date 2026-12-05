@@ -90,10 +90,20 @@ export function elbowLayout(a: Pt, b: Pt, bend: number, da?: Pt, db?: Pt, boxes:
 /** Does a horizontal run at height `y` pass through `box` (with a stub of clearance)? */
 const blocks = (box: ElbowBox | undefined, y: number) => !!box && y > box.y - ELBOW_STUB / 2 && y < box.y + box.h + ELBOW_STUB / 2;
 
-/** A height clear of the given boxes, nearest `y` (above or below them all). */
+/**
+ * A height clear of the given boxes, nearest `y`: the gap between two stacked
+ * boxes if there is one (even a narrow one), else just above or below them all.
+ */
 function clearY(y: number, boxes: Array<ElbowBox | undefined>): number {
   const bs = boxes.filter((b): b is ElbowBox => !!b);
   if (!bs.some((b) => blocks(b, y))) return y;
+  const inside = (v: number) => bs.some((b) => v > b.y && v < b.y + b.h);
+  let gap: number | null = null;
+  for (const p of bs) for (const q of bs) {
+    const g = (p.y + p.h + q.y) / 2;
+    if (p.y + p.h < q.y && !inside(g) && (gap === null || Math.abs(g - y) < Math.abs(gap - y))) gap = g;
+  }
+  if (gap !== null) return gap;
   const top = Math.min(...bs.map((b) => b.y)) - ELBOW_STUB;
   const bottom = Math.max(...bs.map((b) => b.y + b.h)) + ELBOW_STUB;
   return y - top <= bottom - y ? top : bottom;
