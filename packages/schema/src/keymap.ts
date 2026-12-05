@@ -235,7 +235,11 @@ const R3_CONNECT = [
   { id: "arrange.connect", label: "Connect selected shapes", group: "Arrange", scope: "board", keys: ["l"], repeat: false, when: "2 or more selected", tags: ["arrow", "link", "edge"], mcpTool: "connect" },
 ] as const satisfies readonly KeyBinding[]; // plan 03
 const R3_THEME = [] as const satisfies readonly KeyBinding[]; // plan 04
-const R3_AUTO_ALIGN = [] as const satisfies readonly KeyBinding[]; // plan 05
+const R3_AUTO_ALIGN = [ // plan 05
+  { id: "arrange.tidy", label: "Tidy up into a grid", group: "Arrange", scope: "board", keys: ["alt+shift+t"], when: "2 or more selected", tags: ["grid", "clean up", "arrange"], mcpTool: "organize_shapes" },
+  { id: "arrange.layout.right", label: "Auto-layout right", group: "Arrange", scope: "board", keys: ["alt+shift+l"], when: "shapes joined by arrows", tags: ["flow", "flowchart", "graph", "arrange"], mcpTool: "organize_shapes" },
+  { id: "arrange.layout.down", label: "Auto-layout down", group: "Arrange", scope: "board", keys: ["alt+shift+k"], when: "shapes joined by arrows", tags: ["flow", "flowchart", "graph", "arrange"], mcpTool: "organize_shapes" },
+] as const satisfies readonly KeyBinding[];
 const R3_GIF = [] as const satisfies readonly KeyBinding[]; // plan 06
 const R3_FLOW = [] as const satisfies readonly KeyBinding[]; // plan 07
 const R3_FAST_BUILD = [] as const satisfies readonly KeyBinding[]; // plan 08

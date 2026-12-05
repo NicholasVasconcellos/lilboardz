@@ -19,6 +19,7 @@ export * from "./library";
 export * from "./comments";
 export * from "./meta";
 export * from "./elbow";
+export * from "./layout";
 export * from "./keymap";
 export * from "./connect";
 export * from "./select";

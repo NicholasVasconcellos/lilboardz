@@ -4,11 +4,13 @@
  * frames, templates, CSV, links and clipboard helpers.
  */
 import {
-  createShapeId, DEFAULT_PAGE_ID, facingSides, invertIds, isShape, MAX_CONNECT_NODES, MAX_RECORDS, orderNodes, planConnections, sameKindIds, ShapeId, SIDE_ANCHORS,
-  type AnyRecord, type BindingRecord, type ConnectNode, type ExistingLink, type ShapeOf, type ShapeRecord,
+  alignMoves, collectUnits, createShapeId, DEFAULT_PAGE_ID, distributeMoves, facingSides, flowSides, invertIds, isShape,
+  layoutMoves, MAX_CONNECT_NODES, MAX_RECORDS, orderNodes, planConnections, rotatedAabb, sameKindIds, ShapeId, SIDE_ANCHORS, tidyMoves,
+  type AlignKind, type AnyRecord, type BindingRecord, type ConnectNode, type ExistingLink, type LayoutDirection, type LayoutEdge,
+  type LayoutItem, type LayoutMove, type ShapeOf, type ShapeRecord, type UnitSet,
 } from "@open-board/schema";
 import type { RecordPatch } from "../store";
-import type { Box, Vec } from "./camera";
+import type { Vec } from "./camera";
 import { parseClipboardData, parseClipboardPayload, serializeClipboard } from "./clipboard";
 import { INDEX_SOFT_MAX, type Editor } from "./editor";
 import { exportPng } from "./export";
@@ -327,66 +329,151 @@ export function shiftZ(editor: Editor, dir: 1 | -1) {
 }
 
 // ---------------------------------------------------------------------
-// Align and distribute
+// Arrange: align, distribute, tidy up, auto-layout (math in @open-board/schema layout.ts)
 // ---------------------------------------------------------------------
-export type AlignKind = "left" | "center" | "right" | "top" | "middle" | "bottom";
+export type { AlignKind };
 
-/** Selected shapes that move as units: unlocked, not inside another selected frame. */
-function movable(editor: Editor): ShapeRecord[] {
-  const sel = new Set(editor.selection);
-  return editor.selectedShapes().filter((s) => !s.isLocked && !sel.has(s.parentId));
-}
-
-function moveBy(editor: Editor, moves: Array<[ShapeRecord, number, number]>) {
-  const patches: Array<[string, RecordPatch]> = [];
-  for (const [s, dx, dy] of moves) {
-    if (!dx && !dy) continue;
-    for (const id of editor.withDescendants([s.id])) {
-      const r = editor.store.getShape(id);
-      if (r && !r.isLocked) patches.push([id, { x: r.x + dx, y: r.y + dy }]);
-    }
-  }
-  if (patches.length) editor.store.updateMany(patches);
-}
-
-export function align(editor: Editor, kind: AlignKind) {
-  const shapes = movable(editor);
-  if (shapes.length < 2) return;
-  const all = unionBoxes(shapes.map((s) => editor.geom(s).bounds))!;
-  moveBy(editor, shapes.map((s) => {
-    const b = editor.geom(s).bounds;
-    switch (kind) {
-      case "left": return [s, all.x - b.x, 0];
-      case "center": return [s, all.x + all.w / 2 - (b.x + b.w / 2), 0];
-      case "right": return [s, all.x + all.w - (b.x + b.w), 0];
-      case "top": return [s, 0, all.y - b.y];
-      case "middle": return [s, 0, all.y + all.h / 2 - (b.y + b.h / 2)];
-      case "bottom": return [s, 0, all.y + all.h - (b.y + b.h)];
-    }
+/** Units of the selection: locked shapes and bound arrows skipped, groups as blocks, frames carry children. */
+function selectionUnits(editor: Editor): UnitSet {
+  return collectUnits(editor.selectedShapes().map((s): LayoutItem => {
+    const g = editor.geom(s);
+    return {
+      id: s.id,
+      box: rotatedAabb(g.box, g.rotation),
+      parentId: s.parentId,
+      locked: s.isLocked,
+      groupId: groupIdOf(s),
+      boundArrow: s.type === "arrow" && editor.bindingsOf(s.id).length > 0,
+    };
   }));
 }
 
-/** Equal gaps between shapes, keeping the outermost two in place. */
-export function distribute(editor: Editor, axis: "x" | "y") {
-  const shapes = movable(editor);
-  if (shapes.length < 3) return;
-  const items = shapes.map((s) => ({ s, b: editor.geom(s).bounds }));
-  const pos = (b: Box) => (axis === "x" ? b.x : b.y);
-  const len = (b: Box) => (axis === "x" ? b.w : b.h);
-  items.sort((p, q) => pos(p.b) + len(p.b) / 2 - (pos(q.b) + len(q.b) / 2));
-  const first = items[0]!.b;
-  const last = items[items.length - 1]!.b;
-  const span = pos(last) + len(last) - pos(first);
-  const total = items.reduce((a, i) => a + len(i.b), 0);
-  const gap = (span - total) / (items.length - 1);
-  let cursor = pos(first);
-  const moves: Array<[ShapeRecord, number, number]> = [];
-  for (const { s, b } of items) {
-    const d = cursor - pos(b);
-    moves.push(axis === "x" ? [s, d, 0] : [s, 0, d]);
-    cursor += len(b) + gap;
+/**
+ * Moves every unit (members and frame children; locked shapes stay), writes `extra`
+ * patches, then reparents shapes that landed in or left a frame. One undo step.
+ * Returns the number of units that moved.
+ */
+function applyMoves(editor: Editor, set: UnitSet, moves: LayoutMove[], extra: Array<[string, RecordPatch]> = []): number {
+  const patches: Array<[string, RecordPatch]> = [];
+  const topLevel: string[] = [];
+  const moved = new Set<string>();
+  let units = 0;
+  for (const { id, dx, dy } of moves) {
+    if (!dx && !dy) continue;
+    units++;
+    for (const member of set.members.get(id) ?? [id]) {
+      topLevel.push(member);
+      for (const sid of editor.withDescendants([member])) {
+        const r = editor.store.getShape(sid);
+        if (!r || r.isLocked || moved.has(sid)) continue;
+        moved.add(sid);
+        patches.push([sid, { x: r.x + dx, y: r.y + dy }]);
+      }
+    }
   }
-  moveBy(editor, moves);
+  if (!patches.length && !extra.length) return 0;
+  const step = editor.store.beginStep();
+  editor.store.updateMany([...patches, ...extra], { merge: step });
+  const re = editor.reparentPatches(topLevel, moved);
+  if (re.length) editor.store.updateMany(re, { merge: step });
+  return units;
+}
+
+export function align(editor: Editor, kind: AlignKind) {
+  const set = selectionUnits(editor);
+  if (set.units.length < 2) return;
+  applyMoves(editor, set, alignMoves(set.units, kind));
+}
+
+/** Equal gaps between items, keeping the outermost two in place. */
+export function distribute(editor: Editor, axis: "x" | "y") {
+  const set = selectionUnits(editor);
+  if (set.units.length < 3) return;
+  applyMoves(editor, set, distributeMoves(set.units, axis));
+}
+
+/** Snap the selection into a grid, keeping its order and rough spacing. */
+export function tidy(editor: Editor) {
+  const set = selectionUnits(editor);
+  if (set.units.length < 2) return;
+  applyMoves(editor, set, tidyMoves(set.units));
+  editor.toast(`Tidied ${set.units.length} items`);
+}
+
+interface LayoutArrow { arrow: ShapeOf<"arrow">; from: string; to: string; start: BindingRecord; end: BindingRecord }
+
+/** Arrows (selected or not, not hidden) bound at both ends to two different units. */
+function layoutEdges(editor: Editor, set: UnitSet): { edges: LayoutEdge[]; arrows: LayoutArrow[] } {
+  const owner = new Map<string, string>();
+  for (const [unit, members] of set.members) {
+    for (const m of members) for (const id of editor.withDescendants([m])) if (!owner.has(id)) owner.set(id, unit);
+  }
+  const ends = new Map<string, { start?: BindingRecord; end?: BindingRecord }>();
+  for (const b of editor.store.bindings()) {
+    const e = ends.get(b.fromId) ?? {};
+    e[b.terminal] = b;
+    ends.set(b.fromId, e);
+  }
+  const edges: LayoutEdge[] = [];
+  const arrows: LayoutArrow[] = [];
+  for (const [arrowId, { start, end }] of ends) {
+    if (!start || !end) continue;
+    const arrow = editor.store.getShape(arrowId);
+    if (arrow?.type !== "arrow" || editor.isHidden(arrow)) continue;
+    const from = owner.get(start.toId), to = owner.get(end.toId);
+    if (!from || !to || from === to) continue;
+    edges.push({ from, to });
+    arrows.push({ arrow, from, to, start, end });
+  }
+  return { edges, arrows };
+}
+
+/**
+ * Single place that clears an arrow's manual route. If elbow segment offsets land
+ * (in-flight elbow work), clear them here too.
+ */
+function resetRoutePatch(arrow: ShapeOf<"arrow">): RecordPatch | null {
+  return arrow.props.bend !== 0 ? { props: { bend: 0 } } : null;
+}
+
+const SIDE_VALUES = Object.values(SIDE_ANCHORS);
+const onSideMidpoint = (a: { x: number; y: number }) =>
+  SIDE_VALUES.some((v) => Math.abs(v.x - a.x) < 1e-6 && Math.abs(v.y - a.y) < 1e-6);
+
+/** Arrange shapes joined by arrows into a flow (right or down). */
+export function autoLayout(editor: Editor, direction: LayoutDirection) {
+  const set = selectionUnits(editor);
+  if (set.units.length < 2) return;
+  const { edges, arrows } = layoutEdges(editor, set);
+  if (!edges.length) {
+    editor.toast("Connect the shapes with arrows to auto-layout them");
+    return;
+  }
+  const { moves, ranks } = layoutMoves(set.units, edges, { direction });
+  const sides = flowSides(direction);
+  const extra: Array<[string, RecordPatch]> = [];
+  for (const { arrow, from, to, start, end } of arrows) {
+    if (arrow.isLocked) continue;
+    const route = resetRoutePatch(arrow);
+    if (route) extra.push([arrow.id, route]);
+    if ((ranks.get(to) ?? 0) <= (ranks.get(from) ?? 0)) continue;
+    // Skip pinned ends here if the keep-connection-points work adds a flag.
+    for (const [b, side] of [[start, sides.out], [end, sides.in]] as const) {
+      const want = SIDE_ANCHORS[side];
+      if (!b.isPrecise || !onSideMidpoint(b.normalizedAnchor)) continue;
+      if (b.normalizedAnchor.x === want.x && b.normalizedAnchor.y === want.y) continue;
+      extra.push([b.id, { normalizedAnchor: { x: want.x, y: want.y } }]);
+    }
+  }
+  applyMoves(editor, set, moves, extra);
+  editor.toast(`Laid out ${set.units.length} items`);
+}
+
+/** For menus: how many items would move, and whether auto-layout has arrows to follow. */
+export function arrangeInfo(editor: Editor): { units: number; canLayout: boolean } {
+  const set = selectionUnits(editor);
+  const units = set.units.length;
+  return { units, canLayout: units >= 2 && layoutEdges(editor, set).edges.length > 0 };
 }
 
 // ---------------------------------------------------------------------
