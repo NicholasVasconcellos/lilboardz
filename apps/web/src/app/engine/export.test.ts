@@ -93,6 +93,8 @@ describe("SVG embed", () => {
     expect(out).toContain("&lt;b&gt;Hi&lt;/b&gt; &amp; bye");
     expect(out).toContain(">example.com</text>");
     expect(out).not.toMatch(/iframe|foreignObject|<b>/i);
+    // Long titles are clipped to the card by a nested viewport inset by the padding.
+    expect(out).toContain('<svg x="22" y="20" width="616" height="480" overflow="hidden">');
     const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${out}</svg>`, "image/svg+xml");
     expect(doc.getElementsByTagName("parsererror")).toHaveLength(0);
   });

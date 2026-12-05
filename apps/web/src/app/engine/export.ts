@@ -242,9 +242,12 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
         href = null;
       }
       const ff = esc(PLAIN.family);
+      // Text sits in a nested <svg> viewport, which clips it to the card (like the canvas ellipsis) without ids.
       const card = `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${n(Math.min(12, w / 8, h / 8))}" fill="${esc(FRAME_BG)}" stroke="${esc(FRAME_BORDER)}"/>`
-        + `<text x="${n(x + 12)}" y="${n(y + h - 30)}" font-size="14" font-weight="700" font-family="${ff}" fill="${esc(INK)}">${esc(title)}</text>`
-        + `<text x="${n(x + 12)}" y="${n(y + h - 12)}" font-size="12" font-family="${ff}" fill="${esc(INK)}" fill-opacity="0.7">${esc(embedSiteName(source))}</text>`;
+        + `<svg x="${n(x + 12)}" y="${n(y)}" width="${n(Math.max(0, w - 24))}" height="${n(h)}" overflow="hidden">`
+        + `<text x="0" y="${n(h - 30)}" font-size="14" font-weight="700" font-family="${ff}" fill="${esc(INK)}">${esc(title)}</text>`
+        + `<text x="0" y="${n(h - 12)}" font-size="12" font-family="${ff}" fill="${esc(INK)}" fill-opacity="0.7">${esc(embedSiteName(source))}</text>`
+        + `</svg>`;
       return `${open}${href ? `<a href="${esc(href)}">${card}</a>` : card}</g>`;
     }
     case "frame": {
