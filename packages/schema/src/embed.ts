@@ -52,7 +52,8 @@ function gate(text: string): URL | null {
 function hostOk(u: URL): boolean {
   if (u.username || u.password || u.port) return false;
   const h = u.hostname.toLowerCase();
-  if (!h.includes(".") || h.startsWith("[")) return false;
+  // A trailing dot ("localhost.", "intranet.") would slip past the checks below.
+  if (!h.includes(".") || h.startsWith("[") || h.endsWith(".")) return false;
   if (/^\d+(\.\d+){3}$/.test(h)) return false;
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return false;
   return true;
