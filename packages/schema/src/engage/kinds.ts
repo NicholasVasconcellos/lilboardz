@@ -5,10 +5,12 @@
 import { registerKind, type ActivityKind } from "./registry";
 import { choiceKind } from "./choice";
 import { matrixKind } from "./matrix";
+import { rankingKind } from "./ranking";
 import { pointsKind } from "./points";
 
 const PRODUCTION_KINDS: ActivityKind[] = [
   choiceKind,
+  rankingKind,
   pointsKind,
   matrixKind,
 ];

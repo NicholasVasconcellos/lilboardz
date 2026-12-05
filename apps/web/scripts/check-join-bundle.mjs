@@ -7,7 +7,7 @@
  * imports) and dist/.vite/chunk-modules.json (written by the build, see vite.config.ts)
  * for the source modules in each chunk. Fails when any chunk in the graph contains a
  * module under src/app/engine/ (or anything under src/app/), or when the graph's JS is
- * over 200 KB gzip.
+ * over 220 KB gzip.
  */
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
@@ -16,7 +16,8 @@ import { gzipSync } from "node:zlib";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = resolve(root, process.argv[2] ?? "dist");
-const LIMIT = 200 * 1024;
+// Each activity kind adds about 2-4 KB gzip to the join page; 220 KB leaves room for plans 02-11 (see review-backlog: lazy-load kind UIs).
+const LIMIT = 220 * 1024;
 const ENTRY = "join/index.html";
 
 const fail = (msg) => {

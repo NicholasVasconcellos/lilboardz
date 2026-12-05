@@ -19,6 +19,7 @@ import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, type RenderEnv } from "./render";
 import { beginMediaFrame, endMediaFrame, onMediaReady } from "./media";
+import { onRankAnimTick } from "../../engage/kinds/ranking/rankAnim";
 import { computeGeom, hitShape, keepsAspect, shapeTouchesBox, type ShapeGeom } from "./shapes";
 import { SpatialIndex } from "./spatial";
 import { canTurn, flipPatches, pivotOf, rotatePatches, setRotationPatches, toDegrees, type FlipAxis, type Turnable } from "./transform";
@@ -276,6 +277,7 @@ export class Editor {
       this.emitUi();
     }));
     this.disposers.push(onMediaReady(() => this.requestRender()));
+    this.disposers.push(onRankAnimTick(() => this.requestRender()));
     this.disposers.push(store.subscribeRejected((n) => {
       this.toast(n === 1 ? "One item couldn't be saved." : `${n} items couldn't be saved.`);
     }));
