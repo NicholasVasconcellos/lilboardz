@@ -157,7 +157,7 @@ export const choiceKind: ActivityKind<ChoiceDef, ChoiceResponse, ChoiceResults> 
     };
   },
   exportRows(def, results): ExportRow[] {
-    return choiceRows(def, results).map((r) => ({ text: `${r.text} · ${r.count} (${r.percent}%)`, value: r.count }));
+    return choiceRows(def, results).map((r) => ({ text: `${r.text} · ${r.count} (${r.percent}%)` })); // no value: stickyText would append it again
   },
   csvRows(def, results) {
     return [["option", "count", "percent"], ...choiceRows(def, results).map((r) => [r.text, String(r.count), String(r.percent)])];
@@ -176,7 +176,7 @@ export const choiceKind: ActivityKind<ChoiceDef, ChoiceResponse, ChoiceResults> 
   fromInput(input: Record<string, unknown>) {
     const raw = cleanChoiceDef(input);
     const why = choiceReady(raw);
-    if (why) throw new Error(why);
+    if (why) throw new z.ZodError([{ code: "custom", path: ["def", "options"], message: why, input: input.options }]);
     return ChoiceDef.parse(raw);
   },
   examples: {

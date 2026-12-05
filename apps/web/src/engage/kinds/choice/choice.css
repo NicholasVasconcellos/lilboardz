@@ -1,0 +1,27 @@
+/* Multiple choice (join page and participant panel). --ob-* tokens only; 48 px rows. */
+.ob-choice { border: 0; margin: 0; padding: 0; min-width: 0; }
+.ob-choice-hint { margin: 0 0 8px; color: var(--ob-muted); }
+.ob-choice-list { display: flex; flex-direction: column; gap: 8px; }
+.ob-choice-opt {
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 14px;
+  border: 1px solid var(--ob-line); border-radius: var(--ob-radius, 12px);
+  background: var(--ob-panel); color: var(--ob-ink); cursor: pointer;
+  font-size: 16px; overflow-wrap: anywhere; touch-action: manipulation;
+}
+.ob-choice-opt:has(input:checked) { border-color: var(--ob-accent); background: var(--ob-accent-soft); box-shadow: inset 0 0 0 1px var(--ob-accent); }
+.ob-choice-opt[aria-disabled="true"] { opacity: 0.6; }
+.ob-choice-opt input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--ob-accent); }
+.ob-choice-opt input:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
+.ob-choice-count, .ob-choice-limit { margin: 8px 0 0; color: var(--ob-ink); }
+.ob-choice-limit { font-weight: 600; }
+.ob-choice-results { display: grid; gap: 8px; }
+.ob-choice-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ob-choice-bar-row { display: grid; gap: 4px; }
+.ob-choice-bar-head { display: flex; justify-content: space-between; gap: 12px; color: var(--ob-ink); overflow-wrap: anywhere; }
+.ob-choice-bar-value { font-variant-numeric: tabular-nums; font-weight: 700; flex: none; }
+.ob-choice-you { color: var(--ob-muted); font-weight: 600; }
+.ob-choice-track { display: block; height: 8px; border-radius: 4px; background: var(--ob-accent-soft); overflow: hidden; }
+.ob-choice-fill { display: block; height: 100%; border-radius: 4px; background: var(--ob-accent); transition: width 0.3s ease; }
+.ob-choice-foot { margin: 0; color: var(--ob-muted); }
+@media (prefers-reduced-motion: reduce) { .ob-choice-fill { transition: none; } }
+.ob-choice-legend { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

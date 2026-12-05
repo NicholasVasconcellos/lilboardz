@@ -44,12 +44,19 @@ export interface KindCanvasUI<D = any, S = any> {
   summary(def: D, results: S | null): string;
 }
 
+export interface KindEditorProps<D = any> {
+  def: D;
+  onChange(def: D): void;
+  /** The activity has answers (open, or stopped with answers): only `liveFields` edits are safe. */
+  locked?: boolean;
+}
+
 export interface KindEditorUI<D = any> {
   kind: string;
   icon: React.ReactNode;
   description: string;
   /** Fields below the common ones. */
-  Editor: React.FC<{ def: D; onChange(def: D): void }>;
+  Editor: React.FC<KindEditorProps<D>>;
 }
 
 /** A tiny keyed registry. register() returns unregister. */
