@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import { classic, THEMES, type BoardTheme } from '@open-board/schema';
 import { BoardStore } from '../src/board/store.js';
 import { BoardApi } from '../src/board/api.js';
+import { hasGeoKind } from '../src/schema.js';
 
 const fresh = () => new BoardApi(new BoardStore(new Y.Doc()), false);
 // A non-default theme with distinctive defaults, independent of what the theme threads choose.
@@ -98,5 +99,58 @@ describe('themes (MCP parity with the theme picker)', () => {
     api.applyTheme({ ids: [b!], sizes: true });
     expect(api.get(b!).props).not.toHaveProperty('font');
     expect(api.get(b!).props).not.toHaveProperty('fontSize');
+  });
+
+  it('theme list exposes default node and kind', () => {
+    const list = fresh().themes();
+    const by = (id: string) => list.find((t) => t.id === id)!.defaults;
+    expect(by('3d').node).toBe('geo');
+    expect(by('3d').geo.geo).toBe('rounded');
+    expect(by('amorphous').node).toBe('sticky');
+    expect(by('classic').node).toBeUndefined();
+  });
+
+  it("every theme's geo kind is a real built-in shape", () => {
+    for (const t of THEMES) if (t.defaults.geo.geo) expect(hasGeoKind(t.defaults.geo.geo), t.id).toBe(true);
+  });
+
+  it('defaultNode follows the board theme', () => {
+    const api = fresh();
+    expect(api.defaultNode()).toEqual({ type: 'sticky' });
+    api.setTheme('3d');
+    expect(api.defaultNode()).toEqual({ type: 'geo', geo: 'rounded' });
+    api.setTheme('amorphous');
+    expect(api.defaultNode()).toEqual({ type: 'sticky' });
+  });
+
+  it("type 'node' creates the theme's node", () => {
+    const api = fresh();
+    const [c] = api.create({ type: 'node' });
+    expect(api.get(c!)).toMatchObject({ type: 'sticky', props: { w: 200, h: 200 } });
+    api.setTheme('3d');
+    const d = THEMES.find((t) => t.id === '3d')!.defaults.geo;
+    const [g] = api.create({ type: 'node', x: 10, y: 20 });
+    expect(api.get(g!)).toMatchObject({ type: 'geo', x: 10, y: 20, props: { geo: 'rounded', w: 180, h: 110, color: d.color, fill: d.fill } });
+  });
+
+  it('node props win over theme', () => {
+    const api = fresh();
+    api.setTheme('3d');
+    const [a, b] = api.create([{ type: 'node', props: { geo: 'diamond' } }, { type: 'node', props: { text: 'hi', color: 'red' } }]);
+    expect(api.get(a!).props).toMatchObject({ geo: 'diamond' });
+    expect(api.get(b!).props).toMatchObject({ geo: 'rounded', text: 'hi', color: 'red' });
+  });
+
+  it('geo without a kind takes the theme kind on themed boards and stays rectangle on classic', () => {
+    const api = fresh();
+    const [c] = api.create({ type: 'geo' });
+    expect(api.get(c!).props).toMatchObject({ geo: 'rectangle' });
+    api.setTheme('3d');
+    const [t] = api.create({ type: 'geo' });
+    expect(api.get(t!).props).toMatchObject({ geo: 'rounded' });
+  });
+
+  it('a bad type is still rejected', () => {
+    expect(() => fresh().create({ type: 'nodes' as never })).toThrow();
   });
 });

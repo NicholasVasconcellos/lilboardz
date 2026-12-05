@@ -99,4 +99,16 @@ describe('code mode through the service (worker + staging)', () => {
     expect(await svc.undoLast(principal('carol'), 'b1')).toBe(true);
     expect(new BoardStore(doc).shapes().length).toBe(before);
   });
+
+  it("script can read board.defaultNode() and create type 'node'", async () => {
+    const { svc, doc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const n = board.defaultNode();
+      const [id] = board.create({ type: 'node', props: { text: 'idea' } });
+      return { n, type: board.get(id).type };
+    `);
+    expect(r.ok).toBe(true);
+    expect(new BoardStore(doc).themeId()).toBe('classic');
+    expect(r.result).toEqual({ n: { type: 'sticky' }, type: 'sticky' });
+  });
 });

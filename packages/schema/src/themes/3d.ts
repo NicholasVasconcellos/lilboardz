@@ -85,6 +85,7 @@ export const rendered3d: BoardTheme = {
   },
   line: { shadow: { color: "rgba(28, 34, 60, 0.25)", x: 1, y: 3, blur: 3 } },
   canvasUi: { selection: "#4257e0", handleFill: "#ffffff", snapGuide: "#f0620e" },
+  hover: { shadow: { color: "rgba(20, 30, 70, 0.35)", x: 0, y: 12, blur: 26 }, fadeMs: 100 },
   ui: {
     bg: "#e2e7ef",
     panel: "#f8f9fc",
@@ -102,9 +103,10 @@ export const rendered3d: BoardTheme = {
     font: "sans",
   },
   defaults: {
+    node: "geo",
     sticky: { color: "yellow", font: "sans" },
     // Solid fills show the depth best; the bevel replaces the border.
-    geo: { color: "blue", fill: "solid", fillColor: "light-blue", dash: "solid", font: "sans", strokeWidth: 0 },
+    geo: { color: "blue", fill: "solid", fillColor: "light-blue", dash: "solid", font: "sans", strokeWidth: 0, geo: "rounded" },
     text: { color: "black", font: "sans" },
     arrow: { color: "grey", dash: "solid", kind: "curved" },
     draw: { color: "blue" },
