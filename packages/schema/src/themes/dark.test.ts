@@ -27,6 +27,7 @@ describe("dark theme contrast (WCAG AA)", () => {
     expect(contrast(dark.ink.text, dark.frame.fill)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(dark.frame.label, bg)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(dark.canvasUi.selection, bg)).toBeGreaterThanOrEqual(3);
+    expect(contrast(dark.ink.outline!, bg)).toBeGreaterThanOrEqual(2.5);
   });
   for (const [name, s] of Object.entries(dark.palette)) {
     it(`${name}: note text, semi fill text, strokes`, () => {
@@ -35,6 +36,8 @@ describe("dark theme contrast (WCAG AA)", () => {
       // "white" is a dark surface on purpose; its stroke gets an outline in the renderer.
       if (name !== "white") expect(contrast(s.solid, bg)).toBeGreaterThanOrEqual(3);
       if (name !== "white") expect(contrast(s.solid, s.semi)).toBeGreaterThanOrEqual(3);
+      // Text on a solid fill: the better of dark text / theme ink must pass.
+      expect(Math.max(contrast("#1d1f23", s.solid), contrast(dark.ink.text, s.solid))).toBeGreaterThanOrEqual(4.5);
     });
   }
 });
