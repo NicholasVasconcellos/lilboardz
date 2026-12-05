@@ -31,6 +31,8 @@ export function hostMethods(api: BoardApi): HostMethods {
     theme: () => api.theme(),
     setTheme: (id, o) => api.setTheme(String(id), (o ?? {}) as Parameters<BoardApi['setTheme']>[1]),
     applyTheme: (o) => api.applyTheme((o ?? {}) as Parameters<BoardApi['applyTheme']>[0]),
+    defaultStyles: () => api.defaultStyles(),
+    setDefaultStyles: (st) => api.setDefaultStyles(st === undefined ? {} : st),
     setInfo: (patch) => api.setInfo((patch ?? {}) as Parameters<BoardApi['setInfo']>[0]),
     arrange: (ids, o) => api.arrange(ids as string[], (o ?? {}) as Parameters<BoardApi['arrange']>[1]),
     group: (ids) => api.group(ids as string[]),

@@ -72,6 +72,9 @@ declare const board: {
   theme(): string;                        // current theme id
   setTheme(id:string,o?:{applyToAll?:boolean,colors?:boolean,sizes?:boolean/*reset fontSize to auto-fit*/}): {theme:string,restyled:string[]};
   applyTheme(o?:{ids?:string[],colors?:boolean/*also reset colors*/,sizes?:boolean/*reset fontSize to auto-fit*/}): string[]; // restyle to theme defaults (text drops own font)
+  // Board default styles for new shapes (below props you pass, above the theme). Types: sticky|geo|text|arrow|draw.
+  defaultStyles(): {board:object,theme:object,effective:object};
+  setDefaultStyles(s:{sticky?:{color,size,align,w,h,font,fontSize,textColor},geo?:{geo,color,fill,fillColor,dash,strokeWidth,size,align,w,h,font,fontSize,textColor},text?:{color,size,align,font,fontSize},arrow?:{color,dash,size,kind,arrowheadStart,arrowheadEnd},draw?:{color,size}}|null): {board:object,effective:object}; // partial merge; key:null clears, type:null clears the type, null clears all
 };
 // console.log output and the return value (JSON) come back to you.
 // All writes save together only if the script finishes without throwing and without hitting a limit.`;

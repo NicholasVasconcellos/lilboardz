@@ -5,7 +5,7 @@
  * Writes run in a Yjs transaction tagged with an origin naming the actor.
  */
 import * as Y from 'yjs';
-import { CONNECTION_SIDES, getTheme, isThemeId, MAX_TOTAL_SVG_BYTES, SIDE_ANCHORS, THEME_META_KEY, THEMES, type ConnectionSide } from '@open-board/schema';
+import { CONNECTION_SIDES, getTheme, isThemeId, MAX_TOTAL_SVG_BYTES, parseStyleDefaults, SIDE_ANCHORS, STYLE_DEFAULTS_META_KEY, THEME_META_KEY, THEMES, type ConnectionSide, type StyleDefaults } from '@open-board/schema';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
   BOARD_ICONS, DEFAULT_PAGE, MAX_BOARD_NAME, META_KEY, parseBoardIcon, parseBoardName, MAX_SHAPES_PER_BOARD, MAX_TOTAL_POINTS, Meta, ParentId, RECORDS_KEY, SHAPE_TYPES, WORLD_LIMIT,
@@ -99,6 +99,24 @@ export class BoardStore {
     if (!isThemeId(id)) throw new BoardError('invalid_input', `unknown theme "${id}"; use one of: ${THEMES.map((t) => t.id).join(', ')}`);
     if (this.meta.get(THEME_META_KEY) === id) return false;
     this.transact(() => this.meta.set(THEME_META_KEY, id));
+    return true;
+  }
+
+  /** Board default styles for new shapes (validated; bad stored values read as {}). */
+  styleDefaults(): StyleDefaults {
+    return parseStyleDefaults(this.meta.get(STYLE_DEFAULTS_META_KEY));
+  }
+
+  /** Replace the board's default styles; empty removes them. Returns true if it changed. */
+  setStyleDefaults(next: StyleDefaults): boolean {
+    const v = parseStyleDefaults(next);
+    const empty = Object.keys(v).length === 0;
+    const cur = this.meta.get(STYLE_DEFAULTS_META_KEY);
+    if (empty ? cur === undefined : JSON.stringify(cur) === JSON.stringify(v)) return false;
+    this.transact(() => {
+      if (empty) this.meta.delete(STYLE_DEFAULTS_META_KEY);
+      else this.meta.set(STYLE_DEFAULTS_META_KEY, v);
+    });
     return true;
   }
 

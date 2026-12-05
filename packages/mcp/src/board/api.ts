@@ -7,10 +7,14 @@ import { BoardStore, bounds, type AnchorInput, type ConnectEnds, type BoardInfo,
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
-import { resetAspectBox } from '@open-board/shapes';
 import {
-  DEFAULT_THEME_ID, anchorDirection, beginSegmentDrag, cardinal, elbowLayout, lanesFromPage, lanesToPage, manualRouteFits, mapLanes, MAX_ROUTE_LANES, routeFromLanes, type ManualRoute,
-  getTheme, THEMES, themePatch, type BoardTheme, type ThemeDefaults, type Typography } from '@open-board/schema';
+  DEFAULT_THEME_ID, anchorDirection, applyStyleDefaults, beginSegmentDrag, cardinal, elbowLayout, getTheme, lanesFromPage, lanesToPage, manualRouteFits, mapLanes,
+  MAX_ROUTE_LANES, mergeStyleDefaults, patchStyleDefaults, resolveStyleDefaults, routeFromLanes, themeStyleDefaults, THEMES, themePatch,
+  type BoardTheme, type ManualRoute, type ResolvedStyleDefaults, type StyleDefaults, type ThemeDefaults, type Typography,
+} from '@open-board/schema';
+import * as Shapes from '@open-board/shapes';
+import { resetAspectBox } from '@open-board/shapes';
+import { z } from 'zod';
 
 export interface ThemeInfo {
   id: string; name: string; description: string; mode: string; current: boolean; defaults: ThemeDefaults;
@@ -21,19 +25,9 @@ export interface ThemeInfo {
 /** Public theme summary (no render tokens). */
 export const themeInfo = (t: BoardTheme) => ({ id: t.id, name: t.name, description: t.description, mode: t.mode, defaults: t.defaults, fonts: t.fonts, typography: t.typography });
 
-/** Fill props the caller left out with the theme's defaults for that type. */
-function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
-  const def = (d as unknown as Record<string, Record<string, unknown> | undefined>)[i.type];
-  if (!def) return i;
-  const props = { ...(i.props ?? {}) } as Record<string, unknown>;
-  for (const [k, v] of Object.entries(def)) {
-    if (v === undefined || k in props) continue;
-    // Text without a font follows the theme's typography (and restyles on theme change).
-    if (k === 'font') continue;
-    if (k === 'fillColor' && 'color' in props) continue;
-    props[k] = v;
-  }
-  return { ...i, props };
+/** Fill props the caller left out with the board's default styles for that type. */
+function withDefaults(i: ShapeInput, d: StyleDefaults): ShapeInput {
+  return { ...i, props: applyStyleDefaults(i.type, (i.props ?? {}) as Record<string, unknown>, d) };
 }
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 
@@ -274,9 +268,9 @@ export class BoardApi {
   create(input: ShapeInput | ShapeInput[]): string[] {
     const list = Array.isArray(input) ? input : [input];
     this.spend(list.length);
-    const theme = this.themedDefaults();
+    const d = this.newShapeDefaults();
     return list.map((i) => {
-      const s = this.store.create(theme ? withThemeDefaults(i, theme) : i);
+      const s = this.store.create(withDefaults(i, d));
       this.changed.add(s.id);
       return s.id;
     });
@@ -326,10 +320,47 @@ export class BoardApi {
     return patches.length ? this.update(patches) : [];
   }
 
-  /** Theme defaults for new shapes, or null on the default theme (keeps classic creation unchanged). */
-  private themedDefaults(): ThemeDefaults | null {
+  /**
+   * Defaults for new shapes: the theme's (skipped on the default theme, so classic creation stays
+   * as it was) under the board's own default styles (on every theme).
+   */
+  private newShapeDefaults(): StyleDefaults {
     const id = this.store.themeId();
-    return id === DEFAULT_THEME_ID ? null : getTheme(id).defaults;
+    return mergeStyleDefaults(id === DEFAULT_THEME_ID ? null : themeStyleDefaults(getTheme(id)), this.store.styleDefaults());
+  }
+
+  // ---------------- default styles ----------------
+
+  /** The board's default styles for new shapes, the theme's under them, and the merged result. */
+  defaultStyles(): { board: StyleDefaults; theme: StyleDefaults; effective: ResolvedStyleDefaults } {
+    const theme = getTheme(this.store.themeId());
+    const board = this.store.styleDefaults();
+    return { board, theme: themeStyleDefaults(theme), effective: resolveStyleDefaults(theme, board) };
+  }
+
+  /**
+   * Partial update of the board's default styles: a value sets a key, null clears a key,
+   * a null type clears that type, null clears everything.
+   */
+  setDefaultStyles(styles: unknown): { board: StyleDefaults; effective: ResolvedStyleDefaults } {
+    this.spend(1);
+    let next: StyleDefaults;
+    try {
+      next = patchStyleDefaults(this.store.styleDefaults(), styles ?? null);
+    } catch (e) {
+      if (e instanceof z.ZodError || (e as Error | undefined)?.name === 'ZodError') {
+        throw new BoardError('invalid_input', (e as z.ZodError).issues.map((x) => `${x.path.join('.') || 'styles'}: ${x.message}`).join('; '));
+      }
+      throw e;
+    }
+    // Pack shapes may not be loaded here; plain ids must be real built-ins (catches typos).
+    const kind = next.geo?.geo;
+    if (kind && !kind.includes('/') && !Shapes.hasShape(kind)) {
+      throw new BoardError('invalid_input', `unknown shape kind "${kind}"; see list_shape_kinds`);
+    }
+    if (this.store.setStyleDefaults(next)) this.changed.add(BOARD_META_ID);
+    const { board, effective } = this.defaultStyles();
+    return { board, effective };
   }
 
   update(patch: ShapePatch | ShapePatch[]): string[] {
@@ -432,7 +463,7 @@ export class BoardApi {
   /** Bound arrow between two shapes. `ends` picks where each end touches (side, 'auto' or {x,y}); default: facing side midpoints. */
   connect(fromId: string, toId: string, props: Record<string, unknown> = {}, ends: ConnectEnds = {}): string {
     this.spend(1);
-    const a = this.store.connect(fromId, toId, props, ends ?? {});
+    const a = this.store.connect(fromId, toId, applyStyleDefaults('arrow', props ?? {}, this.newShapeDefaults()), ends ?? {});
     this.changed.add(a.id);
     return a.id;
   }
@@ -508,11 +539,12 @@ export class BoardApi {
   stickies(texts: string[], opts: { x?: number; y?: number; cols?: number; gap?: number; color?: string; parentId?: string } = {}): string[] {
     if (!Array.isArray(texts)) throw new BoardError('invalid_input', 'texts must be an array of strings');
     const cols = Math.max(1, Math.min(50, opts.cols ?? Math.ceil(Math.sqrt(texts.length))));
-    const gap = opts.gap ?? 20, size = 200;
+    const d = this.newShapeDefaults().sticky;
+    const gap = opts.gap ?? 20, w = d?.w ?? 200, h = d?.h ?? 200;
     return this.create(texts.map((t, i) => ({
       type: 'sticky' as const,
-      x: (opts.x ?? 0) + (i % cols) * (size + gap),
-      y: (opts.y ?? 0) + Math.floor(i / cols) * (size + gap),
+      x: (opts.x ?? 0) + (i % cols) * (w + gap),
+      y: (opts.y ?? 0) + Math.floor(i / cols) * (h + gap),
       parentId: opts.parentId,
       props: { text: String(t), ...(opts.color ? { color: opts.color } : {}) },
     })));
