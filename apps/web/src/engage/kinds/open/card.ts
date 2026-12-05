@@ -4,7 +4,6 @@
  * fillText / escaped SVG text only.
  */
 import type { OpenDef, OpenResults } from "@open-board/schema/engage";
-import { esc } from "../../../app/engine/export";
 import { layoutText, measure } from "../../../app/engine/text";
 import { cssFont, textStyleOf, type TextStyle } from "../../../app/engine/textStyle";
 import { onThemeChange, PALETTE } from "../../../app/engine/theme";
@@ -43,6 +42,8 @@ export interface Wall {
 
 const cellStyle = (): TextStyle => textStyleOf({}, "sticky");
 const footStyle = (): TextStyle => textStyleOf({}, "geo");
+/** XML-escape for SVG text and attributes (local: importing the export module would cycle back here). */
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const n = (v: number) => (Math.round(v * 100) / 100).toString();
 
 /** Columns for a body width. */
