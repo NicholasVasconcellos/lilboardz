@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-04
 
-These terms cover the Lil Boardz site at https://nicholasvasconcellos.github.io/lilboardz/, run by the Lil Boardz maintainer ("we"). The source code is licensed under the MIT license (see [LICENSE](../../LICENSE)). These terms do not limit your rights under that license.
+These terms cover the Lil Boardz site at https://lilboardz.com, run by the Lil Boardz maintainer ("we"). The source code is licensed under the MIT license (see [LICENSE](../../LICENSE)). These terms do not limit your rights under that license.
 
 ## Using the site
 - It's free. You must be at least 13 (16 in the EU), or have a parent's permission.
