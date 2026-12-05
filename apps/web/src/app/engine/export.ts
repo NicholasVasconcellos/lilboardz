@@ -264,7 +264,7 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       const rx = tok.radius ? ` rx="${n(tok.radius)}"` : "";
       const sh = tok.shadow;
       const bw = tok.borderWidth;
-      const fs = 13 * frameTitleScale();
+      const fs = 12 * frameTitleScale(); // FRAME_LABEL_PX at zoom 1, as on canvas and PNG
       const T = FRAME_TITLE;
       return `${open}` + (sh && !sh.blur && !tok.glass ? `<rect x="${n(x + sh.x)}" y="${n(y + sh.y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(sh.color)}"/>` : "")
         + `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(FRAME_BG)}"${fillOpacity(tok.glass?.alpha)}${ACTIVE_THEME.rough ? "" : ` stroke="${esc(FRAME_BORDER)}"${bw ? ` stroke-width="${n(bw)}"` : ""}`}/>`
