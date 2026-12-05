@@ -61,7 +61,7 @@ export function OpenEditor({ def: raw, onChange }: { def: OpenDef; onChange(def:
         onPick={(sort) => set({ sort })}
       />
       <span className="ob-pop-label">Card color</span>
-      <ColorGrid kind="note" value={def.color ?? "yellow"} onPick={(c) => c && set({ color: c })} />
+      <ColorGrid kind="note" value={def.color ?? "yellow"} onPick={(c) => c && !c.startsWith("#") && set({ color: c as NonNullable<OpenDef["color"]> })} />
     </>
   );
 }

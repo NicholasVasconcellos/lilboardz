@@ -6,6 +6,7 @@ import "./builtins";
 
 export * from "./path";
 export * from "./registry";
+export { naturalAspect, resetAspectBox } from "./aspect";
 export { parseSvgPath, MAX_PATH_CHARS } from "./svgPath";
 export { registerPack, unregisterPack, ShapePack, PackShape } from "./packs";
 export { BASIC, FLOWCHART, BPMN } from "./builtins";

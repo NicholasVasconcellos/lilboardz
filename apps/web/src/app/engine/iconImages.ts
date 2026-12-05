@@ -3,7 +3,7 @@
  * is drawn through an <img> with a data: URL, so it can never run script or load anything.
  */
 import { svgDataUrl, tintSvg, type ShapeOf } from "@open-board/schema";
-import { PALETTE } from "./theme";
+import { PALETTE, swatch } from "./theme";
 
 const MAX_CACHED = 600;
 const cache = new Map<string, HTMLImageElement>();
@@ -16,7 +16,7 @@ export function onIconLoaded(l: () => void): () => void {
 }
 
 export function iconColor(s: ShapeOf<"icon">): string {
-  return PALETTE[s.props.color].solid;
+  return swatch(s.props.color).solid;
 }
 
 function key(svg: string, color: string) {

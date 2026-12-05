@@ -8,15 +8,17 @@ import type { Editor } from "./editor";
 import { boxCenter } from "./geom";
 import {
   arrowHeadPoints, dashArray, drawOutline, drawShape, geoColors, geoGlassAlpha, geoLayout, geoStrokeWidth, geoTextBox, geoVisibleFill, iconBackground, readableOn, stickyLayout, textPaint, textX,
-  geoParts,
+  geoParts, geoRough, rectRough, arrowRough, dashAlpha, type RoughSpec,
 } from "./render";
+import { roughD, roundedRectD } from "./rough";
+import { ensureThemeFonts } from "./fonts";
 import { textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
-import { layoutText, type TextLayout } from "./text";
+import { invalidateTextMetrics, layoutText, type TextLayout } from "./text";
 import { iconColor, preloadIcons } from "./iconImages";
 import { svgDataUrl, tintSvg } from "@open-board/schema";
-import { PLAIN, textStyleOf, type TextStyle } from "./textStyle";
+import { FRAME_TITLE, frameTitleScale, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import {
-  ACTIVE_THEME, CANVAS_BG, FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, LABEL_BG, OUTLINE, PALETTE,
+  ACTIVE_THEME, CANVAS_BG, FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, LABEL_BG, OUTLINE, PALETTE, swatch,
   STICKY_PADDING, STROKE_WIDTH,
 } from "./theme";
 import { beginGlassFrame, paintBackground } from "./effects";
@@ -79,7 +81,10 @@ export async function renderShapesToCanvas(
   ctx.setTransform(scale, 0, 0, scale, -b.x * scale, -b.y * scale);
   await preloadIcons(shapes);
   await preloadPinImages(shapes);
-  const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false, animate: false, stillMedia: true };
+  await ensureThemeFonts(ACTIVE_THEME);
+  // Fonts may have just loaded: measure text with them now, not on the next frame.
+  invalidateTextMetrics();
+  const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false, animate: false, stillMedia: true, exporting: true };
   beginGlassFrame(Infinity);
   for (const s of shapes) drawShape(ctx, s, env);
   return canvas;
@@ -135,7 +140,13 @@ function rotAttr(g: ShapeGeom): string {
 
 function dashAttr(dash: string, w: number): string {
   const d = dashArray(dash, w);
-  return d.length ? ` stroke-dasharray="${d.map(n).join(" ")}"` : "";
+  const a = dashAlpha(dash);
+  return (d.length ? ` stroke-dasharray="${d.map(n).join(" ")}"` : "") + (a < 1 ? ` stroke-opacity="${n(a)}"` : "");
+}
+
+/** Hand-drawn outline (themes with `rough`) as an SVG path at (x, y). */
+function roughSvg(id: string, spec: RoughSpec, x: number, y: number, stroke: string, width: number, extra = ""): string {
+  return `<path d="${roughD(spec.key, id, spec.src)}" transform="translate(${n(x)} ${n(y)})" fill="none" stroke="${esc(stroke)}" stroke-width="${n(width)}" stroke-linejoin="round" stroke-linecap="round"${extra}/>`;
 }
 
 function geoSvg(s: Extract<ShapeRecord, { type: "geo" }>): string {
@@ -148,7 +159,19 @@ function geoSvg(s: Extract<ShapeRecord, { type: "geo" }>): string {
   const fill = p.def.open ? "none" : c.fill ?? "none";
   const fo = fill === "none" ? "" : fillOpacity(geoGlassAlpha(s));
   const subpaths = p.def.layered ? splitSubpaths(p.body) : [p.body];
-  let out = subpaths.map((o) => `<path d="${toSvgPath(o, s.x, s.y)}" fill="${esc(fill)}"${fo} ${stroke}${dash}/>`).join("");
+  const tok = ACTIVE_THEME.geo;
+  const rough = ACTIVE_THEME.rough && w > 0 ? geoRough(s) : null;
+  // Rectangles take the theme's corner radius (as on canvas).
+  const rounded = !p.def.layered && s.props.geo === "rectangle" && !!tok.radius && !tok.wobble;
+  const body = (o: Ops, dx = 0, dy = 0) => rounded
+    ? `d="${roundedRectD(s.props.w, s.props.h, tok.radius!)}" transform="translate(${n(s.x + dx)} ${n(s.y + dy)})"`
+    : `d="${toSvgPath(o, s.x + dx, s.y + dy)}"`;
+  let out = "";
+  const sh = tok.shadow;
+  // Hard (unblurred) shadow under filled shapes, as on canvas.
+  if (sh && !sh.blur && !tok.glass && fill !== "none" && !p.def.layered) out += `<path ${body(p.body, sh.x, sh.y)} fill="${esc(sh.color)}"/>`;
+  out += subpaths.map((o) => `<path ${body(o)} fill="${esc(fill)}"${fo} ${rough ? `stroke="none"` : `${stroke}${dash}`}/>`).join("");
+  if (rough) out += roughSvg(s.id, rough, s.x, s.y, c.stroke, w, dash);
   const detail = s.props.fill === "solid" && c.fill && !p.def.open ? readableOn(geoVisibleFill(s, c.fill)) : c.stroke;
   if (p.ink.length) out += `<path d="${toSvgPath(p.ink, s.x, s.y)}" fill="${detail}" fill-rule="evenodd"/>`;
   if (p.lines.length) out += `<path d="${toSvgPath(p.lines, s.x, s.y)}" fill="none" stroke="${detail}" stroke-width="${n(lw)}" stroke-linejoin="round" stroke-linecap="round"/>`;
@@ -169,7 +192,7 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom, engage: EngageCardConte
   const open = `<g${rotAttr(g)}${op}>`;
   switch (s.type) {
     case "sticky": {
-      const sw = PALETTE[s.props.color];
+      const sw = swatch(s.props.color);
       const { x, y } = s;
       const { w, h } = s.props;
       const inner = { x: x + STICKY_PADDING, y: y + STICKY_PADDING, w: w - STICKY_PADDING * 2, h: h - STICKY_PADDING * 2 };
@@ -179,7 +202,8 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom, engage: EngageCardConte
       const border = tok.border === undefined ? (s.props.color === "white" ? OUTLINE : null) : tok.border;
       // A hard shadow under see-through glass would grey its body: glass skips it.
       return `${open}` + (sh && !tok.glass ? `<rect x="${n(x + sh.x)}" y="${n(y + sh.y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(sh.color)}"/>` : "")
-        + `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(sw.note)}"${fillOpacity(tok.glass?.alpha)}${border ? ` stroke="${esc(border)}"` : ""}/>`
+        + `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(sw.note)}"${fillOpacity(tok.glass?.alpha)}${border && !ACTIVE_THEME.rough ? ` stroke="${esc(border)}"${tok.borderWidth ? ` stroke-width="${n(tok.borderWidth)}"` : ""}` : ""}/>`
+        + (border && ACTIVE_THEME.rough ? roughSvg(s.id, rectRough("sticky", s.id, w, h, tok.radius ?? 0), x, y, border, tok.borderWidth ?? 1) : "")
         + glassRectSvg(x, y, w, h, rx, tok)
         + (s.props.text ? svgText(stickyLayout(s), inner, s.props.align, textPaint(s).color, true, textStyleOf(s.props, "sticky")) : "")
         + `</g>`;
@@ -199,7 +223,7 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom, engage: EngageCardConte
       const a = route[0]!;
       const b = route[route.length - 1]!;
       const w = STROKE_WIDTH[s.props.size];
-      const color = PALETTE[s.props.color].solid;
+      const color = swatch(s.props.color).solid;
       const head = (tip: Vec, from: Vec, kind: string) => {
         if (kind === "arrow") {
           const [p0, p1, p2] = arrowHeadPoints(tip, from, w);
@@ -216,7 +240,10 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom, engage: EngageCardConte
         label = `<rect x="${n(box.x - 4)}" y="${n(box.y - 2)}" width="${n(box.w + 8)}" height="${n(box.h + 4)}" fill="${esc(LABEL_BG)}"/>` + svgText(l, box, "middle", color, false);
       }
       const pts = route.map((p) => `${n(p.x)},${n(p.y)}`).join(" ");
-      return `${open}<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="${n(w)}" stroke-linecap="round" stroke-linejoin="round"${dashAttr(s.props.dash, w)}/>`
+      const shaft = ACTIVE_THEME.rough
+        ? roughSvg(s.id, arrowRough(s, route), a.x, a.y, color, w, dashAttr(s.props.dash, w))
+        : `<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="${n(w)}" stroke-linecap="round" stroke-linejoin="round"${dashAttr(s.props.dash, w)}/>`;
+      return `${open}${shaft}`
         + head(b, headFrom(route, "end"), s.props.arrowheadEnd) + head(a, headFrom(route, "start"), s.props.arrowheadStart) + label + `</g>`;
     }
     case "draw": {
@@ -224,7 +251,7 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom, engage: EngageCardConte
       if (!o.length) return "";
       const d = "M" + o.map((p) => `${n(p[0]! + s.x)},${n(p[1]! + s.y)}`).join("L") + "Z";
       const alpha = s.props.isHighlighter ? ` fill-opacity="0.35"` : "";
-      return `${open}<path d="${d}" fill="${PALETTE[s.props.color].solid}"${alpha}/></g>`;
+      return `${open}<path d="${d}" fill="${swatch(s.props.color).solid}"${alpha}/></g>`;
     }
     case "icon": {
       // Embedded as an image: the icon's SVG stays isolated from the exported document.
@@ -265,9 +292,15 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom, engage: EngageCardConte
       const { w, h } = s.props;
       const tok = ACTIVE_THEME.frame;
       const rx = tok.radius ? ` rx="${n(tok.radius)}"` : "";
-      return `${open}<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(FRAME_BG)}"${fillOpacity(tok.glass?.alpha)} stroke="${esc(FRAME_BORDER)}"/>`
+      const sh = tok.shadow;
+      const bw = tok.borderWidth;
+      const fs = 12 * frameTitleScale(); // FRAME_LABEL_PX at zoom 1, as on canvas and PNG
+      const T = FRAME_TITLE;
+      return `${open}` + (sh && !sh.blur && !tok.glass ? `<rect x="${n(x + sh.x)}" y="${n(y + sh.y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(sh.color)}"/>` : "")
+        + `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(FRAME_BG)}"${fillOpacity(tok.glass?.alpha)}${ACTIVE_THEME.rough ? "" : ` stroke="${esc(FRAME_BORDER)}"${bw ? ` stroke-width="${n(bw)}"` : ""}`}/>`
+        + (ACTIVE_THEME.rough ? roughSvg(s.id, rectRough("frame", s.id, w, h, tok.radius ?? 0), x, y, FRAME_BORDER, bw ?? 1) : "")
         + glassRectSvg(x, y, w, h, rx, tok)
-        + `<text x="${n(x)}" y="${n(y - 8)}" font-size="13" font-family="${esc(PLAIN.family)}" font-weight="${PLAIN.weight}"${PLAIN.letterSpacing ? ` letter-spacing="${n(PLAIN.letterSpacing * 13)}"` : ""} fill="${FRAME_LABEL}">${esc(s.props.name || "Frame")}</text></g>`;
+        + `<text x="${n(x)}" y="${n(y - 8)}" font-size="${n(fs)}" font-family="${esc(T.family)}" font-weight="${T.weight}"${T.letterSpacing ? ` letter-spacing="${n(T.letterSpacing * fs)}"` : ""}${T.underline ? ` text-decoration="underline"` : ""} fill="${FRAME_LABEL}">${esc(s.props.name || "Frame")}</text></g>`;
     }
   }
 }

@@ -52,3 +52,27 @@ describe("themes", () => {
     expect(BoardThemeSchema.shape.geo.safeParse({ glass: { alpha: 0.3, highlight: "#fff", sheen: 2 } }).success).toBe(false);
   });
 });
+
+describe("paper theme", () => {
+  const paper = getTheme("paper");
+  it("is listed and uses ruled paper, rough ink and hard shadows", () => {
+    expect(paper.id).toBe("paper");
+    expect(paper.canvas.background).toEqual({ kind: "solid", color: "#fbf9f1" });
+    expect(paper.canvas.grid).toMatchObject({ kind: "ruled", size: 28, margin: { x: expect.any(Number) } });
+    expect(paper.rough).toEqual({ roughness: 0.45, bowing: 0.25 });
+    expect(paper.geo.shadow).toMatchObject({ color: "#161616", blur: 0 });
+    expect(paper.sticky.shadow).toMatchObject({ blur: 0 });
+    expect(paper.frame.title).toMatchObject({ font: "hand", underline: true });
+    expect(paper.fonts.sans).toContain("Patrick Hand");
+    expect(paper.fonts.hand).toContain("Caveat");
+    expect(paper.defaults.arrow.kind).toBe("curved");
+    expect(paper.defaults.geo.fill).toBe("solid");
+  });
+
+  it("schema rejects bad rough, grid and dash tokens", () => {
+    expect(BoardThemeSchema.safeParse({ ...paper, rough: { roughness: 9, bowing: 0 } }).success).toBe(false);
+    expect(BoardThemeSchema.safeParse({ ...paper, canvas: { ...paper.canvas, grid: { kind: "bogus", color: "#000" } } }).success).toBe(false);
+    expect(BoardThemeSchema.safeParse({ ...paper, defaults: { ...paper.defaults, arrow: { ...paper.defaults.arrow, dash: "wavy" } } }).success).toBe(false);
+    expect(BoardThemeSchema.safeParse({ ...paper, defaults: { ...paper.defaults, arrow: { ...paper.defaults.arrow, dash: "dashdot" } } }).success).toBe(true);
+  });
+});

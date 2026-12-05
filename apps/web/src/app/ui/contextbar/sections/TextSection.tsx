@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { FONTS } from "@open-board/schema";
 import { safeLinkHref } from "../../../../security/links";
-import { ACTIVE_THEME, PALETTE, type ColorName } from "../../../engine/theme";
+import { ACTIVE_THEME, PALETTE, swatch, type ColorName } from "../../../engine/theme";
 import { FONT_LABEL, FONT_STACKS, fontSizeOf, type FontName } from "../../../engine/textStyle";
 import type { SectionProps } from "../ContextBar";
 import { CbIcon } from "../icons";
@@ -72,11 +72,11 @@ export function TextSection({ editor, sel }: SectionProps) {
         <LinkButton editor={editor} sel={sel} />
       </BarGroup>
       <BarGroup label="Text colors">
-        <Popover id="text-color" label="Text color" button={<CbIcon name="text-color" color={textColor ? PALETTE[textColor].solid : "#1d1f23"} />}>
+        <Popover id="text-color" label="Text color" button={<CbIcon name="text-color" color={textColor ? swatch(textColor).solid : "#1d1f23"} />}>
           <PopLabel>Text color</PopLabel>
           <ColorGrid value={textColor} none="Automatic" onPick={(c) => set({ textColor: c ?? undefined })} />
         </Popover>
-        <Popover id="highlight" label="Highlight" button={<CbIcon name="highlight" color={highlight ? PALETTE[highlight].note : "transparent"} />}>
+        <Popover id="highlight" label="Highlight" button={<CbIcon name="highlight" color={highlight ? swatch(highlight).note : "transparent"} />}>
           <PopLabel>Highlight</PopLabel>
           <ColorGrid kind="note" value={highlight} none="No highlight" onPick={(c) => set({ highlight: c ?? undefined })} />
         </Popover>

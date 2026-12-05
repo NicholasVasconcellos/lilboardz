@@ -64,35 +64,39 @@ describe("fixed contact points", () => {
     id: `binding:${terminal}abcdef`, type: "arrow", fromId: "shape:arrow01", toId, terminal, normalizedAnchor: anchor, isPrecise,
   });
   const arrow = { x: 0, y: 0, props: { start: { x: 0, y: 0 }, end: { x: 0, y: 0 } } } as ShapeOf<"arrow">;
+  /** A test gap, to check the outward-normal math. */
+  const G = 6;
 
-  it("side midpoints sit on the outline, pushed out by the gap", () => {
+  it("arrow tips touch the edge: no gap by default", () => {
+    expect(ARROW_GAP).toBe(0);
     const g = rect(0, 0, 100, 60);
-    close(contactPoint(g, EDGE_MIDPOINTS.right), { x: 100 + ARROW_GAP, y: 30 });
-    close(contactPoint(g, EDGE_MIDPOINTS.top), { x: 50, y: -ARROW_GAP });
-    close(contactPoint(g, EDGE_MIDPOINTS.left, 0), { x: 0, y: 30 });
+    close(contactPoint(g, EDGE_MIDPOINTS.right), { x: 100, y: 30 });
+    close(contactPoint(g, EDGE_MIDPOINTS.top), { x: 50, y: 0 });
+    // An explicit gap pushes out along the edge normal.
+    close(contactPoint(g, EDGE_MIDPOINTS.left, G), { x: -G, y: 30 });
   });
 
   it("stays put when the other end moves, and follows its own shape", () => {
     const shapes: Record<string, ShapeGeom> = { "shape:a": rect(0, 0, 100, 60), "shape:b": rect(300, 0, 100, 60) };
     const bs = [binding("shape:a", "start", EDGE_MIDPOINTS.right), binding("shape:b", "end", EDGE_MIDPOINTS.left)];
     const ends1 = resolveArrowEnds(arrow, bs, (id) => shapes[id] ?? null);
-    close(ends1.a, { x: 106, y: 30 });
+    close(ends1.a, { x: 100, y: 30 });
     shapes["shape:b"] = rect(300, 400, 100, 60); // other shape moves far below
     const ends2 = resolveArrowEnds(arrow, bs, (id) => shapes[id] ?? null);
-    close(ends2.a, { x: 106, y: 30 }); // contact did not slide to the bottom edge
-    close(ends2.b, { x: 294, y: 430 });
+    close(ends2.a, { x: 100, y: 30 }); // contact did not slide to the bottom edge
+    close(ends2.b, { x: 300, y: 430 });
     shapes["shape:a"] = rect(50, 20, 200, 100); // move + resize
-    close(resolveArrowEnds(arrow, bs, (id) => shapes[id] ?? null).a, { x: 256, y: 70 });
+    close(resolveArrowEnds(arrow, bs, (id) => shapes[id] ?? null).a, { x: 250, y: 70 });
     shapes["shape:a"] = rect(0, 0, 100, 60, Math.PI / 2); // rotate 90°: right side now points down
-    close(resolveArrowEnds(arrow, bs, (id) => shapes[id] ?? null).a, { x: 50, y: 80 + ARROW_GAP });
+    close(resolveArrowEnds(arrow, bs, (id) => shapes[id] ?? null).a, { x: 50, y: 80 });
   });
 
   it("legacy (non-precise) bindings still clip toward the other end", () => {
     const shapes: Record<string, ShapeGeom> = { "shape:a": rect(0, 0, 100, 60), "shape:b": rect(0, 300, 100, 60) };
     const bs = [binding("shape:a", "start", { x: 0.5, y: 0.5 }, false), binding("shape:b", "end", { x: 0.5, y: 0.5 }, false)];
     const { a, b } = resolveArrowEnds(arrow, bs, (id) => shapes[id] ?? null);
-    close(a, { x: 50, y: 60 + ARROW_GAP });
-    close(b, { x: 50, y: 300 - ARROW_GAP });
+    close(a, { x: 50, y: 60 });
+    close(b, { x: 50, y: 300 });
   });
 
   it("projects anchors onto non-rectangular outlines", () => {
@@ -106,16 +110,16 @@ describe("fixed contact points", () => {
     const p = contactPoint(tri, EDGE_MIDPOINTS.left, 0);
     expect(distToPolyline(p, tri.outline, true)).toBeLessThan(1e-9);
     // Pushed out by the gap: away from the shape, off the outline.
-    const out = contactPoint(tri, EDGE_MIDPOINTS.left);
+    const out = contactPoint(tri, EDGE_MIDPOINTS.left, G);
     expect(pointInPolygon(out, tri.outline)).toBe(false);
     // Vertex contacts (triangle apex, diamond tips, box corners) push straight out of the corner.
-    close(contactPoint(tri, EDGE_MIDPOINTS.top), { x: 50, y: -ARROW_GAP });
-    close(contactPoint(diamond, EDGE_MIDPOINTS.left), { x: -ARROW_GAP, y: 30 });
-    const corner = contactPoint(rect(0, 0, 100, 60), { x: 1, y: 1 });
-    close(corner, { x: 100 + ARROW_GAP / Math.SQRT2, y: 60 + ARROW_GAP / Math.SQRT2 });
+    close(contactPoint(tri, EDGE_MIDPOINTS.top, G), { x: 50, y: -G });
+    close(contactPoint(diamond, EDGE_MIDPOINTS.left, G), { x: -G, y: 30 });
+    const corner = contactPoint(rect(0, 0, 100, 60), { x: 1, y: 1 }, G);
+    close(corner, { x: 100 + G / Math.SQRT2, y: 60 + G / Math.SQRT2 });
     // Reversed winding gives the same result.
     const rev: ShapeGeom = { ...diamond, outline: [...diamond.outline].reverse() };
-    close(contactPoint(rev, EDGE_MIDPOINTS.left), { x: -ARROW_GAP, y: 30 });
+    close(contactPoint(rev, EDGE_MIDPOINTS.left, G), { x: -G, y: 30 });
   });
 
   it("pushes the gap outward on concave outlines", () => {
@@ -124,8 +128,8 @@ describe("fixed contact points", () => {
     const u: ShapeGeom = { box, rotation: 0, closed: true, bounds: box, outline: [
       { x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 50 }, { x: 70, y: 50 }, { x: 70, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 },
     ] };
-    const p = contactPoint(u, { x: 0.5, y: 0.5 });
-    close(p, { x: 50, y: 50 - ARROW_GAP });
+    const p = contactPoint(u, { x: 0.5, y: 0.5 }, G);
+    close(p, { x: 50, y: 50 - G });
     expect(pointInPolygon(p, u.outline)).toBe(false);
   });
 

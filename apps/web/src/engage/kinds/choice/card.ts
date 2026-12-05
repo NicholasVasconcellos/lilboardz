@@ -17,7 +17,7 @@ export const ROW_MAX = 56;
 export const DONUT_MIN_W = 320;
 const GAP = 8;
 const ELLIPSIS = "…";
-const SLICE_COLORS = COLOR_ORDER.filter((c): c is ColorName => c !== "white" && c !== "black" && c !== "grey");
+const SLICE_COLORS = COLOR_ORDER.filter((c) => c !== "white" && c !== "black" && c !== "grey");
 const regular = (): TextStyle => textStyleOf({}, "geo");
 const bold = (): TextStyle => textStyleOf({ bold: true }, "geo");
 const n = (v: number) => (Math.round(v * 100) / 100).toString();

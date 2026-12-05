@@ -10,7 +10,7 @@ export type FontName = (typeof FONTS)[number];
 /** Where text sits: picks the theme's typography entry. */
 export type TextKind = keyof Typography;
 
-/** System font stacks only: the CSP allows no font downloads. */
+/** Font stacks per slot (the active theme's; webfonts must be self-hosted: CSP font-src 'self'). */
 export const FONT_STACKS: Record<FontName, string> = {
   sans: FONT_FAMILY,
   serif: `Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif`,
@@ -57,11 +57,22 @@ function resolve(kind: TextKind, font: FontName | undefined, bold: boolean, ital
 /** Label text (frame names, arrow labels): the theme's label typography. Updated in place on theme change. */
 export const PLAIN: TextStyle = { ...resolve("label", undefined, false, false, false, false) };
 
+function titleStyle(): TextStyle {
+  const t = ACTIVE_THEME.frame.title;
+  if (!t) return { ...PLAIN };
+  return { ...PLAIN, family: FONT_STACKS[t.font], weight: t.weight, underline: !!t.underline, letterSpacing: 0, key: `title|${t.font}|${t.weight}|${PLAIN.lineHeight}` };
+}
+/** Frame names (the theme's heading style, else PLAIN). Updated in place on theme change. */
+export const FRAME_TITLE: TextStyle = titleStyle();
+/** Frame name size multiplier from the theme's frame title (default 1). */
+export const frameTitleScale = () => ACTIVE_THEME.frame.title?.scale ?? 1;
+
 // Font stacks and typography follow the active theme.
 onThemeChange((t) => {
   Object.assign(FONT_STACKS, t.fonts);
   styleCache.clear();
   Object.assign(PLAIN, resolve("label", undefined, false, false, false, false));
+  Object.assign(FRAME_TITLE, titleStyle());
 });
 
 const isFont = (v: unknown): v is FontName => typeof v === "string" && v in FONT_STACKS;

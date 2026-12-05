@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ScreenRecorder } from "./recorder";
+import { ScreenRecorder, startErrorMessage } from "./recorder";
 
 function fakeStream() {
   const track = { stop: vi.fn(), addEventListener: vi.fn() };
@@ -71,5 +71,77 @@ describe("ScreenRecorder", () => {
     m.resolve(fakeStream().stream);
     await p.catch(() => {});
     expect(m.getDisplayMedia).toHaveBeenCalledWith(expect.objectContaining({ audio: true }));
+  });
+  it("shows a starting state while the picker is open, then idle when it fails", async () => {
+    const getDisplayMedia = vi.fn(() => Promise.reject(Object.assign(new Error("no"), { name: "NotAllowedError" })));
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getDisplayMedia, getUserMedia: vi.fn() } });
+    const r = new ScreenRecorder(() => {});
+    const seen: string[] = [];
+    r.subscribe(() => seen.push(r.getState().status));
+    await expect(r.start({ mic: false })).rejects.toThrow();
+    expect(seen).toEqual(["starting", "idle"]);
+  });
+  describe("mic state", () => {
+    function stubRecording(getUserMedia: () => Promise<MediaStream>) {
+      const m = mockDisplay();
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getDisplayMedia: m.getDisplayMedia, getUserMedia: vi.fn(getUserMedia) } });
+      vi.stubGlobal("MediaStream", class { constructor(public tracks: unknown[]) {} });
+      vi.stubGlobal(
+        "MediaRecorder",
+        Object.assign(
+          class {
+            state = "recording";
+            mimeType = "video/webm";
+            start() {}
+            stop() {}
+          },
+          { isTypeSupported: () => true },
+        ),
+      );
+      return m;
+    }
+    afterEach(() => vi.unstubAllGlobals());
+    it("is on when the mic is granted", async () => {
+      const mic = { getTracks: () => [], getAudioTracks: () => [{ stop: vi.fn() }] } as unknown as MediaStream;
+      const m = stubRecording(() => Promise.resolve(mic));
+      const r = new ScreenRecorder(() => {});
+      const p = r.start({ mic: true });
+      m.resolve(fakeStream().stream);
+      await p;
+      expect(r.getState()).toMatchObject({ status: "recording", mic: "on" });
+      expect(r.micLevel()).toBe(0); // no AudioContext in jsdom: no meter, no crash
+      r.destroy();
+    });
+    it("is blocked when the mic is denied", async () => {
+      const m = stubRecording(() => Promise.reject(new Error("denied")));
+      const r = new ScreenRecorder(() => {});
+      const p = r.start({ mic: true });
+      m.resolve(fakeStream().stream);
+      await p;
+      expect(r.getState()).toMatchObject({ status: "recording", mic: "blocked" });
+      r.destroy();
+    });
+    it("is off when not asked for", async () => {
+      const m = stubRecording(() => Promise.resolve(fakeStream().stream));
+      const r = new ScreenRecorder(() => {});
+      const p = r.start({ mic: false });
+      m.resolve(fakeStream().stream);
+      await p;
+      expect(r.getState()).toMatchObject({ status: "recording", mic: "off" });
+      r.destroy();
+    });
+  });
+});
+
+describe("startErrorMessage", () => {
+  const err = (name: string) => Object.assign(new Error(name), { name });
+  it("says recording is blocked when the page can't capture (embedded preview)", () => {
+    expect(startErrorMessage(err("NotAllowedError"), false)).toMatch(/blocked on this page/);
+  });
+  it("explains a cancelled or denied picker instead of staying silent", () => {
+    expect(startErrorMessage(err("NotAllowedError"), true)).toMatch(/cancelled or blocked/);
+  });
+  it("has a fallback", () => {
+    expect(startErrorMessage(new Error("x"), true)).toBe("Couldn't start recording.");
   });
 });

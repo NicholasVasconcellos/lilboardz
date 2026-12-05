@@ -6,6 +6,7 @@ import type { BindingRecord, ShapeRecord } from "@open-board/schema";
 import type { Box, Vec } from "./camera";
 import { boundsOfPoints, boxCenter, boxCorners, rotateAround } from "./geom";
 import type { ShapeGeom } from "./shapes";
+import { lanesFromPage, lanesToPage, mapLanes } from "@open-board/schema";
 import type { RecordPatch } from "../store/store";
 
 const TAU = Math.PI * 2;
@@ -61,7 +62,10 @@ export function rotatePatches(items: readonly Turnable[], delta: number, pivot: 
   for (const { rec, geom } of items) {
     if (rec.type === "arrow") {
       const [a, b] = geom.outline as [Vec, Vec];
-      out.push([rec.id, arrowPatch(rotateAround(a, pivot, delta), rotateAround(b, pivot, delta))]);
+      const patch = arrowPatch(rotateAround(a, pivot, delta), rotateAround(b, pivot, delta));
+      // A hand-edited elbow route doesn't survive a turn: back to automatic.
+      if (rec.props.route) patch.props!.route = undefined;
+      out.push([rec.id, patch]);
       continue;
     }
     const c = boxCenter(geom.box);
@@ -99,6 +103,13 @@ export function flipPatches(
       const patch = arrowPatch(mirror(a), mirror(b));
       const bend = flippedBend(rec, geom, a, b, h);
       if (bend !== rec.props.bend) patch.props!.bend = bend;
+      if (rec.props.route) {
+        // Mirror a hand-edited route's lanes (page space), relative to the new origin.
+        const abs = lanesToPage(rec.props.route, { x: rec.x, y: rec.y });
+        const m = mapLanes(abs, (x) => mirror({ x, y: 0 }).x, (y) => mirror({ x: 0, y }).y);
+        const o = mirror(a);
+        patch.props!.route = lanesFromPage(m, o);
+      }
       out.push([rec.id, patch]);
       continue;
     }

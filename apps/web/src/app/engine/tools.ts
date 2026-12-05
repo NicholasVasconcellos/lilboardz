@@ -5,12 +5,13 @@ import { ACTIVITY_MIN_H, ACTIVITY_MIN_W, DEFAULT_PAGE_ID, JOINCARD_MIN, type Sha
 import type { RecordPatch, UndoStep } from "../store";
 import type { Box, Vec } from "./camera";
 import type { Editor, HandleId, Interaction, PointerInfo } from "./editor";
-import { bendFromDrag, midpointAnchorNear, slideAnchor } from "./arrows";
+import { MAX_ROUTE_LANES, beginSegmentDrag, laneIsX, lanesFromPage, lanesToPage, mapLanes, type ManualRoute } from "@open-board/schema";
+import { bendFromDrag, midpointAnchorNear, segmentOf, slideAnchor } from "./arrows";
 import { boundsOfPoints, boxCenter, dist, distToPolyline, rotateAround, unionBoxes } from "./geom";
 import { snapBox } from "./snapping";
 import { keepsAspect } from "./shapes";
 import { normalizeRotation, pivotOf, rotatePatches, snapAngle, type Turnable } from "./transform";
-import { STICKY_SIZE, FONT_SIZE, ACTIVE_THEME, geoStrokeDefault } from "./theme";
+import { FONT_SIZE, ACTIVE_THEME } from "./theme";
 
 const SNAP_PX = 8;
 const dragThreshold = (e: PointerInfo) => (e.pointerType === "touch" ? 6 : 4);
@@ -340,7 +341,13 @@ export class ResizeInteraction implements Interaction {
           const [a, b] = snap.outline as [Vec, Vec];
           const na = { x: X(a.x), y: Y(a.y) };
           const nbp = { x: X(b.x), y: Y(b.y) };
-          patches.push([snap.rec.id, { x: na.x, y: na.y, props: { start: { x: 0, y: 0 }, end: { x: nbp.x - na.x, y: nbp.y - na.y } } }]);
+          const props: Record<string, unknown> = { start: { x: 0, y: 0 }, end: { x: nbp.x - na.x, y: nbp.y - na.y } };
+          if (snap.rec.props.route) {
+            // Scale a hand-edited route's lanes with the selection.
+            const abs = lanesToPage(snap.rec.props.route, { x: snap.rec.x, y: snap.rec.y });
+            props.route = lanesFromPage(mapLanes(abs, X, Y), na);
+          }
+          patches.push([snap.rec.id, { x: na.x, y: na.y, props }]);
           continue;
         }
         const c = boxCenter(snap.box);
@@ -382,7 +389,8 @@ function setArrowTerminal(editor: Editor, arrowId: string, terminal: "start" | "
   editor.bindHintId = target?.id ?? null;
   const existing = editor.bindingsOf(arrowId).find((b) => b.terminal === terminal);
   store.transact(() => {
-    store.update(arrowId, { props: { [terminal]: { x: p.x - arrow.x, y: p.y - arrow.y } } });
+    // Moving an end re-routes automatically (a hand-edited route no longer fits).
+    store.update(arrowId, { props: { [terminal]: { x: p.x - arrow.x, y: p.y - arrow.y }, route: undefined } });
     if (existing && existing.toId !== target?.id) store.delete([existing.id]);
     if (target && existing?.toId !== target.id) {
       store.put([editor.makeBinding(arrowId, terminal, target.id, midpointAnchorNear(editor.geom(target), p))]);
@@ -412,6 +420,37 @@ export class ArrowHandleInteraction implements Interaction {
   }
   cancel() {
     this.editor.bindHintId = null;
+    rollback(this.editor, this.step);
+  }
+}
+
+/**
+ * Drag one segment of an elbow arrow sideways. Its neighbours stretch to stay
+ * connected and the ends stay attached; dragging the first or last segment
+ * adds a short jog at that end. Stored as a manual route (`props.route`).
+ */
+export class ElbowSegmentInteraction implements Interaction {
+  private step: UndoStep;
+  private drag: { route: ManualRoute; lane: number } | null = null;
+  constructor(private editor: Editor, private arrowId: string, seg: number) {
+    this.step = editor.store.beginStep();
+    const arrow = editor.store.getShape(arrowId);
+    const path = arrow?.type === "arrow" ? editor.geom(arrow).path : undefined;
+    const drag = path ? beginSegmentDrag(path, seg) : null;
+    // Routes have a cap on inner segments (each end-segment drag adds a jog).
+    this.drag = drag && drag.route.lanes.length <= MAX_ROUTE_LANES ? drag : null;
+  }
+  move(e: PointerInfo) {
+    const { editor, drag } = this;
+    const arrow = editor.store.getShape(this.arrowId);
+    if (!drag || arrow?.type !== "arrow") return;
+    const lanes = [...drag.route.lanes];
+    lanes[drag.lane] = laneIsX(drag.route.axis, drag.lane) ? e.page.x : e.page.y;
+    const route = lanesFromPage({ axis: drag.route.axis, lanes }, { x: arrow.x, y: arrow.y });
+    editor.store.transact(() => editor.store.update(this.arrowId, { props: { route } }), { merge: this.step });
+  }
+  up() {}
+  cancel() {
     rollback(this.editor, this.step);
   }
 }
@@ -446,17 +485,15 @@ export class ArrowCreateInteraction implements Interaction {
 
   private create(endPage: Vec) {
     const { editor } = this;
-    const { styles } = editor;
     const p = this.start.page;
-    const arrow: ShapeOf<"arrow"> = {
+    const arrow = {
       ...editor.baseShape(p.x, p.y),
       type: "arrow",
       props: {
-        start: { x: 0, y: 0 }, end: { x: endPage.x - p.x, y: endPage.y - p.y }, bend: 0,
-        color: styles.color, dash: styles.dash, size: styles.size, kind: styles.kind,
-        arrowheadStart: styles.arrowheadStart, arrowheadEnd: styles.arrowheadEnd, text: "",
+        ...editor.styleProps("arrow"),
+        start: { x: 0, y: 0 }, end: { x: endPage.x - p.x, y: endPage.y - p.y }, bend: 0, text: "",
       },
-    };
+    } as ShapeOf<"arrow">;
     const target = this.start.mod ? null : editor.bindableAt(p);
     editor.store.transact(() => {
       editor.store.put([arrow]);
@@ -501,11 +538,11 @@ export class DrawInteraction implements Interaction {
     this.step = editor.store.beginStep();
     this.origin = start.page;
     this.points = [[0, 0, start.pressure]];
-    const { styles } = editor;
+    const { color, size } = editor.typeStyles.draw;
     const shape: ShapeOf<"draw"> = {
       ...editor.baseShape(start.page.x, start.page.y),
       type: "draw",
-      props: { points: [...this.points], color: styles.color, size: styles.size, isHighlighter: false, isComplete: false },
+      props: { points: [...this.points], color, size, isHighlighter: false, isComplete: false },
     };
     this.id = shape.id;
     editor.store.put([shape], { merge: this.step });
@@ -611,9 +648,13 @@ export const isBoxTool = (t: string): t is BoxTool => t === "sticky" || t === "t
 
 /** Size and spot a click (no drag) places a new shape at, centred on `p`. */
 export function defaultBox(editor: Editor, kind: BoxTool, p: Vec): Box {
-  if (kind === "sticky") return { x: p.x - STICKY_SIZE / 2, y: p.y - STICKY_SIZE / 2, w: STICKY_SIZE, h: STICKY_SIZE };
+  if (kind === "sticky") {
+    const { w, h } = editor.typeStyles.sticky;
+    return { x: p.x - w / 2, y: p.y - h / 2, w, h };
+  }
   if (kind === "text") {
-    const lh = FONT_SIZE[editor.styles.size] * ACTIVE_THEME.typography.text.lineHeight;
+    const t = editor.typeStyles.text;
+    const lh = (t.fontSize ?? FONT_SIZE[t.size]) * ACTIVE_THEME.typography.text.lineHeight;
     return { x: p.x, y: p.y - lh / 2 - 4, w: 20, h: lh };
   }
   if (kind === "frame") {
@@ -621,7 +662,7 @@ export function defaultBox(editor: Editor, kind: BoxTool, p: Vec): Box {
     const w = 640 / Math.max(z, 0.5), h = 400 / Math.max(z, 0.5);
     return { x: p.x - w / 2, y: p.y - h / 2, w, h };
   }
-  const [w, h] = getShapeDef(editor.styles.geo).size ?? [160, 110];
+  const [w, h] = editor.geoSize(editor.styles.geo);
   return { x: p.x - w / 2, y: p.y - h / 2, w, h };
 }
 
@@ -629,17 +670,13 @@ type BaseFields = ReturnType<Editor["baseShape"]>;
 
 /** The record a box tool creates in box `b`, with the current styles. */
 export function buildBoxShape(editor: Editor, kind: BoxTool, b: Box, dragged: boolean, base: BaseFields): ShapeRecord {
-  const { styles } = editor;
   switch (kind) {
     case "sticky":
-      return { ...base, type: "sticky", props: { w: STICKY_SIZE, h: STICKY_SIZE, color: styles.stickyColor, size: "m", align: "middle", text: "" } };
+      return { ...base, type: "sticky", props: { ...editor.styleProps("sticky"), text: "" } } as ShapeRecord;
     case "text":
-      return { ...base, type: "text", props: { w: Math.max(b.w, 20), color: styles.color, size: styles.size, align: "start", autoSize: !dragged, text: "" } };
+      return { ...base, type: "text", props: { ...editor.styleProps("text"), w: Math.max(b.w, 20), autoSize: !dragged, text: "" } } as ShapeRecord;
     case "geo":
-      return {
-        ...base, type: "geo",
-        props: { w: b.w, h: b.h, geo: styles.geo, color: styles.color, fill: styles.fill, dash: styles.dash, size: styles.size, align: "middle", text: "", ...geoStrokeDefault() },
-      };
+      return { ...base, type: "geo", props: { ...editor.styleProps("geo"), w: b.w, h: b.h, geo: editor.styles.geo, text: "" } } as ShapeRecord;
     case "frame":
       return { ...base, index: editor.indexBelow(1)[0]!, type: "frame", props: { w: b.w, h: b.h, name: "Frame" } };
   }
@@ -707,6 +744,7 @@ export class CreateBoxInteraction implements Interaction {
       editor.store.put([created], { merge: this.step });
     }
     const id = created.id;
+    editor.notifyPlaced();
     editor.setTool("select");
     if (this.kind === "frame") {
       const f = editor.store.getShape(id);
@@ -768,6 +806,12 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
     );
   }
   const handle = editor.handleAt(e.screen, e.pointerType === "touch");
+  // Grabbing a selected elbow arrow's segment (its handle or the line) shifts just that segment.
+  const segHandle = handle ? segmentOf(handle) : null;
+  const seg = segHandle !== null
+    ? { arrowId: [...editor.selection][0]!, seg: segHandle }
+    : !handle && !e.shift ? editor.elbowSegmentAt(e.page, e.pointerType === "touch" ? 14 : 8) : null;
+  if (seg) return new PointingInteraction(editor, e, () => new ElbowSegmentInteraction(editor, seg.arrowId, seg.seg), () => {});
   if (handle) {
     const make = (): Interaction => {
       if (handle === "start" || handle === "end") return new ArrowHandleInteraction(editor, [...editor.selection][0]!, handle);
