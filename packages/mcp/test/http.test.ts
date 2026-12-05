@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { KEYMAP } from '@open-board/schema/keymap';
 import { SignJWT } from 'jose';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createHttpServer } from '../src/http.js';
@@ -91,12 +92,29 @@ describe('HTTP transport', () => {
   it('modern client: lists tools and edits a board end to end', async () => {
     const c = await client(await token());
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'list_shape_kinds', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'connect_sequence', 'set_connection_anchor', 'get_flow', 'add_next_shape', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'move_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'run_board_script', 'list_shape_packs', 'search_pack_shapes', 'add_pack_shapes', 'import_shape_pack', 'undo_last_change', 'get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'poll', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
+    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'list_shape_kinds', 'list_shortcuts', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'connect_sequence', 'set_connection_anchor', 'get_flow', 'add_next_shape', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'move_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'run_board_script', 'list_shape_packs', 'search_pack_shapes', 'add_pack_shapes', 'import_shape_pack', 'undo_last_change', 'get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'poll', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
     expect(tools.find((t) => t.name === 'find_shapes')?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === 'delete_shapes')?.annotations?.destructiveHint).toBe(true);
 
     const kinds = await c.callTool({ name: 'list_shape_kinds', arguments: { query: 'database' } });
     expect((kinds.structuredContent as { kinds: Array<{ id: string }> }).kinds.map((k) => k.id)).toContain('cylinder');
+
+    // list_shortcuts: every listed entry, platform key names, search and group filters.
+    type Row = { id: string; group: string; keys: string[]; mcpTool?: string };
+    const sc = async (args: Record<string, unknown>) => (await c.callTool({ name: 'list_shortcuts', arguments: args })).structuredContent as { platform: string; shortcuts: Row[] };
+    const all = await sc({});
+    expect(all.platform).toBe('windows');
+    expect(all.shortcuts.length).toBe(KEYMAP.filter((b) => !('listed' in b && b.listed === false)).length);
+    expect(all.shortcuts.find((r) => r.id === 'edit.undo')!.keys).toEqual(['Ctrl+Z']);
+    expect((await sc({ platform: 'mac' })).shortcuts.find((r) => r.id === 'edit.undo')!.keys).toEqual(['⌘Z']);
+    expect((await sc({ query: 'undo' })).shortcuts.map((r) => r.id)).toContain('edit.undo');
+    const arrange = (await sc({ group: 'Arrange' })).shortcuts;
+    expect(arrange.length).toBeGreaterThan(5);
+    expect(arrange.every((r) => r.group === 'Arrange')).toBe(true);
+    // Rows that point at a tool name a real one.
+    const names = new Set(tools.map((t) => t.name));
+    for (const r of all.shortcuts) if (r.mcpTool) expect(names.has(r.mcpTool), `${r.id} -> ${r.mcpTool}`).toBe(true);
+    expect((await c.callTool({ name: 'list_shortcuts', arguments: { group: 'Nope' } })).isError).toBe(true);
     const flow = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'geo', props: { geo: 'terminator', text: 'Start' } }] } });
     expect(flow.isError).toBeFalsy();
     const boards = await c.callTool({ name: 'list_boards', arguments: {} });
