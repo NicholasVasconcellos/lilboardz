@@ -3,6 +3,7 @@ export * from "./constants";
 export * from "./types";
 export * from "./registry";
 export * from "./csv";
+export * from "./choice";
 export * from "./export";
 export * from "./aggregate";
 export * from "./doc";
