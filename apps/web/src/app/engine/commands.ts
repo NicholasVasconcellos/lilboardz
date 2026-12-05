@@ -14,6 +14,7 @@ import { INDEX_SOFT_MAX, type Editor } from "./editor";
 import { exportPng } from "./export";
 import { keysBetween } from "./fractional";
 import { computeGeom } from "./shapes";
+import { resetAspectBox } from "@open-board/shapes";
 import { unionBoxes } from "./geom";
 
 // ---------------------------------------------------------------------
@@ -81,6 +82,25 @@ export function toggleLock(editor: Editor) {
   const lock = !shapes.every((s) => s.isLocked);
   editor.store.updateMany(shapes.map((s) => [s.id, { isLocked: lock }] as const));
   editor.toast(lock ? "Locked" : "Unlocked");
+  editor.requestRender(false);
+}
+
+// ---------------------------------------------------------------------
+// Aspect ratio
+// ---------------------------------------------------------------------
+/** Unlocked selected shapes stretched away from their natural ratio. */
+export function canResetAspect(editor: Editor): boolean {
+  return editor.selectedShapes().some((s) => !s.isLocked && resetAspectBox(s));
+}
+
+/** Restore each shape's natural ratio (as placed with a click), keeping its center and longer side. */
+export function resetAspect(editor: Editor) {
+  const patches: Array<[string, RecordPatch]> = [];
+  for (const s of editor.selectedShapes()) {
+    const b = s.isLocked ? null : resetAspectBox(s);
+    if (b) patches.push([s.id, { x: b.x, y: b.y, props: { w: b.w, h: b.h } }]);
+  }
+  if (patches.length) editor.store.updateMany(patches);
   editor.requestRender(false);
 }
 
