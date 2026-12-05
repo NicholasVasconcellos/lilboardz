@@ -8,7 +8,7 @@ const BPMN = ids('bpmn').split(',').filter((id) => !FLOWCHART.split(',').include
 
 export const BOARD_API_DTS = `// Global \`board\` (sync; await optional). World px; x,y = top-left. One page; frames hold shapes.
 type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'light-green'|'grey'|'black'|'white'|\`#\${string}\`; // palette names follow the theme; '#rrggbb' = fixed custom color
-type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'emoji'|'gif'|'icon';
+type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'emoji'|'gif'|'icon'|'embed';
 type Box={x:number,y:number,w:number,h:number};
 type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,emoji?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true,groupId?:string,link?:string,comments?:number,rotation?:number/*deg*/,flipX?:true,flipY?:true};
 type Input={type:Type|'node'/*theme's default node*/,x?:number,y?:number,parentId?:string/*frame id*/,rotation?:number/*radians*/,isLocked?:boolean,props?:object,meta?:object};
@@ -27,6 +27,7 @@ type Input={type:Type|'node'/*theme's default node*/,x?:number,y?:number,parentI
 //  draw   {points:[x,y][],color,size,isHighlighter}
 //  emoji  {emoji:'🎉' (one emoji, skin tones/ZWJ ok),sticker:boolean=false /*white die-cut look*/,w=96,h=96}
 //  gif    {gifId:'<GIPHY media id>',alt,w=240,h=180,provider:'giphy'} // id only, never a URL
+//  embed  {url:'https://…' (YouTube/Vimeo/Loom/Figma/Google Docs link, or any https page),title,w,h} // url is parsed into a provider source; people click the card to load it. Only https; no IPs or localhost.
 //  icon   {svg:'<svg viewBox=...>…</svg>' (cleaned; currentColor follows color),name,color,fill?:'none'|'semi'|'solid'|'white'(background box, default none),fillColor?:Color(default white),strokeColor?:Color(box outline),w=64,h=64} — for pack shapes use the add_pack_shapes tool
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {
@@ -44,7 +45,8 @@ declare const board: {
   stickies(texts:string[],o?:{x?,y?,cols?,gap?,color?:Color,parentId?}): string[];
   arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // grid in the order given (see tidy for existing layouts)
   reverse(arrowIds:string|string[]): string[];            // swap arrowheads
-  next(fromId:string,dir:'top'|'right'|'bottom'|'left',o?:{text?,props?,arrow?:object}): {id,arrow}; // copy beside + bound arrow
+  next(fromId:string,dir:'top'|'right'|'bottom'|'left',o?:{text?,props?,arrow?:object,mode?:'chain'|'fork'}): {id,arrow}; // copy beside + bound arrow; mode 'fork' stacks siblings
+  flow(fromId:string,steps:{dir:'top'|'right'|'bottom'|'left',text?,branch?:boolean,from?:number|'start',props?}[],o?:{arrow?:object}): {nodes:string[],arrows:string[]}; // fast build: chain, branch forks, from jumps back
   group(ids:string[]): string;            // >=2 shapes; returns groupId (selected/moved together in the app)
   ungroup(ids:string[]): string[];
   groupMembers(ids:string[]): string[];   // ids + everything grouped with them

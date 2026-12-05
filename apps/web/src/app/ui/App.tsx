@@ -4,6 +4,7 @@ import { BoardStore } from "../store";
 import { newBoardId, readBoardIdFromHash } from "../../sync/room";
 import { Editor } from "../engine/editor";
 import { exportPng, exportSvg } from "../engine/export";
+import { embedRefFromText } from "../engine/clipboard";
 import { focusItem, readItemParam, toCsv } from "../engine/commands";
 import { ContextMenu, type ContextActions } from "./ContextMenu";
 import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, safeFileName, serializeBoard } from "../engine/file";
@@ -16,6 +17,7 @@ import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
 import { useAction, useUi } from "./useEditor";
+import { FlowHint } from "./FlowHint";
 import { draggingPackShape, PACK_DRAG_TYPE } from "./PackSections";
 import { setShapesPanelOpen, toggleShapesPanel } from "./ShapesPanel";
 import { filesFromDrop, isLooseSvgs, packFromPicked, svgShapes } from "../../packs/importer";
@@ -243,10 +245,13 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   // S toggles the shapes panel (when the board has focus).
   useAction(editor, "view.shapesPanel", () => toggleShapesPanel());
 
-  /** Drops on the board: a shape from the panel, SVG files (placed), or a pack/folder/zip (imported). */
+  /**
+   * Drops on the board: a shape from the panel, SVG files (placed), a pack/folder/zip (imported),
+   * or a link (from the address bar or a page), which becomes an embed card at the drop point.
+   */
   const onDragOver = useCallback((e: React.DragEvent) => {
     const types = e.dataTransfer.types;
-    if (types.includes(PACK_DRAG_TYPE) || types.includes("Files")) {
+    if (types.includes(PACK_DRAG_TYPE) || types.includes("Files") || types.includes("text/uri-list")) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
     }
@@ -260,7 +265,16 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       editor.insertIcon(draggingPackShape.shape, draggingPackShape.pack, at);
       return;
     }
-    if (!e.dataTransfer.types.includes("Files")) return;
+    if (!e.dataTransfer.types.includes("Files")) {
+      if (e.defaultPrevented) return; // handled by the editor (shape panel drag)
+      const list = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
+      const first = list.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("#"));
+      const ref = first ? embedRefFromText(first) : null;
+      // dragover accepted the link, so always claim the drop: otherwise Firefox navigates the tab to it.
+      if (ref || e.dataTransfer.types.includes("text/uri-list")) e.preventDefault();
+      if (ref) editor.insertEmbed(ref, at);
+      return;
+    }
     e.preventDefault();
     try {
       const files = await filesFromDrop(e.dataTransfer);
@@ -363,6 +377,7 @@ function Toast({ editor }: { editor: Editor }) {
   return (
     <div className="ob-toast-region" role="status" aria-live="polite">
       {ui.toast && <div className="ob-toast">{ui.toast}</div>}
+      <FlowHint mode={ui.flow} />
     </div>
   );
 }

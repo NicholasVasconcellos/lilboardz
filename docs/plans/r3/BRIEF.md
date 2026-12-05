@@ -23,7 +23,7 @@ Product context: /mnt/project-files/build/design-doc.md (design doc). `/mnt/proj
 
 Original user ask (Nick, R3):
 - Animation for edges to do a play-through of the flow (highlights edges and nodes sequentially downstream).
-- Types of auto align on a selection, "embed gi" (cut off; assumed "embed GIFs").
+- Types of auto align on a selection, "embed gi" (cut off; Nick clarified: embed websites/iframes, GIFs already exist).
 - Themes have on-hover effects for nodes; themes may set a default node type.
 - Fast build mode: kb shortcuts with a modifier (like Ctrl) for an inline editing experience that creates nodes: next node right (arrow points right to new node), down, up, left; and branch, which creates a fork from the node (right/left/down/up); then you keep adding nodes and they connect from the node that originated the fork, until Esc or click away.
 - Ctrl-click (Cmd on Mac) to multi-select + similar shortcuts.
@@ -37,7 +37,7 @@ Original user ask (Nick, R3):
 
 Shared code has ONE owner plan; other plans depend on it and must not re-implement it.
 - `packages/schema/src/keymap.ts` keymap registry + single web dispatcher — owner: 01 shortcuts-reference. Every new R3 shortcut is registered there.
-- Reduced-motion helper (move `motionOff()` out of `ui/toolbarDrag.ts` to `apps/web/src/app/prefs/motion.ts`) — owner: 04 theme-hover. GIF + flow play-through use it. If not landed yet, the first plan to execute creates it exactly there.
+- Reduced-motion helper (move `motionOff()` out of `ui/toolbarDrag.ts` to `apps/web/src/app/prefs/motion.ts`) — owner: 04 theme-hover. Flow play-through uses it. If not landed yet, the first plan to execute creates it exactly there.
 - Selection click-order tracking (`selectionOrdered`) + modifier matrix — owner: 02 multi-select.
 - `facingSide` moved from `packages/mcp/src/board/store.ts` to `packages/schema`; shared `newArrowProps(styles)` helper (also fixes quickCreate's hardcoded black arrow) — owner: 03 connect-or-group.
 - Pure graph helpers (`packages/schema/src/graph.ts`: outgoing/downstream/connected from binding records) — owner: 07 flow-playthrough. Multi-select "select connected/downstream" may ship after it.
@@ -47,11 +47,11 @@ Shared code has ONE owner plan; other plans depend on it and must not re-impleme
 - New-object default resolution: precedence fallback < theme defaults < user/board default style (in-flight default-styles thread) < session last-used. Theme default node type plugs into that resolver — owner: 04 theme-hover (coordinate with default-styles).
 - Keys chosen: fast build = Alt/Opt+Arrow (next), Alt/Opt+Shift+Arrow (branch), Tab = next in last direction during a session. Connect selected = `L`. Multi-select add = Shift-click or Cmd-click (Mac) / Ctrl-click (Win/Linux); Mac Ctrl-click stays right-click. Text commands open with `/` or `#` on focused canvas (not inside note text). Auto-align: Alt+Shift+T tidy, Alt+Shift+L / Alt+Shift+K layout right/down. Shortcuts panel: `?`, F1, Mod+/.
 - Arrow add-shape: Mod+Enter on a selected arrow with a loose end (plan 10) — register in 01 keymap.
-- Embed reading: "embed gi" = GIFs (GIPHY link paste/drop + reduced motion). Generic iframe embeds are out of scope for R3.
+- Embed reading: Nick clarified "embed gi" = website/iframe embeds (YouTube, Figma, Loom, any https URL). GIFs already exist and are unchanged.
 - Execution waves: W1 = 01, 02, 03, 04, 05, 06 (parallel). W2 = 07, 08, 09 (need 01/03). W3 = 10 (needs 08), 11 tutorial (last; lessons for shipped features).
 
 Plan numbering/paths (docs/plans/r3/):
-01-shortcuts-reference.md, 02-multi-select.md, 03-connect-or-group.md, 04-theme-hover-default.md, 05-auto-align.md, 06-gif-embed.md, 07-flow-playthrough.md, 08-fast-build.md, 09-text-commands.md, 10-arrow-add-shape.md, 11-guided-tutorial.md
+01-shortcuts-reference.md, 02-multi-select.md, 03-connect-or-group.md, 04-theme-hover-default.md, 05-auto-align.md, 06-web-embeds.md, 07-flow-playthrough.md, 08-fast-build.md, 09-text-commands.md, 10-arrow-add-shape.md, 11-guided-tutorial.md
 
 Plan template (each plan):
 1. Goal (2 lines) + Key decisions for Nick (max 5 plain bullets, user-facing, no jargon).

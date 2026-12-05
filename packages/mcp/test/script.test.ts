@@ -10,7 +10,7 @@ describe('code mode through the service (worker + staging)', () => {
   it('chains many edits in one atomic commit and returns a small result', async () => {
     const { svc, doc } = ctx;
     const r = await svc.script(principal(), 'b1', `
-      const f = board.create({ type: 'frame', props: { name: 'Retro' } })[0];
+      const f = board.create({ type: 'frame', props: { name: 'Retro', w: 2000, h: 1000 } })[0];
       const ids = board.stickies(['went well', 'to improve', 'actions'], { parentId: f, color: 'green' });
       board.connect(ids[0], ids[1], { text: 'then' });
       board.arrange(ids, { cols: 3 });
@@ -22,6 +22,18 @@ describe('code mode through the service (worker + staging)', () => {
     expect(r.saved).toBe(true);
     expect((r.result as { n: number }).n).toBe(4);
     expect(new BoardStore(doc).shapes().length).toBe(7);
+  });
+
+  it('board.flow() is available in code mode', async () => {
+    const { svc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const [s] = board.create({ type: 'sticky', x: 5000, y: 5000 });
+      const f = board.flow(s, [{ dir: 'right', text: 'a' }, { dir: 'bottom', branch: true }, { dir: 'bottom' }, { dir: 'left', from: 'start' }]);
+      const m = board.next(s, 'top', { mode: 'fork' });
+      return { n: f.nodes.length, a: f.arrows.length, m: typeof m.id };
+    `);
+    expect(r.ok).toBe(true);
+    expect(r.result).toEqual({ n: 4, a: 4, m: 'string' });
   });
 
   it('run_board_script: board.find({ sameAs, excludeIds, groupId })', async () => {
@@ -57,6 +69,18 @@ describe('code mode through the service (worker + staging)', () => {
     `);
     expect(r).toMatchObject({ ok: true, saved: true });
     expect(new BoardStore(doc).get(r.result as string)!.props).toMatchObject({ fill: 'solid', fillColor: 'white', strokeColor: 'grey' });
+  });
+
+  it("board.create({type:'embed',props:{url}}) works in a script", async () => {
+    const { svc, doc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const id = board.create({ type: 'embed', props: { url: 'https://youtu.be/dQw4w9WgXcQ' } })[0];
+      return { id, found: board.find({ type: 'embed', text: 'YouTube' }).shapes.map((s) => s.link) };
+    `);
+    expect(r).toMatchObject({ ok: true, saved: true });
+    const res = r.result as { id: string; found: string[] };
+    expect(new BoardStore(doc).get(res.id)!.props).toMatchObject({ title: 'YouTube video', source: { provider: 'youtube', id: 'dQw4w9WgXcQ' } });
+    expect(res.found).toContain('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   });
 
   it('a throwing script saves nothing', async () => {
