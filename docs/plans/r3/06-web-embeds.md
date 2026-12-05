@@ -472,7 +472,7 @@ No new tool and no `BoardApi` method: `create` and `update` route through `parse
 
 ## 11. Risks
 
-- **`frame-src https:` widens the CSP.** The only gates left are `EmbedSource` (through `parseRecord`) and the sandbox. Mitigations: heavy table tests, `src` built only by `embedSrc`, own-origin refusal, no `srcdoc`, lockdown switch. `allow-scripts allow-same-origin` is safe only because content is always cross-origin; the own-origin check is what protects that, so it has a test.
+- **`frame-src https:` widens the CSP.** The only gates left are `EmbedSource` (through `parseRecord`) and the sandbox. Mitigations: heavy table tests, `src` built only by `embedSrc`, own-origin refusal, no `srcdoc`, lockdown switch. `allow-scripts allow-same-origin` is safe only because content is always cross-origin; the own-origin check is what protects that, so it has a test. A framed page can still navigate or redirect to our origin (`www.` -> apex, `github.io` -> custom domain), so the app also refuses to start when an ancestor frame is our own origin (`apps/web/src/security/framing.ts`).
 - **Phishing inside a frame.** A peer can embed a fake login page. Mitigations: never auto-opened, the bar shows the real hostname as text, the frame has a visible border. Residual risk accepted for v1.
 - **Sites that block framing look broken.** Undetectable from the page. Mitigated by the hint and Open in new tab. Expect "it's blank" feedback for big sites (Google, GitHub, X).
 - **YouTube referrer.** The iframe attribute must override the page's `no-referrer` meta. This follows the HTML spec but must be verified by hand in three browsers on a production build; it cannot be tested in jsdom. Fallback if one browser fails: open YouTube in a new tab in that browser.
