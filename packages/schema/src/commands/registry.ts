@@ -1,12 +1,14 @@
 import { typeLabel } from "./bind";
+import { flow } from "./builders/flow";
 import { grid } from "./builders/grid";
 import { kanban } from "./builders/kanban";
 import { stickies } from "./builders/stickies";
 import { swimlane } from "./builders/swimlane";
+import { table } from "./builders/table";
 import type { CommandSpec, ParamValue } from "./types";
 
 /** Registry order = display order. */
-const COMMANDS: readonly CommandSpec[] = [swimlane, kanban, grid, stickies];
+const COMMANDS: readonly CommandSpec[] = [swimlane, kanban, grid, table, flow, stickies];
 
 export function listCommands(): readonly CommandSpec[] {
   return COMMANDS;

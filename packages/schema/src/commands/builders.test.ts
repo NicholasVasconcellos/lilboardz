@@ -144,3 +144,70 @@ describe("stickies", () => {
     expect(planCommand("#stickies " + Array.from({ length: 201 }, (_, i) => i).join(",")).ok).toBe(false);
   });
 });
+
+describe("table", () => {
+  const cells = (p: ReturnType<typeof planOf>) => p.shapes.filter((s) => s.ref.startsWith("cell:"));
+  it("cells tile edge to edge", () => {
+    const p = planOf("#table 3, 4");
+    expect(cells(p)).toHaveLength(12);
+    const c00 = byRef(p, "cell:0:0"), c01 = byRef(p, "cell:0:1"), c10 = byRef(p, "cell:1:0");
+    expect(c01.x).toBe(c00.x + Number(c00.props.w));
+    expect(c10.y).toBe(c00.y + Number(c00.props.h));
+    for (const c of cells(p)) expect(c.props.geo).toBe("rectangle");
+  });
+
+  it("header row is solid and bold with header texts", () => {
+    const p = planOf("#table 2, 2, Name, Role");
+    expect([byRef(p, "cell:0:0").props.text, byRef(p, "cell:0:1").props.text]).toEqual(["Name", "Role"]);
+    expect(byRef(p, "cell:0:0").props).toMatchObject({ fill: "solid", bold: true });
+    expect(byRef(p, "cell:1:0").props.fill).toBeUndefined();
+  });
+
+  it("headers set cols when cols is omitted", () => {
+    const p = planOf("#table Name, Role, Team, Start");
+    expect(cells(p)).toHaveLength(3 * 4);
+    expect(planOf("#table 2, Name, Role").shapes.filter((s) => s.ref.startsWith("cell:0:"))).toHaveLength(2);
+  });
+
+  it("all cells are children of the table frame", () => {
+    const p = planOf("#table 4, 3");
+    const t = byRef(p, "table");
+    for (const c of cells(p)) {
+      expect(c.parent).toBe("table");
+      expect(inside(box(c), box(t))).toBe(true);
+    }
+  });
+});
+
+describe("flow", () => {
+  it("right flow links each step to the next with right/left sides", () => {
+    const p = planOf("#flow A, B, C, D");
+    expect(p.shapes.map((s) => s.props.text)).toEqual(["A", "B", "C", "D"]);
+    expect(p.links).toEqual([0, 1, 2].map((i) => ({ from: `step:${i}`, to: `step:${i + 1}`, fromSide: "right", toSide: "left" })));
+    for (let i = 1; i < 4; i++) expect(p.shapes[i]!.x - p.shapes[i - 1]!.x).toBe(160 + 80);
+  });
+
+  it("down/left/up use matching sides", () => {
+    const down = planOf("#flow down, A, B");
+    expect(down.links[0]).toMatchObject({ fromSide: "bottom", toSide: "top" });
+    expect(down.shapes[1]!.y).toBeGreaterThan(down.shapes[0]!.y);
+    const left = planOf("#flow left, A, B");
+    expect(left.links[0]).toMatchObject({ fromSide: "left", toSide: "right" });
+    expect(left.shapes[1]!.x).toBeLessThan(left.shapes[0]!.x);
+    expect(Math.min(...left.shapes.map((s) => s.x))).toBe(0);
+    const up = planOf("#flow up, A, B");
+    expect(up.links[0]).toMatchObject({ fromSide: "top", toSide: "bottom" });
+    expect(up.shapes[1]!.y).toBeLessThan(up.shapes[0]!.y);
+  });
+
+  it("kind=flow makes ellipse terminators", () => {
+    const p = planOf("#flow A, B, C, kind=flow");
+    expect(p.shapes.map((s) => s.props.geo)).toEqual(["ellipse", "rectangle", "ellipse"]);
+  });
+
+  it("one step has no links", () => {
+    const p = planOf("#flow Only");
+    expect(p.shapes).toHaveLength(1);
+    expect(p.links).toEqual([]);
+  });
+});
