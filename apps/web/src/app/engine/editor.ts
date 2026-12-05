@@ -31,7 +31,8 @@ import { getTheme, themePatch, type BoardTheme, type ThemePatchOptions } from "@
 import { TextEditor } from "./textEditor";
 import * as tools from "./tools";
 import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
-import { expandGroups, handleCommandKey } from "./commands";
+import { expandGroups, handleCommandKey, isMacNow } from "./commands";
+import { isMacSecondaryClick, toggleMod } from "./modifiers";
 import type { Peer } from "../../sync/presence";
 import { safeLinkHref } from "../../security/links";
 
@@ -94,6 +95,8 @@ export interface UiState {
   tool: ToolId;
   styles: Styles;
   selectionCount: number;
+  /** Every selected shape was picked by a click, so the selection has a known click order. */
+  selectionOrdered: boolean;
   selectionStyle: SelectionStyle | null;
   editingId: string | null;
   canUndo: boolean;
@@ -108,12 +111,20 @@ export interface UiState {
   updatesOpen: boolean;
 }
 
+export interface SelectionSnapshot {
+  ids: string[];
+  picked: string[];
+}
+
 export interface PointerInfo {
   screen: Vec;
   page: Vec;
   shift: boolean;
   alt: boolean;
+  /** Ctrl or Cmd: no snapping, no arrow binding. */
   mod: boolean;
+  /** Platform key that adds to / removes from the selection: Cmd on Mac, Ctrl elsewhere. */
+  toggle: boolean;
   button: number;
   pointerType: string;
   pressure: number;
@@ -165,7 +176,10 @@ export class Editor {
   dpr = 1;
 
   readonly spatial = new SpatialIndex();
+  /** Insertion order is pick order; see `orderedSelection()`. */
   selection = new Set<string>();
+  /** Selected ids that came from a click (see `pick`). */
+  private picked = new Set<string>();
   hoverId: string | null = null;
   bindHintId: string | null = null;
   marquee: Box | null = null;
@@ -401,6 +415,7 @@ export class Editor {
       tool: this.tool,
       styles: { ...this.styles },
       selectionCount: this.selection.size,
+      selectionOrdered: this.selectionOrdered,
       selectionStyle: this.selectionStyle(),
       editingId: this.textEditor?.editingId ?? null,
       canUndo: this.store.canUndo(),
@@ -620,6 +635,7 @@ export class Editor {
       if (s) this.spatial.set(id, this.geom(s).bounds);
       else {
         this.spatial.remove(id);
+        this.picked.delete(id);
         if (this.selection.delete(id)) this.emitUi();
         this.faded.delete(id);
       }
@@ -1477,15 +1493,75 @@ export class Editor {
   // ===================================================================
   // Selection and tools
   // ===================================================================
-  setSelection(ids: Iterable<string>) {
-    const next = new Set([...ids].filter((id) => {
+  private selectable(ids: Iterable<string>): string[] {
+    return [...ids].filter((id) => {
       const s = this.store.getShape(id);
       return !!s && !this.isHidden(s);
-    }));
-    if (next.size === this.selection.size && [...next].every((id) => this.selection.has(id))) return;
+    });
+  }
+
+  /**
+   * Programmatic selection. Ids already selected keep their place; new ids follow
+   * in the given order and are "not picked", so the click order becomes unknown.
+   */
+  setSelection(ids: Iterable<string>) {
+    const want = new Set(this.selectable(ids));
+    const next = new Set<string>();
+    for (const id of this.selection) if (want.has(id)) next.add(id);
+    for (const id of want) next.add(id);
+    const picked = new Set([...this.picked].filter((id) => next.has(id)));
+    this.commitSelection(next, picked);
+  }
+
+  /** Click path: select ids as one pick. "replace" drops the rest; "add" appends ids not yet selected. */
+  pick(ids: readonly string[], mode: "replace" | "add") {
+    const sorted = this.sortByZ(new Set(this.selectable(ids)));
+    if (mode === "replace") {
+      this.commitSelection(new Set(sorted), new Set(sorted));
+      return;
+    }
+    const next = new Set(this.selection);
+    const picked = new Set(this.picked);
+    for (const id of sorted) {
+      if (next.has(id)) continue;
+      next.add(id);
+      picked.add(id);
+    }
+    this.commitSelection(next, picked);
+  }
+
+  private commitSelection(next: Set<string>, picked: Set<string>) {
+    const was = this.selectionOrdered;
+    const cur = [...this.selection];
+    const same = next.size === cur.length && [...next].every((id, i) => cur[i] === id);
     this.selection = next;
+    this.picked = picked;
+    if (same && was === this.selectionOrdered) return;
     this.requestRender(false);
     this.emitUi();
+  }
+
+  /** Selection plus click-order status, for interactions that may roll back. */
+  selectionSnapshot(): SelectionSnapshot {
+    return { ids: [...this.selection], picked: [...this.picked] };
+  }
+
+  /** Select `snap.ids` in that order (duplicates keep the first); only ids in `snap.picked` count as picked. */
+  restoreSelection(snap: SelectionSnapshot) {
+    const next = new Set(this.selectable(snap.ids));
+    this.commitSelection(next, new Set(snap.picked.filter((id) => next.has(id))));
+  }
+
+  /** True when every selected shape was added by a click, so the order of `selection` is click order. */
+  get selectionOrdered(): boolean {
+    if (!this.selection.size) return false;
+    for (const id of this.selection) if (!this.picked.has(id)) return false;
+    return true;
+  }
+
+  /** Selected ids in click order, or null when the order is not known (marquee, select all, ...). */
+  orderedSelection(): string[] | null {
+    return this.selectionOrdered ? [...this.selection] : null;
   }
 
   selectAll() {
@@ -2095,6 +2171,7 @@ export class Editor {
       shift: e.shiftKey,
       alt: e.altKey,
       mod: e.ctrlKey || e.metaKey,
+      toggle: toggleMod(e, isMacNow()),
       button: e.button,
       pointerType: pe.pointerType ?? "mouse",
       pressure: pe.pointerType === "pen" ? pe.pressure || 0.5 : 0.5,
@@ -2166,6 +2243,8 @@ export class Editor {
       return;
     }
     if (this.interaction) this.cancelInteraction();
+    // macOS Ctrl+click is a right-click: the contextmenu event opens our menu.
+    if (isMacSecondaryClick(e, isMacNow())) return;
 
     const now = performance.now();
     const isDouble = now - this.lastDown.t < 450 && dist(this.lastDown.p, info.screen) < 8;
@@ -2187,7 +2266,7 @@ export class Editor {
       else this.setTool("select");
       return;
     }
-    if (isDouble && this.tool === "select") {
+    if (isDouble && this.tool === "select" && !info.shift && !info.toggle && !info.alt) {
       this.onDoubleClick(info);
       return;
     }
@@ -2276,6 +2355,7 @@ export class Editor {
     this.textEditor.start(s.id, false, step);
   }
 
+  /** Also fires for macOS Ctrl+click, which `onPointerDown` ignores as a click. */
   private onContextMenu = (e: MouseEvent) => {
     e.preventDefault();
     if (this.interaction || this.pinch) return;
@@ -2376,10 +2456,6 @@ export class Editor {
         case "d":
           e.preventDefault();
           this.duplicate();
-          return;
-        case "a":
-          e.preventDefault();
-          this.selectAll();
           return;
         case "0":
           e.preventDefault();
