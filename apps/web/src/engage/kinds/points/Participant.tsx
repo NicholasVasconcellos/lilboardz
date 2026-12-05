@@ -109,7 +109,7 @@ export function PointsParticipant({ def, value, onChange, disabled }: Participan
   };
 
   return (
-    <div className="ob-points" aria-describedby={help ? "ob-points-help" : undefined}>
+    <div className="ob-points">
       <div className="ob-points-budget">
         <div className="ob-points-budget-text" aria-hidden="true">{budgetText}</div>
         <div className="ob-points-track" aria-hidden="true">
@@ -176,7 +176,7 @@ export function PointsParticipant({ def, value, onChange, disabled }: Participan
         </button>
       )}
       {help && (
-        <p id="ob-points-help" className="ob-join-line ob-points-help">
+        <p className="ob-join-line ob-points-help" aria-live="polite">
           {help}
         </p>
       )}
