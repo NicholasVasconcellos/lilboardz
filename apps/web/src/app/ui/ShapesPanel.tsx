@@ -4,6 +4,7 @@ import { SHAPE_DRAG_TYPE, type Editor, type FillKind } from "../engine/editor";
 import { COLOR_ORDER, PALETTE, type ColorName } from "../engine/theme";
 import { ShapeIcon } from "./ShapeIcon";
 import { Icon } from "./icons";
+import { AddShapes, PackSections } from "./PackSections";
 
 // ---- open/close state, shared with the toolbar ("More shapes") ----
 let open = false;
@@ -43,6 +44,7 @@ export function ShapesPanel({ editor }: { editor: Editor }) {
   const [colorsOpen, setColorsOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [adding, setAdding] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -130,13 +132,16 @@ export function ShapesPanel({ editor }: { editor: Editor }) {
       }}>
       <div className="ob-shapes-top">
         <strong>Shapes</strong>
+        <button className="ob-btn ob-btn-sm" aria-label="Add your own shapes" title="Add your own shapes" aria-pressed={adding} onClick={() => setAdding((a) => !a)}>
+          <Icon name="plus" />
+        </button>
         <button className="ob-btn ob-btn-sm" aria-label="Close shapes" title="Close" onClick={() => setShapesPanelOpen(false)}>✕</button>
       </div>
       <input
         ref={searchRef}
         className="ob-input"
         type="search"
-        placeholder="Search shapes"
+        placeholder="Search shapes and icons"
         aria-label="Search shapes"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -174,10 +179,12 @@ export function ShapesPanel({ editor }: { editor: Editor }) {
       </div>
       <p className="ob-pop-help">Click a shape, then click the board. Or drag it in.</p>
       <div className="ob-shapes-scroll">
+        {adding && <AddShapes editor={editor} onDone={() => setAdding(false)} />}
         {results ? (
           results.length ? <div className="ob-shapes-grid" role="group" aria-label="Search results">{results.map((d) => tile(d.id))}</div>
             : <p className="ob-pop-help">No shapes match “{query}”.</p>
         ) : categories.map(section)}
+        <PackSections editor={editor} query={query} />
       </div>
     </aside>
   );

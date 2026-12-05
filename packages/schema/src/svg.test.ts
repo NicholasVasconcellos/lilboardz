@@ -1,0 +1,114 @@
+import { describe, it, expect } from "vitest";
+import { isSafeSvg, sanitizeSvg, SvgError } from "./svg";
+import { normalizePack, packFromFiles, PackError, searchShapes, PACK_FORMAT } from "./packs";
+import { createShapeId, parseRecord } from "./index";
+
+const ok = `<?xml version="1.0"?><!-- c --><!DOCTYPE svg [<!ENTITY x "boom">]><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" xmlns:inkscape="x" inkscape:version="1"><metadata>m</metadata><path d="M0 0L24 24" stroke="currentColor"/><text>a &lt; b &x;</text></svg>`;
+
+describe("sanitizeSvg", () => {
+  it("cleans editor junk and adds a viewBox", () => {
+    const c = sanitizeSvg(ok);
+    expect(c.svg).toBe(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0L24 24" stroke="currentColor"/><text>a &lt; b </text></svg>`);
+    expect(c.recolorable).toBe(true);
+    expect(c.width).toBe(24);
+    expect(isSafeSvg(c.svg)).toBe(true);
+  });
+
+  it("drops scripts, handlers, external links and css urls", () => {
+    const evil = `<svg viewBox="0 0 10 10" onload="alert(1)"><script>alert(1)</script><foreignObject><div/></foreignObject>
+      <a href="javascript:alert(1)"><rect width="1" height="1"/></a>
+      <image href="https://evil.example/x.png"/><image xlink:href="data:image/png;base64,AAAA"/>
+      <use href="#ok"/><use xlink:href="http://x/y.svg#a"/>
+      <rect style="fill:url(https://x/y)" fill="url(#g)" onclick="x()"/>
+      <style>@import url(https://x);</style><style>.a{fill:red}</style>
+      <animate attributeName="href" to="javascript:alert(1)"/><set attributeName="onload"/></svg>`;
+    const c = sanitizeSvg(evil);
+    expect(c.svg.replace(`xmlns="http://www.w3.org/2000/svg"`, "")).not.toMatch(/script|onload|onclick|javascript|https?:|foreignObject|@import|animate|<set|<a/i);
+    expect(c.svg).toContain(`href="data:image/png;base64,AAAA"`);
+    expect(c.svg).toContain(`<use href="#ok"/>`);
+    expect(c.svg).toContain(`fill="url(#g)"`);
+    expect(c.svg).toContain(`.a{fill:red}`);
+    expect(isSafeSvg(c.svg)).toBe(true);
+  });
+
+  it("rejects non-svg and sizeless svg", () => {
+    expect(() => sanitizeSvg("<html/>")).toThrow(SvgError);
+    expect(() => sanitizeSvg("<svg><path d='M0 0'/></svg>")).toThrow(SvgError);
+  });
+
+  it("isSafeSvg rejects raw dangerous markup", () => {
+    expect(isSafeSvg(`<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>`)).toBe(false);
+    expect(isSafeSvg(`<svg xmlns="http://www.w3.org/2000/svg"><rect onclick="x"/></svg>`)).toBe(false);
+    expect(isSafeSvg(`<svg xmlns="http://www.w3.org/2000/svg"><image href="http://x"/></svg>`)).toBe(false);
+    expect(isSafeSvg(`<svg><rect/></svg>`)).toBe(false);
+  });
+});
+
+describe("packs", () => {
+  const svg = `<svg viewBox="0 0 64 32"><rect width="64" height="32" fill="currentColor"/></svg>`;
+
+  it("normalizes a manifest and skips bad shapes", () => {
+    const { pack, skipped } = normalizePack({
+      format: PACK_FORMAT, id: "My Pack!", name: "My pack", homepage: "http://insecure",
+      shapes: [{ id: "a", svg, tags: ["Infra"] }, { id: "a", svg }, { id: "b", svg: "<nope/>" }, { id: "c" }],
+    });
+    expect(pack.id).toBe("my-pack");
+    expect(pack.license).toBe("unknown");
+    expect(pack.homepage).toBeUndefined();
+    expect(pack.shapes).toHaveLength(1);
+    expect(pack.shapes[0]).toMatchObject({ id: "a", name: "A", w: 64, h: 32, recolor: true, tags: ["infra"] });
+    expect(skipped.map((s) => s.reason)).toEqual(["duplicate id", expect.stringContaining("Not an SVG"), "no svg"]);
+  });
+
+  it("throws on a pack with nothing usable", () => {
+    expect(() => normalizePack({ id: "x", name: "X", shapes: [{ id: "a", svg: "x" }] })).toThrow(PackError);
+    expect(() => normalizePack({ name: "X" })).toThrow(PackError);
+  });
+
+  it("builds a pack from a folder of svgs", () => {
+    const files = new Map([
+      ["Icons/Compute/aws_lambda.svg", svg],
+      ["Icons/Storage/s3.svg", svg],
+      ["__MACOSX/._s3.svg", "junk"],
+    ]);
+    const { pack } = packFromFiles("AWS", files);
+    expect(pack.shapes.map((s) => [s.id, s.name, s.tags])).toEqual([
+      ["compute-aws_lambda", "Aws lambda", ["compute"]],
+      ["storage-s3", "S3", ["storage"]],
+    ]);
+  });
+
+  it("uses a manifest found in the files", () => {
+    const files = new Map([
+      ["p/pack.json", JSON.stringify({ id: "p", name: "P", license: "MIT", shapes: [{ id: "x", name: "X", file: "icons/x.svg" }] })],
+      ["p/icons/x.svg", svg],
+    ]);
+    expect(packFromFiles("ignored", files).pack).toMatchObject({ id: "p", license: "MIT", shapes: [{ id: "x" }] });
+  });
+
+  it("searches by every word", () => {
+    const shapes = [{ id: "db", name: "Database", tags: ["sql"] }, { id: "srv", name: "Server", tags: ["compute"] }];
+    expect(searchShapes(shapes, "sql data").map((s) => s.id)).toEqual(["db"]);
+    expect(searchShapes(shapes, "")).toHaveLength(2);
+  });
+
+  it("icon records validate their svg", () => {
+    const base = { id: createShapeId(), parentId: "page:main", index: "a1", x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {} };
+    const clean = sanitizeSvg(svg).svg;
+    expect(parseRecord({ ...base, type: "icon", props: { w: 64, h: 32, svg: clean, name: "x", color: "black" } })).not.toBeNull();
+    expect(parseRecord({ ...base, type: "icon", props: { w: 64, h: 32, svg: "<svg onload=x>", name: "x", color: "black" } })).toBeNull();
+  });
+});
+
+describe("vendor zips", () => {
+  it("keeps the largest size of each icon and drops size folders from tags", () => {
+    const svg = `<svg viewBox="0 0 64 64"><rect width="64" height="64"/></svg>`;
+    const files = new Map([
+      ["Arch/Compute/32/Arch_Amazon-EC2_32.svg", svg],
+      ["Arch/Compute/64/Arch_Amazon-EC2_64.svg", svg],
+      ["Arch/Storage/64/Arch_Amazon-S3_64.svg", svg],
+    ]);
+    const { pack } = packFromFiles("AWS", files);
+    expect(pack.shapes.map((s) => [s.name, s.tags])).toEqual([["Amazon EC2", ["compute"]], ["Amazon S3", ["storage"]]]);
+  });
+});

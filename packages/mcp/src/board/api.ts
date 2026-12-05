@@ -40,6 +40,8 @@ export const DEFAULT_LIMITS: Limits = { maxWrites: 2000, maxDeletes: 200, maxFin
 export interface ShapeSummary {
   id: string; type: string; x: number; y: number; w: number; h: number;
   text?: string; emoji?: string; color?: string; parentId?: string; geo?: string; name?: string;
+  /** Icons: "packId/shapeId" they came from. */
+  pack?: string;
   locked?: true; groupId?: string; link?: string;
   /** Open comment threads pinned to this shape. */
   comments?: number;
@@ -498,7 +500,8 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (s.type === 'gif' && typeof p.alt === 'string' && p.alt) o.text = p.alt;
   if (typeof p.color === 'string') o.color = p.color;
   if (typeof p.geo === 'string') o.geo = p.geo;
-  if (s.type === 'frame') o.name = String(p.name ?? '');
+  if (s.type === 'frame' || s.type === 'icon') o.name = String(p.name ?? '');
+  if (s.type === 'icon' && typeof p.pack === 'string') o.pack = `${p.pack}/${String(p.shape ?? '')}`;
   if (!s.parentId.startsWith('page:')) o.parentId = s.parentId;
   if (s.isLocked) o.locked = true;
   const g = groupOf(s);

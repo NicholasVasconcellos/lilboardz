@@ -3,7 +3,7 @@ import type { Editor, GeoKind, ToolId } from "../engine/editor";
 import { EmojiPicker } from "./EmojiPicker";
 import { Icon } from "./icons";
 import { ShapeIcon } from "./ShapeIcon";
-import { MoreShapesButton } from "./ShapesPanel";
+import { MoreShapesButton, toggleShapesPanel, useShapesPanelOpen } from "./ShapesPanel";
 import { useUi } from "./useEditor";
 
 const TOOLS: Array<{ id: ToolId; icon: string; label: string; key: string }> = [
@@ -35,6 +35,7 @@ export function keepCanvasFocus(e: { preventDefault(): void; target: EventTarget
 }
 
 export function Toolbar({ editor }: { editor: Editor }) {
+  const shapesOpen = useShapesPanelOpen();
   const ui = useUi(editor);
   const [picker, setPicker] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -109,6 +110,10 @@ export function Toolbar({ editor }: { editor: Editor }) {
           onClick={() => (picker ? closePicker(false) : setPicker(true))}
         >
           <Icon name="cat-people" />
+        </button>
+        <span className="ob-sep" aria-hidden="true" />
+        <button className="ob-btn" aria-pressed={shapesOpen} title="Shapes and icons · S" aria-label="Shapes and icons" onClick={toggleShapesPanel}>
+          <Icon name="shapes" />
         </button>
       </div>
     </div>
