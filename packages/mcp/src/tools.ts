@@ -11,6 +11,7 @@ import { SCOPES } from './auth/principal.js';
 import { BoardError } from './errors.js';
 import { BOARD_ICONS, MAX_BOARD_NAME, ShapeTypeEnum, SHAPE_TYPES, SHAPE_CATEGORIES, shapeKinds } from './schema.js';
 import { THEMES } from '@open-board/schema';
+import { describeCommands } from '@open-board/schema/commands';
 import { KEY_GROUPS, canRebind, getBinding, searchKeymap, type ActionId, type KeyPlatform } from '@open-board/schema/keymap';
 import { zodMessage } from './codemode/sandbox.js';
 import { BOARD_API_DTS } from './codemode/typings.js';
@@ -40,6 +41,9 @@ Live session: get_session shows the timer, presentation, vote, poll, private mod
 send_reaction, timer, voting, poll, presentation, private_mode and set_board_note to facilitate. Session actions are seen live by everyone and are not undoable.`;
 
 const boardId = z.string().min(1).max(512).describe('Board id from list_boards, or a board link');
+
+/** One line per text command, for the run_board_command description. */
+const COMMAND_LINES = describeCommands().map((c) => `${c.usage}: ${c.summary}`).join('\n');
 const box = z.object({ x: z.number(), y: z.number(), w: z.number().nonnegative(), h: z.number().nonnegative() });
 const shapeInput = z.object({
   type: z.enum([...SHAPE_TYPES, 'node']).describe("'node' = the board theme's default node (sticky, or a shape of the theme's kind)"),
@@ -463,6 +467,30 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     const { result } = await svc.write(p, boardId, (api) => api.flow(fromId, steps, { arrow }));
     return ok(result);
   }));
+
+  server.registerTool('run_board_command', {
+    title: 'Run board command',
+    description: `Build a ready-made structure from a text command, the same commands as the app's "/" bar. One staged write (undo_last_change reverts all of it). Arguments are comma separated; positional ones can be skipped; quote text to keep commas or to stop a word like "vertical" being read as an option; named args as key=value. x,y = top-left of the result (default: inside parentId's frame, else right of existing content). parentId puts top-level shapes in a frame. Returns { ids, refs (plan ref -> id), arrows, warnings }. list_board_commands gives every parameter.
+${COMMAND_LINES}`,
+    inputSchema: z.object({
+      boardId,
+      command: z.string().min(1).max(2000).describe('e.g. "#swimlane vertical, Design, Build, Ship"'),
+      x: z.number().optional(), y: z.number().optional(),
+      parentId: z.string().optional(),
+    }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, guarded('run_board_command', async ({ boardId, command, x, y, parentId }) => {
+    const { result } = await svc.write(p, boardId, (api) => api.command(command, { x, y, parentId }));
+    return ok(result);
+  }));
+
+  server.registerTool('list_board_commands', {
+    title: 'List board commands',
+    description: 'The text commands run_board_command accepts (#swimlane, #kanban, #grid, #table, #flow, …), with usage, parameters, types and defaults.',
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, guarded('list_board_commands', async () => ok({ commands: describeCommands() })));
 
   server.registerTool('organize_shapes', {
     title: 'Organize shapes',

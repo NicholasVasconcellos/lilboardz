@@ -25,8 +25,8 @@ export type KeyScope =
 
 export const KEY_GROUPS = [
   "Tools", "Select & edit", "Arrange", "Text", "View", "File", "Collaborate",
-  "Mouse & trackpad", "Touch", "Menus & panels", "Fast build",
-] as const; // other plans append: "Text commands" (09)
+  "Mouse & trackpad", "Touch", "Menus & panels", "Fast build", "Text commands",
+] as const;
 export type KeyGroup = (typeof KEY_GROUPS)[number];
 
 /**
@@ -259,7 +259,10 @@ const R3_FAST_BUILD = [
   { id: "build.branch.down", label: "Branch down", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+down"], listed: false },
   // Reserved: mod+arrows for future "select the neighbour" navigation.
 ] as const satisfies readonly KeyBinding[]; // plan 08
-const R3_TEXT_COMMANDS = [] as const satisfies readonly KeyBinding[]; // plan 09
+const R3_TEXT_COMMANDS = [
+  // Shift is ignored for "/" and "#" ("#" is Shift+3 on US layouts, "/" Shift+7 on German): matched by typed character.
+  { id: "create.command", label: "Insert from a text command", group: "Text commands", scope: "board", keys: ["/", "#"], match: "key", host: "ui", repeat: false, tags: ["slash", "hash", "template", "swimlane", "kanban", "table", "flow"], mcpTool: "run_board_command" },
+] as const satisfies readonly KeyBinding[]; // plan 09
 const R3_ARROW_ADD = [ // plan 10
   { id: "build.arrowAddShape", label: "Add a shape at the loose end of the arrow", group: "Fast build", scope: "board", keys: ["mod+enter"], repeat: false, when: "1 arrow with a loose end selected", mcpTool: "add_shape_at_arrow_end", tags: ["arrow", "plus", "next", "flow"] },
   { id: "build.arrowAddClick", label: "Add a shape at a loose arrow end", group: "Fast build", scope: "board", gesture: "click the + on an arrow end", dispatch: false, mcpTool: "add_shape_at_arrow_end", tags: ["arrow", "plus", "next", "flow"] },

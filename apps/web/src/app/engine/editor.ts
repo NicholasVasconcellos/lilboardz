@@ -294,6 +294,10 @@ export class Editor {
   private lastDown = { t: 0, p: { x: 0, y: 0 } };
   private pinch: { d0: number; z0: number; page: Vec } | null = null;
   lastPointer: Vec = { x: 0, y: 0 };
+  /** A mouse or pen pointer is over the canvas (touch never counts): text commands land at it. */
+  pointerOnCanvas = false;
+  /** Dashed outline of where a text command will land (command bar ghost). */
+  commandGhost: Box | null = null;
   /** Per-device settings (wheel behavior, snapping, grid). */
   readonly prefs: PrefsStore = defaultPrefs;
 
@@ -729,7 +733,11 @@ export class Editor {
         const n = this.store.get(id);
         if (p && n && isShape(p) && isShape(n)) {
           if (p.index !== n.index) this.orderDirty = true;
-          if (p.parentId !== n.parentId) this.childrenDirty = true;
+          if (p.parentId !== n.parentId) {
+            this.childrenDirty = true;
+            // Frame z-order depends on nesting depth.
+            if (n.type === "frame") this.orderDirty = true;
+          }
         } else {
           this.orderDirty = true;
           this.childrenDirty = true;
@@ -757,10 +765,13 @@ export class Editor {
   private rebuildOrder() {
     if (!this.orderDirty) return;
     const shapes = this.store.shapes();
+    // Frames first; a frame nested in another frame draws above it, whatever its index.
+    const depth = new Map<string, number>();
+    for (const s of shapes) if (s.type === "frame") depth.set(s.id, this.frameDepth(s));
     shapes.sort((a, b) => {
       const fa = a.type === "frame" ? 0 : 1;
       const fb = b.type === "frame" ? 0 : 1;
-      return fa - fb || compareIndex(a.index, b.index) || (a.id < b.id ? -1 : 1);
+      return fa - fb || (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0) || compareIndex(a.index, b.index) || (a.id < b.id ? -1 : 1);
     });
     this.order = shapes.map((s) => s.id);
     this.rank.clear();
@@ -849,13 +860,31 @@ export class Editor {
     return [...(this.children.get(frameId) ?? [])];
   }
 
-  /** ids plus children of any frames among them. */
+  /** How many frames a shape is nested in (0 on the page). Cycle-safe, capped at 16. */
+  private frameDepth(s: ShapeRecord): number {
+    let d = 0;
+    const seen = new Set<string>([s.id]);
+    let p = s.parentId;
+    while (d < 16 && p.startsWith("shape:") && !seen.has(p)) {
+      const parent = this.store.getShape(p);
+      if (!parent) break;
+      seen.add(p);
+      d++;
+      p = parent.parentId;
+    }
+    return d;
+  }
+
+  /** ids plus everything inside any frames among them, at any depth (nested frames). */
   withDescendants(ids: Iterable<string>): Set<string> {
     const out = new Set<string>();
-    for (const id of ids) {
+    const stack = [...ids];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (out.has(id)) continue;
       out.add(id);
       const s = this.store.getShape(id);
-      if (s?.type === "frame") for (const c of this.childrenOf(id)) out.add(c);
+      if (s?.type === "frame") for (const c of this.childrenOf(id)) if (!out.has(c)) stack.push(c);
     }
     return out;
   }
@@ -921,12 +950,21 @@ export class Editor {
   /**
    * Parent patches for shapes that now sit in (or outside) a frame. `topLevel` are the moved units;
    * `moved` is everything that moved with them (frame children) and is never a drop target.
+   * Frames are never nested by moving, but a nested frame (a swimlane lane) whose centre leaves
+   * its parent frame goes to the page.
    */
   reparentPatches(topLevel: Iterable<string>, moved: Set<string>): Array<[string, RecordPatch]> {
     const out: Array<[string, RecordPatch]> = [];
     for (const id of topLevel) {
       const s = this.store.getShape(id);
-      // Frames stay on the page; children moving with their frame keep their parent.
+      if (s?.type === "frame" && !moved.has(s.parentId)) {
+        const parent = this.store.getShape(s.parentId);
+        if (parent?.type === "frame") {
+          const c = boxCenter(this.geom(s).box), pb = this.geom(parent).box;
+          if (c.x < pb.x || c.y < pb.y || c.x > pb.x + pb.w || c.y > pb.y + pb.h) out.push([id, { parentId: DEFAULT_PAGE_ID }]);
+        }
+      }
+      // Children moving with their frame keep their parent.
       if (!s || s.type === "frame" || moved.has(s.parentId)) continue;
       const frame = this.frameAt(boxCenter(this.geom(s).box), moved);
       const parentId = frame?.id ?? DEFAULT_PAGE_ID;
@@ -1830,7 +1868,31 @@ export class Editor {
         ctx.stroke();
       }
     }
+    // Text command ghost: where the command's result will land.
+    if (this.commandGhost) {
+      const g = this.commandGhost;
+      const a = this.pageToScreen({ x: g.x, y: g.y });
+      ctx.save();
+      ctx.strokeStyle = ACCENT;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(Math.round(a.x) + 0.5, Math.round(a.y) + 0.5, g.w * this.camera.z, g.h * this.camera.z);
+      ctx.restore();
+    }
     if (this.peers.length) this.renderPeers(ctx, poly);
+  }
+
+  /** Show (or with null, clear) the text command ghost outline. */
+  setCommandGhost(b: Box | null) {
+    this.commandGhost = b ? { ...b } : null;
+    this.requestRender(false);
+  }
+
+  /** Where a text command lands: the mouse pointer if it is over the board, else the viewport centre. */
+  commandAnchor(): Vec {
+    const p = this.lastPointer;
+    if (this.pointerOnCanvas && p.x >= 0 && p.y >= 0 && p.x <= this.width && p.y <= this.height) return this.screenToPage(p);
+    return boxCenter(this.viewport);
   }
 
   /** Translucent ghost of the shape a click would place, under the cursor. */
@@ -2625,6 +2687,18 @@ export class Editor {
     const del = new Set<string>();
     for (const id of ids) if (this.store.getShape(id)) del.add(id);
     if (!del.size) return;
+    // Frames nested in a deleted frame go with it (swimlane lanes); other contents return to the page.
+    const frames = [...del].filter((id) => this.store.getShape(id)?.type === "frame");
+    while (frames.length) {
+      const id = frames.pop()!;
+      for (const c of this.childrenOf(id)) {
+        const cs = this.store.getShape(c);
+        if (cs?.type === "frame" && !cs.isLocked && !del.has(c)) {
+          del.add(c);
+          frames.push(c);
+        }
+      }
+    }
     this.textEditor.stop();
     this.store.transact(() => {
       // Freeze arrows whose targets disappear; drop their bindings.
@@ -2845,7 +2919,10 @@ export class Editor {
     on(el, "pointermove", this.onPointerMove);
     on(el, "pointerup", this.onPointerUp);
     on(el, "pointercancel", this.onPointerCancel);
-    on(el, "pointerleave", () => this.setPlaceAt(null));
+    on(el, "pointerleave", () => {
+      this.pointerOnCanvas = false;
+      this.setPlaceAt(null);
+    });
     on(el, "contextmenu", this.onContextMenu);
     on(this.container, "wheel", this.onWheel, { passive: false });
     on(this.container, "gesturestart", this.onGesture, { passive: false } as AddEventListenerOptions);
@@ -2933,6 +3010,7 @@ export class Editor {
   private onPointerMove = (e: PointerEvent) => {
     const info = this.pointerInfo(e);
     this.lastPointer = info.screen;
+    this.pointerOnCanvas = e.pointerType !== "touch";
     if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, info.screen);
     if (this.pinch && this.pointers.size >= 2) {
       const [a, b] = [...this.pointers.values()] as [Vec, Vec];

@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./collab": "./src/collab.ts",
-    "./keymap": "./src/keymap.ts"
+    "./keymap": "./src/keymap.ts",
+    "./commands": "./src/commands/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
