@@ -245,7 +245,7 @@ export function isSafeSvg(svg: string): boolean {
   if (typeof svg !== "string" || svg.length > MAX_SVG_BYTES) return false;
   if (!svg.startsWith(`<svg xmlns="${SVG_NS}"`) || !svg.endsWith("</svg>") && !svg.endsWith("/>")) return false;
   const s = svg.toLowerCase();
-  if (/<(?:script|foreignobject|iframe|object|embed|anim\w*|set|a|discard|handler|listener)[\s/>]/.test(s)) return false;
+  if (/<(?:script|foreignobject|iframe|object|embed|anim\w*|set|a|discard|handler|listener)[\s/>]/i.test(s)) return false;
   if (/\son[a-z]+\s*=/.test(s) || s.includes("javascript:") || s.includes("<!") || s.includes("<?") || s.includes("@import")) return false;
   if (/href\s*=\s*"(?!#|data:image\/(?:png|jpeg|gif|webp);base64,)/.test(s)) return false;
   if (/url\s*\(\s*['"]?\s*(?!#)/.test(s)) return false;
