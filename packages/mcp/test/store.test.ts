@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import { BoardStore } from '../src/board/store.js';
 import { BoardApi } from '../src/board/api.js';
-import { parseRecord } from '@open-board/schema';
+import { MAX_TOTAL_SVG_BYTES, parseRecord, sanitizeSvg } from '@open-board/schema';
 
 const fresh = () => { const doc = new Y.Doc(); return { doc, api: new BoardApi(new BoardStore(doc), false) }; };
 
@@ -248,4 +248,20 @@ describe('board info (name and icon)', () => {
     const doc = new Y.Doc();
     expect(() => new BoardApi(new BoardStore(doc), true).setInfo({ name: 'x' })).toThrow(/read-only/);
   });
+
+  it('refuses icon writes past the total SVG budget', () => {
+    const doc = new Y.Doc();
+    const store = new BoardStore(doc);
+    const svg = sanitizeSvg(`<svg viewBox="0 0 10 10"><path d="M0 0${' L1 1'.repeat(18_000)}"/></svg>`).svg;
+    const fit = Math.floor(MAX_TOTAL_SVG_BYTES / svg.length);
+    for (let i = 0; i < fit; i++) store.create({ type: 'icon', props: { svg, name: 'x', w: 64, h: 64 } });
+    expect(() => store.create({ type: 'icon', props: { svg, name: 'x', w: 64, h: 64 } })).toThrow(/icon SVG/);
+    // A fresh store over the same doc counts what is there.
+    const again = new BoardStore(doc);
+    const small = sanitizeSvg('<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>').svg;
+    expect(() => again.create({ type: 'icon', props: { svg, name: 'x', w: 64, h: 64 } })).toThrow(/icon SVG/);
+    const first = again.shapes()[0]!;
+    again.update({ id: first.id, props: { svg: small } });
+    expect(() => again.create({ type: 'icon', props: { svg: small, name: 'y', w: 64, h: 64 } })).not.toThrow();
+  }, 30_000);
 });

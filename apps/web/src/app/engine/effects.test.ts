@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backgroundCss, parseColor, seeded, shade, withAlpha } from "./effects";
+import { backgroundCss, boxRing, densify, MAX_RING_POINTS, parseColor, seeded, shade, withAlpha } from "./effects";
 
 describe("theme effects", () => {
   it("parses hex and rgba", () => {
@@ -22,5 +22,12 @@ describe("theme effects", () => {
     expect(backgroundCss({ kind: "solid", color: "#111" })).toBe("#111");
     expect(backgroundCss({ kind: "linear", angle: 90, stops: [[0, "#000"], [1, "#fff"]] })).toContain("linear-gradient(180deg");
     expect(backgroundCss({ kind: "blobs", color: "#eee", blobs: [{ x: 0.5, y: 0.5, r: 0.3, color: "#f00" }] })).toContain("radial-gradient");
+  });
+  it("caps wobbly outline points for huge shapes", () => {
+    expect(boxRing({ x: 0, y: 0, w: 1e6, h: 1e6 }, 12).length).toBeLessThanOrEqual(MAX_RING_POINTS);
+    expect(boxRing({ x: 0, y: 0, w: 200, h: 200 }, 12).length).toBe(2 * (3 + 3) + 4);
+    const square = [{ x: 0, y: 0 }, { x: 1e6, y: 0 }, { x: 1e6, y: 1e6 }, { x: 0, y: 1e6 }];
+    expect(densify(square, 24).length).toBeLessThanOrEqual(MAX_RING_POINTS + square.length);
+    expect(densify([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 100 }], 50).length).toBe(2 + 3 + 2);
   });
 });

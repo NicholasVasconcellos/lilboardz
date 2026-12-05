@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { ROOT_MAP, type ShapeOf } from "@open-board/schema";
+import { MAX_TOTAL_SVG_BYTES, ROOT_MAP, sanitizeSvg, type ShapeOf } from "@open-board/schema";
 import { BoardStore, type StoreChange } from "./store";
 
 const sticky = (id: string, over: Partial<ShapeOf<"sticky">> = {}): ShapeOf<"sticky"> => ({
@@ -160,4 +160,33 @@ describe("BoardStore undo steps", () => {
     s.rollbackStep(step);
     expect(s.getShape("shape:aaaaaa01")?.x).toBe(0);
   });
+
+  it("keeps icons past the total SVG budget out of the store", () => {
+    // ~90 KB of cleaned SVG per icon.
+    const svg = sanitizeSvg(`<svg viewBox="0 0 10 10"><path d="M0 0${" L1 1".repeat(18_000)}"/></svg>`).svg;
+    const per = svg.length;
+    const fit = Math.floor(MAX_TOTAL_SVG_BYTES / per);
+    const icon = (i: number): ShapeOf<"icon"> => ({
+      id: `shape:i${String(i).padStart(7, "0")}`, type: "icon", parentId: "page:main", index: "a0", x: 0, y: 0, rotation: 0, opacity: 1,
+      isLocked: false, meta: {}, props: { w: 64, h: 64, svg, name: "x", color: "black" },
+    } as ShapeOf<"icon">);
+    const s = mk();
+    let capped = 0;
+    s.subscribeLimit((n) => (capped += n));
+    const remote = new Y.Doc();
+    const root = remote.getMap(ROOT_MAP);
+    remote.transact(() => {
+      for (let i = 0; i < fit + 3; i++) {
+        const m = new Y.Map();
+        for (const [k, v] of Object.entries(icon(i))) m.set(k, v);
+        root.set(icon(i).id, m);
+      }
+    });
+    Y.applyUpdate(s.doc, Y.encodeStateAsUpdate(remote), "remote");
+    expect(s.size).toBe(fit);
+    expect(capped).toBe(3);
+    // Local writes past the budget are refused too.
+    s.put([icon(fit + 10)]);
+    expect(s.has(icon(fit + 10).id)).toBe(false);
+  }, 30_000);
 });

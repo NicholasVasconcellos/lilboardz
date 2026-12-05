@@ -168,6 +168,10 @@ export class Editor {
   faded = new Set<string>();
   /** Shapes not drawn or hit-tested (private mode: other people's hidden items). */
   hidden: ((s: ShapeRecord) => boolean) | null = null;
+  /** True for a shape hidden from this user (private mode). */
+  isHidden(s: ShapeRecord): boolean {
+    return !!this.hidden?.(s);
+  }
   setHidden(fn: ((s: ShapeRecord) => boolean) | null) {
     this.hidden = fn;
     if (fn) {
@@ -502,7 +506,7 @@ export class Editor {
     const patches: Array<[string, { props: Record<string, unknown> }]> = [];
     const shapes = opts.ids ? [...opts.ids].map((id) => this.store.getShape(id)).filter((s): s is ShapeRecord => !!s) : this.store.shapes();
     for (const s of shapes) {
-      if (s.isLocked) continue;
+      if (s.isLocked || this.isHidden(s)) continue;
       const p = themePatch(s as { type: string; props: Record<string, unknown> }, t, opts);
       if (p) patches.push([s.id, { props: p }]);
     }
@@ -754,7 +758,7 @@ export class Editor {
     const ids = this.sortByZ(this.spatial.query({ x: p.x - r, y: p.y - r, w: r * 2, h: r * 2 })).reverse();
     for (const id of ids) {
       const s = this.store.getShape(id);
-      if (!s || (s.type !== "sticky" && s.type !== "text" && s.type !== "geo")) continue;
+      if (!s || this.isHidden(s) || (s.type !== "sticky" && s.type !== "text" && s.type !== "geo")) continue;
       const g = this.geom(s);
       const q = g.rotation ? rotateAround(p, boxCenter(g.box), -g.rotation) : p;
       for (const b of shapeBadges(s, g.box, this.camera.z)) {
@@ -1349,7 +1353,10 @@ export class Editor {
   // Selection and tools
   // ===================================================================
   setSelection(ids: Iterable<string>) {
-    const next = new Set([...ids].filter((id) => this.store.getShape(id)));
+    const next = new Set([...ids].filter((id) => {
+      const s = this.store.getShape(id);
+      return !!s && !this.isHidden(s);
+    }));
     if (next.size === this.selection.size && [...next].every((id) => this.selection.has(id))) return;
     this.selection = next;
     this.requestRender(false);
@@ -1389,6 +1396,7 @@ export class Editor {
     else this.styles[key] = value;
     const patches: Array<[string, RecordPatch]> = [];
     for (const s of this.selectedShapes()) {
+      if (s.isLocked) continue;
       const p = s.props as Record<string, unknown>;
       if (key === "color" && s.type === "sticky") this.styles.stickyColor = value as ColorName;
       // `kind` is optional on arrows, so `key in p` can miss it.
@@ -1541,7 +1549,7 @@ export class Editor {
    * notation shapes (tasks, pools) keep their drawn size. Returns the new shape.
    */
   private lastIcon: { at: Vec; n: number } | null = null;
-  insertIcon(shape: PackShape, packId?: string, center?: Vec): ShapeOf<"icon"> {
+  insertIcon(shape: PackShape, packId?: string, center?: Vec): ShapeOf<"icon"> | null {
     let c = center;
     if (!c) {
       // Repeated clicks in the panel cascade instead of stacking on one spot.
@@ -1567,7 +1575,10 @@ export class Editor {
     };
     const frame = this.frameAt(c, new Set());
     if (frame) s.parentId = frame.id;
-    this.store.transact(() => this.store.put([s]));
+    let failed = 0;
+    this.store.transact(() => { failed = this.store.put([s]); });
+    // Rejected (unsafe SVG or over a board cap): don't select a shape that doesn't exist.
+    if (failed || !this.store.getShape(s.id)) return null;
     this.setTool("select");
     this.setSelection([s.id]);
     return s;
@@ -1654,7 +1665,7 @@ export class Editor {
     const c = at ?? boxCenter(this.viewport);
     if (!at) {
       const n = this.mediaFan.center && dist(this.mediaFan.center, c) < 1 ? this.mediaFan.n + 1 : 0;
-      this.mediaFan = { center: c, n };
+      this.mediaFan = { center: { ...c }, n };
       c.x += (n % 6) * 36;
       c.y += (n % 6) * 24;
     }

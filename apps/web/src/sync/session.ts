@@ -32,14 +32,18 @@ export class BoardSession {
   private listeners = new Set<() => void>();
   private off: Array<() => void> = [];
   private detachedFrom: string | null = null;
-  private seenChat = 0;
+  /**
+   * Ids of chat messages already seen. Unread counts what's not in here, so a
+   * peer's message dated in the future can't hide later ones (no timestamp
+   * comparison). Rebuilt from the (capped) chat on every mark.
+   */
+  private seenChat = new Set<string>();
   private chatOpen = false;
   private lastShown = "";
 
   constructor(readonly editor: Editor, readonly live: LiveSync) {
     this.collab = new CollabDoc(editor.store.doc, COLLAB_ORIGIN);
-    this.view = this.compute();
-    this.seenChat = this.view.chat.length ? this.view.chat[this.view.chat.length - 1]!.at : 0;
+    this.markAllSeen();
     this.view = this.compute();
     this.off.push(this.collab.subscribe(this.update));
     this.off.push(live.subscribe(this.update));
@@ -56,7 +60,7 @@ export class BoardSession {
       }),
     );
     void editor.store.whenLoaded.then(() => {
-      this.seenChat = Math.max(this.seenChat, this.collab.messages().at(-1)?.at ?? 0);
+      this.markAllSeen();
       this.update();
     });
   }
@@ -81,7 +85,7 @@ export class BoardSession {
     const st = this.collab.state();
     const me = this.me();
     const chat = this.collab.messages();
-    const unread = this.chatOpen ? 0 : chat.filter((m) => m.at > this.seenChat && m.by.key !== this.key).length;
+    const unread = this.chatOpen ? 0 : chat.filter((m) => !this.seenChat.has(m.id) && m.by.key !== this.key).length;
     const p = st.presentation;
     return {
       ...st,
@@ -127,11 +131,22 @@ export class BoardSession {
     return this.slides().findIndex((f) => f.id === p.frameId);
   }
 
-  startPresenting() {
+  /** False when the presentation could not start (e.g. a frame id the schema refuses). */
+  startPresenting(): boolean {
     const first = this.slides()[0];
+    try {
+      this.collab.startPresentation(this.me(), first?.id ?? null);
+    } catch {
+      try {
+        // Fall back to the whole board rather than not presenting at all.
+        this.collab.startPresentation(this.me(), null);
+      } catch {
+        return false;
+      }
+    }
     this.editor.setSelection([]);
-    this.collab.startPresentation(this.me(), first?.id ?? null);
     this.applyPresentation(true);
+    return true;
   }
   stopPresenting() {
     this.collab.stopPresentation();
@@ -144,8 +159,22 @@ export class BoardSession {
     this.goto(slides[next]!.id);
   }
   goto(frameId: string) {
-    this.collab.showSlide(frameId);
+    try {
+      this.collab.showSlide(frameId);
+    } catch {
+      return; // a frame id the schema refuses: stay on the current slide
+    }
     this.applyPresentation(true);
+  }
+
+  /** Replace my ballot in the current vote. False when it was refused (vote closed, too many, bad ids). */
+  setBallot(shapeIds: string[]): boolean {
+    try {
+      this.collab.setBallot(this.key, shapeIds);
+      return true;
+    } catch {
+      return false;
+    }
   }
   /** Viewer: follow the presenter again. */
   rejoin() {
@@ -180,11 +209,14 @@ export class BoardSession {
 
   setChatOpen(open: boolean) {
     this.chatOpen = open;
-    if (open) this.seenChat = Math.max(this.seenChat, this.collab.messages().at(-1)?.at ?? Date.now());
+    if (open) this.markAllSeen();
     this.update();
   }
   markChatSeen() {
-    if (this.chatOpen) this.seenChat = Math.max(this.seenChat, this.view.chat.at(-1)?.at ?? 0);
+    if (this.chatOpen) this.markAllSeen();
+  }
+  private markAllSeen() {
+    this.seenChat = new Set(this.collab.messages().map((m) => m.id));
   }
 
   // ---------------- reactions ----------------

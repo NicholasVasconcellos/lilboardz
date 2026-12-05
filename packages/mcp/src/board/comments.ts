@@ -5,8 +5,8 @@
 import { createHash } from 'node:crypto';
 import * as Y from 'yjs';
 import {
-  COMMENTS_MAP, MAX_COMMENT_ENTRIES, MAX_COMMENT_TEXT, createCommentId, createThreadId, parseCommentValue,
-  type CommentAuthor, type CommentEntry, type CommentThread,
+  COMMENTS_MAP, MAX_COMMENT_TEXT, createCommentId, createThreadId, loadComments, parseCommentValue, replyTime,
+  type CommentAuthor, type CommentEntry, type CommentParseCache, type CommentThread,
 } from '@open-board/schema';
 import { BoardError } from '../errors.js';
 
@@ -17,10 +17,10 @@ export interface ThreadView {
 }
 export interface CommentQuery { status?: 'open' | 'resolved' | 'all'; shapeId?: string; text?: string; limit?: number; offset?: number }
 
-const AGENT_COLOR = '#6741d9';
+const AGENT_COLOR = '#7c3aed';
 
 /** Stable, non-reversible author for an MCP principal. */
-export function agentAuthor(userId: string, name = 'AI agent'): CommentAuthor {
+export function agentAuthor(userId: string, name = 'AI assistant'): CommentAuthor {
   return { id: 'agent-' + createHash('sha256').update('open-board:author:' + userId).digest('hex').slice(0, 16), name, color: AGENT_COLOR };
 }
 
@@ -30,23 +30,12 @@ export class CommentsStore {
   readonly map: Y.Map<unknown>;
   constructor(readonly doc: Y.Doc) { this.map = doc.getMap(COMMENTS_MAP); }
 
+  /** Parsed values per key, so repeated reads (and big images) aren't validated again unless they changed. */
+  private cache: CommentParseCache = new Map();
+
+  /** Threads first (own cap), then only messages of loaded threads (own cap); see loadComments. */
   threads(): Thread[] {
-    const threads = new Map<string, Thread>();
-    const entries: CommentEntry[] = [];
-    let n = 0;
-    for (const key of [...this.map.keys()].sort()) {
-      if (n >= MAX_COMMENT_ENTRIES) break;
-      const v = parseCommentValue(key, this.map.get(key));
-      if (!v) continue;
-      n++;
-      const { kind, ...rest } = v;
-      if (kind === 'thread') threads.set(rest.id, { ...(rest as CommentThread), comments: [] });
-      else entries.push(rest as CommentEntry);
-    }
-    for (const c of entries) threads.get(c.threadId)?.comments.push(c);
-    const out = [...threads.values()].filter((t) => t.comments.length);
-    for (const t of out) t.comments.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
-    return out.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+    return loadComments(this.map, this.cache);
   }
 
   thread(id: string): Thread {
@@ -65,15 +54,19 @@ export class CommentsStore {
     const now = Date.now();
     const thread: CommentThread = { id: createThreadId(), ...pos, resolved: false, author, createdAt: now };
     const first: CommentEntry = { id: createCommentId(), threadId: thread.id, text: body, image: null, author, createdAt: now };
-    this.put(thread.id, thread);
-    this.put(first.id, first);
+    // Validate both before writing either, so a bad anchor can't leave an empty thread behind.
+    if (!parseCommentValue(thread.id, thread) || !parseCommentValue(first.id, first)) throw new BoardError('invalid_input', 'invalid comment');
+    this.doc.transact(() => {
+      this.map.set(thread.id, thread);
+      this.map.set(first.id, first);
+    });
     return { threadId: thread.id, commentId: first.id };
   }
 
   reply(threadId: string, author: CommentAuthor, text: string): string {
     const t = this.thread(threadId);
-    // Later than everything in the thread, so the opening comment stays first even within one millisecond.
-    const createdAt = Math.max(Date.now(), t.createdAt + 1, ...t.comments.map((x) => x.createdAt + 1));
+    // Later than everything in the thread (opening comment stays first), clamped to the schema's max time.
+    const createdAt = replyTime(t);
     const c: CommentEntry = { id: createCommentId(), threadId, text: cleanText(text), image: null, author, createdAt };
     this.put(c.id, c);
     return c.id;

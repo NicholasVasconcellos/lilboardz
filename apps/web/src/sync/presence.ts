@@ -148,7 +148,7 @@ export function readPeer(clientId: number, state: unknown): Peer | null {
       ? { x: v.x, y: v.y, w: v.w, h: v.h }
       : null;
   const selection = Array.isArray(s.selection)
-    ? s.selection.slice(0, MAX_SELECTION).filter((id): id is string => typeof id === "string" && /^shape:[A-Za-z0-9_-]{6,64}$/.test(id))
+    ? s.selection.slice(0, MAX_SELECTION).filter((id): id is string => typeof id === "string" && /^shape:[A-Za-z0-9_-]{6,250}$/.test(id))
     : [];
   const following = typeof s.following === "number" && Number.isSafeInteger(s.following) ? s.following : null;
   return { clientId, user: { name, color, isAgent: u.isAgent === true }, cursor, selection, viewport, following };

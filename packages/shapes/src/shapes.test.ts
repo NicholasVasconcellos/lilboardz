@@ -64,6 +64,28 @@ describe("svg path parser", () => {
     expect(() => parseSvgPath("M0 0 X1 1")).toThrow();
     expect(() => parseSvgPath("M" + "1 ".repeat(20_000))).toThrow();
   });
+
+  it("accepts exponent numbers", () => {
+    expect(parseSvgPath("M1e2 1E-5L2e1,0")).toEqual([["M", 100, 1e-5], ["L", 20, 0]]);
+  });
+
+  it("parses compact arc flags", () => {
+    const a = parseSvgPath("M0 0a10 10 0 1100 10");
+    const b = parseSvgPath("M0 0a10 10 0 1 1 0 10");
+    expect(a).toEqual(b);
+    expect(a[a.length - 1]!.slice(-2)).toEqual([0, 10]);
+    expect(parseSvgPath("M0 0a5 5 0 0 1 10 0")).toEqual(parseSvgPath("M0 0a5 5 0 0110 0"));
+    expect(() => parseSvgPath("M0 0a5 5 0 2 1 10 0")).toThrow();
+  });
+
+  it("rejects coordinates that overflow", () => {
+    expect(() => parseSvgPath("M1e308 0" + " l1e308 0".repeat(3))).toThrow(/range/);
+    expect(() => parseSvgPath("M1e308 0 h1e308")).toThrow(/range/);
+  });
+
+  it("smooth curve with no previous curve uses the current point", () => {
+    expect(parseSvgPath("M5 5 S10 10 20 20")[1]).toEqual(["C", 5, 5, 10, 10, 20, 20]);
+  });
 });
 
 describe("shape packs", () => {

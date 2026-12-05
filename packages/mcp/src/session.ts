@@ -24,13 +24,12 @@ import { SnapshotStore } from './snapshots.js';
 import { PackSource } from './packs.js';
 import { LibraryStore } from './library.js';
 import {
-  cleanLibraryName, createSpace, deleteSpace, findSpace, moveBoard, queryBoards, renameBoard, renameSpace, starBoard, touchBoard,
+  cleanLibraryName, MAX_BOARD_NAME, createSpace, deleteSpace, findSpace, moveBoard, queryBoards, renameBoard, renameSpace, starBoard, touchBoard,
   type BoardQuery, type Library, type Space,
 } from '@open-board/schema';
 
 export interface LibraryBoardInfo { id: string; name: string; role: Role; starred: boolean; spaceId: string | null; lastOpenedAt?: string }
-import { agentAuthor } from './board/comments.js';
-import { COMMENTS_MAP } from '@open-board/schema';
+import { COMMENTS_MAP, type CommentAuthor } from '@open-board/schema';
 
 export const BOARD_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -97,6 +96,12 @@ export class BoardService {
   agentAuthor(p: Principal): Author {
     const h = createHash('sha256').update(`${p.userId}\u0000${p.clientId}`).digest('hex').slice(0, 16);
     return { key: `agent-${h}`, name: this.agentName, color: AGENT_COLOR, isAgent: true };
+  }
+
+  /** The same identity as agentAuthor, for comments (same name, color and key as chat and votes). */
+  commentAuthor(p: Principal): CommentAuthor {
+    const a = this.agentAuthor(p);
+    return { id: a.key, name: a.name, color: a.color };
   }
 
   /** While private mode is on, the tag shapes this principal's AI creates carry (same rule as people's shapes). */
@@ -178,7 +183,7 @@ export class BoardService {
       Y.applyUpdate(stage, state);
       const store = new BoardStore(stage, 'mcp-stage');
       store.privateTag = this.privateTag(p, h.doc);
-      const api = new BoardApi(store, false, this.limits, agentAuthor(p.userId));
+      const api = new BoardApi(store, false, this.limits, this.commentAuthor(p));
       const result = await fn(api);
       if (api.poisoned) throw new BoardError('limit_exceeded', 'a limit was hit during this call; nothing was saved');
       if (api.deletes > 0) this.requireScope(p, SCOPES.delete);
@@ -205,7 +210,7 @@ export class BoardService {
     try {
       const state = Y.encodeStateAsUpdate(h.doc);
       if (state.byteLength > MAX_DOC_BYTES) throw new BoardError('limit_exceeded', 'board is too large for scripts');
-      const r = await this.pool.run(p.userId, { state, code, sandbox: this.sandbox, limits: this.limits, privateTag: this.privateTag(p, h.doc), author: agentAuthor(p.userId) });
+      const r = await this.pool.run(p.userId, { state, code, sandbox: this.sandbox, limits: this.limits, privateTag: this.privateTag(p, h.doc), author: this.commentAuthor(p) });
       if (!r.ok || dryRun || !r.diff) return { ...r, diff: undefined, saved: false };
       if (r.deletes > 0) this.requireScope(p, SCOPES.delete);
       this.commit(p, boardId, h.doc, r.diff, r.changedIds ?? []);
@@ -243,14 +248,11 @@ export class BoardService {
 
   /** Rename a board for everyone (writes the board's name). Needs editor access. */
   async renameBoard(p: Principal, boardId: string, name: string): Promise<string> {
-    this.rate(p);
-    await this.authorize(p, boardId, 'write');
-    const clean = cleanLibraryName(name);
+    // Strips control and bidi characters; then the same staged, budgeted, undoable write as update_board.
+    let clean = cleanLibraryName(name);
+    while (clean.length > MAX_BOARD_NAME) clean = [...clean].slice(0, -1).join('').trim();
     if (!clean) throw new BoardError('invalid_input', 'name is empty');
-    const h = await this.backend.open(p, boardId);
-    try {
-      h.doc.transact(() => h.doc.getMap('meta').set('name', clean), { source: 'mcp', userId: p.userId, clientId: p.clientId });
-    } finally { h.release(); }
+    await this.write(p, boardId, (api) => api.setInfo({ name: clean }));
     this.library.update(p.userId, (l) => renameBoard(touchBoard(l, boardId), boardId, clean));
     return clean;
   }

@@ -18,7 +18,11 @@ describe('comments over MCP', () => {
     await svc.write(principal('carol'), 'b1', (api) => api.reply(tid, 'thanks'));
     let list = await svc.read(a, 'b1', (api) => api.comments());
     expect(list.total).toBe(1);
-    expect(list.threads[0]).toMatchObject({ id: tid, shapeId: sid, x: 200, y: 0, resolved: false, author: 'AI agent' });
+    expect(list.threads[0]).toMatchObject({ id: tid, shapeId: sid, x: 200, y: 0, resolved: false, author: svc.agentAuthor(a).name });
+    // Comments carry the same identity as the agent's chat messages and votes.
+    const raw = await svc.read(a, 'b1', (api) => api.commentStore.thread(tid).author);
+    const me = svc.agentAuthor(a);
+    expect(raw).toEqual({ id: me.key, name: me.name, color: me.color });
     expect(list.threads[0]!.comments.map((c) => c.text)).toEqual(['Looks good @Nick', 'thanks']);
 
     await svc.write(a, 'b1', (api) => api.resolveComment(tid));

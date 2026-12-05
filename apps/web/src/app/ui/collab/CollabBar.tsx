@@ -48,7 +48,10 @@ export function CollabBar(props: { editor: Editor; live: LiveSync; session: Boar
           aria-label="Start presenting the board"
           title={`Start presenting the board · ${PRESENT_KEYS}`}
           aria-pressed={view.presenting}
-          onClick={() => (view.presenting ? session.stopPresenting() : session.startPresenting())}
+          onClick={() => {
+            if (view.presenting) session.stopPresenting();
+            else if (!session.startPresenting()) editor.toast("Couldn't start presenting.");
+          }}
         >
           <Icon name="play" />
         </button>
@@ -320,14 +323,26 @@ function NotePanel({ session, onClose }: { session: BoardSession; onClose: () =>
   const [draft, setDraft] = useState(remote);
   const editing = useRef(false);
   const timer = useRef(0);
+  /** Text typed but not saved yet (the 600 ms debounce is pending). */
+  const pending = useRef<string | null>(null);
   useEffect(() => {
     if (!editing.current) setDraft(remote);
   }, [remote]);
   const save = (text: string) => {
     clearTimeout(timer.current);
+    pending.current = null;
     if (text !== (session.collab.note()?.text ?? "")) session.collab.setNote(text, session.me());
   };
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // Closing the panel (Esc, close button) within the debounce still saves the edit.
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      const text = pending.current;
+      pending.current = null;
+      if (text !== null && text !== (session.collab.note()?.text ?? "")) session.collab.setNote(text, session.me());
+    },
+    [session],
+  );
   return (
     <SidePanel title="Note" onClose={onClose} wide>
       <textarea
@@ -344,6 +359,7 @@ function NotePanel({ session, onClose }: { session: BoardSession; onClose: () =>
         onChange={(e) => {
           const v = e.target.value;
           setDraft(v);
+          pending.current = v;
           clearTimeout(timer.current);
           timer.current = window.setTimeout(() => save(v), 600);
         }}

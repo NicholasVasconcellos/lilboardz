@@ -189,6 +189,11 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     const { store } = editor;
     const baseName = () => safeFileName(store.getName());
     const scope = () => (editor.selection.size ? [...editor.selection] : null);
+    // Copies leave out other people's hidden private-mode items.
+    const visibleRecords = () => [...store.all()].filter((r) => {
+      const sh = store.getShape(r.id);
+      return !sh || !editor.isHidden(sh);
+    });
     return {
       newBoard: () => {
         const id = createBoardId();
@@ -197,14 +202,14 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       },
       duplicateBoard: () => {
         const id = createBoardId();
-        const records = [...store.all()];
+        const records = visibleRecords();
         pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0, theme: store.getThemeId() };
         location.hash = id;
       },
       showShortcuts: () => setShortcuts(true),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
-        const json = serializeBoard(store.getName(), store.all());
+        const json = serializeBoard(store.getName(), visibleRecords());
         downloadBlob(new Blob([json], { type: "application/json" }), `${baseName()}${FILE_EXT}`);
       },
       exportPng: async () => {

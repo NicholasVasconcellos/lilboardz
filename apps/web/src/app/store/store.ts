@@ -11,7 +11,7 @@
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import {
-  MAX_BOARD_NAME, MAX_RECORDS, MAX_TOTAL_POINTS, META_MAP, ROOT_MAP, SCHEMA_VERSION, THEME_META_KEY, ThemeId, isShape, parseRecord,
+  MAX_BOARD_NAME, MAX_RECORDS, MAX_TOTAL_POINTS, MAX_TOTAL_SVG_BYTES, META_MAP, ROOT_MAP, SCHEMA_VERSION, THEME_META_KEY, ThemeId, isShape, parseRecord,
   parseBoardIcon, parseBoardName, type AnyRecord, type BoardIcon, type BindingRecord, type ShapeRecord,
 } from "@open-board/schema";
 
@@ -71,6 +71,8 @@ export class BoardStore {
   private limitListeners = new Set<(count: number) => void>();
   /** Draw points across all cached records (capped at MAX_TOTAL_POINTS). */
   private points = 0;
+  /** Icon SVG text across all cached records (capped at MAX_TOTAL_SVG_BYTES). */
+  private svgBytes = 0;
   /** Remote records left out because the board was full; retried when space frees up. */
   private overLimit = new Set<string>();
 
@@ -220,7 +222,7 @@ export class BoardStore {
     if (n) for (const l of this.rejectListeners) l(n);
   }
 
-  /** Called with the number of records left out because the board hit MAX_RECORDS or MAX_TOTAL_POINTS. */
+  /** Called with the number of records left out because the board hit MAX_RECORDS, MAX_TOTAL_POINTS or MAX_TOTAL_SVG_BYTES. */
   subscribeLimit(l: (count: number) => void) {
     this.limitListeners.add(l);
     return () => this.limitListeners.delete(l);
@@ -239,13 +241,19 @@ export class BoardStore {
   private fits(rec: AnyRecord, prev: AnyRecord | undefined): boolean {
     if (!prev && this.cache.size >= MAX_RECORDS) return false;
     const grow = pointsOf(rec) - (prev ? pointsOf(prev) : 0);
-    return grow <= 0 || this.points + grow <= MAX_TOTAL_POINTS;
+    if (grow > 0 && this.points + grow > MAX_TOTAL_POINTS) return false;
+    const svgGrow = svgBytesOf(rec) - (prev ? svgBytesOf(prev) : 0);
+    return svgGrow <= 0 || this.svgBytes + svgGrow <= MAX_TOTAL_SVG_BYTES;
   }
 
   private setCached(id: string, rec: AnyRecord) {
     const prev = this.cache.get(id);
-    if (prev) this.points -= pointsOf(prev);
+    if (prev) {
+      this.points -= pointsOf(prev);
+      this.svgBytes -= svgBytesOf(prev);
+    }
     this.points += pointsOf(rec);
+    this.svgBytes += svgBytesOf(rec);
     this.cache.set(id, rec);
   }
 
@@ -253,6 +261,7 @@ export class BoardStore {
     const prev = this.cache.get(id);
     if (!prev) return;
     this.points -= pointsOf(prev);
+    this.svgBytes -= svgBytesOf(prev);
     this.cache.delete(id);
   }
 
@@ -517,6 +526,12 @@ export class BoardStore {
 
 function pointsOf(r: AnyRecord): number {
   return "type" in r && r.type === "draw" ? (r as { props: { points: unknown[] } }).props.points.length : 0;
+}
+
+function svgBytesOf(r: AnyRecord): number {
+  if (!("type" in r) || r.type !== "icon") return 0;
+  const svg = (r as { props: { svg?: unknown } }).props.svg;
+  return typeof svg === "string" ? svg.length : 0;
 }
 
 /** A patch value of `undefined` removes that key. */

@@ -26,7 +26,7 @@ const MAX_AREA = 16_000_000;
 
 function exportShapes(editor: Editor, ids?: Iterable<string> | null): ShapeRecord[] {
   const set = ids ? editor.withDescendants(ids) : new Set(editor.zOrder());
-  return editor.sortByZ(set).map((id) => editor.store.getShape(id)!).filter(Boolean);
+  return editor.sortByZ(set).map((id) => editor.store.getShape(id)!).filter((s) => s && !editor.isHidden(s));
 }
 
 function exportBounds(editor: Editor, shapes: ShapeRecord[]): Box | null {
@@ -51,7 +51,7 @@ export async function exportPng(editor: Editor, ids?: Iterable<string> | null): 
   paintBackground(ctx, canvas.width, canvas.height, ACTIVE_THEME.canvas.background);
   ctx.setTransform(scale, 0, 0, scale, -b.x * scale, -b.y * scale);
   await preloadIcons(shapes);
-  const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false, animate: false };
+  const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false, animate: false, stillMedia: true };
   for (const s of shapes) drawShape(ctx, s, env);
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
 }

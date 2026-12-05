@@ -13,7 +13,7 @@ import {
   ACCENT, ACTIVE_THEME, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, HANDLE_FILL, INK, LABEL_BG,
   OUTLINE, PALETTE, STICKY_MIN_FONT, STICKY_PADDING, STROKE_WIDTH, font, type ColorName,
 } from "./theme";
-import { densify, EFFECT_MIN_ZOOM, ellipseRing, fillSurface, luminance, rectSurfacePath, wobblePath } from "./effects";
+import { cachedPath, densify, EFFECT_MIN_ZOOM, ellipseRing, fillSurface, luminance, rectSurfacePath, wobblePath } from "./effects";
 import type { SurfaceToken } from "@open-board/schema";
 
 export interface RenderEnv {
@@ -27,6 +27,8 @@ export interface RenderEnv {
   badges?: boolean;
   /** Play GIFs (live canvas). Off for exports, which take the current frame. */
   animate?: boolean;
+  /** Draw only GIF frames already loaded; never load or evict videos (PNG export). */
+  stillMedia?: boolean;
 }
 
 // ---------- shared layout helpers (also used by SVG export and the text editor) ----------
@@ -351,14 +353,21 @@ export function geoSurfacePath(s: ShapeOf<"geo">, tok: SurfaceToken): Path2D {
   const b = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
   const geo = s.props.geo;
   if (geo === "rectangle" || (geo === "rounded" && tok.wobble)) return rectSurfacePath(b, { ...tok, radius: geo === "rounded" ? Math.max(tok.radius ?? 0, 24) : tok.radius }, s.id);
-  if (tok.wobble && geo === "ellipse") return wobblePath(ellipseRing(b), tok.wobble, s.id, true);
-  if (tok.wobble) {
+  const wob = tok.wobble;
+  if (wob && geo === "ellipse") return cachedPath(`ellipse|${s.id}|${b.x}|${b.y}|${b.w}|${b.h}|${wob}`, () => wobblePath(ellipseRing(b), wob, s.id, true));
+  if (wob) {
     // Straight-edged single outlines (diamond, hexagon, star...) get organic edges too.
-    const body = shapeParts(geo, b.w, b.h).body;
-    if (body.filter((o) => o[0] === "M").length === 1 && body.every((o) => o[0] === "M" || o[0] === "L" || o[0] === "Z")) {
-      const pts = body.filter((o) => o[0] !== "Z").map((o) => ({ x: (o[1] as number) + b.x, y: (o[2] as number) + b.y }));
-      if (pts.length >= 3) return wobblePath(densify(pts, 24), tok.wobble, s.id, true);
-    }
+    const key = `geo|${geo}|${s.id}|${b.x}|${b.y}|${b.w}|${b.h}|${wob}`;
+    return cachedPath(key, () => {
+      const body = shapeParts(geo, b.w, b.h).body;
+      if (body.filter((o) => o[0] === "M").length === 1 && body.every((o) => o[0] === "M" || o[0] === "L" || o[0] === "Z")) {
+        const pts = body.filter((o) => o[0] !== "Z").map((o) => ({ x: (o[1] as number) + b.x, y: (o[2] as number) + b.y }));
+        if (pts.length >= 3) return wobblePath(densify(pts, 24), wob, s.id, true);
+      }
+      const p = new Path2D();
+      traceGeo(p, s);
+      return p;
+    });
   }
   const p = new Path2D();
   traceGeo(p, s);
@@ -494,7 +503,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       drawEmoji(ctx, s, z);
       break;
     case "gif":
-      drawGif(ctx, s, { animate: !!env.animate });
+      drawGif(ctx, s, { animate: !!env.animate, still: !!env.stillMedia });
       break;
     case "frame": {
       const { x, y } = s;

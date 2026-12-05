@@ -15,6 +15,7 @@
 import * as Y from "yjs";
 import { z } from "zod";
 import { randomId } from "./ids";
+import { ShapeIdRef, isShapeIdRef } from "./comments";
 
 z.config({ jitless: true });
 
@@ -28,6 +29,8 @@ export const MAX_CHAT_TEXT = 1000;
 export const MAX_CHAT = 200;
 export const MAX_REACTIONS = 30;
 export const MAX_TIMER_MS = 24 * 60 * 60 * 1000;
+/** Clock skew allowed between peers when checking a running timer's end. */
+export const TIMER_SKEW_MS = 5 * 60 * 1000;
 export const MAX_VOTES_PER_PERSON = 20;
 export const MAX_VOTE_TITLE = 120;
 export const MAX_NOTE_TEXT = 10_000;
@@ -40,7 +43,6 @@ export const CELEBRATE: ReactionEmoji = "🎉";
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const KEY = /^[A-Za-z0-9_:-]{1,64}$/;
-const SHAPE_ID = /^shape:[A-Za-z0-9_-]{6,64}$/;
 const time = z.number().int().min(0).max(8.64e15);
 
 /** Strip control and bidi-override characters, trim, cut by code points. */
@@ -74,7 +76,7 @@ export const Presentation = z.object({
   id: z.string().regex(KEY),
   by: Author,
   /** Frame on screen, or null for the whole board. */
-  frameId: z.string().regex(SHAPE_ID).nullable(),
+  frameId: ShapeIdRef.nullable(),
   startedAt: time,
 });
 export type Presentation = z.infer<typeof Presentation>;
@@ -247,9 +249,9 @@ export class CollabDoc {
     return () => this.reactions.unobserve(on);
   }
 
-  state(): CollabState {
+  state(now = Date.now()): CollabState {
     return {
-      timer: this.timer(),
+      timer: this.timer(now),
       presentation: this.presentation(),
       vote: this.vote(),
       privateMode: this.privateMode(),
@@ -285,8 +287,11 @@ export class CollabDoc {
   }
 
   // ---- timer ----
-  timer(): Timer | null {
-    return parse(Timer, this.map.get("timer"));
+  /** The timer, or null. A running timer ending further out than MAX_TIMER_MS (plus skew) is ignored. */
+  timer(now = Date.now()): Timer | null {
+    const t = parse(Timer, this.map.get("timer"));
+    if (t && t.endsAt !== null && t.endsAt - now > MAX_TIMER_MS + TIMER_SKEW_MS) return null;
+    return t;
   }
   startTimer(durationMs: number, by: Author, now = Date.now()): Timer {
     const d = Math.round(Math.min(MAX_TIMER_MS, Math.max(1000, durationMs)));
@@ -295,14 +300,14 @@ export class CollabDoc {
     return t;
   }
   pauseTimer(now = Date.now()): Timer | null {
-    const t = this.timer();
+    const t = this.timer(now);
     if (!t || t.endsAt === null) return t;
     const next: Timer = { ...t, endsAt: null, remainingMs: timerRemaining(t, now) };
     this.tx(() => this.map.set("timer", next));
     return next;
   }
   resumeTimer(now = Date.now()): Timer | null {
-    const t = this.timer();
+    const t = this.timer(now);
     if (!t || t.endsAt !== null) return t;
     const next: Timer = { ...t, endsAt: now + (t.remainingMs ?? 0), remainingMs: null };
     this.tx(() => this.map.set("timer", next));
@@ -310,7 +315,7 @@ export class CollabDoc {
   }
   /** Add (or with a negative value, remove) time. */
   addTime(ms: number, now = Date.now()): Timer | null {
-    const t = this.timer();
+    const t = this.timer(now);
     if (!t) return null;
     const left = Math.min(MAX_TIMER_MS, Math.max(0, timerRemaining(t, now) + ms));
     const next: Timer =
@@ -395,7 +400,7 @@ export class CollabDoc {
     if (!v || v.status !== "open") throw new Error("no open vote");
     if (!KEY.test(voterKey)) throw new Error("bad voter key");
     if (shapeIds.length > v.votesPerPerson) throw new Error(`only ${v.votesPerPerson} votes per person`);
-    for (const id of shapeIds) if (!SHAPE_ID.test(id)) throw new Error(`bad shape id ${id}`);
+    for (const id of shapeIds) if (!isShapeIdRef(id)) throw new Error(`bad shape id ${id}`);
     this.tx(() => this.ballots.set(`${v.id}|${voterKey}`, [...shapeIds]));
   }
   /** All ballots of the current vote. */
@@ -450,5 +455,5 @@ export class CollabDoc {
 
 function readBallot(v: unknown, max: number): string[] {
   if (!Array.isArray(v)) return [];
-  return v.filter((id): id is string => typeof id === "string" && SHAPE_ID.test(id)).slice(0, max);
+  return v.filter((id): id is string => isShapeIdRef(id)).slice(0, max);
 }
