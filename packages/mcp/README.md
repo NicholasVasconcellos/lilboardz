@@ -3,7 +3,8 @@
 Lets AI assistants read and edit Lil Boardz boards through the [Model Context Protocol](https://modelcontextprotocol.io).
 Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Code Copilot, Codex, Windsurf and any other MCP client.
 
-- **10 tools**: `list_boards`, `get_board_summary`, `find_shapes`, `get_shape`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `run_board_script`, `undo_last_change`.
+- **14 tools**: `list_boards`, `get_board_summary`, `find_shapes`, `get_shape`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `run_board_script`, `list_shape_packs`, `search_pack_shapes`, `add_pack_shapes`, `import_shape_pack`, `undo_last_change`.
+- **Shape packs**: the same packs as the app's Shapes panel (BPMN, UML, Kubernetes, Lucide, Tabler, brand logos). `search_pack_shapes` finds shapes by words, `add_pack_shapes` places them as `icon` shapes, and `import_shape_pack` takes a pack the model wrote (JSON + SVG, cleaned with the app's sanitizer). Packs load from `https://lilboardz.com/packs/`; set `OPENBOARD_PACKS` to another https URL or a local folder (for example `apps/web/public/packs`).
 - **Code mode** (`run_board_script`): the model writes one short JavaScript program that chains many board calls and returns only what it needs. That uses far fewer tokens than dozens of tool calls. Scripts run in a QuickJS WebAssembly sandbox in a worker thread, against a staged copy of the board. Their changes save as one atomic edit, or not at all.
 - **Undo**: every AI change can be reverted with `undo_last_change`.
 - Protocol: MCP 2026-07-28 (stateless) plus 2025-era clients, through the official TypeScript SDK v2.

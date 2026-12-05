@@ -19,6 +19,7 @@ import { DEFAULT_SANDBOX_LIMITS, type SandboxLimits } from './codemode/sandbox.j
 import type { ScriptJobResult } from './codemode/worker.js';
 import { MAX_DOC_BYTES } from './schema.js';
 import { SnapshotStore } from './snapshots.js';
+import { PackSource } from './packs.js';
 
 export const BOARD_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -36,6 +37,8 @@ export interface ServiceOptions {
   changesPerBoardPerMinute?: number;
   /** Directory for persisted undo snapshots (optional). */
   undoDir?: string;
+  /** Shape packs: a PackSource, or an https URL / directory with index.json (default: the public app). */
+  packs?: PackSource | string;
 }
 
 interface UndoEntry { manager: Y.UndoManager; origin: object; doc: Y.Doc }
@@ -51,6 +54,7 @@ export class BoardService {
   private readonly pool: ScriptPool;
   private readonly boardBudget: RateLimiter;
   private readonly snapshots: SnapshotStore;
+  readonly packs: PackSource;
 
   constructor(o: ServiceOptions) {
     this.backend = o.backend;
@@ -64,6 +68,7 @@ export class BoardService {
     const cpb = o.changesPerBoardPerMinute ?? 5000;
     this.boardBudget = new RateLimiter(cpb, cpb / 60);
     this.snapshots = new SnapshotStore(o.undoDir);
+    this.packs = o.packs instanceof PackSource ? o.packs : new PackSource(o.packs);
   }
 
   async close() { await this.pool.close(); await this.backend.close?.(); }

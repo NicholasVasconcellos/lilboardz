@@ -1,7 +1,7 @@
 /** TypeScript-style description of the `board` object, shown to the model in the run_board_script tool. Keep it short. */
 export const BOARD_API_DTS = `// Global \`board\` (sync; await optional). World px; x,y = top-left. One page; frames hold shapes.
 type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'light-green'|'grey'|'black'|'white';
-type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame';
+type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'icon';
 type Box={x:number,y:number,w:number,h:number};
 type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true};
 type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?:number,isLocked?:boolean,props?:object,meta?:object};
@@ -12,6 +12,7 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 //  frame  {name,w=800,h=600}
 //  arrow  {start:{x,y},end:{x,y},bend,kind:'straight'|'elbow'|'curved',text,color,dash,size,arrowheadStart,arrowheadEnd:'none'|'arrow'|'dot'}
 //  draw   {points:[x,y][],color,size,isHighlighter}
+//  icon   {svg:'<svg viewBox=...>…</svg>' (cleaned; currentColor follows color),name,color,w=64,h=64} — for pack shapes use the add_pack_shapes tool
 declare const board: {
   summary(): {shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
   find(q?:{type?:Type|Type[],parentId?:string,text?:string,within?:Box,ids?:string[],limit?:number/*<=500*/,offset?:number}):{shapes:Shape[],total:number,nextOffset:number|null};
