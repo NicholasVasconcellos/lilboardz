@@ -5,7 +5,7 @@ import {
   boundsOfPoints, boxCenter, boxContainsPoint, boxCorners, distToPolyline,
   pointInPolygon, polyIntersectsBox, rotateAround,
 } from "./geom";
-import { elbowLayout } from "@open-board/schema";
+import { elbowLayout, type ElbowBoxes } from "@open-board/schema";
 import { arrowRoute } from "./arrows";
 import { layoutText, measure } from "./text";
 import { DRAW_SIZE, STROKE_WIDTH } from "./theme";
@@ -21,7 +21,7 @@ export interface ShapeGeom {
   /** Arrows only: the drawn route (outline holds just the two ends). */
   path?: Vec[];
   /** Arrows only: outward directions of bound ends (see `ArrowEnds`). */
-  ends?: { da?: Vec; db?: Vec };
+  ends?: { da?: Vec; db?: Vec; boxes?: ElbowBoxes };
   /** Elbow arrows only: the segment the bend handle moves, and which coordinate bend shifts. */
   bendSeg?: number;
   bendAxis?: "x" | "y";
@@ -35,6 +35,8 @@ export interface ArrowEnds {
   /** Outward axis direction at a bound start / end (elbow routing). */
   da?: Vec;
   db?: Vec;
+  /** Bound shapes' page bounds, so elbow routes can go around them. */
+  boxes?: ElbowBoxes;
 }
 
 export type ArrowResolver = (s: ShapeOf<"arrow">) => ArrowEnds;
@@ -106,11 +108,11 @@ export function computeGeom(s: ShapeRecord, resolveArrow: ArrowResolver): ShapeG
       outline = boxCorners(box);
       break;
     case "arrow": {
-      const { a, b, da, db } = resolveArrow(s);
+      const { a, b, da, db, boxes } = resolveArrow(s);
       outline = [a, b];
-      ends = { da, db };
+      ends = { da, db, boxes };
       if (s.props.kind === "elbow") {
-        const layout = elbowLayout(a, b, s.props.bend, da, db);
+        const layout = elbowLayout(a, b, s.props.bend, da, db, boxes);
         path = layout.route;
         bendSeg = layout.seg;
         bendAxis = layout.axis;

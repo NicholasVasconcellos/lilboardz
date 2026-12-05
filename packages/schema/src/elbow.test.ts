@@ -79,10 +79,59 @@ describe("elbowLayout", () => {
   });
 });
 
+describe("going around bound shapes", () => {
+  /** True if any segment passes through the box's interior. */
+  const crosses = (route: Pt[], b: { x: number; y: number; w: number; h: number }) => {
+    for (let i = 1; i < route.length; i++) {
+      const p = route[i - 1]!, q = route[i]!;
+      const x0 = Math.min(p.x, q.x), x1 = Math.max(p.x, q.x), y0 = Math.min(p.y, q.y), y1 = Math.max(p.y, q.y);
+      if (x1 > b.x + 1 && x0 < b.x + b.w - 1 && y1 > b.y + 1 && y0 < b.y + b.h - 1) return true;
+    }
+    return false;
+  };
+  const A = { x: 0, y: 0, w: 100, h: 60 };
+
+  it("aligned same-facing sides detour around the farther shape", () => {
+    const B = { x: 200, y: 0, w: 100, h: 60 };
+    // A right-mid to B right-mid, level: a plain U would run back through B.
+    const a = { x: 106, y: 30 }, b = { x: 306, y: 30 };
+    const r = elbowLayout(a, b, 0, R, R, { a: A, b: B });
+    check(r.route, R, R);
+    expect(crosses(r.route, A)).toBe(false);
+    expect(crosses(r.route, B)).toBe(false);
+    const rev = elbowLayout(b, a, 0, R, R, { a: B, b: A });
+    check(rev.route, R, R);
+    expect(crosses(rev.route, B)).toBe(false);
+  });
+
+  it("behind at the same height goes above or below both shapes", () => {
+    const B = { x: -300, y: 0, w: 100, h: 60 };
+    const a = { x: 106, y: 30 }, b = { x: -306, y: 30 };
+    const r = elbowLayout(a, b, 0, R, L, { a: A, b: B });
+    check(r.route, R, L);
+    expect(crosses(r.route, A)).toBe(false);
+    expect(crosses(r.route, B)).toBe(false);
+  });
+
+  it("a loop between opposite sides of one shape goes around it", () => {
+    const r = elbowLayout({ x: 106, y: 30 }, { x: -6, y: 30 }, 0, R, L, { a: A, b: A });
+    check(r.route, R, L);
+    expect(crosses(r.route, A)).toBe(false);
+  });
+
+  it("a loop between the same side of one shape stays a small U", () => {
+    const r = elbowLayout({ x: 106, y: 10 }, { x: 106, y: 50 }, 0, R, R, { a: A, b: A });
+    expect(r.route).toHaveLength(4);
+    expect(crosses(r.route, A)).toBe(false);
+  });
+});
+
 describe("anchorDirection", () => {
   it("points out of the anchor's side, following rotation", () => {
     expect(anchorDirection({ x: 0.5, y: 0 })).toEqual(U);
     expect(anchorDirection({ x: 1, y: 0.5 })).toEqual(R);
     expect(anchorDirection({ x: 1, y: 0.5 }, Math.PI / 2)).toEqual(D);
+    // Measured in px: near the top edge of a wide box is "up", though x is further from the centre.
+    expect(anchorDirection({ x: 0.9, y: 0.1 }, 0, 400, 60)).toEqual(U);
   });
 });

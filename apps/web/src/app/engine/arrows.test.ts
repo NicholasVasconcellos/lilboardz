@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { elbowLayout, type BindingRecord, type ShapeOf } from "@open-board/schema";
 import {
-  ARROW_GAP, EDGE_MIDPOINTS, anchorPoint, arrowRoute, bendFromDrag, bendHandlePoint, contactPoint, midpointAnchorNear, pageToAnchor,
+  ARROW_GAP, EDGE_MIDPOINTS, anchorPoint, arrowRoute, bendFromDrag, bendHandlePoint, headFrom, contactPoint, midpointAnchorNear, pageToAnchor,
   polylineMid, resolveArrowEnds, slideAnchor,
 } from "./arrows";
 import { boxCorners, distToPolyline, ellipsePolygon, pointInPolygon } from "./geom";
@@ -180,6 +180,12 @@ describe("side-aware elbows", () => {
     expect(ends.da).toEqual({ x: 0, y: 1 });
     expect(ends.db).toEqual({ x: -1, y: 0 });
     expect(resolveArrowEnds(arrow, [], get).da).toBeUndefined();
+  });
+
+  it("arrowheads aim from the nearest distinct point", () => {
+    const r = [{ x: 0, y: 0 }, { x: 16, y: 0 }, { x: 16, y: 40 }, { x: 16, y: 40 }];
+    expect(headFrom(r, "end")).toEqual({ x: 16, y: 0 });
+    expect(headFrom(r, "start")).toEqual({ x: 16, y: 0 });
   });
 
   it("dragging the bend handle puts the bend segment under the pointer", () => {

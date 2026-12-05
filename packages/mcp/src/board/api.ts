@@ -350,14 +350,23 @@ export class BoardApi {
       if (!bd || !sh) return null;
       const bx = bounds(sh), c = mid(bx);
       const p = { x: bx.x + bx.w * bd.normalizedAnchor.x, y: bx.y + bx.h * bd.normalizedAnchor.y };
-      return { toId: bd.toId, c, p: sh.rotation ? rot(p, c, sh.rotation) : p, dir: bd.isPrecise ? anchorDirection(bd.normalizedAnchor, sh.rotation) : null };
+      return {
+        toId: bd.toId, c, box: bx, p: sh.rotation ? rot(p, c, sh.rotation) : p,
+        dir: bd.isPrecise ? anchorDirection(bd.normalizedAnchor, sh.rotation, bx.w, bx.h) : null,
+      };
     };
     const ea = end('start'), eb = end('end');
     const a = ea?.p ?? a0, b = eb?.p ?? b0;
     const same = !!ea && !!eb && ea.toId === eb.toId;
-    const dirOf = (e: ReturnType<typeof end>, other: Pt): Pt | undefined =>
-      !e ? undefined : e.dir ?? (same ? undefined : cardinal({ x: other.x - e.c.x, y: other.y - e.c.y }));
-    return elbowLayout(a, b, bend, dirOf(ea, b), dirOf(eb, a)).axis;
+    // Legacy ends: the side the centre-to-other ray leaves through (aspect-aware, like the app's clip).
+    const dirOf = (e: ReturnType<typeof end>, other: Pt): Pt | undefined => {
+      if (!e) return undefined;
+      if (e.dir) return e.dir;
+      if (same) return undefined;
+      return cardinal({ x: (other.x - e.c.x) / Math.max(e.box.w, 1), y: (other.y - e.c.y) / Math.max(e.box.h, 1) });
+    };
+    const da = dirOf(ea, b), db = dirOf(eb, a);
+    return elbowLayout(a, b, bend, da, db, { a: da && ea?.box, b: db && eb?.box }).axis;
   }
 
   /** Bound arrow between two shapes. `ends` picks where each end touches (side, 'auto' or {x,y}); default: facing side midpoints. */

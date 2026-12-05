@@ -410,7 +410,7 @@ export class ArrowBendInteraction implements Interaction {
     if (arrow?.type !== "arrow") return;
     const g = editor.geom(arrow);
     const [a, b] = g.outline as [Vec, Vec];
-    const props = bendFromDrag(arrow.props.kind, a, b, e.page, g.ends?.da, g.ends?.db);
+    const props = bendFromDrag(arrow.props.kind, a, b, e.page, g.ends?.da, g.ends?.db, g.ends?.boxes);
     editor.store.transact(() => editor.store.update(this.arrowId, { props }), { merge: this.step });
   }
   up() {}

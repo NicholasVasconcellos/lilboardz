@@ -1,4 +1,4 @@
-import { CONNECTION_SIDES, SIDE_ANCHORS, cardinal, elbowLayout, type ArrowKind, type BindingRecord, type ShapeOf } from "@open-board/schema";
+import { CONNECTION_SIDES, SIDE_ANCHORS, cardinal, elbowLayout, type ArrowKind, type ElbowBoxes, type BindingRecord, type ShapeOf } from "@open-board/schema";
 import type { Vec } from "./camera";
 import { boxCenter, dist, rotateAround, segmentIntersection } from "./geom";
 import type { ArrowEnds, ShapeGeom } from "./shapes";
@@ -177,6 +177,7 @@ export function resolveArrowEnds(
   const db = cb ? cb.normal : gb && be && !same ? legacyNormal(gb, b) : null;
   if (da) ends.da = cardinal(da);
   if (db) ends.db = cardinal(db);
+  if (ends.da || ends.db) ends.boxes = { a: ends.da ? ga?.bounds : undefined, b: ends.db ? gb?.bounds : undefined };
   return ends;
 }
 
@@ -195,10 +196,10 @@ const CURVE_STEPS = 32;
  * enters bound sides along `da` / `db`; `bend` shifts the handle's segment.
  * curved: quadratic curve; `bend` is the mid-point offset from the chord (0 = default curve).
  */
-export function arrowRoute(kind: ArrowKind | undefined, a: Vec, b: Vec, bend: number, da?: Vec, db?: Vec): Vec[] {
+export function arrowRoute(kind: ArrowKind | undefined, a: Vec, b: Vec, bend: number, da?: Vec, db?: Vec, boxes?: ElbowBoxes): Vec[] {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
-  if (kind === "elbow") return elbowLayout(a, b, bend, da, db).route;
+  if (kind === "elbow") return elbowLayout(a, b, bend, da, db, boxes).route;
   if (kind === "curved") {
     const len = Math.hypot(dx, dy);
     if (len < 1) return [a, b];
@@ -214,6 +215,17 @@ export function arrowRoute(kind: ArrowKind | undefined, a: Vec, b: Vec, bend: nu
     return pts;
   }
   return [a, b];
+}
+
+/** Point the arrowhead at `end` aims from: the nearest route point apart from the tip. */
+export function headFrom(route: readonly Vec[], end: "start" | "end"): Vec {
+  const n = route.length;
+  const tip = end === "end" ? route[n - 1]! : route[0]!;
+  for (let k = 1; k < n; k++) {
+    const p = route[end === "end" ? n - 1 - k : k]!;
+    if (dist(p, tip) > 1e-6) return p;
+  }
+  return end === "end" ? route[n - 2] ?? tip : route[1] ?? tip;
 }
 
 /** Point halfway along a polyline (by length). Used for arrow labels. */
@@ -248,12 +260,14 @@ export function bendHandlePoint(route: readonly Vec[], seg = route.length === 4 
  * Elbow: moves the middle segment. Straight/curved: curves through `p`;
  * dragging back near the chord snaps to straight.
  */
-export function bendFromDrag(kind: ArrowKind | undefined, a: Vec, b: Vec, p: Vec, da?: Vec, db?: Vec): { kind: ArrowKind; bend: number } {
+export function bendFromDrag(
+  kind: ArrowKind | undefined, a: Vec, b: Vec, p: Vec, da?: Vec, db?: Vec, boxes?: ElbowBoxes,
+): { kind: ArrowKind; bend: number } {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   if (kind === "elbow") {
     // Absolute: offset of `p` from where the bend segment sits at bend 0.
-    const { route, seg, axis } = elbowLayout(a, b, 0, da, db);
+    const { route, seg, axis } = elbowLayout(a, b, 0, da, db, boxes);
     const base = route[seg];
     if (!base) return { kind, bend: 0 };
     return { kind, bend: axis === "x" ? p.x - base.x : p.y - base.y };

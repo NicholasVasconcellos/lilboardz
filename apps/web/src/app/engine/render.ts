@@ -2,7 +2,7 @@ import getStroke from "perfect-freehand";
 import type { ShapeOf, ShapeRecord } from "@open-board/schema";
 import type { Box, Vec } from "./camera";
 import { shapeParts, trace } from "@open-board/shapes";
-import { polylineMid } from "./arrows";
+import { headFrom, polylineMid } from "./arrows";
 import { boxCenter } from "./geom";
 import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
 import { fitText, layoutText, measure, type TextLayout } from "./text";
@@ -501,8 +501,8 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
           ctx.fill();
         }
       };
-      head(b, route[route.length - 2]!, s.props.arrowheadEnd);
-      head(a, route[1]!, s.props.arrowheadStart);
+      head(b, headFrom(route, "end"), s.props.arrowheadEnd);
+      head(a, headFrom(route, "start"), s.props.arrowheadStart);
       if (s.props.text && env.editingId !== s.id) {
         const l = layoutText(s.props.text, FONT_SIZE[s.props.size], 240);
         const m = polylineMid(route);
