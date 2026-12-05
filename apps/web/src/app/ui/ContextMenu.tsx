@@ -35,6 +35,7 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
   const n = shapes.length;
   const locked = cmd.allLocked(editor);
   const arrows = shapes.filter((s) => s.type === "arrow" && !s.isLocked);
+  const info = cmd.arrangeInfo(editor);
   const entries: Entry[] = [
     { label: "Copy", action: "edit.copy", run: () => cmd.copySelection(editor) },
     { label: "Copy link", action: "edit.copyLink", run: () => void cmd.copyLink(editor) },
@@ -74,15 +75,19 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
         { label: "Send backward", action: "arrange.backward", run: () => cmd.shiftZ(editor, -1) },
         { label: "Send to back", action: "arrange.back", run: () => editor.sendToBack() },
         "sep",
-        { label: "Align left", action: "arrange.align.left", disabled: n < 2, run: () => cmd.align(editor, "left") },
-        { label: "Align center", action: "arrange.align.center", disabled: n < 2, run: () => cmd.align(editor, "center") },
-        { label: "Align right", action: "arrange.align.right", disabled: n < 2, run: () => cmd.align(editor, "right") },
-        { label: "Align top", action: "arrange.align.top", disabled: n < 2, run: () => cmd.align(editor, "top") },
-        { label: "Align middle", action: "arrange.align.middle", disabled: n < 2, run: () => cmd.align(editor, "middle") },
-        { label: "Align bottom", action: "arrange.align.bottom", disabled: n < 2, run: () => cmd.align(editor, "bottom") },
+        { label: "Align left", action: "arrange.align.left", disabled: info.units < 2, run: () => cmd.align(editor, "left") },
+        { label: "Align center", action: "arrange.align.center", disabled: info.units < 2, run: () => cmd.align(editor, "center") },
+        { label: "Align right", action: "arrange.align.right", disabled: info.units < 2, run: () => cmd.align(editor, "right") },
+        { label: "Align top", action: "arrange.align.top", disabled: info.units < 2, run: () => cmd.align(editor, "top") },
+        { label: "Align middle", action: "arrange.align.middle", disabled: info.units < 2, run: () => cmd.align(editor, "middle") },
+        { label: "Align bottom", action: "arrange.align.bottom", disabled: info.units < 2, run: () => cmd.align(editor, "bottom") },
         "sep",
-        { label: "Distribute horizontally", action: "arrange.distribute.h", disabled: n < 3, run: () => cmd.distribute(editor, "x") },
-        { label: "Distribute vertically", action: "arrange.distribute.v", disabled: n < 3, run: () => cmd.distribute(editor, "y") },
+        { label: "Distribute horizontally", action: "arrange.distribute.h", disabled: info.units < 3, run: () => cmd.distribute(editor, "x") },
+        { label: "Distribute vertically", action: "arrange.distribute.v", disabled: info.units < 3, run: () => cmd.distribute(editor, "y") },
+        "sep",
+        { label: "Tidy up", action: "arrange.tidy", disabled: info.units < 2, run: () => cmd.tidy(editor) },
+        { label: "Auto-layout right", action: "arrange.layout.right", disabled: !info.canLayout, run: () => cmd.autoLayout(editor, "right") },
+        { label: "Auto-layout down", action: "arrange.layout.down", disabled: !info.canLayout, run: () => cmd.autoLayout(editor, "down") },
       ],
     },
     rotateMenu(editor),

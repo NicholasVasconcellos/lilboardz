@@ -169,16 +169,7 @@ export class TranslateInteraction implements Interaction {
       this.apply(this.delta.x, this.delta.y);
     }
     // Reparent moved shapes into (or out of) frames.
-    const patches: Array<[string, RecordPatch]> = [];
-    for (const id of this.topLevel) {
-      const s = editor.store.getShape(id);
-      // Frames stay on the page; children moving with their frame keep their parent.
-      if (!s || s.type === "frame" || this.ids.has(s.parentId)) continue;
-      const g = editor.geom(s);
-      const frame = editor.frameAt(boxCenter(g.box), this.ids);
-      const parentId = frame?.id ?? DEFAULT_PAGE_ID;
-      if (parentId !== s.parentId) patches.push([id, { parentId }]);
-    }
+    const patches = editor.reparentPatches(this.topLevel, this.ids);
     if (patches.length) editor.store.updateMany(patches, { merge: this.step });
     editor.guides = [];
   }

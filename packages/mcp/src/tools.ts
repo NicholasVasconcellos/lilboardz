@@ -427,23 +427,29 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     title: 'Organize shapes',
     description: `Same actions as the app's right-click menu. action:
 group (>=2 ids; app selects/moves them together) | ungroup | lock | unlock (locked shapes can't be moved, edited, rotated or deleted, but can be grouped, reordered and framed) |
-align (with align: left|center|right|top|middle|bottom; >=2 ids) | distribute (with axis: x|y; >=3 ids, equal gaps) |
+align (with align: left|center|right|top|middle|bottom; >=2 ids) | distribute (with axis: x|y; >=3 ids, equal gaps) | tidy (>=2 ids; snaps them into a grid keeping their order; optional gap, cols) | layout (>=2 ids joined by arrows; arranges them along the arrows; direction: right|down, optional rankGap, nodeGap; resets arrow bends and attaches arrows to the facing sides) |
 frame (wrap ids in a new frame; optional name, padding) | front | back (z-order) |
 rotate (with degrees, clockwise, around the shapes' combined center) | set_rotation (with degrees; each shape's own angle, 0 = upright) |
-flip_horizontal | flip_vertical (mirror across the combined center; text isn't mirrored). Rotate/flip skip frames and locked shapes.`,
+flip_horizontal | flip_vertical (mirror across the combined center; text isn't mirrored). Rotate/flip skip frames and locked shapes.
+align, distribute, tidy and layout skip locked shapes and connected arrows (returned as skipped), move frames with their children and groups as one block.`,
     inputSchema: z.object({
       boardId,
-      action: z.enum(['group', 'ungroup', 'lock', 'unlock', 'align', 'distribute', 'frame', 'front', 'back', 'rotate', 'set_rotation', 'flip_horizontal', 'flip_vertical']),
+      action: z.enum(['group', 'ungroup', 'lock', 'unlock', 'align', 'distribute', 'tidy', 'layout', 'frame', 'front', 'back', 'rotate', 'set_rotation', 'flip_horizontal', 'flip_vertical']),
       ids: z.array(z.string()).min(1).max(500),
       align: z.enum(['left', 'center', 'right', 'top', 'middle', 'bottom']).optional(),
       axis: z.enum(['x', 'y']).optional(),
       name: z.string().max(200).optional().describe('Frame name (action frame)'),
       padding: z.number().min(0).max(1000).optional().describe('Frame padding in px (action frame)'),
       degrees: z.number().min(-3600).max(3600).optional().describe('Degrees, clockwise (actions rotate, set_rotation)'),
+      direction: z.enum(['right', 'down']).optional().describe('Flow direction (action layout; default right)'),
+      gap: z.number().min(0).max(1000).optional().describe('Gap in px (action tidy; default: keeps the current spacing)'),
+      cols: z.number().int().min(1).max(100).optional().describe('Columns (action tidy; default: detected)'),
+      rankGap: z.number().min(0).max(1000).optional().describe('Gap between layers in px (action layout; default 80)'),
+      nodeGap: z.number().min(0).max(1000).optional().describe('Gap between shapes in a layer in px (action layout; default 40)'),
     }),
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, guarded('organize_shapes', async ({ boardId, action, ids, align, axis, name, padding, degrees }) => {
+  }, guarded('organize_shapes', async ({ boardId, action, ids, align, axis, name, padding, degrees, direction, gap, cols, rankGap, nodeGap }) => {
     const { result } = await svc.write(p, boardId, (api) => {
       switch (action) {
         case 'group': return { groupId: api.group(ids) };
@@ -452,10 +458,12 @@ flip_horizontal | flip_vertical (mirror across the combined center; text isn't m
         case 'unlock': return { updated: api.lock(ids, false) };
         case 'align':
           if (!align) throw new BoardError('invalid_input', 'align needs align: left|center|right|top|middle|bottom');
-          return { updated: api.align(ids, align) };
+          return api.organize(ids, { op: 'align', kind: align });
         case 'distribute':
           if (!axis) throw new BoardError('invalid_input', 'distribute needs axis: x|y');
-          return { updated: api.distribute(ids, axis) };
+          return api.organize(ids, { op: 'distribute', axis });
+        case 'tidy': return api.tidy(ids, { gap, cols });
+        case 'layout': return api.layout(ids, { direction, rankGap, nodeGap });
         case 'frame': return { frameId: api.frame(ids, { name, padding }) };
         case 'front':
         case 'back': return { updated: api.update(ids.map((id) => ({ id, order: action }))) };
