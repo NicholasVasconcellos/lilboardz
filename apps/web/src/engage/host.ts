@@ -272,7 +272,17 @@ export class EngageHost implements EngageHostApi {
     this.conn = conn;
     // "Answer here" in this tab reuses this doc (one provider per room per tab).
     conn.offs.push(shareEngageDoc(engageId, doc));
-    conn.offs.push(engage.subscribe(() => this.onEngage(conn)));
+    {
+      // One call per transaction. Only session or activity changes need the full pass
+      // (one open, media, clocks for every activity); answers just feed their own bridge.
+      const onTx = (tr: Y.Transaction) => {
+        const ch = tr.changed as Map<unknown, Set<string | null>>;
+        if (ch.has(engage.session_) || ch.has(engage.activitiesMap)) this.onEngage(conn);
+        else if (ch.has(engage.responses)) this.onResponses(conn, ch.get(engage.responses)!);
+      };
+      doc.on("afterTransaction", onTx);
+      conn.offs.push(() => doc.off("afterTransaction", onTx));
+    }
     {
       // Pin pictures: bytes may arrive after the def (board peers), or a participant may tamper.
       const onMedia = () => {
@@ -597,7 +607,28 @@ export class EngageHost implements EngageHostApi {
     for (const { id, pub } of c.engage.activities()) if (!this.prevState.has(id)) this.prevState.set(id, pub.state);
   }
 
-  /** Any change to the engage doc's session, activities or responses. */
+  /** Only responses changed (answers, votes, facilitator state): stamp and bridge the activities they belong to. */
+  private onResponses(c: Conn, keys: Set<string | null>) {
+    if (this.conn === c) for (const l of [...this.liveListeners]) l();
+    if (!this.active(c)) {
+      if (this.conn === c) this.changed();
+      return;
+    }
+    const ids = new Set<string>();
+    for (const k of keys) {
+      const i = k ? k.indexOf("|") : -1;
+      if (i > 0) ids.add(k!.slice(0, i));
+    }
+    for (const id of ids) {
+      const pub = c.engage.activity(id);
+      if (!pub) continue;
+      // State transitions come with an activities change (onEngage); keep prevState as it is.
+      this.runClock(c, id, pub, this.prevState.get(id));
+      if (!this.settle.has(id)) this.schedule(c, id);
+    }
+  }
+
+  /** Any change to the engage doc's session or activities (and the first pass after load). */
   private onEngage(c: Conn) {
     if (this.conn === c) for (const l of [...this.liveListeners]) l();
     if (!this.active(c)) {

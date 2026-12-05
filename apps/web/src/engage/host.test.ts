@@ -210,7 +210,29 @@ describe("EngageHost bridge", () => {
     expect(t.writes.length).toBe(before + 1);
   });
 
-  it("stop writes the final snapshot after the settle delay; later answers are not counted", async () => {
+  it("an answer only bridges its own activity: no full pass over activities, media and clocks", async () => {
+    const t = mk();
+    const id = insertActivity(t.editor, "test")!;
+    await t.host.start(id);
+    const priv = t.host as unknown as { syncMedia(): void; runClock(c: unknown, id: string): void; schedule(c: unknown, id: string): void };
+    const media = vi.spyOn(priv, "syncMedia");
+    const clock = vi.spyOn(priv, "runClock");
+    const sched = vi.spyOn(priv, "schedule");
+    const before = t.writes.length;
+    answer(t.host, id, "pa000001", 0);
+    answer(t.host, id, "pa000002", 2);
+    expect(media).not.toHaveBeenCalled();
+    expect(clock.mock.calls.map((c) => c[1])).toEqual([id, id]);
+    expect(sched.mock.calls.map((c) => c[1])).toEqual([id, id]);
+    vi.advanceTimersByTime(BRIDGE_INTERVAL_MS);
+    expect(t.writes.length).toBe(before + 1);
+    expect(t.results(id)).toMatchObject({ respondents: 2, data: { counts: [1, 0, 1] } });
+    // A session change still takes the full pass.
+    t.host.engage!.setReactions(false);
+    expect(media).toHaveBeenCalled();
+  });
+
+    it("stop writes the final snapshot after the settle delay; later answers are not counted", async () => {
     const t = mk();
     const id = insertActivity(t.editor, "test")!;
     await t.host.start(id);
