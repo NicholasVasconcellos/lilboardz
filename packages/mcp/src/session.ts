@@ -12,7 +12,10 @@ import { CollabDoc, type Author } from '@open-board/schema/collab';
 import { BoardApi, DEFAULT_LIMITS, type Limits } from './board/api.js';
 import { BoardStore } from './board/store.js';
 import type { BoardBackend, EngageHandle } from './board/backend.js';
-import { EngageDoc, boardViewOf, closeOverdue, nextSnapshot, peersOf, stampActivity, syncDefs, syncMedia, writeResults, type ActivitySnapshot, type EngageLink } from '@open-board/schema/engage';
+import {
+  EngageDoc, OpenTimes, boardViewOf, closeActivity, closeAll, closeOverdue, nextSnapshot, openActivity, peersOf, recordReveal, revealActivity, stampActivity, stampAuth,
+  syncDefs, syncMedia, writeResults, type ActivitySnapshot, type EngageLink, type StoredDef,
+} from '@open-board/schema/engage';
 import { createEngageId, randomId } from '@open-board/schema';
 import { ROLE_RANK, SCOPES, type Principal, type Role } from './auth/principal.js';
 import { BoardError } from './errors.js';
@@ -74,8 +77,14 @@ export interface EngageContext {
   board(): BoardApi;
   /** Start a new session (new engage id) and link it from the board. */
   start(title: string): Promise<EngageDoc>;
-  /** End the live session. After the final bridge pass the board link is cleared. */
+  /** End the live session (open activities stop through closeActivity first). After the final bridge pass the board link is cleared. */
   end(): void;
+  /** Start or reopen a card (def already redacted); activities it stops go through closeActivity. */
+  open(id: string, def: StoredDef): void;
+  /** Stop a card: stamp sweep, close, auto reveal recorded on the board. */
+  close(id: string): void;
+  /** Reveal a stopped card (kinds with hidden answers): recorded on the board, then published. False when it can't. */
+  reveal(id: string): boolean;
   /** One bridge pass now (defs to the engage doc, results to the board). Returns changed card ids. */
   bridge(): string[];
   /** Set or clear a card's results (outside undo). */
@@ -105,6 +114,8 @@ export class BoardService {
   private readonly pool: ScriptPool;
   private readonly boardBudget: RateLimiter;
   private readonly snapshots: SnapshotStore;
+  /** Open time per live activity as this server first saw it (participants can rewrite `openedAt`). */
+  private readonly openTimes = new OpenTimes();
   readonly packs: PackSource;
   readonly agentName: string;
   readonly library: LibraryStore;
@@ -255,14 +266,24 @@ export class BoardService {
         const s = handle ? new EngageDoc(handle.doc).session() : null;
         if (handle && s && s.id === link.sessionId && s.endedAt === null) engage = new EngageDoc(handle.doc, canWrite ? origin : null);
       }
+      // Stamp key from the board id, which participants never get: they can't sign stamps.
+      const auth = stampAuth(boardId);
+      const timeKey = (id: string) => `${link?.engageId ?? ''}|${id}`;
+      const openedAt = (id: string) => {
+        const pub = engage?.activity(id);
+        return pub ? this.openTimes.of(timeKey(id), pub) : undefined;
+      };
+      const onReveal = (id: string) => { if (engage) recordReveal(h.doc, engage, id, { auth, origin, openedAt: openedAt(id) }); };
       const bridge = (): string[] => {
         if (!engage || !canWrite) return [];
         const view = boardViewOf(h.doc);
-        syncDefs(view, engage);
+        syncDefs(view, engage, { auth, onReveal });
         // Timed and stamped kinds (quiz): no background timers here, so close what ran out by the
         // wall clock and stamp new answers with their claimed time (this call did not see the open).
-        closeOverdue(engage, view);
-        for (const { id, pub } of engage.activities()) if (pub.state === 'open') stampActivity(engage, id, view.activity(id)?.def);
+        // The open time is the first one this server saw (a rewritten `openedAt` is ignored).
+        for (const { id } of engage.activities()) openedAt(id);
+        closeOverdue(engage, view, Date.now(), { auth, onReveal, openedAt: (id, pub) => this.openTimes.of(timeKey(id), pub) });
+        for (const { id, pub } of engage.activities()) if (pub.state === 'open') stampActivity(engage, id, view.activity(id)?.def, { auth });
         syncMedia(h.doc, engage, (id) => view.activity(id)?.def);
         const changed: string[] = [];
         for (const { id, pub } of engage.activities()) {
@@ -270,7 +291,7 @@ export class BoardService {
           if (!card) continue;
           // Reset sets the board results to null: the card stays a draft until it is started again.
           if (card.results === null && pub.state === 'closed') continue;
-          const next = nextSnapshot(card.results, engage, id, { def: card.def, peers: peersOf(view, id) });
+          const next = nextSnapshot(card.results, engage, id, { def: card.def, peers: peersOf(view, id), auth, openedAt: openedAt(id) });
           if (next !== undefined && writeResults(h.doc, id, next, origin)) changed.push(id);
         }
         return changed;
@@ -297,8 +318,26 @@ export class BoardService {
         end() {
           if (!engage) return;
           if (!canWrite) throw new BoardError('forbidden', 'ending a session needs editor access');
+          closeAll(engage, boardViewOf(h.doc), { auth, onReveal });
           engage.endSession();
           clearLink = true;
+        },
+        open(id, def) {
+          if (!engage) throw new BoardError('invalid_input', 'no live session');
+          if (!canWrite) throw new BoardError('forbidden', 'needs editor access');
+          openActivity(engage, boardViewOf(h.doc), id, def, { auth, onReveal });
+          const pub = engage.activity(id);
+          if (pub) svc.openTimes.set(timeKey(id), pub.revision, pub.openedAt);
+        },
+        close(id) {
+          if (!engage) return;
+          if (!canWrite) throw new BoardError('forbidden', 'needs editor access');
+          closeActivity(engage, id, boardViewOf(h.doc).activity(id)?.def, { auth, onReveal: () => onReveal(id) });
+        },
+        reveal(id) {
+          if (!engage) return false;
+          if (!canWrite) throw new BoardError('forbidden', 'needs editor access');
+          return revealActivity(h.doc, engage, id, { auth, origin });
         },
         bridge,
         setResults(id, snap) {
@@ -312,7 +351,7 @@ export class BoardService {
           if (!card) return null;
           const pub = engage?.activity(id);
           if (!engage || !pub || (card.results === null && pub.state === 'closed')) return card.results;
-          const next = nextSnapshot(card.results, engage, id, { def: card.def, peers: peersOf(view, id) });
+          const next = nextSnapshot(card.results, engage, id, { def: card.def, peers: peersOf(view, id), auth, openedAt: openedAt(id) });
           return next === undefined ? card.results : next;
         },
       };

@@ -1163,7 +1163,8 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
         else if (mustResetFirst(engage, id, !!snap)) {
           throw new BoardError('invalid_input', 'this activity cannot be reopened; reset it first, then start it again');
         }
-        engage.open(id, publishedFor(def, engage.activity(id)?.revealed ?? false));
+        // Opening means answering: always the redacted def. Activities this stops go through closeActivity.
+        ctx.open(id, publishedFor(def, false));
         ctx.bridge();
         return { activity: activityViewOf(ctx, id), joinUrl: ctx.joinUrl() };
       }
@@ -1172,7 +1173,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
       switch (action) {
         case 'stop':
           if (!engage || !pub) throw new BoardError('invalid_input', 'activity is not running in a live session');
-          closeActivity(engage, id, def);
+          ctx.close(id);
           break;
         case 'hide_results':
         case 'show_results': {
@@ -1198,7 +1199,8 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
           if (!kind?.toPublic) throw new BoardError('invalid_input', 'this activity kind has nothing to reveal');
           if (!engage || !pub) throw new BoardError('invalid_input', 'start the activity first');
           if (pub.state === 'open') throw new BoardError('invalid_input', 'stop the activity first');
-          engage.setRevealed(id, true, def);
+          // Recorded on the board first: bridges publish the answers only when the board says so.
+          if (!ctx.reveal(id)) throw new BoardError('invalid_input', 'this activity cannot be revealed');
           break;
         case 'kind_op':
           if (!kind?.kindAction) throw new BoardError('invalid_input', 'this activity kind has no extra actions');
@@ -1230,7 +1232,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('respond_activity', {
     title: 'Answer activity',
-    description: `Answer a running activity as a participant (for demos and tests), as yourself: one answer per person (you), replaced when you answer again; retract:true withdraws it. Your name is stored only when the activity is not anonymous. Open-ended (open): response {text} adds an answer (max 300 chars, the card's maxPerPerson 1 to 10 each; returns answerId and remaining), {remove: answerId} removes your own, {like: answerId, on?: boolean} likes another's (when likes are on). response by kind: ${kinds.length ? kinds.map(responseLine).join('; ') : 'no kinds available'}.`,
+    description: `Answer a running activity as a participant (for demos and tests), as yourself: one answer per person (you), replaced when you answer again; retract:true withdraws it (not for kinds whose answers are final, such as quiz). Your name is stored only when the activity is not anonymous. Open-ended (open): response {text} adds an answer (max 300 chars, the card's maxPerPerson 1 to 10 each; returns answerId and remaining), {remove: answerId} removes your own, {like: answerId, on?: boolean} likes another's (when likes are on). response by kind: ${kinds.length ? kinds.map(responseLine).join('; ') : 'no kinds available'}.`,
     inputSchema: z.object({
       boardId,
       id: z.string().max(80).describe('Activity card shape id'),
@@ -1262,6 +1264,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     // Kinds with respondOp: every write goes through the kind's guards (limit, duplicate, hidden).
     if (retract && kind?.respondOp && itemId !== undefined) extra = kind.respondOp(engage, id, ctx.me.key, { remove: itemId }, who, Date.now());
     else if (retract && kind?.respondOp && kind.keys === 'multi') throw new BoardError('invalid_input', 'itemId is required to retract an answer to this activity');
+    else if (retract && kind && !kind.canChange) throw new BoardError('invalid_input', `answers to ${kind.label.toLowerCase()} activities are final and cannot be withdrawn`);
     else if (retract) engage.retract(id, ctx.me.key, itemId);
     else {
       if (response === undefined) throw new BoardError('invalid_input', 'response is required');

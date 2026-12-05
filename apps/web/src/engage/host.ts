@@ -11,9 +11,9 @@ import { WebrtcProvider } from "y-webrtc";
 import { Awareness } from "y-protocols/awareness";
 import { randomId, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import {
-  BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, closeActivity, defAfterReset, enforceOneOpen, fullResultsOf, getKind,
-  boardMedia, cleanupBoardMedia, engageMedia, mustResetFirst, nextSnapshot, parseDef, peersOf, publishedFor, stampActivity, startBlocker, syncDefs, syncMedia, type ActivitySnapshot, type BoardView, type EngageLink, type Reaction,
-  type StoredDef,
+  BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, closeActivity, closeAll, defAfterReset, enforceOneOpen, fullResultsOf, getKind,
+  boardMedia, cleanupBoardMedia, engageMedia, mustResetFirst, nextSnapshot, openActivity, parseDef, peersOf, publishedFor, stampActivity, stampAuth, startBlocker, syncDefs, syncMedia, type ActivitySnapshot, type BoardView,
+  type BridgeOpts, type EngageLink, type Reaction, type StampAuth, type StoredDef,
 } from "@open-board/schema/engage";
 import type { Editor } from "../app/engine/editor";
 import type { StoreChange } from "../app/store";
@@ -52,8 +52,13 @@ const mono = () => (typeof performance !== "undefined" ? performance.now() : Dat
 
 /** Monotonic clock for one open phase of a stamped or timed activity (plan 08, 5.1). */
 interface OpenClock {
-  /** `${revision}|${openedAt}` of the open phase. */
+  /**
+   * Revision of the open phase. Not `openedAt`: participants can rewrite it, and a new value
+   * must not restart this tab's clock (a stop drops the clock, so a reopen starts a new one).
+   */
   tag: string;
+  /** `openedAt` when this tab first saw the phase (later rewrites are ignored). */
+  openedAt: number;
   /** mono() when this tab saw it open, or null when it was already open (cold bridge). */
   seenAt: number | null;
   /** mono() when this tab first saw this phase. */
@@ -107,6 +112,8 @@ export class EngageHost implements EngageHostApi {
   private countDirty = false;
   private reactionTimes: number[] = [];
   private clocks = new Map<string, OpenClock>();
+  /** Signs and checks quiz stamps (key from the board id, which participants never get). */
+  private readonly auth: StampAuth;
   private tickTimer: ReturnType<typeof setInterval> | undefined;
 
   // presentation hook
@@ -119,6 +126,7 @@ export class EngageHost implements EngageHostApi {
     readonly live: LiveSync | null,
     private opts: EngageHostOptions = {},
   ) {
+    this.auth = stampAuth(editor.store.id);
     this.view = this.compute();
     this.offs.push(session.collab.subscribe(this.onCollab));
     this.offs.push(editor.store.subscribe(this.onStore));
@@ -433,6 +441,8 @@ export class EngageHost implements EngageHostApi {
     const c = this.conn;
     if (c && c.engageId === this.link?.engageId) {
       const open = c.engage.activities().filter((a) => a.pub.state === "open").map((a) => a.id);
+      // Stop through closeActivity first (stamp sweep, auto reveal), then end.
+      closeAll(c.engage, this.boardView(), this.bridgeOpts(c.engage));
       // Stopped a moment ago and still settling: closeConn would drop that final write.
       const settling = [...this.settle.keys()].filter((id) => !open.includes(id));
       c.engage.endSession();
@@ -475,15 +485,42 @@ export class EngageHost implements EngageHostApi {
     if (!now) return;
     // Results from an earlier session are cleared (the UI confirmed first).
     if (now.results && now.results.session !== s.id) this.editor.store.setResults(shapeId, null);
-    const pub = e.activity(shapeId);
     if (mustResetFirst(e, shapeId, !!now.results && now.results.session === s.id)) return;
-    e.open(shapeId, publishedFor(now.props.def as StoredDef, pub?.revealed ?? false));
+    // Opening means answering: always the redacted def. Activities this stops go through closeActivity.
+    openActivity(e, this.boardView(), shapeId, publishedFor(now.props.def as StoredDef, false), this.bridgeOpts(e));
     this.onEngage(c);
   }
 
   stop(shapeId: string) {
     const def = this.card(shapeId)?.props.def;
-    this.withEngage((e) => closeActivity(e, shapeId, def, { arrival: this.arrivalFn(shapeId) }));
+    this.withEngage((e) => this.closeOne(e, shapeId, def));
+  }
+
+  /** Bridge options for passes that may stop activities: stamp key, arrival clocks, reveal on the board. */
+  private bridgeOpts(e: EngageDoc): BridgeOpts {
+    return { auth: this.auth, arrival: (id) => this.arrivalFn(id), onReveal: (id) => this.recordReveal(e, id) };
+  }
+
+  /** Stop one activity: stamp sweep, close, auto reveal recorded on the board. */
+  private closeOne(e: EngageDoc, id: string, def: unknown) {
+    closeActivity(e, id, def, { arrival: this.arrivalFn(id), auth: this.auth, onReveal: () => this.recordReveal(e, id) });
+  }
+
+  /**
+   * The reveal decision lives on the board snapshot (`boardRevealed`): participants can rewrite
+   * the engage doc's flag, so the bridge publishes the answers only when the board says so.
+   */
+  private recordReveal(e: EngageDoc, id: string) {
+    const card = this.card(id);
+    if (!card) return;
+    const snap = e.snapshot(id, {
+      def: card.props.def,
+      peers: peersOf(this.boardView(), id),
+      revealed: true,
+      auth: this.auth,
+      openedAt: this.clocks.get(id)?.openedAt,
+    });
+    if (snap) this.editor.store.setResults(id, snap);
   }
 
   /** Results on the card from a session that is not the live one (the engage doc has nothing to change). */
@@ -539,7 +576,9 @@ export class EngageHost implements EngageHostApi {
     }
     // Only a stopped activity: revealing while open would publish the answer to players still answering.
     this.withEngage((e) => {
-      if (e.activity(shapeId)?.state === "closed") e.setRevealed(shapeId, true, card.props.def as StoredDef);
+      if (e.activity(shapeId)?.state !== "closed") return;
+      this.recordReveal(e, shapeId);
+      e.setRevealed(shapeId, true, card.props.def as StoredDef);
     });
   }
 
@@ -646,7 +685,7 @@ export class EngageHost implements EngageHostApi {
       if (this.conn === c) this.changed();
       return;
     }
-    enforceOneOpen(c.engage);
+    enforceOneOpen(c.engage, this.boardView(), this.bridgeOpts(c.engage));
     this.syncMedia(c);
     const acts = c.engage.activities();
     this.dropGone(new Set(acts.map((a) => a.id)));
@@ -699,24 +738,24 @@ export class EngageHost implements EngageHostApi {
       if (old) this.dropClock(id);
       return;
     }
-    const tag = `${pub.revision}|${pub.openedAt}`;
+    const tag = String(pub.revision);
     let clock = old;
     if (!clock || clock.tag !== tag) {
       if (old) this.dropClock(id);
       const now = mono();
       // Saw the open happen (it was closed or unknown a moment ago): arrivals are measured from now.
-      clock = { tag, seenAt: prev === "open" ? null : now, firstAt: now, arrivals: new Map(), timer: undefined };
+      clock = { tag, openedAt: pub.openedAt, seenAt: prev === "open" ? null : now, firstAt: now, arrivals: new Map(), timer: undefined };
       this.clocks.set(id, clock);
       const ms = kind.closeAfterMs?.(d) ?? null;
       if (ms !== null) {
         const wait = (clock.seenAt ?? clock.firstAt) + ms - now;
         clock.timer = setTimeout(() => {
           if (!this.active(c) || this.clocks.get(id)?.tag !== tag) return;
-          closeActivity(c.engage, id, this.card(id)?.props.def, { arrival: this.arrivalFn(id) });
+          this.closeOne(c.engage, id, this.card(id)?.props.def);
         }, Math.min(MAX_TIMEOUT_MS, Math.max(0, wait)));
       }
     }
-    if (kind.stamp) stampActivity(c.engage, id, def, { arrival: this.arrivalFn(id) });
+    if (kind.stamp) stampActivity(c.engage, id, def, { arrival: this.arrivalFn(id), auth: this.auth });
   }
 
   /** Arrival (ms since this tab saw the open) per participant key; recorded on first sight. */
@@ -806,7 +845,12 @@ export class EngageHost implements EngageHostApi {
     // A closed activity with no board snapshot was reset (or never ran here): stays a draft.
     if (!final && pub.state === "closed" && cur === null) return;
     const view = this.boardView();
-    const next = nextSnapshot(cur, c.engage, id, { def: card.props.def, peers: peersOf(view, id) });
+    const next = nextSnapshot(cur, c.engage, id, {
+      def: card.props.def,
+      peers: peersOf(view, id),
+      auth: this.auth,
+      openedAt: this.clocks.get(id)?.openedAt,
+    });
     if (next === undefined) return;
     store.setResults(id, next);
     if (next && next.respondents >= MAX_RESPONDENTS && !this.noticed.has(id)) {
@@ -830,7 +874,7 @@ export class EngageHost implements EngageHostApi {
     const c = this.conn;
     if (c && this.active(c) && ch.origin !== BRIDGE_ORIGIN) {
       // Rules 2 and 9: republish edited defs, remove published activities whose card is gone.
-      syncDefs(this.boardView(), c.engage);
+      syncDefs(this.boardView(), c.engage, this.bridgeOpts(c.engage));
       this.syncMedia(c);
       this.repairOrphans(c);
     }
@@ -925,7 +969,7 @@ export class EngageHost implements EngageHostApi {
       const id = this.hookStarted;
       this.hookStarted = null;
       const c = this.conn;
-      if (id && c && this.active(c) && c.engage.activity(id)?.state === "open") c.engage.close(id);
+      if (id && c && this.active(c) && c.engage.activity(id)?.state === "open") this.closeOne(c.engage, id, this.card(id)?.props.def);
       return;
     }
     if (!this.autostart || !this.hosting || !this.link) return;
@@ -935,7 +979,7 @@ export class EngageHost implements EngageHostApi {
     if (left !== null && this.hookStarted) {
       const id = this.hookStarted;
       this.hookStarted = null;
-      if (e.activity(id)?.state === "open") e.close(id);
+      if (e.activity(id)?.state === "open") this.closeOne(e, id, this.card(id)?.props.def);
     }
     const first = frame === null ? undefined : this.activityCards()
       .filter((s) => s.parentId === frame)
