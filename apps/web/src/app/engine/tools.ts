@@ -754,13 +754,13 @@ export function startInteraction(editor: Editor, e: PointerInfo): Interaction | 
 function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
   const dot = editor.quickDotAt(e.screen, e.pointerType === "touch");
   if (dot) {
-    // Click: add a linked copy. Drag: draw a connector from the shape's edge.
+    // Click: add a linked copy (Shift: branch from this shape). Drag: draw a connector from the shape's edge.
     const src = editor.store.getShape(dot.id);
     const edge = src ? editor.quickEdgePoint(src, dot.dir) : e.page;
     return new PointingInteraction(
       editor, e,
       (start) => new ArrowCreateInteraction(editor, { ...start, page: edge, mod: false }),
-      () => editor.quickCreate(dot.id, dot.dir),
+      () => editor.quickCreate(dot.id, dot.dir, { mode: e[POINTER_MODS.branchFromDot] ? "fork" : "chain" }),
     );
   }
   const handle = editor.handleAt(e.screen, e.pointerType === "touch");

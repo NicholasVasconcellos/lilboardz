@@ -29,6 +29,7 @@ import { drawHover, hoverAlpha, hoverPaint } from "./hover";
 import { WheelDetector, wheelAction } from "../prefs/wheel";
 import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, geoStrokeDefault, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
 import { beginGlassFrame, drawGrid, paintBackgroundCached, withAlpha } from "./effects";
+import { OPPOSITE_SIDE, PLACE_GAP, placeNext, placeReach, slotNeighbor, type PlaceMode } from "@open-board/schema";
 import { defaultNodeOf, getTheme, resolveNodeDefaults, themeNodeLayer, themePatch, type BoardTheme, type DefaultNode, type DefaultNodeType, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
 import { EmbedLayer } from "./embedLayer";
@@ -118,6 +119,8 @@ export interface UiState {
   themeId: string;
   /** Updates (comments) sidebar is open. */
   updatesOpen: boolean;
+  /** Fast build session mode, or null when none. */
+  flow: "chain" | "fork" | null;
 }
 
 export interface SelectionSnapshot {
@@ -147,7 +150,20 @@ export type QuickDir = "top" | "right" | "bottom" | "left";
 /** Screen px from a shape edge to its quick-create dot. */
 const QUICK_DOT_OFFSET = 22;
 /** Page units between a shape and the one quick-create makes. */
-export const QUICK_GAP = 80;
+export const QUICK_GAP = PLACE_GAP;
+
+/** A fast build run (see Editor.flowNext). Local UI state; never stored. */
+export interface FlowSession {
+  /** Set by Branch: Next anchors here while set. */
+  fork: string | null;
+  /** Shape in text edit. */
+  current: string;
+  /** Shape `current` was added from. */
+  prev: string | null;
+  lastDir: QuickDir;
+  /** Undo step that created `current` (null if it existed before). */
+  step: UndoStep | null;
+}
 
 /** Right-click on the board: where, and what it hit (null = empty canvas). */
 export interface ContextMenuRequest {
@@ -456,6 +472,7 @@ export class Editor {
       panelRequest: this.panelReq,
       themeId: ACTIVE_THEME.id,
       updatesOpen: this.updatesOpen,
+      flow: this.flow ? (this.flow.fork ? "fork" : "chain") : null,
     };
   }
 
@@ -715,6 +732,10 @@ export class Editor {
           this.childrenDirty = true;
         }
       }
+    }
+    // The session's shape or fork point went away (remote delete, undo).
+    if (this.flow && (!this.store.getShape(this.flow.current) || (this.flow.fork && !this.store.getShape(this.flow.fork)))) {
+      this.endFlow();
     }
     if (this.textEditor.editingId && touched.has(this.textEditor.editingId)) {
       // Someone else changed the text being edited: merge it into the textarea.
@@ -1067,57 +1088,235 @@ export class Editor {
     return null;
   }
 
-  /** Where quick-create would put the new shape (skips over occupied spots). */
-  quickBox(s: ShapeRecord, dir: QuickDir): Box {
-    const b = this.geom(s).box;
-    const step = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] }[dir] as [number, number];
-    const dx = step[0] * (b.w + QUICK_GAP), dy = step[1] * (b.h + QUICK_GAP);
-    let box = { x: b.x + dx, y: b.y + dy, w: b.w, h: b.h };
-    for (let i = 0; i < 10; i++) {
-      const blocked = this.spatial.query(box).some((id) => {
-        const o = this.store.getShape(id);
-        return !!o && o.id !== s.id && o.type !== "arrow" && o.type !== "frame";
-      });
-      if (!blocked) break;
-      box = { ...box, x: box.x + dx, y: box.y + dy };
+  /** Boxes that block placement around `src` (not src, arrows or frames). */
+  private placeBlockers(src: ShapeRecord, dir: QuickDir, mode: PlaceMode): Array<Box & { id: string }> {
+    const out: Array<Box & { id: string }> = [];
+    for (const id of this.spatial.query(placeReach(this.geom(src).box, dir, { mode }))) {
+      const o = this.store.getShape(id);
+      if (!o || o.id === src.id || o.type === "arrow" || o.type === "frame") continue;
+      out.push({ ...this.geom(o).bounds, id: o.id });
     }
-    return box;
+    return out;
   }
 
-  /** Add a copy of `id` (no text) beside it, joined by an arrow. Returns the new id. */
-  quickCreate(id: string, dir: QuickDir): string | null {
+  /** Where quick-create would put the new shape (skips over occupied spots). */
+  quickBox(s: ShapeRecord, dir: QuickDir, mode: PlaceMode = "chain"): Box {
+    return placeNext(this.geom(s).box, dir, this.placeBlockers(s, dir, mode), { mode });
+  }
+
+  /**
+   * Add a copy of `id` (no text) beside it, joined by an arrow, and edit it.
+   * Starts a fast build session (fork mode: further shapes come from `id`). Returns the new id.
+   */
+  quickCreate(id: string, dir: QuickDir, opts: { mode?: PlaceMode } = {}): string | null {
     const src = this.store.getShape(id);
     if (!this.quickEligible(src)) return null;
-    const box = this.quickBox(src, dir);
+    const mode = opts.mode ?? "chain";
+    const r = this.flowCreate(src, dir, mode);
+    if (!r) {
+      this.endFlow();
+      return null;
+    }
+    this.flow = { fork: mode === "fork" ? id : null, current: r.id, prev: id, lastDir: dir, step: r.step };
+    this.emitUi();
+    this.requestRender(false);
+    return r.id;
+  }
+
+  /** Create the next shape + arrow from `from`, select it and open its text edit. */
+  private flowCreate(from: ShapeOf<"geo"> | ShapeOf<"sticky">, dir: QuickDir, mode: PlaceMode): { id: string; step: UndoStep } | null {
+    const box = this.quickBox(from, dir, mode);
     const [shapeIndex, arrowIndex] = this.indexAbove(2) as [string, string];
     const shape = {
       ...this.baseShape(box.x, box.y, shapeIndex),
-      type: src.type,
-      props: { ...src.props, text: "" },
+      type: from.type,
+      props: { ...from.props, text: "" },
     } as ShapeRecord;
     const frame = this.frameAt(boxCenter(box), new Set());
     if (frame) shape.parentId = frame.id;
-    const a = boxCenter(this.geom(src).box);
-    const b = boxCenter(box);
-    const arrow: ShapeOf<"arrow"> = {
-      ...this.baseShape(a.x, a.y, arrowIndex),
-      type: "arrow",
-      props: newArrowProps(this.styles, { x: b.x - a.x, y: b.y - a.y }),
-    };
+    const arrow = this.flowArrow(from, box, arrowIndex);
+    const bindings = [
+      this.makeBinding(arrow.id, "start", from.id, EDGE_MIDPOINTS[dir]),
+      this.makeBinding(arrow.id, "end", shape.id, EDGE_MIDPOINTS[OPPOSITE_SIDE[dir]]),
+    ];
     const step = this.store.beginStep();
     this.store.transact(() => {
       this.store.put([shape, arrow]);
-      const opposite = { top: "bottom", right: "left", bottom: "top", left: "right" } as const;
-      this.store.put([
-        this.makeBinding(arrow.id, "start", src.id, EDGE_MIDPOINTS[dir]),
-        this.makeBinding(arrow.id, "end", shape.id, EDGE_MIDPOINTS[opposite[dir]]),
-      ]);
+      this.store.put(bindings);
     }, { merge: step });
+    // Board full: the store refused some of the write. Never leave half a link behind.
+    if (!this.allStored([shape.id, arrow.id, ...bindings.map((b) => b.id)])) {
+      this.store.rollbackStep(step);
+      return null;
+    }
     this.quickId = shape.id;
     this.quickHover = null;
-    this.setSelection([shape.id]);
-    this.textEditor.start(shape.id, false, step);
-    return shape.id;
+    this.flowSwitchEdit(shape.id, box, step);
+    return { id: shape.id, step };
+  }
+
+  /** Arrow from `from` to a page box, in the board's current arrow style. */
+  private flowArrow(from: ShapeRecord, to: Box, index: string): ShapeOf<"arrow"> {
+    const a = boxCenter(this.geom(from).box);
+    const b = boxCenter(to);
+    return {
+      ...this.baseShape(a.x, a.y, index),
+      type: "arrow",
+      props: newArrowProps(this.styles, { x: b.x - a.x, y: b.y - a.y }),
+    };
+  }
+
+  /** Select `id`, bring it on screen and edit its text, without ending the session. */
+  private flowSwitchEdit(id: string, box: Box, createdIn?: UndoStep) {
+    this.flowHold++;
+    try {
+      this.setSelection([id]);
+      this.ensureVisible(box);
+      this.textEditor.start(id, false, createdIn);
+    } finally {
+      this.flowHold--;
+    }
+  }
+
+  // ===================================================================
+  // Fast build: Alt+Arrow adds the next connected shape, Alt+Shift+Arrow branches.
+  // ===================================================================
+  /** Active fast build session, or null. Exists only while `current` is in text edit. */
+  flow: FlowSession | null = null;
+  /** >0 while we swap the text editor between shapes ourselves. */
+  private flowHold = 0;
+
+  /** Next/Branch from the session anchor, or from the single selected shape. True if it acted. */
+  flowNext(dir: QuickDir, opts: { branch?: boolean } = {}): boolean {
+    const base = this.flow?.current ?? (this.selection.size === 1 ? [...this.selection][0]! : null);
+    if (!base) return false;
+    const fork = opts.branch ? base : this.flow?.fork ?? null;
+    const anchorId = fork ?? base;
+    const anchor = this.store.getShape(anchorId);
+    if (!this.quickEligible(anchor)) {
+      if (anchor?.isLocked) this.toast("Can't add from a locked shape");
+      return false;
+    }
+    if (!this.flow && this.tool !== "select") this.setTool("select");
+    if (this.interaction) return false;
+    if (!fork) {
+      const n = slotNeighbor(this.geom(anchor).box, dir, this.placeBlockers(anchor, dir, "chain"));
+      const t = n ? this.store.getShape(n.id) : null;
+      // Never move into a shape hidden from this user (private mode): it would show its text.
+      if (this.quickEligible(t) && !this.isHidden(t)) {
+        this.flowReuse(anchor, t.id, dir);
+        return true;
+      }
+    }
+    const r = this.flowCreate(anchor, dir, fork ? "fork" : "chain");
+    if (!r) {
+      this.endFlow();
+      return true;
+    }
+    this.flow = { fork, current: r.id, prev: anchorId, lastDir: dir, step: r.step };
+    this.emitUi();
+    this.requestRender(false);
+    return true;
+  }
+
+  private allStored(ids: readonly string[]): boolean {
+    return ids.every((id) => !!this.store.get(id));
+  }
+
+  /** True if some arrow is bound to both shapes. */
+  private joined(a: string, b: string): boolean {
+    for (const arrowId of this.arrowsBoundTo(a)) {
+      if (this.bindingsOf(arrowId).some((x) => x.toId === b)) return true;
+    }
+    return false;
+  }
+
+  /** Chain Next onto an existing shape: connect to it (once) and edit it. */
+  private flowReuse(anchor: ShapeRecord, targetId: string, dir: QuickDir) {
+    const target = this.store.getShape(targetId)!;
+    const tbox = this.geom(target).bounds;
+    if (!this.joined(anchor.id, targetId)) {
+      const [arrowIndex] = this.indexAbove(1) as [string];
+      const arrow = this.flowArrow(anchor, this.geom(target).box, arrowIndex);
+      const bindings = [
+        this.makeBinding(arrow.id, "start", anchor.id, EDGE_MIDPOINTS[dir]),
+        this.makeBinding(arrow.id, "end", targetId, EDGE_MIDPOINTS[OPPOSITE_SIDE[dir]]),
+      ];
+      const step = this.store.beginStep();
+      this.store.transact(() => {
+        this.store.put([arrow]);
+        this.store.put(bindings);
+      }, { merge: step });
+      // Board full: drop a half-made link (the store already toasted).
+      if (!this.allStored([arrow.id, ...bindings.map((b) => b.id)])) this.store.rollbackStep(step);
+    }
+    this.flowSwitchEdit(targetId, tbox);
+    this.flow = { fork: null, current: targetId, prev: anchor.id, lastDir: dir, step: null };
+    this.emitUi();
+    this.requestRender(false);
+  }
+
+  /** Tab / Shift+Tab during a session: Next in the last / opposite direction. */
+  flowRepeat(back: boolean): boolean {
+    if (!this.flow || this.textEditor.composing) return false;
+    const d = this.flow.lastDir;
+    this.flowNext(back ? OPPOSITE_SIDE[d] : d);
+    return true;
+  }
+
+  /** Called by TextEditor.stop(). Ends the session unless we are switching shapes ourselves. */
+  flowEditStopped(): void {
+    if (!this.flowHold) this.endFlow();
+  }
+
+  endFlow(): void {
+    if (!this.flow) return;
+    this.flow = null;
+    this.emitUi();
+    this.requestRender(false);
+  }
+
+  /** Esc in the textarea. True if it rolled back an empty new shape (caller must not stop again). */
+  flowEscape(): boolean {
+    const f = this.flow;
+    if (!f?.step || this.textEditor.composing) return false;
+    const s = this.store.getShape(f.current);
+    if (!s || String((s.props as { text?: unknown }).text ?? "").trim() !== "") return false;
+    const { prev, step } = f;
+    this.flow = null;
+    this.textEditor.stop();
+    this.store.rollbackStep(step);
+    this.setSelection(prev && this.store.getShape(prev) ? [prev] : []);
+    this.emitUi();
+    this.requestRender(false);
+    return true;
+  }
+
+  /** Fast build keys. `where`: the canvas, or the label textarea. True if the key was consumed. */
+  flowKey(e: KeyboardEvent | null, dir: QuickDir, branch: boolean, where: "canvas" | "edit"): boolean {
+    if (e?.isComposing || this.textEditor.composing) return false;
+    if (where === "edit") {
+      if (!this.flow) return false;
+      this.flowNext(dir, { branch });
+      return true;
+    }
+    if (this.textEditor.editingId || this.selection.size === 0) return false;
+    this.flowNext(dir, { branch });
+    return true;
+  }
+
+  /** Pan (no zoom) so a page box is on screen with a margin. No-op if it already is. */
+  ensureVisible(box: Box, margin = 48): void {
+    const tl = this.pageToScreen({ x: box.x, y: box.y });
+    const br = this.pageToScreen({ x: box.x + box.w, y: box.y + box.h });
+    const axis = (lo: number, hi: number, size: number) => {
+      if (hi - lo > size - 2 * margin) return margin - lo;
+      if (lo < margin) return margin - lo;
+      if (hi > size - margin) return size - margin - hi;
+      return 0;
+    };
+    const dx = axis(tl.x, br.x, this.width), dy = axis(tl.y, br.y, this.height);
+    if (dx || dy) this.setCamera(panBy(this.camera, dx, dy));
   }
 
   /** Update hover state for dots; true if the pointer is on a dot. */
@@ -1421,6 +1620,7 @@ export class Editor {
       }
     }
     this.renderQuick(ctx);
+    this.renderFlow(ctx);
     if (this.interaction instanceof tools.FreeRotateInteraction) this.renderFreeRotate(ctx, this.interaction);
     // Marquee
     if (this.marquee) {
@@ -1485,6 +1685,22 @@ export class Editor {
     ctx.fillStyle = "#ffffff";
     ctx.textBaseline = "middle";
     ctx.fillText(label, x + 6, y + 10);
+    ctx.restore();
+  }
+
+  /** Dashed outline on the fork shape while a fast build branch is active. */
+  private renderFlow(ctx: CanvasRenderingContext2D) {
+    const id = this.flow?.fork;
+    const s = id ? this.store.getShape(id) : null;
+    if (!s) return;
+    const b = this.geom(s).bounds;
+    const tl = this.pageToScreen({ x: b.x, y: b.y });
+    const pad = 4;
+    ctx.save();
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(tl.x - pad, tl.y - pad, b.w * this.camera.z + pad * 2, b.h * this.camera.z + pad * 2);
     ctx.restore();
   }
 
