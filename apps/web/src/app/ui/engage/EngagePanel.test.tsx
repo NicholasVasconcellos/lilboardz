@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listKinds, registerKind, unregisterKind } from "@open-board/schema/engage";
+import { registerKind, suspendKinds } from "@open-board/schema/engage";
 import { testKind } from "@open-board/schema/engage/testkind";
 import { byText, click, flush, render } from "../../../test/render";
 import { EngagePanel } from "./EngagePanel";
@@ -122,24 +122,31 @@ describe("EngagePanel", () => {
   });
 
   it('empty registry shows "No activity types yet."', () => {
-    // Production kinds register themselves on import: take them out for this test.
-    const production = listKinds();
-    production.forEach(unregisterKind);
+    const restore = suspendKinds();
     try {
       const { el } = mount();
       click(byText(el, "Add activity"));
       expect(el.querySelector('[role="menu"]')!.textContent).toBe("No activity types yet.");
     } finally {
-      production.forEach((k) => registerKind(k));
+      restore();
     }
   });
 
+  it("Add activity lists the production kinds", () => {
+    const { el } = mount();
+    click(byText(el, "Add activity"));
+    const items = [...el.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent ?? "");
+    expect(items.some((t) => t.includes("100 points"))).toBe(true);
+    expect(items.some((t) => t.includes("Word cloud"))).toBe(true);
+    expect(items.some((t) => t.includes("Multiple choice"))).toBe(true);
+  });
+
   it("Add activity lists registered kinds and inserts one; Add join card inserts a join card", () => {
-    un.push(registerKind(testKind));
+    un.push(suspendKinds(), registerKind(testKind));
     const { el, editor } = mount();
     click(byText(el, "Add activity"));
-    const item = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.includes("Test activity"))!;
-    expect(item).toBeTruthy();
+    const item = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.includes("Test activity"))!;
+    expect(item.textContent).toContain("Test activity");
     click(item);
     expect(insertActivity).toHaveBeenCalledWith(editor, "test");
     click(byText(el, "Add join card"));

@@ -28,3 +28,23 @@
 .ob-join-results { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .ob-join-results li { display: flex; justify-content: space-between; gap: 12px; overflow-wrap: anywhere; }
 .ob-join-count { font-variant-numeric: tabular-nums; font-weight: 700; }
+
+/* Word cloud (plan 04). --ob-* tokens only; 44 px targets. */
+.ob-wc-form { display: flex; flex-direction: column; gap: 0; }
+.ob-wc-field { position: relative; }
+.ob-wc-input {
+  box-sizing: border-box; width: 100%; min-height: 44px; padding: 10px 64px 10px 12px;
+  border: 1px solid var(--ob-line); border-radius: var(--ob-radius, 12px);
+  background: var(--ob-panel); color: var(--ob-ink); font: inherit; font-size: 16px;
+}
+.ob-wc-input:focus-visible { outline: 3px solid var(--ob-accent); outline-offset: 2px; }
+.ob-wc-counter { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--ob-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.ob-wc-h { font-size: 15px; margin: 12px 0 6px; color: var(--ob-ink); }
+.ob-wc-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ob-wc-chip { display: inline-flex; align-items: center; gap: 2px; padding: 0 0 0 12px; border-radius: 999px; background: var(--ob-accent-soft); color: var(--ob-ink); overflow-wrap: anywhere; }
+.ob-wc-chip-x { min-width: 44px; min-height: 44px; border: 0; border-radius: 999px; background: none; color: var(--ob-ink); font: inherit; font-size: 18px; cursor: pointer; touch-action: manipulation; }
+.ob-wc-chip-x:focus-visible { outline: 3px solid var(--ob-accent); }
+.ob-wc-cloud { display: block; width: 100%; height: auto; aspect-ratio: 1; font-family: var(--ob-font); }
+.ob-wc-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.ob-wc-list { counter-reset: none; }
+@media (max-width: 400px) { .ob-wc-form .ob-join-btn { width: 100%; } }

@@ -108,6 +108,12 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   toPublicRevealed?(def: D): D;
   /** Kind-specific facilitator ops. MCP: `activity` action `kind_op`. */
   kindAction?: KindAction<D, any>;
+  /**
+   * Kind-specific facilitator op that edits the board def (pure; returns the new def, throws on
+   * caps). Undoable, works in draft too, republished live (plan 04: word cloud hide/merge).
+   * MCP: `activity` action `kind_op` tries this first when the payload matches `schema`.
+   */
+  defAction?: { schema: z.ZodType<{ op: string }>; apply(def: D, payload: any): D };
   /** Positioned export; falls back to `exportRows`. */
   exportPlan?(def: D, results: S): ExportPlan;
   /** CSV rows, first row is the header; falls back to `exportRows`. */
@@ -115,8 +121,15 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   /** MCP input (plain texts); `fromInput` makes a def with stable generated ids. */
   input?: z.ZodType<any>;
   fromInput?(input: any): D;
+  /** MCP answer in a friendlier shape (e.g. ratings by position); returns the stored response or throws. */
+  responseInput?(def: D, input: unknown): R;
   /** Def-aware response check (budget, option count). True or an error message. */
   check?(def: D, data: R): true | string;
+  /**
+   * Stricter check for a new answer only (join form, MCP, `EngageDoc.respond`); not applied when
+   * reading, so answers given before a def edit still count (ranking: removed items, partial off).
+   */
+  checkSubmit?(def: D, data: R): true | string;
   /** Bridge arrival stamps (quiz). */
   stamp?: StampFn<D>;
   /** Results computed from other activities on the board (leaderboard); used instead of aggregate. */
@@ -139,9 +152,17 @@ export function registerKind(k: ActivityKind): () => void {
   };
 }
 
-/** Remove a registered kind (tests that need an empty registry). */
-export function unregisterKind(k: ActivityKind): void {
-  if (registry.get(k.kind) === k) registry.delete(k.kind);
+/**
+ * Tests only: remove every registered kind (production kinds included) and return a function
+ * that puts exactly that set back. Lets a test check "no kinds" behavior.
+ */
+export function suspendKinds(): () => void {
+  const saved = [...registry.values()];
+  registry.clear();
+  return () => {
+    registry.clear();
+    for (const k of saved) registry.set(k.kind, k);
+  };
 }
 
 export function getKind(kind: unknown): ActivityKind | undefined {

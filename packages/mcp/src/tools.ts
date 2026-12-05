@@ -42,7 +42,7 @@ For icons (UML, Kubernetes, brand logos, general icons) use search_pack_shapes t
 Every change you make can be reverted with undo_last_change. ${UNTRUSTED_NOTE}
 Live session: get_session shows the timer, presentation, vote, poll, private mode, board note and recent chat. Use send_chat_message,
 send_reaction, timer, voting, poll, presentation, private_mode and set_board_note to facilitate. Session actions are seen live by everyone and are not undoable.
-Engage: engage_session starts a live audience session and returns the join link; create_activity adds an activity card; activity starts, stops, hides, resets and exports; get_activity_results reads answers.`;
+Engage: engage_session starts a live audience session and returns the join link; create_activity adds an activity card; activity starts, stops, hides, resets and exports (kind_op: word cloud hide/merge words); get_activity_results reads answers.`;
 
 const boardId = z.string().min(1).max(512).describe('Board id from list_boards, or a board link');
 const box = z.object({ x: z.number(), y: z.number(), w: z.number().nonnegative(), h: z.number().nonnegative() });
@@ -219,6 +219,18 @@ function engageSessionView(ctx: EngageContext) {
 
 const kindLine = (k: ActivityKind) => `${k.kind} (${k.label}), e.g. ${JSON.stringify(k.examples.def)}`;
 const responseLine = (k: ActivityKind) => `${k.kind}: ${k.examples.responses.slice(0, 3).map((r) => JSON.stringify(r)).join(' or ')}${k.keys === 'multi' ? ' (one per itemId)' : ''}`;
+
+/** A model's answer in the kind's friendlier MCP shape (`responseInput`), converted to the stored response. */
+function kindResponse(publishedDef: unknown, response: unknown): unknown {
+  const def = parseDef(publishedDef);
+  const kind = def && getKind(def.kind);
+  if (!def || !kind?.responseInput) return response;
+  try {
+    return kind.responseInput(def, response);
+  } catch (e) {
+    throw new BoardError('invalid_input', e instanceof Error ? e.message : 'bad response');
+  }
+}
 
 /** def input for create_activity, built from the registered kinds (plan 01, 6.1). */
 function defInput(kinds: ActivityKind[]): z.ZodType {
@@ -817,7 +829,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('poll', {
     title: 'Poll',
-    description: `Single-choice poll with written options; runs next to any dot vote and ends by itself. start (question, ${MIN_POLL_OPTIONS}-${MAX_POLL_OPTIONS} options, minutes ${MIN_POLL_MS / 60_000}-${MAX_POLL_MS / 60_000}, default 5; replaces any poll), vote (option: 0-based index of your choice, null withdraws), close (end it now; results stay), clear (remove poll and ballots). Read results with get_session.`,
+    description: `Single-choice poll with written options; runs next to any dot vote and ends by itself. start (question, ${MIN_POLL_OPTIONS}-${MAX_POLL_OPTIONS} options, minutes ${MIN_POLL_MS / 60_000}-${MAX_POLL_MS / 60_000}, default 5; replaces any poll), vote (option: 0-based index of your choice, null withdraws), close (end it now; results stay), clear (remove poll and ballots). Read results with get_session. For an audience joining from phones use create_activity kind choice.`,
     inputSchema: z.object({
       boardId,
       action: z.enum(['start', 'vote', 'close', 'clear']),
@@ -969,7 +981,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('activity', {
     title: 'Run activity',
-    description: `Control an activity card by its shape id. start (starts a session first when none is live and returns joinUrl; reopens a stopped card of this session; clears results from an earlier session; stops any other running card), stop, hide_results, show_results (what the audience sees; you still read results), reset (stopped cards only: clears all answers, back to draft; cannot be undone), export_stickies (results as a frame of stickies right of the card; undoable), reveal (kinds with hidden answers, e.g. quiz: show them; pin: same as reveal_correct), kind_op (kind-specific facilitator op: payload { op, ... }). Pin on image only: reveal_correct / hide_correct (show or hide the correct area on the card and on phones; once shown, phones have it), set_display with display dots|heatmap (card view). A pin card starts only with a picture (image_missing otherwise).`,
+    description: `Control an activity card by its shape id. start (starts a session first when none is live and returns joinUrl; reopens a stopped card of this session; clears results from an earlier session; stops any other running card), stop, hide_results, show_results (what the audience sees; you still read results), reset (stopped cards only: clears all answers, back to draft; cannot be undone), export_stickies (results as a frame of stickies right of the card; undoable), reveal (kinds with hidden answers, e.g. quiz: show them; pin: same as reveal_correct), kind_op (kind-specific facilitator op: payload { op, ... }; wordcloud: { op:'hide'|'unhide'|'unmerge', words:[...] } or { op:'merge', from:[...], into }, undoable, works on drafts, hidden words stay hidden when sent again). Pin on image only: reveal_correct / hide_correct (show or hide the correct area on the card and on phones; once shown, phones have it), set_display with display dots|heatmap (card view). A pin card starts only with a picture (image_missing otherwise).`,
     inputSchema: z.object({
       boardId,
       id: z.string().max(80).describe('Activity card shape id'),
@@ -1006,6 +1018,24 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
       }
       const { result } = await svc.write(p, boardId, (api) => ({ exported: api.exportActivity(id), activity: api.activityView(id) }));
       return ok({ activity: result.activity, exported: result.exported });
+    }
+    if (action === 'kind_op' && payload) {
+      // Definition ops (word cloud hide/merge): an undoable board edit, also on drafts; then republish.
+      const defOp = await svc.read(p, boardId, (api) => {
+        const raw = (api.activityCard(id).props as { def: unknown }).def;
+        const d = parseDef(raw);
+        const k = d ? getKind(d.kind) : undefined;
+        return !!k?.defAction && (!k.kindAction || k.defAction.schema.safeParse(payload).success);
+      });
+      if (defOp) {
+        await svc.write(p, boardId, (api) => api.activityKindOp(id, payload));
+        try {
+          return ok(await svc.engage(p, boardId, 'write', (ctx) => { ctx.bridge(); return { activity: activityViewOf(ctx, id) }; }));
+        } catch (e) {
+          if (!(e instanceof BoardError && e.code === 'unavailable')) throw e;
+          return ok({ activity: await svc.read(p, boardId, (api) => api.activityView(id)) });
+        }
+      }
     }
     return ok(await svc.engage(p, boardId, 'write', async (ctx) => {
       const card = ctx.board().activityCard(id);
@@ -1084,7 +1114,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     if (retract) engage.retract(id, ctx.me.key, itemId);
     else {
       if (response === undefined) throw new BoardError('invalid_input', 'response is required');
-      engage.respond(id, ctx.me.key, response, { name: ctx.me.name, color: ctx.me.color }, { itemId });
+      engage.respond(id, ctx.me.key, kindResponse(pub.def, response), { name: ctx.me.name, color: ctx.me.color }, { itemId });
     }
     ctx.bridge();
     const def = (card.props as { def: unknown }).def;

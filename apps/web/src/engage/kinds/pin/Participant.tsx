@@ -4,7 +4,7 @@
  * Must not import the app, the canvas, or the board-side pin files.
  */
 import {
-  PinDef, PinResults, cleanPins, inAnyArea, type PinResponse,
+  PinDef, PinResponse, PinResults, cleanPins, inAnyArea,
 } from "@open-board/schema/engage";
 import type { EngageMediaSource, KindJoinUI, ParticipantProps } from "../types";
 import { usePicture } from "./joinMedia";
@@ -84,8 +84,10 @@ export function inOutText(def: PinDef, mine: PinResponse | null): string | null 
   return JOIN_COPY.some(k, pins.length);
 }
 
-export function PinParticipantResults({ def: raw, results, media, mine }: { def: PinDef; results: PinResults; media?: EngageMediaSource; mine?: PinResponse | null }) {
+export function PinParticipantResults({ def: raw, results, media, mine: mineRaw }: { def: PinDef; results: PinResults; media?: EngageMediaSource; mine?: unknown }) {
   const def = parseDefOr(raw);
+  const parsed = PinResponse.safeParse(mineRaw);
+  const mine = parsed.success ? parsed.data : null;
   const r = PinResults.safeParse(results);
   if (!def || !r.success) return null;
   const s = r.data;

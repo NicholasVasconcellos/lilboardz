@@ -82,13 +82,10 @@ function ActivityBody({ client, view, heading, onChangeName, footer, onScreen, c
   const { Participant, ParticipantResults } = ui;
   const data = view.results?.data ?? null;
   const media = client.media;
-  const mineRaw = view.mine[view.mine.length - 1]?.env.data;
-  const mineParsed = getKind(cur.kind)?.response.safeParse(mineRaw);
-  const mine = mineParsed?.success ? mineParsed.data : null;
   const results =
     !cur.hidden && ParticipantResults && data !== null && data !== undefined ? (
       <div className="ob-join-results-box">
-        <ParticipantResults def={def} results={data} media={media} mine={mine} />
+        <ParticipantResults def={def} results={data} media={media} mine={view.mine[view.mine.length - 1]?.env.data ?? null} />
       </div>
     ) : null;
 
@@ -150,7 +147,7 @@ function ActivityBody({ client, view, heading, onChangeName, footer, onScreen, c
     <Fragment key="J5">
       {heading(def.title)}
       <div className="ob-join-kind">
-        <Participant def={def} value={draft} onChange={(v) => setDraft(v ?? null)} disabled={false} media={media} />
+        <Participant def={def} value={draft} onChange={(v) => setDraft(v ?? null)} disabled={false} media={media} seed={`${client.key}|${cur.id}|${cur.revision}`} />
       </div>
       <p className="ob-join-line">
         {def.anonymous ? (
