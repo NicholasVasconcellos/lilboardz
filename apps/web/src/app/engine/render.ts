@@ -44,7 +44,7 @@ export const readableOn = (bg: string) => (luminance(bg) > 0.4 ? "#1d1f23" : "#f
 
 export function geoColors(s: ShapeOf<"geo">) {
   const sw = PALETTE[s.props.color];
-  const fill = s.props.fill === "solid" ? sw.solid : s.props.fill === "semi" ? sw.semi : null;
+  const fill = s.props.fill === "solid" ? sw.solid : s.props.fill === "semi" ? sw.semi : s.props.fill === "white" ? "#ffffff" : null;
   const stroke = s.props.color === "white" ? "#c9c6bd" : sw.solid;
   const text = s.props.fill === "solid" ? readableOn(sw.solid) : s.props.color === "white" ? "#1d1f23" : "#1d1f23";
   return { fill, stroke, text };

@@ -32,7 +32,7 @@ export const COLORS = [
 export const Color = z.enum(COLORS);
 export const Size = z.enum(["s", "m", "l", "xl"]);
 export const Align = z.enum(["start", "middle", "end"]);
-export const Fill = z.enum(["none", "semi", "solid"]);
+export const Fill = z.enum(["none", "semi", "solid", "white"]);
 export const Dash = z.enum(["solid", "dashed", "dotted"]);
 export const Geo = z.enum(["rectangle", "ellipse", "triangle", "diamond", "rounded"]);
 
