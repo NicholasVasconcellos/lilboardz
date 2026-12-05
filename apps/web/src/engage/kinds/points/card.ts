@@ -29,10 +29,10 @@ export interface PointsRow {
   top: boolean;
 }
 
-/** Rows to draw: rank order with results, def order without. */
+/** Rows to draw: rank order with results, def order without (or with no answers yet, plan 3.2). */
 export function pointsRows(def: PointsDef, results: PointsResults | null): PointsRow[] {
   const ranked = rankPoints(def, results);
-  if (!results) {
+  if (!results || results.respondents === 0) {
     const byId = new Map(ranked.map((r) => [r.id, r]));
     return def.items.map((it) => ({ id: it.id, text: cleanText(it.text, MAX_POINTS_ITEM_TEXT), color: byId.get(it.id)!.color, value: null, share: 0, top: false }));
   }

@@ -46,6 +46,12 @@ describe("points card", () => {
     expect(c.texts).toEqual(["Alpha", "Beta", "Gamma"]);
   });
 
+  it("open with no answers yet: def order, no values (like draft)", () => {
+    const d = def();
+    const rows = pointsRows(d, res(d, []));
+    expect(rows.map((x) => [x.id, x.value, x.share])).toEqual([["a", null, 0], ["b", null, 0], ["c", null, 0]]);
+  });
+
   it("results: rank order, top bar fills the track, half average is half", () => {
     const d = def();
     const r = res(d, [{ b: 60, c: 30 }]);

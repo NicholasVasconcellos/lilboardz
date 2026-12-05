@@ -76,6 +76,15 @@ export function PointsParticipant({ def, value, onChange, disabled }: Participan
   const help = pointsHelp(def, spent);
   const first = useRef(true);
 
+  // Def changed under the draft (plan 3.3): drop items that are gone; clear a split now over the total.
+  useEffect(() => {
+    setSplit((s) => {
+      const next = initialSplit(def, { points: s });
+      const same = Object.keys(next).length === Object.keys(s).length && Object.entries(next).every(([k, v]) => s[k] === v);
+      return same ? s : next;
+    });
+  }, [def]);
+
   // Report after each change (not on mount: the host already holds the starting value).
   useEffect(() => {
     if (first.current) {

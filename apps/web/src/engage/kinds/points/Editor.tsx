@@ -3,7 +3,7 @@
  * step, "Must use all points". While answers exist (`locked`), only item text, colour and
  * order can change: ids stay stable, so answers still match.
  */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { cleanText } from "@open-board/schema/collab";
 import { COLORS } from "@open-board/schema";
 type ColorName = (typeof COLORS)[number];
@@ -49,7 +49,16 @@ export function itemsError(rows: Row[]): string | null {
 
 const totalOk = (v: number) => Number.isInteger(v) && v >= MIN_POINTS_TOTAL && v <= MAX_POINTS_TOTAL;
 
-export function PointsEditor({ def, onChange, locked = false }: { def: PointsDef; onChange(def: PointsDef): void; locked?: boolean }) {
+type EditorProps = { def: PointsDef; onChange(def: PointsDef): void; locked?: boolean };
+
+/** The stored def comes straight from the board record: parse it (defaults filled) before editing. */
+export function PointsEditor({ def: raw, ...rest }: EditorProps) {
+  const parsed = useMemo(() => PointsDef.safeParse(raw), [raw]);
+  if (!parsed.success) return <p className="ob-pop-help">This activity's items can't be edited here.</p>;
+  return <PointsFields def={parsed.data} {...rest} />;
+}
+
+function PointsFields({ def, onChange, locked = false }: EditorProps) {
   // Local rows keep what the user is typing (an empty or duplicate name is not saved until fixed).
   const [rows, setRows] = useState<Row[] | null>(null);
   const [totalDraft, setTotalDraft] = useState<string | null>(null);

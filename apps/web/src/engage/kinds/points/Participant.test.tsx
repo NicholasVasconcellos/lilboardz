@@ -98,6 +98,17 @@ describe("PointsParticipant", () => {
     expect(m.last()).toBeNull();
   });
 
+  it("def change under the draft drops removed items and re-reports", () => {
+    const d = def();
+    const m = mount(d);
+    click(m.plus("Speed"));
+    click(m.plus("Mobile"));
+    const next = PointsDef.parse({ ...d, items: d.items.filter((i) => i.id !== "b") });
+    m.rerender(<PointsParticipant def={next} value={null} onChange={m.onChange} disabled={false} />);
+    expect(m.budget()).toBe("90 points left");
+    expect(m.last()).toEqual({ points: { a: 10 } });
+  });
+
   it("a11y: labels, valuetext and a polite status region", () => {
     const m = mount();
     expect(m.host.querySelector('button[aria-label="Add 10 points to Speed"]')).not.toBeNull();

@@ -78,4 +78,10 @@ describe("PointsEditor", () => {
     type(m.host.querySelector('input[aria-label="Item 1"]'), "Alpha");
     expect(m.def().items[0]).toMatchObject({ id: "a", text: "Alpha" });
   });
+
+  it("a stored def that does not parse shows a note instead of crashing", () => {
+    const r = render(<PointsEditor def={{ kind: "points", title: "Q", items: "x" } as unknown as Def} onChange={vi.fn()} />);
+    un = r.unmount;
+    expect(r.host.textContent).toContain("can't be edited");
+  });
 });
