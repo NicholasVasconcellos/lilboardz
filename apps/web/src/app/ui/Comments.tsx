@@ -11,6 +11,7 @@ import type { LiveSync } from "../../sync/live";
 import { initials } from "../../sync/presence";
 import { CommentStore, localAuthorId, splitMentions, type ThreadView } from "../comments/store";
 import { imageToDataUrl } from "../comments/image";
+import { readIndex, requestOpenThread, saveBoard, takeOpenThread, type IndexedBoard } from "../comments/boardIndex";
 import { Icon } from "./icons";
 import { useUi } from "./useEditor";
 
@@ -348,8 +349,11 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
   const me = useAuthor(live);
   const peers = useSyncExternalStore(live.subscribe, () => live.getStatus().peers);
   const [visible, setVisibleState] = useState(readVisible);
-  const [panel, setPanel] = useState(false);
-  const [showResolved, setShowResolved] = useState(false);
+  const panel = ui.updatesOpen;
+  const setPanel = useCallback((open: boolean) => editor.setUpdatesOpen(open), [editor]);
+  const [filter, setFilter] = useState<Filter>("all");
+  // Resolved pins show on the board only while browsing resolved comments.
+  const showResolved = panel && filter === "resolved";
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Pos | null>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -474,8 +478,26 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
     setOpenId(t.id);
   };
 
+  // Keep the local "Everywhere else" index up to date.
+  const boardName = useSyncExternalStore((l) => editor.store.subscribeMeta(l), () => editor.store.getName());
+  useEffect(() => {
+    const t = window.setTimeout(() => saveBoard(editor.store.id, boardName, threads), 500);
+    return () => window.clearTimeout(t);
+  }, [editor, boardName, threads]);
+
+  // Opened from another board's Updates list: jump to that thread once it loads.
+  const pendingOpen = useRef<string | null>(takeOpenThread());
+  useEffect(() => {
+    const id = pendingOpen.current;
+    const t = id ? threads.find((x) => x.id === id) : undefined;
+    if (!t) return;
+    pendingOpen.current = null;
+    if (t.resolved) setFilter("all");
+    focusThread(t);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
   const openCount = threads.filter((t) => !t.resolved).length;
-  const listed = threads.filter((t) => (showResolved ? t.resolved : !t.resolved)).slice().reverse();
+  useEffect(() => editor.setOpenCommentCount(openCount), [editor, openCount]);
 
   return (
     <>
@@ -524,48 +546,172 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
         )}
       </div>
 
-      <button
-        className="ob-island ob-cmt-toggle ob-btn"
-        aria-pressed={panel}
-        title="Comments"
-        aria-label={`Comments${openCount ? `, ${openCount} open` : ""}`}
-        onClick={() => setPanel((p) => !p)}
-      >
-        <Icon name="comment" />
-        {openCount > 0 && <span className="ob-cmt-badge">{openCount > 99 ? "99+" : openCount}</span>}
-      </button>
+      {!editor.hasUpdatesButton && !panel && (
+        <button
+          className="ob-island ob-cmt-toggle ob-btn"
+          aria-pressed={panel}
+          title="Updates"
+          aria-label={`Updates${openCount ? `, ${openCount} open comments` : ""}`}
+          onClick={() => setPanel(!panel)}
+        >
+          <Icon name="comment" />
+          {openCount > 0 && <span className="ob-cmt-badge">{openCount > 99 ? "99+" : openCount}</span>}
+        </button>
+      )}
 
       {panel && (
-        <aside className="ob-island ob-cmt-panel" aria-label="Comments">
-          <div className="ob-cmt-head">
-            <span className="ob-cmt-title">Comments</span>
-            <button className="ob-cmt-icon" title="Close" aria-label="Close comments" onClick={() => setPanel(false)}>
-              <Icon name="close" size={20} />
-            </button>
-          </div>
-          <div className="ob-cmt-tabs" role="tablist">
-            <button role="tab" aria-selected={!showResolved} onClick={() => setShowResolved(false)}>Open</button>
-            <button role="tab" aria-selected={showResolved} onClick={() => setShowResolved(true)}>Resolved</button>
-          </div>
-          <label className="ob-cmt-check">
-            <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />
-            Show comments on board <kbd>Shift+C</kbd>
-          </label>
-          <div className="ob-cmt-plist">
-            {listed.length === 0 && (
-              <p className="ob-cmt-empty">
-                {showResolved ? "No resolved comments." : "No comments yet. Pick the comment tool (C) and click anywhere."}
-              </p>
-            )}
-            {listed.map((t) => {
+        <UpdatesPanel
+          threads={threads}
+          me={me}
+          filter={filter}
+          setFilter={setFilter}
+          visible={visible}
+          setVisible={setVisible}
+          boardId={editor.store.id}
+          onClose={() => setPanel(false)}
+          onFocus={focusThread}
+          onNewComment={() => editor.setTool("comment")}
+        />
+      )}
+    </>
+  );
+}
+
+// ===================================================================
+// Updates sidebar
+// ===================================================================
+type Filter = "open" | "resolved" | "all" | "mine";
+const FILTERS: Array<{ id: Filter; label: string; title: string }> = [
+  { id: "all", label: "All updates", title: "All updates" },
+  { id: "open", label: "Open comments", title: "Open" },
+  { id: "resolved", label: "Resolved comments", title: "Resolved" },
+  { id: "mine", label: "Mentions and my threads", title: "Mentions and mine" },
+];
+
+function mentions(text: string, name: string) {
+  return text.toLowerCase().includes(`@${name.toLowerCase()}`);
+}
+
+function matchFilter(f: Filter, t: { resolved: boolean }, mine: () => boolean) {
+  if (f === "open") return !t.resolved;
+  if (f === "resolved") return t.resolved;
+  if (f === "mine") return mine();
+  return true;
+}
+
+function UpdatesPanel({
+  threads, me, filter, setFilter, visible, setVisible, boardId, onClose, onFocus, onNewComment,
+}: {
+  threads: readonly ThreadView[];
+  me: CommentAuthor;
+  filter: Filter;
+  setFilter(f: Filter): void;
+  visible: boolean;
+  setVisible(v: boolean): void;
+  boardId: string;
+  onClose(): void;
+  onFocus(t: ThreadView): void;
+  onNewComment(): void;
+}) {
+  const [tab, setTab] = useState<"here" | "elsewhere">("here");
+  const [menu, setMenu] = useState<"filter" | "settings" | null>(null);
+  const [others, setOthers] = useState<IndexedBoard[]>([]);
+  useEffect(() => {
+    if (tab === "elsewhere") setOthers(readIndex().filter((b) => b.boardId !== boardId));
+  }, [tab, boardId]);
+
+  const here = threads
+    .filter((t) =>
+      matchFilter(filter, t, () => t.comments.some((c) => c.author.id === me.id || mentions(c.text, me.name))),
+    )
+    .slice()
+    .reverse();
+  const elsewhere = others
+    .map((b) => ({ ...b, threads: b.threads.filter((t) => matchFilter(filter, t, () => t.author.name === me.name || mentions(t.text, me.name))) }))
+    .filter((b) => b.threads.length);
+
+  const open = (b: IndexedBoard, threadId: string) => {
+    requestOpenThread(threadId);
+    location.hash = b.boardId;
+  };
+
+  return (
+    <aside className="ob-island ob-cmt-panel" aria-label="Updates" onKeyDown={(e) => e.key === "Escape" && (menu ? setMenu(null) : onClose())}>
+      <div className="ob-cmt-phead">
+        <h2 className="ob-cmt-ptitle">Updates</h2>
+        <button className="ob-cmt-icon" title="Close" aria-label="Close updates" onClick={onClose}>
+          <Icon name="close" size={20} />
+        </button>
+      </div>
+      <div className="ob-cmt-tabs" role="tablist" aria-label="Where">
+        <button role="tab" aria-selected={tab === "here"} onClick={() => setTab("here")}>In this board</button>
+        <button role="tab" aria-selected={tab === "elsewhere"} onClick={() => setTab("elsewhere")}>Everywhere else</button>
+      </div>
+      <div className="ob-cmt-bar">
+        <span className="ob-cmt-bar-title">{FILTERS.find((f) => f.id === filter)!.title}</span>
+        <button className="ob-cmt-icon" title="New comment · C" aria-label="New comment" onClick={onNewComment}>
+          <Icon name="comment-add" size={20} />
+        </button>
+        <div className="ob-cmt-menu-wrap">
+          <button
+            className="ob-cmt-icon" title="Filter" aria-label="Filter" aria-haspopup="menu" aria-expanded={menu === "filter"}
+            aria-pressed={filter !== "all"}
+            onClick={() => setMenu(menu === "filter" ? null : "filter")}
+          >
+            <Icon name="filter" size={20} />
+          </button>
+          {menu === "filter" && (
+            <div className="ob-cmt-menu" role="menu" aria-label="Filter">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.id} role="menuitemradio" aria-checked={filter === f.id}
+                  onClick={() => {
+                    setFilter(f.id);
+                    setMenu(null);
+                  }}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="ob-cmt-menu-wrap">
+          <button
+            className="ob-cmt-icon" title="Settings" aria-label="Settings" aria-haspopup="true" aria-expanded={menu === "settings"}
+            onClick={() => setMenu(menu === "settings" ? null : "settings")}
+          >
+            <Icon name="sliders" size={20} />
+          </button>
+          {menu === "settings" && (
+            <div className="ob-cmt-menu" role="group" aria-label="Settings">
+              <label className="ob-cmt-check">
+                <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />
+                Show comments on board <kbd>Shift+C</kbd>
+              </label>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="ob-cmt-plist">
+        {tab === "here" &&
+          (here.length === 0 ? (
+            <Empty
+              title={threads.length ? "Nothing here" : "Start a discussion"}
+              body={threads.length ? "No comments match this filter." : "Drop a comment anywhere on the board"}
+            />
+          ) : (
+            here.map((t) => {
               const first = t.comments[0]!;
               return (
-                <button key={t.id} className="ob-cmt-prow" onClick={() => focusThread(t)}>
-                  <Avatar author={first.author} size={24} />
+                <button key={t.id} className="ob-cmt-prow" onClick={() => onFocus(t)}>
+                  <Avatar author={first.author} size={28} />
                   <span className="ob-cmt-pbody">
                     <span className="ob-cmt-meta">
                       <span className="ob-cmt-name">{first.author.name}</span>
-                      <span className="ob-cmt-time">{timeAgo(first.createdAt)}</span>
+                      <span className="ob-cmt-time">{timeAgo(t.comments[t.comments.length - 1]!.createdAt)}</span>
+                      {t.resolved && <span className="ob-cmt-tag">Resolved</span>}
                     </span>
                     <span className="ob-cmt-snip">{first.text || "Picture"}</span>
                     {t.comments.length > 1 && (
@@ -574,10 +720,42 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
                   </span>
                 </button>
               );
-            })}
-          </div>
-        </aside>
-      )}
-    </>
+            })
+          ))}
+        {tab === "elsewhere" &&
+          (elsewhere.length === 0 ? (
+            <Empty title="All quiet" body="Comments on other boards you open in this browser show up here." />
+          ) : (
+            elsewhere.map((b) => (
+              <section key={b.boardId} className="ob-cmt-board">
+                <h3>{b.name || "Untitled board"}</h3>
+                {b.threads.map((t) => (
+                  <button key={t.id} className="ob-cmt-prow" onClick={() => open(b, t.id)}>
+                    <Avatar author={t.author} size={28} />
+                    <span className="ob-cmt-pbody">
+                      <span className="ob-cmt-meta">
+                        <span className="ob-cmt-name">{t.author.name}</span>
+                        <span className="ob-cmt-time">{timeAgo(t.createdAt)}</span>
+                        {t.resolved && <span className="ob-cmt-tag">Resolved</span>}
+                      </span>
+                      <span className="ob-cmt-snip">{t.text}</span>
+                      {t.replies > 0 && <span className="ob-cmt-replies">{t.replies} {t.replies === 1 ? "reply" : "replies"}</span>}
+                    </span>
+                  </button>
+                ))}
+              </section>
+            ))
+          ))}
+      </div>
+    </aside>
+  );
+}
+
+function Empty({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="ob-cmt-empty">
+      <p className="ob-cmt-empty-title">{title}</p>
+      <p>{body}</p>
+    </div>
   );
 }

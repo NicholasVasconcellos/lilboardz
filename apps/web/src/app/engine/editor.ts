@@ -83,6 +83,8 @@ export interface UiState {
   loaded: boolean;
   toast: string | null;
   panelRequest: PanelRequest | null;
+  /** Updates (comments) sidebar is open. */
+  updatesOpen: boolean;
 }
 
 export interface PointerInfo {
@@ -360,6 +362,7 @@ export class Editor {
       loaded: this.loaded,
       toast: this.toastMsg,
       panelRequest: this.panelReq,
+      updatesOpen: this.updatesOpen,
     };
   }
 
@@ -1391,6 +1394,28 @@ export class Editor {
     this.emitUi();
   }
   private panelReq: PanelRequest | null = null;
+
+  /** Updates (comments) sidebar, opened from the top bar. */
+  updatesOpen = false;
+  /** Set by a top bar that renders its own Updates button; hides the fallback floating button. */
+  hasUpdatesButton = false;
+  /** Open comment threads on this board (kept current by the comments layer). */
+  private openComments = 0;
+  openCommentCount() {
+    return this.openComments;
+  }
+  setOpenCommentCount(n: number) {
+    if (n === this.openComments) return;
+    this.openComments = n;
+    this.emitUi();
+  }
+  setUpdatesOpen(open: boolean) {
+    this.updatesOpen = open;
+    this.emitUi();
+  }
+  toggleUpdates() {
+    this.setUpdatesOpen(!this.updatesOpen);
+  }
 
   // ===================================================================
   // Commands

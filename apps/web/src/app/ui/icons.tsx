@@ -102,6 +102,8 @@ const P: Record<string, ReactNode> = {
   image: <path d="M4.5 5.5h15v13h-15zM4.5 15.5l4-4 3.5 3.5 2.5-2.5 5 5M14.5 9.5h.01" />,
   emoji: <path d="M20 12a8 8 0 11-8-8M8.5 14a4 4 0 007 0M9 9.5h.01M14.5 9.5h.01M18 3v5M15.5 5.5h5" />,
   send: <path d="M12 19V5M6 11l6-6 6 6" />,
+  "comment-add": <path d="M20.5 12a8.5 8.5 0 11-4-7.2M3.5 20.5l1.1-4.3M3.5 20.5l4.4-1M8.5 11h6M8.5 14h4M19 2.5v5M16.5 5h5" />,
+  filter: <path d="M4 5h16l-6.2 7.6V19l-3.6-1.8v-4.6z" />,
   reverse: <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,
 };
 
