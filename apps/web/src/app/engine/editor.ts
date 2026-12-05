@@ -9,14 +9,14 @@ import {
   type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
 import { onIconLoaded } from "./iconImages";
-import type { BoardStore, RecordPatch, StoreChange } from "../store";
+import type { BoardStore, RecordPatch, StoreChange, UndoStep } from "../store";
 import {
   clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
   wheelZoomFactor, zoomAt, type Box, type Camera, type Vec,
 } from "./camera";
-import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, resolveArrowEnds } from "./arrows";
+import { EDGE_MIDPOINTS, bendHandlePoint, nearestOnOutline, resolveArrowEnds, segmentOf, sidePoint, snapPoints } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
-import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
+import { boundsOfPoints, boxCenter, boxCorners, dist, distToSegment, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, surfaceOutline, type RenderEnv } from "./render";
 import { beginMediaFrame, endMediaFrame, onMediaReady } from "./media";
 import { computeGeom, hitShape, keepsAspect, shapeTouchesBox, type ShapeGeom } from "./shapes";
@@ -43,7 +43,7 @@ export type MediaItem =
   | { kind: "emoji" | "sticker"; emoji: string }
   | { kind: "gif"; id: string; title: string; w: number; h: number };
 
-export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "draw" | "eraser" | "frame" | "comment";
+export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "draw" | "eraser" | "frame" | "comment" | "icon";
 /** Shape kind id from the shape registry (@open-board/shapes). */
 export type GeoKind = string;
 export type FillKind = "none" | "semi" | "solid" | "white";
@@ -120,7 +120,8 @@ export interface PointerInfo {
   coalesced: Vec[];
 }
 
-export type HandleId = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "start" | "end" | "mid";
+/** `seg:<k>`: an elbow arrow's segment k (drag to shift it sideways). */
+export type HandleId = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "start" | "end" | "mid" | `seg:${number}`;
 
 /** Side of a shape for quick-create dots. */
 export type QuickDir = "top" | "right" | "bottom" | "left";
@@ -610,7 +611,7 @@ export class Editor {
     const g = this.geom(s);
     const ring = surfaceOutline(s);
     const c = boxCenter(g.box);
-    const geom = ring ? { ...g, outline: g.rotation ? ring.map((p) => rotateAround(p, c, g.rotation)) : ring } : g;
+    const geom = ring ? { ...g, outline: g.rotation ? ring.map((p) => rotateAround(p, c, g.rotation)) : ring, baseOutline: g.outline } : g;
     if (this.contactCache.size > 5000) this.contactCache.clear();
     this.contactCache.set(s.id, { rec: s, theme: ACTIVE_THEME, geom });
     return geom;
@@ -873,10 +874,17 @@ export class Editor {
       const g = this.geom(s);
       const [a, b] = g.outline as [Vec, Vec];
       const hs: Array<{ id: HandleId; p: Vec }> = [{ id: "start", p: a }, { id: "end", p: b }];
+      if (s.isLocked) return hs;
+      if (s.props.kind === "elbow" && g.path) {
+        // One handle per segment long enough on screen to grab apart from its neighbours.
+        g.path.forEach((p, k) => {
+          const q = g.path![k + 1];
+          if (q && dist(p, q) * this.camera.z > 28) hs.push({ id: `seg:${k}`, p: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 } });
+        });
+        return hs;
+      }
       // Bend handle only when the arrow is long enough on screen to grab it apart from the ends.
-      // Elbows routed as a plain L have no segment to move.
-      const bendable = s.props.kind !== "elbow" || (g.bendSeg ?? 1) >= 0;
-      if (!s.isLocked && bendable && dist(a, b) * this.camera.z > 40) hs.push({ id: "mid", p: bendHandlePoint(g.path ?? g.outline, g.bendSeg) });
+      if (dist(a, b) * this.camera.z > 40) hs.push({ id: "mid", p: bendHandlePoint(g.path ?? g.outline, g.bendSeg) });
       return hs;
     }
     const { box, rotation } = f;
@@ -910,8 +918,20 @@ export class Editor {
 
   /** Ghost of the shape a click would place now, or null. */
   placePreview(): ShapeRecord | null {
-    if (!this.placeAt || this.interaction || this.spaceHeld || !tools.isBoxTool(this.tool)) return null;
-    return tools.placePreview(this, this.tool, this.placeAt);
+    if (!this.placeAt || this.interaction || this.spaceHeld || !this.placing()) return null;
+    if (this.tool === "icon") {
+      const { shape, pack } = this.pendingIcon!;
+      const base = (x: number, y: number) => ({
+        id: tools.PLACE_PREVIEW_ID, parentId: DEFAULT_PAGE_ID, index: "a0", x, y, rotation: 0, opacity: tools.PREVIEW_OPACITY, isLocked: false, meta: {},
+      });
+      return this.iconRecord(shape, pack, this.placeAt, base);
+    }
+    return tools.isBoxTool(this.tool) ? tools.placePreview(this, this.tool, this.placeAt) : null;
+  }
+
+  /** True while a tool that places one shape per click is on (hover shows its ghost). */
+  private placing(): boolean {
+    return tools.isBoxTool(this.tool) || (this.tool === "icon" && !!this.pendingIcon);
   }
 
   private setPlaceAt(p: Vec | null) {
@@ -945,21 +965,35 @@ export class Editor {
 
   /** Dot positions in page space. */
   quickDots(s: ShapeRecord): Array<{ dir: QuickDir; p: Vec }> {
-    const b = this.geom(s).bounds;
+    const g = this.geom(s);
+    const b = g.bounds;
     const off = QUICK_DOT_OFFSET / this.camera.z;
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-    return [
+    const dots: Array<{ dir: QuickDir; p: Vec }> = [
       { dir: "top", p: { x: cx, y: b.y - off } },
       { dir: "right", p: { x: b.x + b.w + off, y: cy } },
       { dir: "bottom", p: { x: cx, y: b.y + b.h + off } },
       { dir: "left", p: { x: b.x - off, y: cy } },
     ];
+    if (g.rotation || !g.closed) return dots;
+    // Upright shapes: each dot sits just off that side's real connection point (a chevron's notch, not its box).
+    const step = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] } as const;
+    return dots.map(({ dir }) => {
+      const p = sidePoint(this.contactGeom(s), dir);
+      return { dir, p: { x: p.x + step[dir][0] * off, y: p.y + step[dir][1] * off } };
+    });
   }
 
   /** Point just inside a shape's side, so an arrow started there binds to it. */
   quickEdgePoint(s: ShapeRecord, dir: QuickDir): Vec {
-    const b = this.geom(s).box;
+    const g = this.geom(s);
+    const b = g.box;
     const i = 2;
+    if (!g.rotation && g.closed) {
+      const p = sidePoint(g, dir);
+      const step = { top: [0, 1], right: [-1, 0], bottom: [0, -1], left: [1, 0] } as const;
+      return { x: p.x + step[dir][0] * i, y: p.y + step[dir][1] * i };
+    }
     return {
       top: { x: b.x + b.w / 2, y: b.y + i }, right: { x: b.x + b.w - i, y: b.y + b.h / 2 },
       bottom: { x: b.x + b.w / 2, y: b.y + b.h - i }, left: { x: b.x + i, y: b.y + b.h / 2 },
@@ -1051,6 +1085,25 @@ export class Editor {
     }
     if (prevId !== this.quickId || prevDir !== this.quickHover) this.requestRender(false);
     return !!dot;
+  }
+
+  /** Segment of the single selected (unlocked) elbow arrow under `page`, within `tol` screen px. */
+  elbowSegmentAt(page: Vec, tol = 8): { arrowId: string; seg: number } | null {
+    if (this.selection.size !== 1) return null;
+    const s = this.store.getShape([...this.selection][0]!);
+    if (s?.type !== "arrow" || s.props.kind !== "elbow" || s.isLocked) return null;
+    const path = this.geom(s).path;
+    if (!path) return null;
+    let best: { arrowId: string; seg: number } | null = null;
+    let bestD = tol / this.camera.z;
+    for (let k = 0; k + 1 < path.length; k++) {
+      const d = distToSegment(page, path[k]!, path[k + 1]!);
+      if (d <= bestD) {
+        bestD = d;
+        best = { arrowId: s.id, seg: k };
+      }
+    }
+    return best;
   }
 
   handleAt(screen: Vec, touch = false): HandleId | null {
@@ -1259,8 +1312,9 @@ export class Editor {
         // Side midpoints: where a new connection attaches by default.
         ctx.fillStyle = ACCENT;
         const cg = this.contactGeom(s);
-        for (const anchor of Object.values(EDGE_MIDPOINTS)) {
-          const m = toS(contactPoint(cg, anchor, 0));
+        // Every point a connection snaps to (vertices and edge midpoints of polygon shapes).
+        for (const sp of snapPoints(cg)) {
+          const m = toS(nearestOnOutline(sp, cg.outline).point);
           ctx.beginPath();
           ctx.arc(m.x, m.y, 3.5, 0, Math.PI * 2);
           ctx.fill();
@@ -1292,7 +1346,7 @@ export class Editor {
       for (const h of this.handles()) {
         const s = toS(h.p);
         ctx.beginPath();
-        if (h.id === "mid") {
+        if (h.id === "mid" || segmentOf(h.id) !== null) {
           ctx.arc(s.x, s.y, 5, 0, Math.PI * 2);
           ctx.fillStyle = ACCENT;
           ctx.fill();
@@ -1505,11 +1559,21 @@ export class Editor {
     this.tool = tool;
     this.quickId = null;
     this.quickHover = null;
-    if (!tools.isBoxTool(tool)) this.placeAt = null;
+    if (!tools.isBoxTool(tool) && tool !== "icon") this.placeAt = null;
+    this.pendingIcon = null;
     if (geo) this.styles.geo = geo;
     if (tool !== "select" && tool !== "hand") this.setSelection([]);
     this.updateCursor();
     this.emitUi();
+  }
+
+  /** Resize cursor across segment `k` of the selected elbow arrow. */
+  private segmentCursor(k: number): string {
+    const s = this.selection.size === 1 ? this.store.getShape([...this.selection][0]!) : null;
+    const path = s?.type === "arrow" ? this.geom(s).path : undefined;
+    const p = path?.[k], q = path?.[k + 1];
+    if (!p || !q) return "move";
+    return Math.abs(q.y - p.y) < 1e-6 ? "ns-resize" : "ew-resize";
   }
 
   updateCursor(hoverHandle?: HandleId | null) {
@@ -1517,9 +1581,22 @@ export class Editor {
     if (this.tool === "hand" || this.spaceHeld) c = this.interaction instanceof tools.PanInteraction ? "grabbing" : "grab";
     else if (this.tool === "eraser") c = "cell";
     else if (this.tool !== "select") c = "crosshair";
+    else if (hoverHandle && segmentOf(hoverHandle) !== null) c = this.segmentCursor(segmentOf(hoverHandle)!);
     else if (hoverHandle) c = HANDLE_CURSOR[hoverHandle] ?? "default";
     else if (this.hoverId) c = "move";
     this.overlayCanvas.style.cursor = c;
+  }
+
+  /** Open live edit (a color drag): style writes until endLiveEdit fold into one undo step. */
+  private liveStep: UndoStep | null = null;
+  beginLiveEdit() {
+    this.liveStep = this.store.beginStep();
+  }
+  endLiveEdit() {
+    this.liveStep = null;
+  }
+  private get liveOpts() {
+    return this.liveStep ? { merge: this.liveStep } : undefined;
   }
 
   /** Change style of selected shapes, and the default for new shapes. */
@@ -1535,7 +1612,7 @@ export class Editor {
       if (s.type === "arrow" && key === "kind") patches.push([s.id, { props: { kind: value, bend: 0 } }]);
       else if (key in p || (s.type === "arrow" && ARROW_STYLE_KEYS.has(key))) patches.push([s.id, { props: { [key]: value } }]);
     }
-    if (patches.length) this.store.updateMany(patches);
+    if (patches.length) this.store.updateMany(patches, this.liveOpts);
     this.emitUi();
   }
 
@@ -1603,7 +1680,7 @@ export class Editor {
       if (s.isLocked) continue;
       patches.push([s.id, { props: patch }]);
     }
-    if (patches.length) this.store.updateMany(patches);
+    if (patches.length) this.store.updateMany(patches, this.liveOpts);
     this.emitUi();
   }
 
@@ -1734,19 +1811,7 @@ export class Editor {
       const step = 24 / this.camera.z;
       c = { x: mid.x + (n % 10) * step, y: mid.y + (n % 10) * step };
     }
-    const long = Math.max(shape.w, shape.h);
-    const scale = long < 64 ? 64 / long : long > 400 ? 400 / long : 1;
-    const w = Math.max(1, Math.round(shape.w * scale));
-    const h = Math.max(1, Math.round(shape.h * scale));
-    const s: ShapeOf<"icon"> = {
-      ...this.baseShape(Math.round(c.x - w / 2), Math.round(c.y - h / 2)),
-      type: "icon",
-      props: {
-        w, h, svg: shape.svg, name: shape.name.slice(0, 200),
-        color: shape.recolor ? this.styles.color : "black",
-        ...(packId ? { pack: packId.slice(0, 100) } : {}), shape: shape.id.slice(0, 100),
-      },
-    };
+    const s = this.iconRecord(shape, packId, c, (x, y) => this.baseShape(x, y));
     const frame = this.frameAt(c, new Set());
     if (frame) s.parentId = frame.id;
     let failed = 0;
@@ -1756,6 +1821,33 @@ export class Editor {
     this.setTool("select");
     this.setSelection([s.id]);
     return s;
+  }
+
+  /** Icon record for a pack shape centred on `c`. Small icons scale up; big ones down. */
+  iconRecord(shape: PackShape, packId: string | undefined, c: Vec, base: (x: number, y: number) => ReturnType<Editor["baseShape"]>): ShapeOf<"icon"> {
+    const long = Math.max(shape.w, shape.h);
+    const scale = long < 64 ? 64 / long : long > 400 ? 400 / long : 1;
+    const w = Math.max(1, Math.round(shape.w * scale));
+    const h = Math.max(1, Math.round(shape.h * scale));
+    return {
+      ...base(Math.round(c.x - w / 2), Math.round(c.y - h / 2)),
+      type: "icon",
+      props: {
+        w, h, svg: shape.svg, name: shape.name.slice(0, 200),
+        color: shape.recolor ? this.styles.color : "black",
+        ...(packId ? { pack: packId.slice(0, 100) } : {}), shape: shape.id.slice(0, 100),
+      },
+    };
+  }
+
+  /** Pack shape waiting to be placed by the "icon" tool (shapes panel click). */
+  pendingIcon: { shape: PackShape; pack?: string } | null = null;
+
+  /** Arm placement of a pack shape: it follows the cursor as a ghost; a board click places it. */
+  armIcon(shape: PackShape, pack?: string) {
+    this.setTool("icon");
+    this.pendingIcon = { shape, pack };
+    this.emitUi();
   }
 
   /** Place a geo shape centered on a page point (shapes panel click/drop). Selects it. */
@@ -2160,6 +2252,12 @@ export class Editor {
       for (const l of this.commentPlaceListeners) l(info.page);
       return;
     }
+    if (this.tool === "icon") {
+      const p = this.pendingIcon;
+      if (p) this.insertIcon(p.shape, p.pack, info.page);
+      else this.setTool("select");
+      return;
+    }
     if (isDouble && this.tool === "select") {
       this.onDoubleClick(info);
       return;
@@ -2185,7 +2283,7 @@ export class Editor {
       return;
     }
     // Touch has no hover: a ghost would stick where the finger lifted.
-    this.setPlaceAt(e.pointerType !== "touch" && tools.isBoxTool(this.tool) ? info.page : null);
+    this.setPlaceAt(e.pointerType !== "touch" && this.placing() ? info.page : null);
     if (e.pointerType === "mouse" && this.tool === "select") {
       const handle = this.handleAt(info.screen);
       const hover = handle ? null : this.getShapeAt(info.page)?.id ?? null;
@@ -2195,7 +2293,9 @@ export class Editor {
         this.hoverId = shown;
         this.requestRender(false);
       }
-      this.updateCursor(handle);
+      // On a selected elbow's segment: the cursor shows it can be shifted.
+      const seg = handle ? null : this.elbowSegmentAt(info.page);
+      this.updateCursor(handle ?? (seg ? `seg:${seg.seg}` : null));
       if (onDot) this.overlayCanvas.style.cursor = "pointer";
     }
   };

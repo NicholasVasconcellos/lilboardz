@@ -7,7 +7,7 @@ const FLOWCHART = ids('flowchart').split(',').filter((id) => !ids('basic').split
 const BPMN = ids('bpmn').split(',').filter((id) => !FLOWCHART.split(',').includes(id) && !BASIC.split(',').includes(id)).join(',');
 
 export const BOARD_API_DTS = `// Global \`board\` (sync; await optional). World px; x,y = top-left. One page; frames hold shapes.
-type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'light-green'|'grey'|'black'|'white';
+type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'light-green'|'grey'|'black'|'white'|\`#\${string}\`; // palette names follow the theme; '#rrggbb' = fixed custom color
 type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'emoji'|'gif'|'icon';
 type Box={x:number,y:number,w:number,h:number};
 type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,emoji?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true,groupId?:string,link?:string,comments?:number,rotation?:number/*deg*/,flipX?:true,flipY?:true};
@@ -41,10 +41,13 @@ declare const board: {
   remove(ids:string|string[]): string[];  // also removes frame contents
   connect(fromId:string,toId:string,props?:object,ends?:{from?:Side,to?:Side}): string; // bound arrow; ends fixed at side midpoints (default 'auto' = side facing the other shape)
   setConnectionAnchor(arrowId:string,terminal:'start'|'end',anchor:Side): {x,y}; // slide one end along its shape's edge
+  connectorRoute(arrowId:string): {x,y}[]; // points an elbow connector is drawn through; segment k = route[k]->route[k+1]
+  moveConnectorSegment(arrowId:string,segment:number,to:number): {x,y}[]; // shift one elbow segment to x (vertical) / y (horizontal); ends stay attached
   shapeKinds(q?:{query?:string,category?:'basic'|'flowchart'|'bpmn'}): {id,label,categories,w,h}[];
   stickies(texts:string[],o?:{x?,y?,cols?,gap?,color?:Color,parentId?}): string[];
   arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // tidy grid
   reverse(arrowIds:string|string[]): string[];            // swap arrowheads
+  resetAspect(ids:string|string[]): string[];             // undo stretch: natural w:h, same center + longer side; returns changed ids
   next(fromId:string,dir:'top'|'right'|'bottom'|'left',o?:{text?,props?,arrow?:object}): {id,arrow}; // copy beside + bound arrow
   group(ids:string[]): string;            // >=2 shapes; returns groupId (selected/moved together in the app)
   ungroup(ids:string[]): string[];

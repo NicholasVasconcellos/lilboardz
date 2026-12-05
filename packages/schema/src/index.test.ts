@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseRecord, createShapeId, createBoardId, isEmojiText, gifMediaUrl } from "./index";
+import { parseRecord, createShapeId, createBoardId, isEmojiText, gifMediaUrl, Color, isHexColor } from "./index";
 
 describe("schema", () => {
   it("accepts a valid sticky", () => {
@@ -97,5 +97,14 @@ describe("icon background and outline", () => {
     expect(icon({ fill: "glow" })).toBeNull();
     expect(icon({ fillColor: "#fff" })).toBeNull();
     expect(icon({ strokeColor: "chartreuse" })).toBeNull();
+  });
+});
+
+describe("Color", () => {
+  it("accepts palette names and #rrggbb, rejects anything else", () => {
+    for (const ok of ["red", "light-blue", "#000000", "#A1b2C3"]) expect(Color.safeParse(ok).success).toBe(true);
+    for (const bad of ["purple", "#fff", "#12345", "#1234567", "rgb(1,2,3)", "", "#gggggg", 5]) expect(Color.safeParse(bad).success).toBe(false);
+    expect(isHexColor("#abcdef")).toBe(true);
+    expect(isHexColor("red")).toBe(false);
   });
 });

@@ -5,7 +5,8 @@ import { DEFAULT_PAGE_ID, type ShapeOf, type ShapeRecord } from "@open-board/sch
 import type { RecordPatch, UndoStep } from "../store";
 import type { Box, Vec } from "./camera";
 import type { Editor, HandleId, Interaction, PointerInfo } from "./editor";
-import { bendFromDrag, midpointAnchorNear, slideAnchor } from "./arrows";
+import { MAX_ROUTE_LANES, beginSegmentDrag, laneIsX, lanesFromPage, lanesToPage, mapLanes, type ManualRoute } from "@open-board/schema";
+import { bendFromDrag, midpointAnchorNear, segmentOf, slideAnchor } from "./arrows";
 import { boundsOfPoints, boxCenter, dist, distToPolyline, rotateAround, unionBoxes } from "./geom";
 import { snapBox } from "./snapping";
 import { keepsAspect } from "./shapes";
@@ -322,7 +323,13 @@ export class ResizeInteraction implements Interaction {
           const [a, b] = snap.outline as [Vec, Vec];
           const na = { x: X(a.x), y: Y(a.y) };
           const nbp = { x: X(b.x), y: Y(b.y) };
-          patches.push([snap.rec.id, { x: na.x, y: na.y, props: { start: { x: 0, y: 0 }, end: { x: nbp.x - na.x, y: nbp.y - na.y } } }]);
+          const props: Record<string, unknown> = { start: { x: 0, y: 0 }, end: { x: nbp.x - na.x, y: nbp.y - na.y } };
+          if (snap.rec.props.route) {
+            // Scale a hand-edited route's lanes with the selection.
+            const abs = lanesToPage(snap.rec.props.route, { x: snap.rec.x, y: snap.rec.y });
+            props.route = lanesFromPage(mapLanes(abs, X, Y), na);
+          }
+          patches.push([snap.rec.id, { x: na.x, y: na.y, props }]);
           continue;
         }
         const c = boxCenter(snap.box);
@@ -364,7 +371,8 @@ function setArrowTerminal(editor: Editor, arrowId: string, terminal: "start" | "
   editor.bindHintId = target?.id ?? null;
   const existing = editor.bindingsOf(arrowId).find((b) => b.terminal === terminal);
   store.transact(() => {
-    store.update(arrowId, { props: { [terminal]: { x: p.x - arrow.x, y: p.y - arrow.y } } });
+    // Moving an end re-routes automatically (a hand-edited route no longer fits).
+    store.update(arrowId, { props: { [terminal]: { x: p.x - arrow.x, y: p.y - arrow.y }, route: undefined } });
     if (existing && existing.toId !== target?.id) store.delete([existing.id]);
     if (target && existing?.toId !== target.id) {
       store.put([editor.makeBinding(arrowId, terminal, target.id, midpointAnchorNear(editor.geom(target), p))]);
@@ -394,6 +402,37 @@ export class ArrowHandleInteraction implements Interaction {
   }
   cancel() {
     this.editor.bindHintId = null;
+    rollback(this.editor, this.step);
+  }
+}
+
+/**
+ * Drag one segment of an elbow arrow sideways. Its neighbours stretch to stay
+ * connected and the ends stay attached; dragging the first or last segment
+ * adds a short jog at that end. Stored as a manual route (`props.route`).
+ */
+export class ElbowSegmentInteraction implements Interaction {
+  private step: UndoStep;
+  private drag: { route: ManualRoute; lane: number } | null = null;
+  constructor(private editor: Editor, private arrowId: string, seg: number) {
+    this.step = editor.store.beginStep();
+    const arrow = editor.store.getShape(arrowId);
+    const path = arrow?.type === "arrow" ? editor.geom(arrow).path : undefined;
+    const drag = path ? beginSegmentDrag(path, seg) : null;
+    // Routes have a cap on inner segments (each end-segment drag adds a jog).
+    this.drag = drag && drag.route.lanes.length <= MAX_ROUTE_LANES ? drag : null;
+  }
+  move(e: PointerInfo) {
+    const { editor, drag } = this;
+    const arrow = editor.store.getShape(this.arrowId);
+    if (!drag || arrow?.type !== "arrow") return;
+    const lanes = [...drag.route.lanes];
+    lanes[drag.lane] = laneIsX(drag.route.axis, drag.lane) ? e.page.x : e.page.y;
+    const route = lanesFromPage({ axis: drag.route.axis, lanes }, { x: arrow.x, y: arrow.y });
+    editor.store.transact(() => editor.store.update(this.arrowId, { props: { route } }), { merge: this.step });
+  }
+  up() {}
+  cancel() {
     rollback(this.editor, this.step);
   }
 }
@@ -750,6 +789,12 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
     );
   }
   const handle = editor.handleAt(e.screen, e.pointerType === "touch");
+  // Grabbing a selected elbow arrow's segment (its handle or the line) shifts just that segment.
+  const segHandle = handle ? segmentOf(handle) : null;
+  const seg = segHandle !== null
+    ? { arrowId: [...editor.selection][0]!, seg: segHandle }
+    : !handle && !e.shift ? editor.elbowSegmentAt(e.page, e.pointerType === "touch" ? 14 : 8) : null;
+  if (seg) return new PointingInteraction(editor, e, () => new ElbowSegmentInteraction(editor, seg.arrowId, seg.seg), () => {});
   if (handle) {
     const make = (): Interaction => {
       if (handle === "start" || handle === "end") return new ArrowHandleInteraction(editor, [...editor.selection][0]!, handle);
