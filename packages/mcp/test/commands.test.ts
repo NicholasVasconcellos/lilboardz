@@ -54,6 +54,17 @@ describe('BoardApi.command', () => {
     expect(store.get(q.ids[0]!)).toMatchObject({ x: -500, y: 300 });
   });
 
+  it('defaults: inside parentId when given; a lone x or y keeps the other default', () => {
+    const { api, store } = fresh();
+    const [f] = api.create({ type: 'frame', x: 500, y: 700, props: { w: 2000, h: 2000 } });
+    const r = api.command('#stickies a', { parentId: f });
+    expect(store.get(r.ids[0]!)).toMatchObject({ x: 540, y: 760, parentId: f });
+    const q = api.command('#stickies b', { x: -300 });
+    const b = api.summary().bounds!;
+    expect(store.get(q.ids[0]!)!.y).toBe(b.y);
+    expect(store.get(q.ids[0]!)!.x).toBe(-300);
+  });
+
   it('parentId puts top-level shapes in that frame', () => {
     const { api, store } = fresh();
     const [f] = api.create({ type: 'frame', x: 0, y: 0, props: { w: 2000, h: 2000 } });

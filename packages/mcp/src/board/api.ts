@@ -545,8 +545,9 @@ export class BoardApi {
 
   /**
    * Build a structure from a text command, the same commands as the app's "/" bar
-   * (e.g. "#swimlane vertical, Design, Build, Ship"). x,y = top-left; default: 120px
-   * right of the board's content (top aligned), or 0,0 on an empty board.
+   * (e.g. "#swimlane vertical, Design, Build, Ship"). x,y = top-left; default: inside
+   * `parentId`'s frame if given, else 120px right of the board's content (top aligned),
+   * or 0,0 on an empty board. A missing x or y alone takes the default's.
    * Returns new ids in plan order, plan refs -> ids, link arrow ids and warnings.
    */
   command(line: string, opts: { x?: number; y?: number; parentId?: string } = {}):
@@ -557,13 +558,18 @@ export class BoardApi {
     for (const k of ['x', 'y'] as const) {
       if (o[k] !== undefined && !(typeof o[k] === 'number' && Number.isFinite(o[k]))) throw new BoardError('invalid_input', `${k} must be a number`);
     }
+    const parentId = o.parentId !== undefined ? String(o.parentId) : undefined;
     let origin = { x: 0, y: 0 };
-    if (o.x !== undefined || o.y !== undefined) origin = { x: o.x ?? 0, y: o.y ?? 0 };
-    else {
+    const parent = parentId ? this.store.get(parentId) : undefined;
+    if (parent) {
+      // Inside the target frame, below its title, so the result doesn't sit outside its own parent.
+      const pb = bounds(parent);
+      origin = { x: pb.x + 40, y: pb.y + 60 };
+    } else {
       const b = this.summary().bounds;
       if (b) origin = { x: b.x + b.w + 120, y: b.y };
     }
-    const parentId = o.parentId !== undefined ? String(o.parentId) : undefined;
+    origin = { x: o.x ?? origin.x, y: o.y ?? origin.y };
     const refs: Record<string, string> = {};
     const ids: string[] = [];
     let geoKind: string | undefined;

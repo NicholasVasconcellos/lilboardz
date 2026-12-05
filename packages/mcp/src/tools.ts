@@ -428,7 +428,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('run_board_command', {
     title: 'Run board command',
-    description: `Build a ready-made structure from a text command, the same commands as the app's "/" bar. One staged write (undo_last_change reverts all of it). Arguments are comma separated; positional ones can be skipped; quote text to keep commas or to stop a word like "vertical" being read as an option; named args as key=value. x,y = top-left of the result (default: right of existing content). parentId puts top-level shapes in a frame. Returns { ids, refs (plan ref -> id), arrows, warnings }. list_board_commands gives every parameter.
+    description: `Build a ready-made structure from a text command, the same commands as the app's "/" bar. One staged write (undo_last_change reverts all of it). Arguments are comma separated; positional ones can be skipped; quote text to keep commas or to stop a word like "vertical" being read as an option; named args as key=value. x,y = top-left of the result (default: inside parentId's frame, else right of existing content). parentId puts top-level shapes in a frame. Returns { ids, refs (plan ref -> id), arrows, warnings }. list_board_commands gives every parameter.
 ${COMMAND_LINES}`,
     inputSchema: z.object({
       boardId,
