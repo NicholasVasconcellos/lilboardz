@@ -27,7 +27,9 @@ export function ChoiceBars({ options, counts, respondents, showAs, mine }: Choic
           const pct = sharePercent(n, respondents);
           const own = mine?.includes(i) ?? false;
           return (
-            <li key={i} className="ob-choice-bar-row" aria-label={`${text}${own ? " (you)" : ""}: ${answersLabel(n)}, ${pct}%`}>
+            // Readers often ignore aria-label on <li>; the spoken text is a visually hidden span.
+            <li key={i} className="ob-choice-bar-row">
+              <span className="ob-choice-sr">{`${text}${own ? " (you)" : ""}: ${answersLabel(n)}, ${pct}%`}</span>
               <span className="ob-choice-bar-head" aria-hidden="true">
                 <span className="ob-choice-bar-text">
                   {text}

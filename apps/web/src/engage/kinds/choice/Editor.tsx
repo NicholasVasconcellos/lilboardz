@@ -4,7 +4,7 @@
  * While answers exist (`locked`), only option text and display fields change: answers store
  * option positions, so adding, removing, reordering or changing the limit needs Stop + Reset.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { cleanText } from "@open-board/schema/collab";
 import {
   MAX_CHOICE_OPTIONS,
@@ -38,6 +38,7 @@ export function ChoiceEditor({ def: raw, onChange, locked = false }: KindEditorP
   const [rows, setRows] = useState<string[]>(() => def.options.map((o) => o.text));
   const [focusRow, setFocusRow] = useState<number | null>(null);
   const inputs = useRef<Array<HTMLInputElement | null>>([]);
+  const uid = useId();
 
   // Follow outside changes (undo, another editor, MCP) unless they match what is typed here.
   useEffect(() => {
@@ -87,8 +88,8 @@ export function ChoiceEditor({ def: raw, onChange, locked = false }: KindEditorP
 
   return (
     <>
-      <span className="ob-pop-label" id="ob-choice-opts">Options</span>
-      <ol className="ob-poll-edit ob-choice-edit" aria-labelledby="ob-choice-opts">
+      <span className="ob-pop-label" id={`${uid}-opts`}>Options</span>
+      <ol className="ob-poll-edit ob-choice-edit" aria-labelledby={`${uid}-opts`}>
         {rows.map((r, i) => (
           <li key={i} className="ob-row">
             <input
@@ -156,16 +157,16 @@ export function ChoiceEditor({ def: raw, onChange, locked = false }: KindEditorP
           />
         </label>
       )}
-      <span className="ob-pop-label" id="ob-choice-show">Show results as</span>
-      <div className="ob-row" role="group" aria-labelledby="ob-choice-show">
+      <span className="ob-pop-label" id={`${uid}-show`}>Show results as</span>
+      <div className="ob-row" role="group" aria-labelledby={`${uid}-show`}>
         {(["count", "percent"] as const).map((v) => (
           <button key={v} type="button" className="ob-pill ob-pill-sm" aria-pressed={def.showAs === v} onClick={() => set({ showAs: v })}>
             {v === "count" ? "Counts" : "Percent"}
           </button>
         ))}
       </div>
-      <span className="ob-pop-label" id="ob-choice-chart">Chart</span>
-      <div className="ob-row" role="group" aria-labelledby="ob-choice-chart">
+      <span className="ob-pop-label" id={`${uid}-chart`}>Chart</span>
+      <div className="ob-row" role="group" aria-labelledby={`${uid}-chart`}>
         {(["bars", "donut"] as const).map((v) => (
           <button
             key={v}

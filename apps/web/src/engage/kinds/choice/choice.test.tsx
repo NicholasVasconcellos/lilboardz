@@ -94,7 +94,7 @@ describe("join page", () => {
     click(byText(j.host, "Send"));
     act(() => void vi.advanceTimersByTime(2000));
     expect(j.host.querySelector(".ob-choice-bars")).not.toBeNull();
-    expect(j.host.querySelector('.ob-choice-bars li[aria-label^="Tacos"]')!.getAttribute("aria-label")).toBe("Tacos: 1 answer, 100%");
+    expect([...j.host.querySelectorAll(".ob-choice-bars .ob-choice-sr")].map((e) => e.textContent)).toContain("Tacos: 1 answer, 100%");
     click(byText(j.host, "Change answer"));
     expect(inputs(j.host)[2]!.checked).toBe(true);
   });
@@ -110,7 +110,8 @@ describe("ChoiceBars", () => {
   it("counts vs percent, labels, (you), zero respondents", () => {
     const r = render(<ChoiceBars options={["Pizza", "Salad"]} counts={[12, 0]} respondents={30} showAs="count" mine={[0]} />);
     const items = [...r.host.querySelectorAll("li")];
-    expect(items[0]!.getAttribute("aria-label")).toBe("Pizza (you): 12 answers, 40%");
+    expect(items[0]!.querySelector(".ob-choice-sr")!.textContent).toBe("Pizza (you): 12 answers, 40%");
+    expect(items[0]!.querySelector(".ob-choice-bar-head")!.getAttribute("aria-hidden")).toBe("true");
     expect(items[0]!.textContent).toContain("12");
     expect(items[0]!.textContent).toContain("(you)");
     expect(r.host.querySelector(".ob-choice-track")!.getAttribute("aria-hidden")).toBe("true");
