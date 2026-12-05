@@ -107,9 +107,10 @@ export class CommentStore {
   }
 
   reply(threadId: string, author: CommentAuthor, text: string, image: string | null = null): string | null {
-    if (!this.getThread(threadId)) return null;
+    const t = this.getThread(threadId);
+    if (!t) return null;
     const body = text.trim().slice(0, MAX_COMMENT_TEXT);
-    const c: CommentEntry = { id: createCommentId(), threadId, text: body, image, author, createdAt: Date.now() };
+    const c: CommentEntry = { id: createCommentId(), threadId, text: body, image, author, createdAt: replyTime(t) };
     if (!parseCommentValue(c.id, c)) return null;
     this.write(() => this.map.set(c.id, c));
     return c.id;
@@ -150,6 +151,11 @@ export class CommentStore {
       this.map.delete(id);
     });
   }
+}
+
+/** A reply is always later than everything in its thread, so the opening comment stays first even within one millisecond. */
+export function replyTime(t: { createdAt: number; comments: readonly { createdAt: number }[] }, now = Date.now()): number {
+  return Math.max(now, t.createdAt + 1, ...t.comments.map((c) => c.createdAt + 1));
 }
 
 // ---------- local author ----------

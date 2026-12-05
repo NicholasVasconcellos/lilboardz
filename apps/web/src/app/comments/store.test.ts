@@ -53,6 +53,24 @@ describe("CommentStore", () => {
   });
 });
 
+describe("reply order", () => {
+  it("replies sort after the opening comment even in the same millisecond", () => {
+    const real = Date.now;
+    Date.now = () => 1000;
+    try {
+      for (let i = 0; i < 50; i++) {
+        const [a, b] = pair();
+        const id = a.createThread({ x: 0, y: 0, anchor: null }, me, "one")!;
+        b.reply(id, you, "two");
+        b.reply(id, you, "three");
+        expect(a.getThread(id)!.comments.map((c) => c.text)).toEqual(["one", "two", "three"]);
+      }
+    } finally {
+      Date.now = real;
+    }
+  });
+});
+
 describe("splitMentions", () => {
   it("finds the longest known name after @", () => {
     expect(splitMentions("hey @Brave Otter and @nick!", ["Nick", "Brave", "Brave Otter"])).toEqual([

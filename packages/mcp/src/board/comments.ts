@@ -71,8 +71,10 @@ export class CommentsStore {
   }
 
   reply(threadId: string, author: CommentAuthor, text: string): string {
-    this.thread(threadId);
-    const c: CommentEntry = { id: createCommentId(), threadId, text: cleanText(text), image: null, author, createdAt: Date.now() };
+    const t = this.thread(threadId);
+    // Later than everything in the thread, so the opening comment stays first even within one millisecond.
+    const createdAt = Math.max(Date.now(), t.createdAt + 1, ...t.comments.map((x) => x.createdAt + 1));
+    const c: CommentEntry = { id: createCommentId(), threadId, text: cleanText(text), image: null, author, createdAt };
     this.put(c.id, c);
     return c.id;
   }
