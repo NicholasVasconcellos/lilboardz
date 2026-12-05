@@ -81,8 +81,3 @@ export const STICKY_SIZE = 200;
 export const STICKY_PADDING = 16;
 export const GEO_PADDING = 12;
 
-/** `{ strokeWidth }` when the active theme sets a default border width for shapes. */
-export function geoStrokeDefault(): { strokeWidth?: number } {
-  const w = ACTIVE_THEME.defaults.geo.strokeWidth;
-  return w === undefined ? {} : { strokeWidth: w };
-}

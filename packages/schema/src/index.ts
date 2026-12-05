@@ -3,7 +3,7 @@
  *
  * Y.Doc layout (SCHEMA_VERSION 1):
  *   doc.getMap(ROOT_MAP)        -> Y.Map<id, Y.Map<field, value>>   (one Y.Map per record)
- *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string, icon?: BoardIcon, theme?: string }
+ *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string, icon?: BoardIcon, theme?: string, styleDefaults?: StyleDefaults }
  * Record fields are stored flat on the record Y.Map. `props` and `meta` are
  * stored as plain JSON values (replaced as a whole on change).
  */
@@ -250,4 +250,5 @@ export const MAX_TOTAL_POINTS = 500_000;
 export const MAX_TOTAL_SVG_BYTES = 8_000_000;
 
 export * from "./theme";
+export * from "./styleDefaults";
 export { THEMES, DEFAULT_THEME_ID, classic, getTheme, isThemeId, themePatch, type ThemePatchOptions } from "./themes";
