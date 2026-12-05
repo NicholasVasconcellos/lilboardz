@@ -20,6 +20,7 @@ import { IconSection } from "./sections/IconSection";
 import { ArrowSection } from "./sections/ArrowSection";
 import { ArrangeSection } from "./sections/ArrangeSection";
 import { CommonSection } from "./sections/CommonSection";
+import { EmbedSection } from "./sections/EmbedSection";
 import { ConnectSection } from "./sections/ConnectSection";
 import { ShapeSection } from "./sections/ShapeSection";
 import { TextSection } from "./sections/TextSection";
@@ -166,6 +167,8 @@ export function ContextBar({ editor }: { editor: Editor }) {
     sections.push(<IconSection key="icon" editor={editor} sel={sel} tintable={tintable} />);
   }
   if (has("arrow") && sel.types.every((t) => t === "arrow")) sections.push(<ArrowSection key="arrow" editor={editor} sel={sel} />);
+  // Not has(): Open must show for locked embeds too.
+  if (sel.types.length === 1 && sel.types[0] === "embed" && editor.selectedShapes().length === 1) sections.push(<EmbedSection key="embed" editor={editor} sel={sel} openId={ui.embedOpenId} />);
   // Not gated by has(): connecting and grouping are allowed on locked shapes.
   if (editor.selection.size >= 2) sections.push(<ConnectSection key="connect" editor={editor} sel={sel} />);
   if (!sel.locked && ui.selectionCount >= 2) sections.push(<ArrangeSection key="arrange" editor={editor} sel={sel} />);

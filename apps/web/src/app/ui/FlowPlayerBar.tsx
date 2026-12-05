@@ -10,7 +10,7 @@ import { useUi } from "./useEditor";
  * Otherwise a floating copy that only shows while presenting (the toolbar stack is hidden then).
  */
 export function FlowPlayerBar({ editor, stacked = false }: { editor: Editor; stacked?: boolean }) {
-  const f = useUi(editor).flow;
+  const f = useUi(editor).playback;
   if (!f) return null;
   const cmd = (c: FlowCommand) => () => editor.flowCommand(c);
   const key = (id: Parameters<typeof kbd>[0]) => {

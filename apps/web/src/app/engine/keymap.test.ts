@@ -14,7 +14,7 @@ import {
 import type { ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor } from "./editor";
-import { kbd, keyOverrides, setKeyOverrides } from "./keymap";
+import { isRebound, kbd, keyOverrideConflicts, keyOverrides, setKeyOverrides, withKey } from "./keymap";
 import { setPlatformForTests } from "./platform";
 
 beforeAll(() => {
@@ -273,6 +273,42 @@ describe("KeymapDispatcher", () => {
     document.body.dispatchEvent(eventFor("k", "other"));
     expect(ed.tool).toBe("hand");
   });
+
+  it("an app shortcut without Ctrl/Cmd is dropped on load", () => {
+    const dropped = setKeyOverrides({ "file.save": ["s"], "text.bold": ["b"], "tool.hand": ["k"] });
+    expect(keyOverrides()).toEqual({ "tool.hand": ["k"] });
+    expect(dropped.map((d) => [d.id, d.reason])).toEqual([["file.save", "needs-mod"], ["text.bold", "needs-mod"]]);
+  });
+
+  it("an unbound action has no key and no label suffix", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.setTool("select");
+    setKeyOverrides({ "tool.hand": [] });
+    expect(isRebound("tool.hand")).toBe(true);
+    expect(kbd("tool.hand")).toBeUndefined();
+    expect(withKey("Hand", "tool.hand")).toBe("Hand");
+    document.body.dispatchEvent(eventFor("h", "other"));
+    expect(ed.tool).toBe("select");
+  });
+
+  it("on a stale clash the custom key wins", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.setTool("select");
+    // V is Select's default: a hand-edited store gives it to Hand too.
+    setKeyOverrides({ "tool.hand": ["v"] });
+    expect(keyOverrideConflicts().some(([a, b]) => [a, b].includes("tool.hand"))).toBe(true);
+    document.body.dispatchEvent(eventFor("v", "other"));
+    expect(ed.tool).toBe("hand");
+  });
+
+  it("labels follow the override", () => {
+    setPlatformForTests("mac");
+    setKeyOverrides({ "edit.duplicate": ["mod+shift+k"] });
+    expect(kbd("edit.duplicate")).toBe("⌘⇧K");
+    expect(withKey("Duplicate", "edit.duplicate")).toBe("Duplicate · ⌘⇧K");
+  });
 });
 
 describe("shortcut behavior (real handlers)", () => {
@@ -389,6 +425,39 @@ describe("shortcut behavior (real handlers)", () => {
     expect(ed.textEditor.editingId).toBeNull();
   });
 
+  it("create.command dispatches on '/' and on Shift+3 ('#'), not on Mod+/", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    const open = vi.fn();
+    const shortcuts = vi.fn();
+    ed.keymap.register("create.command", open);
+    ed.keymap.register("view.shortcuts", shortcuts);
+    ed.focus();
+    const t = document.activeElement ?? window;
+    t.dispatchEvent(new KeyboardEvent("keydown", { key: "/", code: "Slash", bubbles: true, cancelable: true }));
+    t.dispatchEvent(new KeyboardEvent("keydown", { key: "#", code: "Digit3", shiftKey: true, bubbles: true, cancelable: true }));
+    expect(open).toHaveBeenCalledTimes(2);
+    t.dispatchEvent(new KeyboardEvent("keydown", { key: "/", code: "Slash", ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(shortcuts).toHaveBeenCalledOnce();
+  });
+
+  it("create.command does not fire while editing text or in an input", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    const open = vi.fn();
+    ed.keymap.register("create.command", open);
+    ed.store.put([sticky("shape:aaaaaa01")]);
+    ed.textEditor.start("shape:aaaaaa01", true);
+    ed.textEditor.el.dispatchEvent(new KeyboardEvent("keydown", { key: "#", code: "Digit3", shiftKey: true, bubbles: true, cancelable: true }));
+    ed.textEditor.stop();
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "/", code: "Slash", bubbles: true, cancelable: true }));
+    input.remove();
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it("tool keys pick tools; mod+0 and shift+1 zoom", () => {
     setPlatformForTests("mac");
     const ed = mk();
@@ -419,7 +488,7 @@ const rel = (p: string) => relative(APP_DIR, p).split("\\").join("/");
 describe("keymap source rules", () => {
   it("no stray key listeners", () => {
     const allow = new Set([
-      "engine/editor.ts", "engine/textEditor.ts", "ui/Shortcuts.tsx", "ui/Toolbar.tsx", "ui/Comments.tsx", "ui/Sidebar.tsx",
+      "engine/editor.ts", "engine/textEditor.ts", "engine/embedLayer.ts", "ui/Shortcuts.tsx", "ui/Toolbar.tsx", "ui/Comments.tsx", "ui/Sidebar.tsx",
       "ui/ThemePicker.tsx", "ui/Collab.tsx", "ui/ContextMenu.tsx", "ui/MenuList.tsx", "ui/collab/CollabBar.tsx",
       "ui/collab/useSession.ts", "ui/contextbar/eyedropper.ts", "ui/contextbar/parts.tsx",
     ]);

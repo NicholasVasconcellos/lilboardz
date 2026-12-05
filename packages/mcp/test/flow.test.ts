@@ -1,154 +1,116 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import * as Y from 'yjs';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
-import { BoardStore } from '../src/board/store.js';
-import { BoardApi } from '../src/board/api.js';
+import { placeNext } from '@open-board/schema';
+import { BoardStore, bounds } from '../src/board/store.js';
+import { BoardApi, MAX_FLOW_STEPS } from '../src/board/api.js';
 import { buildServer } from '../src/tools.js';
-import { SCOPES } from '../src/auth/principal.js';
 import { setup, principal } from './helpers.js';
 
-const fresh = (doc = new Y.Doc()) => ({ doc, api: new BoardApi(new BoardStore(doc), false) });
+const fresh = () => { const doc = new Y.Doc(); return { doc, api: new BoardApi(new BoardStore(doc), false) }; };
+const store = (api: BoardApi) => (api as unknown as { store: BoardStore }).store;
+/** [from, to] of an arrow. */
+const ends = (api: BoardApi, arrow: string) => {
+  const bs = store(api).bindings().filter((b) => b.fromId === arrow);
+  return [bs.find((b) => b.terminal === 'start')!.toId, bs.find((b) => b.terminal === 'end')!.toId];
+};
+const overlap = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-/** A -> B, A -> C, B -> D, C -> D, D -> A (loop back); E -> loose end. */
-function board(api: BoardApi) {
-  const [a, b, c, d, e, lone] = api.create([
-    { type: 'geo', x: 0, y: 0, props: { text: 'Start' } },
-    { type: 'geo', x: 300, y: -100, props: { text: 'Up' } },
-    { type: 'geo', x: 300, y: 100, props: { text: 'Down' } },
-    { type: 'geo', x: 600, y: 0, props: { text: 'Merge' } },
-    { type: 'geo', x: 0, y: 500 },
-    { type: 'geo', x: 900, y: 900 },
-  ]) as [string, string, string, string, string, string];
-  const ab = api.connect(a, b, { text: 'yes' });
-  const ac = api.connect(a, c);
-  const bd = api.connect(b, d);
-  const cd = api.connect(c, d);
-  const da = api.connect(d, a);
-  return { a, b, c, d, e, lone, ab, ac, bd, cd, da };
-}
-
-describe('BoardApi.flow', () => {
-  it('fork + merge + cycle: expected steps, loopBacks and counts', () => {
+describe('next() modes and flow()', () => {
+  it("next() with mode 'fork' fans three shapes out without overlap, all bound from the same shape", () => {
     const { api } = fresh();
-    const { a, b, c, d, ab, ac, bd, cd, da } = board(api);
-    const f = api.flow(a);
-    expect(f.start).toEqual([a]);
-    expect(f.steps.map((s) => s.nodes.map((n) => n.id))).toEqual([[a], [b, c], [d], []]);
-    expect(f.steps[0]!.nodes[0]).toEqual({ id: a, type: 'geo', text: 'Start' });
-    expect(f.steps[1]!.arrows).toEqual([{ id: ab, from: a, to: b, label: 'yes' }, { id: ac, from: a, to: c }]);
-    expect(f.steps[2]!.arrows.map((h) => h.id).sort()).toEqual([bd, cd].sort());
-    expect(f.steps[3]!.loopBacks).toEqual([{ id: da, from: d, to: a }]);
-    expect(f.reached).toBe(4);
-    expect(f.unreached).toBe(0);
-    expect(f.truncated).toBe(false);
+    const [a] = api.create({ type: 'geo', x: 0, y: 0, props: { w: 100, h: 60 } });
+    const kids = [0, 1, 2].map(() => api.next(a!, 'right', { mode: 'fork' }));
+    const boxes = kids.map((k) => bounds(api.get(k.id)));
+    expect(boxes.map((b) => [b.x, b.y])).toEqual([[180, 0], [180, 100], [180, 200]]);
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) expect(overlap(boxes[i]!, boxes[j]!)).toBe(false);
+    for (const k of kids) expect(ends(api, k.arrow)).toEqual([a, k.id]);
   });
 
-  it('no startIds starts at the sources', () => {
+  it('next() matches placeNext for chain and fork', () => {
     const { api } = fresh();
-    const [x, y, z] = api.create([{ type: 'geo', x: 0, y: 0 }, { type: 'geo', x: 300, y: 0 }, { type: 'geo', x: 0, y: 300 }]) as [string, string, string];
-    api.connect(x, y);
-    api.connect(z, y);
-    const f = api.flow();
-    expect(f.start.sort()).toEqual([x, z].sort());
-    expect(f.steps[1]!.nodes.map((n) => n.id)).toEqual([y]);
+    const [a] = api.create([{ type: 'geo', x: 0, y: 0, props: { w: 100, h: 60 } }, { type: 'sticky', x: 180, y: 0 }]);
+    for (const mode of ['chain', 'fork'] as const) {
+      const src = bounds(api.get(a!));
+      const occ = store(api).shapes().filter((s) => s.id !== a && s.type !== 'arrow' && s.type !== 'frame').map(bounds);
+      const want = placeNext(src, 'bottom', occ, { mode });
+      const got = bounds(api.get(api.next(a!, 'bottom', { mode }).id));
+      expect(got).toEqual(want);
+    }
   });
 
-  it('follows a reversed arrow against its drawn direction', () => {
+  it('next() rejects an unknown mode', () => {
     const { api } = fresh();
-    const [x, y] = api.create([{ type: 'geo', x: 0, y: 0 }, { type: 'geo', x: 300, y: 0 }]) as [string, string];
-    const arrow = api.connect(x, y, { arrowheadStart: 'arrow', arrowheadEnd: 'none' });
-    expect(api.flow().start).toEqual([y]);
-    expect(api.flow(y).steps[1]!.arrows).toEqual([{ id: arrow, from: y, to: x }]);
-    expect(api.flow(x).steps).toHaveLength(1);
+    const [a] = api.create({ type: 'geo' });
+    expect(() => api.next(a!, 'right', { mode: 'spiral' as never })).toThrow(/mode/);
   });
 
-  it('rejects an unknown id and an arrow id with not_found', () => {
+  it('next() parents the new shape to the frame under its centre', () => {
     const { api } = fresh();
-    const { ab } = board(api);
-    expect(() => api.flow('shape:nope00000')).toThrow(/not a shape/);
-    expect(() => api.flow([ab])).toThrow(/not a shape/);
+    const [f] = api.create({ type: 'frame', x: -50, y: -50, props: { w: 400, h: 200, name: 'F' } });
+    const [a] = api.create({ type: 'geo', x: 0, y: 0, parentId: f, props: { w: 100, h: 60 } });
+    expect(api.get(api.next(a!, 'right').id).parentId).toBe(f); // x 180..280: inside
+    expect(api.get(api.next(a!, 'bottom').id).parentId).toBe('page:main'); // y 140..200: centre outside
   });
 
-  it('maxSteps truncates and sets truncated', () => {
+  it('flow() builds a chain, a branch and a jump back in one call', () => {
     const { api } = fresh();
-    const { a } = board(api);
-    const f = api.flow(a, { maxSteps: 2 });
-    expect(f.steps).toHaveLength(2);
-    expect(f.truncated).toBe(true);
+    const [s] = api.create({ type: 'sticky', x: 0, y: 0 });
+    const { nodes, arrows } = api.flow(s!, [
+      { dir: 'right', text: 'A' },           // 0: s -> A
+      { dir: 'right', text: 'B' },           // 1: A -> B
+      { dir: 'bottom', text: 'C', branch: true }, // 2: B -> C (fork at B)
+      { dir: 'bottom', text: 'D' },          // 3: B -> D (stacked beside C)
+      { dir: 'top', text: 'E', from: 0 },    // 4: A -> E (fork cleared)
+      { dir: 'top', text: 'F' },             // 5: E -> F (chain again)
+    ]);
+    expect(nodes).toHaveLength(6);
+    expect(arrows.map((x) => ends(api, x))).toEqual([
+      [s, nodes[0]], [nodes[0], nodes[1]], [nodes[1], nodes[2]], [nodes[1], nodes[3]], [nodes[0], nodes[4]], [nodes[4], nodes[5]],
+    ]);
+    expect(nodes.map((n) => (api.get(n).props as { text: string }).text)).toEqual(['A', 'B', 'C', 'D', 'E', 'F']);
+    expect(overlap(bounds(api.get(nodes[2]!)), bounds(api.get(nodes[3]!)))).toBe(false);
+    expect(api.flow(s!, [{ dir: 'left' }, { dir: 'left', from: 'start' }]).nodes).toHaveLength(2);
   });
 
-  it('unreached counts connected shapes the walk never got to', () => {
+  it('flow() rejects empty steps, too many steps, a bad dir, and a from that is not an earlier step', () => {
     const { api } = fresh();
-    const { b } = board(api);
-    // From B: B -> D -> A -> C (C reached via A); everything reached.
-    expect(api.flow(b).unreached).toBe(0);
-    const [p, q] = api.create([{ type: 'geo', x: 2000, y: 0 }, { type: 'geo', x: 2300, y: 0 }]) as [string, string];
-    api.connect(p, q);
-    expect(api.flow(b).unreached).toBe(2);
+    const [s] = api.create({ type: 'geo' });
+    expect(() => api.flow(s!, [])).toThrow(/1 to 200/);
+    expect(() => api.flow(s!, Array.from({ length: MAX_FLOW_STEPS + 1 }, () => ({ dir: 'right' as const })))).toThrow(/1 to 200/);
+    expect(() => api.flow(s!, [{ dir: 'up' as never }])).toThrow(/dir/);
+    expect(() => api.flow(s!, [{ dir: 'right', from: 0 }])).toThrow(/earlier step/);
+    expect(() => api.flow(s!, [{ dir: 'right' }, { dir: 'right', from: 1 }])).toThrow(/earlier step/);
+    expect(() => api.flow(s!, [{ dir: 'right', from: -1 }])).toThrow(/earlier step/);
   });
 });
 
-describe('find connectedTo', () => {
-  it('direction and depth', () => {
-    const { api } = fresh();
-    const { a, b, c, d } = board(api);
-    const ids = (q: Parameters<BoardApi['find']>[0]) => api.find(q).shapes.map((s) => s.id).sort();
-    expect(ids({ connectedTo: { id: a, direction: 'out' } })).toEqual([b, c].sort());
-    expect(ids({ connectedTo: { id: a, direction: 'in' } })).toEqual([d]);
-    expect(ids({ connectedTo: { id: a } })).toEqual([b, c, d].sort());
-    expect(ids({ connectedTo: { id: b, direction: 'out', depth: 3 } })).toEqual([a, c, d].sort());
-    expect(ids({ connectedTo: { id: b, direction: 'out', depth: 10 } })).toEqual([a, c, d].sort()); // cycle-safe
-    expect(() => api.find({ connectedTo: { id: 'shape:nope00000' } })).toThrow(/not found/);
-    expect(() => api.find({ connectedTo: { id: a, direction: 'sideways' as never } })).toThrow(/direction/);
-  });
-});
-
-describe('get_flow tool', () => {
+describe('build_flow tool', () => {
   const open: Client[] = [];
-  afterEach(async () => { for (const c of open.splice(0)) await c.close(); });
-  async function client(user: string, scopes?: string[]) {
-    const { svc } = setup();
+  afterEach(async () => { await Promise.all(open.splice(0).map((c) => c.close())); });
+
+  it('writes once, and undo_last_change removes the whole run', async () => {
+    const { svc, doc } = setup();
     const [t1, t2] = InMemoryTransport.createLinkedPair();
-    await buildServer(svc, principal(user, scopes)).connect(t2);
+    await buildServer(svc, principal('alice')).connect(t2);
     const c = new Client({ name: 'test', version: '1' });
     await c.connect(t1);
     open.push(c);
     const call = async (name: string, args: Record<string, unknown>) => {
       const r = await c.callTool({ name, arguments: { boardId: 'b1', ...args } });
-      const text = (r.content as Array<{ text: string }>)[0]!.text;
-      return { isError: !!r.isError, data: r.isError ? text : JSON.parse(text) };
+      const text = (r.content as Array<{ text: string }>)[0]?.text ?? '';
+      return { error: r.isError ? text : undefined, data: r.isError ? undefined : (JSON.parse(text) as any) };
     };
-    return { svc, call };
-  }
-
-  it('returns the same data through the server and is readable with a read-only scope', async () => {
-    const { svc, call } = await client('alice');
-    const made = await call('run_board_script', { code: `
-      const [a, b, c] = board.create([{ type: 'geo', x: 0, y: 0 }, { type: 'geo', x: 300, y: 0 }, { type: 'geo', x: 600, y: 0 }]);
-      board.connect(a, b); board.connect(b, c);
-      return { a, b, c, fromScript: board.flow(a) };
-    ` });
-    expect(made.isError).toBe(false);
-    const { a, b, c, fromScript } = made.data.result;
-    const viaTool = await call('get_flow', { startIds: [a] });
-    expect(viaTool.isError).toBe(false);
-    expect(viaTool.data).toEqual(fromScript);
-    expect(viaTool.data.steps.map((s: { nodes: Array<{ id: string }> }) => s.nodes.map((n) => n.id))).toEqual([[a], [b], [c]]);
-
-    // Viewer with only the read scope, same service.
-    const [t1, t2] = InMemoryTransport.createLinkedPair();
-    await buildServer(svc, principal('bob', [SCOPES.read])).connect(t2);
-    const bob = new Client({ name: 'bob', version: '1' });
-    await bob.connect(t1);
-    open.push(bob);
-    const r = await bob.callTool({ name: 'get_flow', arguments: { boardId: 'b1' } });
-    expect(r.isError).toBeFalsy();
-    expect(JSON.parse((r.content as Array<{ text: string }>)[0]!.text).start).toEqual([a]);
-  });
-
-  it('reports an unknown start id as an error', async () => {
-    const { call } = await client('alice');
-    const r = await call('get_flow', { startIds: ['shape:nope00000'] });
-    expect(r.isError).toBe(true);
+    const [a] = (await call('create_shapes', { shapes: [{ type: 'sticky', x: 0, y: 0 }] })).data.ids;
+    const r = await call('build_flow', { fromId: a, steps: [{ dir: 'right', text: 'x' }, { dir: 'bottom', branch: true }, { dir: 'bottom' }] });
+    expect(r.error).toBeUndefined();
+    expect(r.data.nodes).toHaveLength(3);
+    expect(new BoardStore(doc).shapes()).toHaveLength(7);
+    expect((await call('add_next_shape', { fromId: a, dir: 'left', mode: 'fork' })).error).toBeUndefined();
+    expect((await call('undo_last_change', {})).data).toEqual({ undone: true });
+    expect((await call('undo_last_change', {})).data).toEqual({ undone: true });
+    expect(new BoardStore(doc).shapes()).toHaveLength(1);
+    expect((await call('build_flow', { fromId: a, steps: [] })).error).toBeTruthy();
   });
 });

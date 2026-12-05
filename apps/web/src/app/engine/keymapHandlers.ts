@@ -6,7 +6,7 @@
 import type { EngineActionId } from "@open-board/schema/keymap";
 import type { Editor } from "./editor";
 import type { KeyHandler } from "./keymap";
-import type { GeoKind, ToolId } from "./editor";
+import type { GeoKind, QuickDir, ToolId } from "./editor";
 import * as cmd from "./commands";
 
 export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandler> {
@@ -29,13 +29,16 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
    * Space and the arrows need the canvas focused: on a focused button (e.g. the player bar,
    * reached by Tab) they belong to that control.
    */
-  const flow = (fn: () => void, canvasOnly = true): KeyHandler => ({ event }) => {
-    if (!editor.flow) return false;
+  const play = (fn: () => void, canvasOnly = true): KeyHandler => ({ event }) => {
+    if (!editor.playback) return false;
     const el = event?.target as HTMLElement | null;
     if (el?.closest?.("[role=menu], [role=dialog], [role=listbox]")) return false;
     if (canvasOnly && event && !editor.isCanvasTarget(event.target)) return false;
     fn();
   };
+  // One handler for both scopes: in the textarea only during a session.
+  const flow = (dir: QuickDir, branch: boolean): KeyHandler => ({ event }) =>
+    editor.flowKey(event, dir, branch, editor.textEditor.editingId ? "edit" : "canvas");
   const editingShape = () => {
     const id = editor.textEditor.editingId;
     return id ? editor.store.getShape(id) : null;
@@ -65,10 +68,12 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "edit.editText": () => {
       const [only] = editor.selection;
       if (editor.selection.size !== 1 || !only) return false;
-      editor.textEditor.start(only, true);
+      if (editor.store.getShape(only)?.type === "embed") editor.activateEmbed(only);
+      else editor.textEditor.start(only, true);
     },
     "edit.escape": () => {
-      if (editor.interaction) editor.cancelInteraction();
+      if (editor.embeds.activeId) editor.closeEmbed();
+      else if (editor.interaction) editor.cancelInteraction();
       else if (editor.selection.size) editor.setSelection([]);
       else if (editor.tool !== "select") editor.setTool("select");
     },
@@ -121,18 +126,41 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "arrange.layout.down": withSel(() => cmd.autoLayout(editor, "down")),
 
     // ---- Text (scope "text": the board text editor has focus) ----
-    "text.finish": () => editor.textEditor.finish(),
+    "text.finish": ({ event }) => {
+      // Fast build: Esc on an empty new shape removes it (and its arrow).
+      if (event?.key === "Escape" && !event.isComposing && editor.flowEscape()) return;
+      editor.textEditor.finish();
+    },
     "text.finishFrameName": () => {
       if (editingShape()?.type !== "frame") return false;
       editor.textEditor.finish();
     },
-    "text.nextSticky": () => {
+    "text.nextSticky": ({ event }) => {
+      if (!event?.isComposing && editor.flowRepeat(false)) return;
       if (editingShape()?.type !== "sticky") return false;
       editor.textEditor.nextSticky(1);
     },
-    "text.prevSticky": () => {
+    "text.prevSticky": ({ event }) => {
+      if (!event?.isComposing && editor.flowRepeat(true)) return;
       if (editingShape()?.type !== "sticky") return false;
       editor.textEditor.nextSticky(-1);
+    },
+
+    // ---- Fast build (plan 08): board scope, and text scope during a session ----
+    "build.next.right": flow("right", false),
+    "build.next.left": flow("left", false),
+    "build.next.up": flow("top", false),
+    "build.next.down": flow("bottom", false),
+    "build.branch.right": flow("right", true),
+    "build.branch.left": flow("left", true),
+    "build.branch.up": flow("top", true),
+    "build.branch.down": flow("bottom", true),
+
+    // ---- Arrow "+" (plan 10): falls through unless one arrow with a loose end is selected ----
+    "build.arrowAddShape": () => {
+      const [only] = editor.selection;
+      if (editor.selection.size !== 1 || !only || editor.tool !== "select" || editor.interaction) return false;
+      if (!editor.arrowAddShape(only)) return false;
     },
 
     // ---- View ----
@@ -146,10 +174,10 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
       if (!editor.selection.size) return false;
       editor.playFlow();
     },
-    "flow.toggle": flow(() => editor.flowCommand("toggle")),
-    "flow.next": flow(() => editor.flowCommand("next")),
-    "flow.prev": flow(() => editor.flowCommand("prev")),
-    "flow.stop": flow(() => editor.stopFlow(), false),
-    "flow.hold": flow(() => {}),
+    "flow.toggle": play(() => editor.flowCommand("toggle")),
+    "flow.next": play(() => editor.flowCommand("next")),
+    "flow.prev": play(() => editor.flowCommand("prev")),
+    "flow.stop": play(() => editor.stopFlow(), false),
+    "flow.hold": play(() => {}),
   };
 }

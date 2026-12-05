@@ -52,7 +52,8 @@ export class TextEditor {
   private seen: string[] = [];
   /** Text of each `props` write seen during this edit, by Yjs item id: exact merge bases. */
   private byItem = new Map<string, string>();
-  private composing = false;
+  /** An IME composition is in progress in the textarea. */
+  composing = false;
   private remotePending = false;
   /** We have typing that no remote value has shown back to us yet (matters only when the exact base is unknown). */
   private dirty = false;
@@ -138,6 +139,7 @@ export class TextEditor {
       else this.editor.store.delete([id], { merge: this.step });
     }
     this.el.style.display = "none";
+    this.editor.flowEditStopped();
     if (document.activeElement === this.el) this.editor.overlayCanvas.focus({ preventScroll: true });
     this.stopping = false;
     this.editor.requestRender();

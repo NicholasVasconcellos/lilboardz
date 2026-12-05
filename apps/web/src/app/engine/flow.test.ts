@@ -105,7 +105,7 @@ describe("flow play-through", () => {
     chain(ed);
     ed.setSelection([aid("2")]);
     expect(ed.playFlow()).toBe(true);
-    expect(ed.flow!.order.start).toEqual([id("2")]);
+    expect(ed.playback!.order.start).toEqual([id("2")]);
   });
 
   it("a reversed arrow starts at its drawn end", () => {
@@ -139,8 +139,8 @@ describe("flow play-through", () => {
     ed.setSelection([]);
     expect(ed.canPlayFlowFromStart()).toBe(true);
     expect(ed.playFlow()).toBe(true);
-    expect(ed.flow!.order.start).toEqual([id("1")]);
-    expect(ed.flow!.total).toBe(3);
+    expect(ed.playback!.order.start).toEqual([id("1")]);
+    expect(ed.playback!.total).toBe(3);
   });
 
   it("playFlow writes nothing: store records unchanged and canUndo unchanged", () => {
@@ -163,7 +163,7 @@ describe("flow play-through", () => {
     chain(ed);
     ed.setSelection([id("3")]);
     expect(ed.playFlow()).toBe(false);
-    expect(ed.flow).toBeNull();
+    expect(ed.playback).toBeNull();
     await tick();
     expect(ed.getUi().toast).toBe("Nothing flows out of this shape.");
   });
@@ -175,10 +175,10 @@ describe("flow play-through", () => {
     ed.playFlow();
     ed.flowCommand("next");
     await tick();
-    expect(ed.getUi().flow).toMatchObject({ playing: false, step: 2, total: 3, speed: 1, dim: true, label: "Step 2 of 3: Review" });
+    expect(ed.getUi().playback).toMatchObject({ playing: false, step: 2, total: 3, speed: 1, dim: true, label: "Step 2 of 3: Review" });
     ed.flowCommand("speed");
     await tick();
-    expect(ed.getUi().flow!.speed).toBe(2);
+    expect(ed.getUi().playback!.speed).toBe(2);
   });
 
   it("unreached shapes are dimmed in the scene env; frames and lit shapes are not; export env has no dim", async () => {
@@ -210,20 +210,20 @@ describe("flow play-through", () => {
     chain(ed);
     ed.setSelection([id("1")]);
     ed.playFlow();
-    expect(ed.flow!.playing).toBe(true);
+    expect(ed.playback!.playing).toBe(true);
     key(ed, " ", "Space");
-    expect(ed.flow!.playing).toBe(false);
+    expect(ed.playback!.playing).toBe(false);
     const x = ed.store.getShape(id("1"))!.x;
     const e = key(ed, "ArrowRight");
     expect(e.defaultPrevented).toBe(true);
-    expect(ed.flow!.step).toBe(1);
+    expect(ed.playback!.step).toBe(1);
     key(ed, "ArrowDown");
     key(ed, "ArrowLeft");
-    expect(ed.flow!.step).toBe(0);
+    expect(ed.playback!.step).toBe(0);
     expect(ed.store.getShape(id("1"))!.x).toBe(x);
     expect(ed.store.getShape(id("1"))!.y).toBe(0);
     key(ed, "Escape");
-    expect(ed.flow).toBeNull();
+    expect(ed.playback).toBeNull();
     // Selection stays; arrows nudge again once the flow is gone.
     expect(ed.selection.has(id("1"))).toBe(true);
     key(ed, "ArrowRight");
@@ -235,7 +235,7 @@ describe("flow play-through", () => {
     chain(ed);
     ed.setSelection([id("2")]);
     key(ed, "P", "KeyP", { shiftKey: true });
-    expect(ed.flow?.order.start).toEqual([id("2")]);
+    expect(ed.playback?.order.start).toEqual([id("2")]);
   });
 
   it("flow keys outrank the presenting scope", () => {
@@ -248,7 +248,7 @@ describe("flow play-through", () => {
     const pop = ed.keymap.pushScope("present"); // pushed after the flow scope
     key(ed, "ArrowRight");
     expect(next).not.toHaveBeenCalled();
-    expect(ed.flow!.step).toBe(1);
+    expect(ed.playback!.step).toBe(1);
     pop();
     off();
   });
@@ -265,10 +265,10 @@ describe("flow play-through", () => {
       btn.dispatchEvent(e);
       expect(e.defaultPrevented).toBe(false);
     }
-    expect(ed.flow!.playing).toBe(true);
-    expect(ed.flow!.step).toBe(0);
+    expect(ed.playback!.playing).toBe(true);
+    expect(ed.playback!.step).toBe(0);
     btn.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
-    expect(ed.flow).toBeNull();
+    expect(ed.playback).toBeNull();
     btn.remove();
   });
 
@@ -278,15 +278,15 @@ describe("flow play-through", () => {
     ed.setSelection([id("1")]);
     ed.playFlow();
     ed.setTool("hand");
-    expect(ed.flow).not.toBeNull();
+    expect(ed.playback).not.toBeNull();
     ed.setTool("select");
     ed.textEditor.start(id("1"));
-    expect(ed.flow).toBeNull();
+    expect(ed.playback).toBeNull();
     ed.textEditor.stop();
     ed.setSelection([id("1")]);
     ed.playFlow();
     ed.setTool("sticky");
-    expect(ed.flow).toBeNull();
+    expect(ed.playback).toBeNull();
   });
 
   it("a tap on empty canvas stops; a drag on empty canvas (marquee) and a tap on a shape do not", () => {
@@ -298,18 +298,18 @@ describe("flow play-through", () => {
     const shapeAt = ed.pageToScreen({ x: 50, y: 30 });
     fire(ed, "pointerdown", shapeAt.x, shapeAt.y);
     fire(ed, "pointerup", shapeAt.x, shapeAt.y);
-    expect(ed.flow).not.toBeNull();
+    expect(ed.playback).not.toBeNull();
     const empty = ed.pageToScreen({ x: 2000, y: 2000 });
     fire(ed, "pointerdown", empty.x, empty.y);
     fire(ed, "pointermove", empty.x + 60, empty.y + 60);
     fire(ed, "pointerup", empty.x + 60, empty.y + 60);
-    expect(ed.flow).not.toBeNull();
+    expect(ed.playback).not.toBeNull();
     // Wait out the double-click window so the next press is a plain tap.
     const now = performance.now();
     vi.spyOn(performance, "now").mockReturnValue(now + 1000);
     fire(ed, "pointerdown", empty.x, empty.y);
     fire(ed, "pointerup", empty.x, empty.y);
-    expect(ed.flow).toBeNull();
+    expect(ed.playback).toBeNull();
   });
 
   it("a shape deleted mid-play does not throw on the next overlay render", async () => {
@@ -322,7 +322,7 @@ describe("flow play-through", () => {
     ed.store.delete([id("2"), aid("1")]);
     ed.requestRender();
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-    expect(ed.flow).not.toBeNull();
+    expect(ed.playback).not.toBeNull();
   });
 
   it("hidden (private) shapes are not traversed", () => {
@@ -333,9 +333,9 @@ describe("flow play-through", () => {
     ed.setSelection([id("1")]);
     ed.playFlow();
     // A -> (hidden B): a dead end, nothing further.
-    expect(ed.flow!.total).toBe(2);
-    expect(ed.flow!.order.steps[1]!.nodes).toEqual([]);
-    expect(ed.flow!.order.steps[1]!.deadEnds.map((h) => h.arrow)).toEqual([aid("1")]);
+    expect(ed.playback!.total).toBe(2);
+    expect(ed.playback!.order.steps[1]!.nodes).toEqual([]);
+    expect(ed.playback!.order.steps[1]!.deadEnds.map((h) => h.arrow)).toEqual([aid("1")]);
   });
 
   it("destroy() with a running flow does not schedule further frames", async () => {
@@ -347,7 +347,7 @@ describe("flow play-through", () => {
     const raf = vi.spyOn(globalThis, "requestAnimationFrame");
     await new Promise((r) => setTimeout(r, 50));
     expect(raf).not.toHaveBeenCalled();
-    expect(ed.flow).toBeNull();
+    expect(ed.playback).toBeNull();
   });
 });
 

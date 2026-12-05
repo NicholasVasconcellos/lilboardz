@@ -26,8 +26,8 @@ export type KeyScope =
 
 export const KEY_GROUPS = [
   "Tools", "Select & edit", "Arrange", "Text", "View", "File", "Collaborate",
-  "Mouse & trackpad", "Touch", "Menus & panels",
-] as const; // other plans append: "Fast build" (08), "Text commands" (09)
+  "Mouse & trackpad", "Touch", "Menus & panels", "Fast build", "Text commands",
+] as const;
 export type KeyGroup = (typeof KEY_GROUPS)[number];
 
 /**
@@ -46,6 +46,7 @@ export const POINTER_MODS = {
   straightLine: "shift", // tools.ts draw
   fineRotate: "shift", // tools.ts rotate
   noBind: "mod", // tools.ts arrow create / handle drag
+  branchFromDot: "shift", // tools.ts hover dot click (plan 08)
 } as const satisfies Record<string, PointerModKey>;
 export type PointerModKey = "shift" | "alt" | "mod" | "toggle";
 export type PointerMod = keyof typeof POINTER_MODS;
@@ -117,8 +118,8 @@ const EDIT = [
   { id: "edit.cut", label: "Cut", group: "Select & edit", scope: "board", keys: ["mod+x"], dispatch: false, tags: ["clipboard"] },
   { id: "edit.paste", label: "Paste", group: "Select & edit", scope: "board", keys: ["mod+v"], dispatch: false, tags: ["clipboard"] },
   { id: "edit.delete", label: "Delete", group: "Select & edit", scope: "board", keys: ["delete", "backspace"], mac: ["backspace", "delete"], aliases: ["shift+delete", "shift+backspace"], tags: ["remove"] },
-  { id: "edit.editText", label: "Edit text", group: "Select & edit", scope: "board", keys: ["enter"], aliases: ["shift+enter"], when: "1 shape selected", tags: ["type", "rename"] },
-  { id: "edit.escape", label: "Cancel, then deselect, then Select tool", group: "Select & edit", scope: "board", keys: ["escape"], aliases: ["shift+escape"], preventDefault: false, tags: ["deselect", "cancel"] },
+  { id: "edit.editText", label: "Edit text (embed: open it)", group: "Select & edit", scope: "board", keys: ["enter"], aliases: ["shift+enter"], when: "1 shape selected", tags: ["type", "rename"] },
+  { id: "edit.escape", label: "Close embed, cancel, then deselect, then Select tool", group: "Select & edit", scope: "board", keys: ["escape"], aliases: ["shift+escape"], preventDefault: false, tags: ["deselect", "cancel"] },
   { id: "edit.nudge", label: "Nudge 1 px (Shift: 10 px)", group: "Select & edit", scope: "board", gesture: "Arrow keys", dispatch: false, tags: ["move"] },
   { id: "edit.nudge.left", label: "Nudge left", group: "Select & edit", scope: "board", keys: ["left"], listed: false },
   { id: "edit.nudge.right", label: "Nudge right", group: "Select & edit", scope: "board", keys: ["right"], listed: false },
@@ -250,9 +251,30 @@ const R3_FLOW = [
   { id: "flow.stop", label: "Stop flow", group: "View", scope: "flow", keys: ["escape"], when: "while a flow plays", tags: ["play-through"] },
   { id: "flow.hold", label: "Ignore up and down while a flow plays", group: "View", scope: "flow", keys: ["up", "down"], listed: false },
 ] as const satisfies readonly KeyBinding[]; // plan 07
-const R3_FAST_BUILD = [] as const satisfies readonly KeyBinding[]; // plan 08
-const R3_TEXT_COMMANDS = [] as const satisfies readonly KeyBinding[]; // plan 09
-const R3_ARROW_ADD = [] as const satisfies readonly KeyBinding[]; // plan 10
+const R3_FAST_BUILD = [
+  { id: "build.next", label: "Add a connected shape in that direction", group: "Fast build", scope: ["board", "text"], keys: ["alt+right", "alt+left", "alt+up", "alt+down"], dispatch: false, when: "1 shape or sticky selected, or while fast building", mcpTool: "build_flow", tags: ["flow", "chain", "next", "diagram"] },
+  { id: "build.branch", label: "Branch: add shapes from this one", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+right", "alt+shift+left", "alt+shift+up", "alt+shift+down"], dispatch: false, when: "1 shape or sticky selected, or while fast building", mcpTool: "build_flow", tags: ["fork", "flow", "diagram"] },
+  { id: "build.branchDot", label: "Branch from a shape", group: "Fast build", scope: "board", gesture: "click a hover dot", pointerMod: "branchFromDot", dispatch: false, tags: ["fork", "flow"] },
+  { id: "build.repeat", label: "Add another in the same or opposite direction", group: "Fast build", scope: "text", keys: ["tab", "shift+tab"], dispatch: false, when: "while fast building", tags: ["flow", "repeat"] },
+  { id: "build.end", label: "Finish (removes an empty new shape)", group: "Fast build", scope: "text", keys: ["escape"], dispatch: false, when: "while fast building", tags: ["done", "stop"] },
+  { id: "build.next.right", label: "Add a connected shape right", group: "Fast build", scope: ["board", "text"], keys: ["alt+right"], listed: false },
+  { id: "build.next.left", label: "Add a connected shape left", group: "Fast build", scope: ["board", "text"], keys: ["alt+left"], listed: false },
+  { id: "build.next.up", label: "Add a connected shape up", group: "Fast build", scope: ["board", "text"], keys: ["alt+up"], listed: false },
+  { id: "build.next.down", label: "Add a connected shape down", group: "Fast build", scope: ["board", "text"], keys: ["alt+down"], listed: false },
+  { id: "build.branch.right", label: "Branch right", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+right"], listed: false },
+  { id: "build.branch.left", label: "Branch left", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+left"], listed: false },
+  { id: "build.branch.up", label: "Branch up", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+up"], listed: false },
+  { id: "build.branch.down", label: "Branch down", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+down"], listed: false },
+  // Reserved: mod+arrows for future "select the neighbour" navigation.
+] as const satisfies readonly KeyBinding[]; // plan 08
+const R3_TEXT_COMMANDS = [
+  // Shift is ignored for "/" and "#" ("#" is Shift+3 on US layouts, "/" Shift+7 on German): matched by typed character.
+  { id: "create.command", label: "Insert from a text command", group: "Text commands", scope: "board", keys: ["/", "#"], match: "key", host: "ui", repeat: false, tags: ["slash", "hash", "template", "swimlane", "kanban", "table", "flow"], mcpTool: "run_board_command" },
+] as const satisfies readonly KeyBinding[]; // plan 09
+const R3_ARROW_ADD = [ // plan 10
+  { id: "build.arrowAddShape", label: "Add a shape at the loose end of the arrow", group: "Fast build", scope: "board", keys: ["mod+enter"], repeat: false, when: "1 arrow with a loose end selected", mcpTool: "add_shape_at_arrow_end", tags: ["arrow", "plus", "next", "flow"] },
+  { id: "build.arrowAddClick", label: "Add a shape at a loose arrow end", group: "Fast build", scope: "board", gesture: "click the + on an arrow end", dispatch: false, mcpTool: "add_shape_at_arrow_end", tags: ["arrow", "plus", "next", "flow"] },
+] as const satisfies readonly KeyBinding[];
 const R3_TUTORIAL = [] as const satisfies readonly KeyBinding[]; // plan 11
 
 export const KEYMAP = [
@@ -507,9 +529,15 @@ const CODE_TO_TOKEN: Record<string, string> = {
   BracketLeft: "[", BracketRight: "]", Equal: "=", Minus: "-", Slash: "/", Space: "space",
 };
 
+const MODIFIER_KEYS = ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "OS", "Fn", "Hyper", "Super"];
+/** True for a press of a modifier key on its own (Shift, Ctrl, Alt, Cmd...). */
+export function isLoneModifier(e: Pick<KeyEventLike, "key">): boolean {
+  return MODIFIER_KEYS.includes(e.key);
+}
+
 /** Normalized chord of an event (press-a-key mode); null for a lone modifier. */
 export function eventChord(e: KeyEventLike, p: KeyPlatform): string | null {
-  if (["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "OS", "Fn"].includes(e.key)) return null;
+  if (isLoneModifier(e)) return null;
   let key: string | null = null;
   let typed = false; // key came from the typed character
   const named = Object.entries(NAMED).find(([, v]) => v[0] === e.key || (v[1] === "Space" && e.code === "Space"));
@@ -552,15 +580,21 @@ function normalizeChord(b: KeyBinding, chord: string, p: KeyPlatform): string {
   const mode = b.match ?? defaultMatch(c);
   const dropShift = mode === "key" && isSymbol(c.key);
   const mods = MODS.filter((m) => c[m] && !(m === "shift" && dropShift));
-  const key = mode === "code" ? codeOf(c.key) : SYMBOLS[c.key]?.[0] ?? c.key;
+  // Compare by key token, whatever the match mode: "mod+g" by key and by code is one press.
+  // By code, a symbol is its physical key ("?" by code is the "/" key, shift as written).
+  // By key, symbols stay apart: "?" and "/" (or "+" and "=") are different presses.
+  const key = mode === "code" ? ({ plus: "=", "?": "/", "#": "3" } as Record<string, string>)[c.key] ?? c.key : c.key;
   return [...mods, key].join("+");
 }
 
 /** Pairs of dispatched entries that share a live chord: [idA, idB, chord]. */
-export function chordConflicts(map: readonly KeyBinding[] = KEYMAP): Array<[string, string, string]> {
+export function chordConflicts(
+  map: readonly KeyBinding[] = KEYMAP,
+  platforms: readonly KeyPlatform[] = ["mac", "other"],
+): Array<[string, string, string]> {
   const out: Array<[string, string, string]> = [];
   const live = map.filter((b) => b.dispatch !== false);
-  for (const p of ["mac", "other"] as const) {
+  for (const p of platforms) {
     for (let i = 0; i < live.length; i++) {
       for (let j = i + 1; j < live.length; j++) {
         const a = live[i]!, b = live[j]!;
@@ -660,4 +694,149 @@ export function searchKeymap(
     return terms.every((t) => h.includes(t));
   }) : pool;
   return listShortcuts(p, hits);
+}
+
+// ---------------------------------------------------------------------------
+// Overrides (owner: plan 01b). Per-device custom keys; see docs/plans/r3/01b-shortcut-rebinding.md.
+// ---------------------------------------------------------------------------
+
+/** id -> chords. [] = unbound on purpose. Missing = default. */
+export type KeyOverrideMap = Readonly<Record<string, readonly string[]>>;
+export const KEY_OVERRIDES_VERSION = 1;
+export const MAX_OVERRIDE_CHORDS = 4;
+/** Esc must always get you out. */
+export const REBIND_LOCKED: ReadonlySet<string> = new Set(["edit.escape", "text.finish", "present.stop"]);
+/** Combos the browser or OS keeps for itself. */
+export const RESERVED_CHORDS: readonly string[] = [
+  "mod+w", "mod+shift+w", "mod+t", "mod+shift+t", "mod+n", "mod+shift+n", "mod+q", "mod+shift+q",
+  "mod+r", "mod+shift+r", "mod+l", "mod+h", "mod+m", "mod+c", "mod+x", "mod+v",
+  "mod+shift+i", "mod+shift+j", "mod+alt+i", "f5", "f11", "f12", "alt+f4",
+];
+
+/** Dispatched, listed, has keys, and not one of the Esc family. */
+export function canRebind(b: KeyBinding): boolean {
+  return b.dispatch !== false && b.listed !== false && !!b.keys?.length && !REBIND_LOCKED.has(b.id);
+}
+
+export type ChordRefusal = "locked" | "bad-chord" | "kept-key" | "reserved" | "needs-mod";
+
+function canonical(chord: string): string | null {
+  try {
+    const c = parseChord(chord);
+    return [...MODS.filter((m) => c[m]), c.key].join("+");
+  } catch {
+    return null;
+  }
+}
+
+/** Why `chord` can't be this action's key, or null when it can. */
+export function checkOverrideChord(b: KeyBinding, chord: string): ChordRefusal | null {
+  if (!canRebind(b)) return "locked";
+  const norm = canonical(chord);
+  if (!norm) return "bad-chord";
+  const c = parseChord(norm);
+  if (c.key === "escape" || c.key === "tab" || norm === "enter" || norm === "space") return "kept-key";
+  if (c.ctrl || c.meta || RESERVED_CHORDS.includes(norm)) return "reserved";
+  const scopes = scopesOf(b);
+  if ((scopes.includes("app") || scopes.includes("text")) && !c.mod) return "needs-mod";
+  return null;
+}
+
+export interface DroppedOverride {
+  id: string;
+  chord?: string;
+  reason: ChordRefusal | "unknown-id" | "bad-shape";
+}
+
+/** Clean untrusted override data (localStorage). Never throws. */
+export function sanitizeOverrides(
+  raw: unknown,
+  map: readonly KeyBinding[] = KEYMAP,
+): { overrides: KeyOverrideMap; dropped: DroppedOverride[] } {
+  const overrides: Record<string, readonly string[]> = {};
+  const dropped: DroppedOverride[] = [];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { overrides, dropped };
+  const byId = new Map(map.map((b) => [b.id, b]));
+  for (const id of Object.keys(raw)) {
+    const b = byId.get(id);
+    if (!b || !Object.prototype.hasOwnProperty.call(raw, id)) {
+      dropped.push({ id, reason: "unknown-id" });
+      continue;
+    }
+    const v = (raw as Record<string, unknown>)[id];
+    if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) {
+      dropped.push({ id, reason: "bad-shape" });
+      continue;
+    }
+    if (!canRebind(b)) {
+      dropped.push({ id, reason: "locked" });
+      continue;
+    }
+    if (v.length === 0) {
+      overrides[id] = [];
+      continue;
+    }
+    const ok: string[] = [];
+    for (const chord of v as string[]) {
+      const why = checkOverrideChord(b, chord);
+      if (why) {
+        dropped.push({ id, chord, reason: why });
+        continue;
+      }
+      const n = canonical(chord)!;
+      if (!ok.includes(n) && ok.length < MAX_OVERRIDE_CHORDS) ok.push(n);
+    }
+    if (ok.length) overrides[id] = ok;
+  }
+  return { overrides, dropped };
+}
+
+/** The registry with overrides applied (overridden entries copied, others by identity). */
+export function applyOverrides(o: KeyOverrideMap, map: readonly KeyBinding[] = KEYMAP): readonly KeyBinding[] {
+  return map.map((b) => {
+    const keys = Object.prototype.hasOwnProperty.call(o, b.id) ? o[b.id] : undefined;
+    if (!keys) return b;
+    const defaults = new Set([...(b.keys ?? []), ...(b.mac ?? [])]);
+    const keepMatch = keys.length > 0 && keys.every((k) => defaults.has(k));
+    return { ...b, keys, mac: undefined, aliases: undefined, match: keepMatch ? b.match : undefined };
+  });
+}
+
+/** Clashes in the merged map on one platform. */
+export function overrideConflicts(o: KeyOverrideMap, p: KeyPlatform, map: readonly KeyBinding[] = KEYMAP): Array<[string, string, string]> {
+  return chordConflicts(applyOverrides(o, map), [p]);
+}
+
+export interface ChordClash {
+  id: string;
+  label: string;
+  chord: string;
+  canReplace: boolean;
+}
+
+/** Actions that would clash if `id` got `chord`. */
+export function conflictsFor(
+  id: string,
+  chord: string,
+  o: KeyOverrideMap,
+  p: KeyPlatform,
+  map: readonly KeyBinding[] = KEYMAP,
+): ChordClash[] {
+  const merged = applyOverrides({ ...o, [id]: [chord] }, map);
+  const byId = new Map(merged.map((b) => [b.id, b]));
+  const out: ChordClash[] = [];
+  for (const [a, b, c] of chordConflicts(merged, [p])) {
+    if (a !== id && b !== id) continue;
+    const other = byId.get(a === id ? b : a)!;
+    if (out.some((x) => x.id === other.id)) continue;
+    const orig = map.find((x) => x.id === other.id)!;
+    out.push({ id: other.id, label: other.label, chord: c, canReplace: canRebind(orig) });
+  }
+  return out;
+}
+
+/** Shown chords of an (effective) entry without `chord`, compared normalized. For Replace. */
+export function withChordRemoved(b: KeyBinding, chord: string, p: KeyPlatform): string[] {
+  const target = normalizeChord(b, chord, p);
+  return chordsOf(b, p).filter((c) => normalizeChord(b, c, p) !== target);
 }

@@ -8,6 +8,7 @@ import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD, type ShapeGeom 
 import { autoFitText, fitText, layoutText, measure, type TextLayout } from "./text";
 import { cssFont, fontSizeOf, isAutoFit, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import { drawEmoji, drawGif } from "./media";
+import { drawEmbedCard } from "./embedCard";
 import { iconColor, iconImage } from "./iconImages";
 import {
   ACCENT, ACTIVE_THEME, CANVAS_BG, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, HANDLE_FILL, INK, LABEL_BG,
@@ -613,6 +614,9 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       break;
     case "gif":
       drawGif(ctx, s, { animate: !!env.animate, still: !!env.stillMedia });
+      break;
+    case "embed":
+      drawEmbedCard(ctx, s, z);
       break;
     case "frame": {
       const { x, y } = s;

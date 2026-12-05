@@ -296,15 +296,38 @@ export class BoardStore {
     this.assertRoom(3);
     const arrow = this.create({ type: 'arrow', props: { ...props, start: center(a), end: center(b) } });
     this.transact(() => {
-      for (const [terminal, target] of [['start', fromId], ['end', toId]] as const) {
-        const id = createBindingId();
-        const m = new Y.Map<unknown>();
-        const rec = BindingRecord.parse({ id, type: 'arrow', fromId: arrow.id, toId: target, terminal, normalizedAnchor: anchors[terminal], isPrecise: true });
-        for (const [k, v] of Object.entries(rec)) if (k !== 'id') m.set(k, v);
-        this.records.set(id, m);
-      }
+      for (const [terminal, target] of [['start', fromId], ['end', toId]] as const) this.putBinding(arrow.id, terminal, target, anchors[terminal]);
     });
     return arrow;
+  }
+
+  /** Write a precise binding record. Returns its id. */
+  private putBinding(arrowId: string, terminal: 'start' | 'end', toId: string, anchor: { x: number; y: number }): string {
+    const id = createBindingId();
+    const m = new Y.Map<unknown>();
+    const rec = BindingRecord.parse({ id, type: 'arrow', fromId: arrowId, toId, terminal, normalizedAnchor: anchor, isPrecise: true });
+    for (const [k, v] of Object.entries(rec)) if (k !== 'id') m.set(k, v);
+    this.records.set(id, m);
+    return id;
+  }
+
+  /** Attach a loose arrow end to a shape at a fixed anchor (0..1 of its box). Returns the binding id. */
+  bindTerminal(arrowId: string, terminal: 'start' | 'end', shapeId: string, anchor: { x: number; y: number }): string {
+    if (terminal !== 'start' && terminal !== 'end') throw new BoardError('invalid_input', "terminal must be 'start' or 'end'");
+    const arrow = this.get(arrowId);
+    if (!arrow) throw new BoardError('not_found', `${arrowId} not found`);
+    if (arrow.type !== 'arrow') throw new BoardError('invalid_input', `${arrowId} is not an arrow`);
+    if (arrow.isLocked) throw new BoardError('locked', `${arrowId} is locked; unlock it first with isLocked:false`);
+    const target = this.get(shapeId);
+    if (!target) throw new BoardError('not_found', `${shapeId} not found`);
+    if (target.type === 'arrow') throw new BoardError('invalid_input', 'an arrow end cannot attach to an arrow');
+    if (this.bindings().some((x) => x.fromId === arrowId && x.terminal === terminal)) {
+      throw new BoardError('invalid_input', `the ${terminal} of ${arrowId} is already connected`);
+    }
+    this.assertRoom(1);
+    let id = '';
+    this.transact(() => { id = this.putBinding(arrowId, terminal, shapeId, anchor); });
+    return id;
   }
 
   /** Point a bound arrow end at another spot on its shape (0..1 in the shape's box). */

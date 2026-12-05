@@ -1,11 +1,13 @@
 /** Comment, lock and the overflow menu (arrange, duplicate, delete). */
 import { kbd } from "../../../engine/keymap";
+import { useKeymapVersion } from "../../useEditor";
 import { Icon } from "../../icons";
 import type { SectionProps } from "../ContextBar";
 import { CbIcon } from "../icons";
 import { BarButton, BarGroup, MenuItem, Popover, usePopover } from "../parts";
 
 export function CommonSection({ editor, sel }: SectionProps) {
+  useKeymapVersion(); // labels follow custom shortcuts
   const more = usePopover("more");
   const run = (fn: () => void) => () => {
     fn();

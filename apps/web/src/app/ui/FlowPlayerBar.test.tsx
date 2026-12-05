@@ -7,7 +7,7 @@ import { FlowPlayerBar } from "./FlowPlayerBar";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function fakeEditor(flow: FlowUi | null) {
-  const ui = { flow } as UiState;
+  const ui = { playback: flow } as UiState;
   return {
     getUi: () => ui,
     subscribeUi: () => () => {},

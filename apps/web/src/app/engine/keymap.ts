@@ -16,12 +16,15 @@ import {
   allChordsOf,
   matchChord,
   scopesOf,
-  shortcutFor,
   ariaKeyshortcuts,
   chordsOf,
   formatChord,
   getBinding,
-  parseChord,
+  applyOverrides,
+  overrideConflicts,
+  sanitizeOverrides,
+  type DroppedOverride,
+  type KeyOverrideMap,
   type ActionId,
   type KeyBinding,
   type KeyPlatform,
@@ -42,57 +45,76 @@ export type KeyHandler = (ctx: KeyContext) => boolean | void;
 export type ModalScope = Exclude<KeyScope, "app" | "board" | "text">;
 
 // ---------------------------------------------------------------------------
-// Per-device chord overrides (rebinding). Empty by default; a settings UI fills it.
+// Per-device chord overrides (plan 01b). Filled by prefs/keyOverrides.ts.
 // ---------------------------------------------------------------------------
-export type KeyOverrides = Partial<Record<ActionId, readonly string[]>>;
-let overrides: KeyOverrides = {};
+let overrides: KeyOverrideMap = {};
 let overridesVersion = 0;
 const overrideListeners = new Set<() => void>();
+let merged: { v: number; map: readonly KeyBinding[]; byId: Map<string, KeyBinding> } | null = null;
+let clashes: { v: number; p: KeyPlatform; list: Array<[string, string, string]> } | null = null;
 
-/** Replace the chord overrides (id -> chords shown and dispatched on every platform). */
-export function setKeyOverrides(o: KeyOverrides): void {
-  // Drop chords that don't parse (e.g. stale saved data) so one bad entry can't break every key.
-  const clean: KeyOverrides = {};
-  for (const [id, chords] of Object.entries(o) as Array<[ActionId, readonly string[] | undefined]>) {
-    if (!chords || !getBinding(id)) continue;
-    const ok = chords.filter((c) => {
-      try {
-        parseChord(c);
-        return true;
-      } catch {
-        return false;
-      }
-    });
-    // Nothing usable: keep the default rather than silently unbinding.
-    if (ok.length) clean[id] = ok;
-  }
+/**
+ * Replace the chord overrides. Input is cleaned with sanitizeOverrides: unknown or
+ * locked ids, bad chords, reserved combos and app/text keys without mod are dropped.
+ * Returns what was dropped.
+ */
+export function setKeyOverrides(o: unknown): DroppedOverride[] {
+  const { overrides: clean, dropped } = sanitizeOverrides(o);
   overrides = clean;
   overridesVersion++;
   for (const fn of overrideListeners) fn();
+  return dropped;
 }
-export function keyOverrides(): KeyOverrides {
+export function keyOverrides(): KeyOverrideMap {
   return overrides;
+}
+/** Bumps on every overrides change (for React subscriptions). */
+export function keyOverridesVersion(): number {
+  return overridesVersion;
 }
 export function onKeyOverridesChange(fn: () => void): () => void {
   overrideListeners.add(fn);
   return () => overrideListeners.delete(fn);
 }
 
-/** Registry entry with any override applied. */
-export function effectiveBinding(id: ActionId): KeyBinding {
-  return withOverride(getBinding(id));
-}
-function withOverride(b: KeyBinding): KeyBinding {
-  const o = overrides[b.id as ActionId];
-  return o ? { ...b, keys: o, mac: undefined, aliases: undefined, match: undefined } : b;
+/** The registry with this device's overrides applied. */
+export function effectiveKeymap(): readonly KeyBinding[] {
+  if (!merged || merged.v !== overridesVersion) {
+    const map = applyOverrides(overrides);
+    merged = { v: overridesVersion, map, byId: new Map(map.map((b) => [b.id, b])) };
+  }
+  return merged.map;
 }
 
-/** First shown chord of an action, formatted for this platform (glyphs on Mac). */
+/** Clashes caused by overrides on this device's platform. */
+export function keyOverrideConflicts(): Array<[string, string, string]> {
+  const p = platform();
+  if (!clashes || clashes.v !== overridesVersion || clashes.p !== p) {
+    clashes = { v: overridesVersion, p, list: overrideConflicts(overrides, p) };
+  }
+  return clashes.list;
+}
+
+export function isRebound(id: ActionId): boolean {
+  return Object.prototype.hasOwnProperty.call(overrides, id);
+}
+
+/** Registry entry with any override applied. */
+export function effectiveBinding(id: ActionId): KeyBinding {
+  effectiveKeymap();
+  return merged!.byId.get(id) ?? getBinding(id);
+}
+
+/** First shown chord of an action, formatted for this platform (glyphs on Mac). Undefined when unbound. */
 export function kbd(id: ActionId): string | undefined {
-  const b = effectiveBinding(id);
-  if (b === getBinding(id)) return shortcutFor(id, platform());
-  const c = chordsOf(b, platform())[0];
+  const c = chordsOf(effectiveBinding(id), platform())[0];
   return c ? formatChord(c, platform()) : undefined;
+}
+
+/** "Label · Ctrl+G", or just "Label" when the action has no key. */
+export function withKey(label: string, id: ActionId): string {
+  const k = kbd(id);
+  return k ? `${label} · ${k}` : label;
 }
 
 /** aria-keyshortcuts value of an action's first chord. */
@@ -110,9 +132,11 @@ type Index = Map<KeyScope, Candidate[]>;
 
 function buildIndex(p: KeyPlatform): Index {
   const idx: Index = new Map();
-  for (const raw of KEYMAP as readonly KeyBinding[]) {
-    if (raw.dispatch === false) continue;
-    const b = withOverride(raw);
+  // Overridden entries first, so on a stale clash the custom key wins.
+  const map = effectiveKeymap();
+  const ordered = [...map.filter((b) => isRebound(b.id as ActionId)), ...map.filter((b) => !isRebound(b.id as ActionId))];
+  for (const b of ordered) {
+    if (b.dispatch === false) continue;
     for (const chord of allChordsOf(b, p)) {
       for (const s of scopesOf(b)) {
         let list = idx.get(s);

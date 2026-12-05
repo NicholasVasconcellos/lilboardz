@@ -247,6 +247,7 @@ function placePatch(snap: Snap, nb: Box, flipX: boolean, flipY: boolean, rotatio
     case "icon":
     case "emoji":
     case "gif":
+    case "embed":
       return { ...extra, x: nb.x, y: nb.y, props: { w, h } };
     case "text":
       return { ...extra, x: nb.x, y: nb.y + (nb.h - box.h) / 2, props: { w, autoSize: false } };
@@ -753,13 +754,25 @@ export function startInteraction(editor: Editor, e: PointerInfo): Interaction | 
 function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
   const dot = editor.quickDotAt(e.screen, e.pointerType === "touch");
   if (dot) {
-    // Click: add a linked copy. Drag: draw a connector from the shape's edge.
+    // Click: add a linked copy (Shift: branch from this shape). Drag: draw a connector from the shape's edge.
     const src = editor.store.getShape(dot.id);
     const edge = src ? editor.quickEdgePoint(src, dot.dir) : e.page;
     return new PointingInteraction(
       editor, e,
       (start) => new ArrowCreateInteraction(editor, { ...start, page: edge, mod: false }),
-      () => editor.quickCreate(dot.id, dot.dir),
+      () => editor.quickCreate(dot.id, dot.dir, { mode: e[POINTER_MODS.branchFromDot] ? "fork" : "chain" }),
+    );
+  }
+  const plus = editor.arrowAddAt(e.screen, e.pointerType === "touch");
+  if (plus) {
+    // Click: add a shape at this loose arrow end. Drag: move the end, as with its handle.
+    return new PointingInteraction(
+      editor, e,
+      () => {
+        editor.setSelection([plus.id]);
+        return new ArrowHandleInteraction(editor, plus.id, plus.terminal);
+      },
+      () => { editor.arrowAddShape(plus.id, plus.terminal); },
     );
   }
   const handle = editor.handleAt(e.screen, e.pointerType === "touch");

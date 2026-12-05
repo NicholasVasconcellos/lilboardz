@@ -6,8 +6,9 @@ import { APP_NAME, LICENSE, REPO_URL } from "../../config";
 import type { Editor } from "../engine/editor";
 import { Icon } from "./icons";
 import { BoardIconGlyph, boardIconLabel } from "./boardIcons";
-import { useUi } from "./useEditor";
-import { kbd } from "../engine/keymap";
+import { useUi, useKeymapVersion } from "./useEditor";
+import { kbd, withKey } from "../engine/keymap";
+import { keyOverridesStore } from "../prefs/keyOverrides";
 import type { LiveSync } from "../../sync/live";
 import type { BoardSession } from "../../sync/session";
 import type { ScreenRecorder } from "./collab/recorder";
@@ -23,7 +24,9 @@ export interface MenuActions {
   exportPng(): void;
   exportSvg(): void;
   /** Opens the shortcuts panel, optionally at one group (used by the tutorial). */
-  showShortcuts(opts?: { group?: import("@open-board/schema/keymap").KeyGroup }): void;
+  showShortcuts(opts?: { group?: import("@open-board/schema/keymap").KeyGroup; customize?: boolean }): void;
+  /** Opens the text command bar ("/"). */
+  showCommandBar(): void;
 }
 
 const LEGAL = (path: string) => `${REPO_URL}/blob/main/${path}`;
@@ -172,6 +175,7 @@ function IconPicker({ editor }: { editor: Editor }) {
 // Export button
 // ---------------------------------------------------------------------------
 function ExportButton({ editor, actions }: { editor: Editor; actions: MenuActions }) {
+  useKeymapVersion(); // labels follow custom shortcuts
   const { open, setOpen, ref, close } = usePopover();
   const ui = useUi(editor);
   const scope = ui.selectionCount ? " (selection)" : "";
@@ -262,6 +266,8 @@ export function mainMenuItems(o: {
         { kind: "action", label: "Undo", icon: "undo", kbd: kbd("edit.undo"), disabled: !o.canUndo, onSelect: () => editor.undo() },
         { kind: "action", label: "Redo", icon: "redo", kbd: kbd("edit.redo"), disabled: !o.canRedo, onSelect: () => editor.redo() },
         { kind: "sep" },
+        { kind: "action", label: "Insert from command…", icon: "plus", kbd: kbd("create.command"), onSelect: actions.showCommandBar },
+        { kind: "sep" },
         { kind: "action", label: "Select all", icon: "select", kbd: kbd("edit.selectAll"), onSelect: () => editor.selectAll() },
         { kind: "action", label: "Duplicate", icon: "duplicate", kbd: kbd("edit.duplicate"), disabled: !sel, onSelect: () => editor.duplicate() },
         { kind: "action", label: "Delete", icon: "trash", kbd: kbd("edit.delete"), disabled: !sel, onSelect: () => editor.deleteSelection() },
@@ -285,7 +291,7 @@ export function mainMenuItems(o: {
       ],
     },
     {
-      kind: "sub", label: "Preferences", icon: "sliders", items: [
+      kind: "sub", label: "Settings", icon: "sliders", items: [
         {
           kind: "sub", label: "Mouse or trackpad", icon: "shuffle", items: [
             inputRadio("auto", "Auto-detect", "shuffle", `Current: ${DEVICE_LABEL[o.detected]}`),
@@ -298,6 +304,18 @@ export function mainMenuItems(o: {
         { kind: "sep" },
         { kind: "action", label: "Customize toolbar…", icon: "dots", onSelect: () => setToolbarEditing(true) },
         { kind: "action", label: "Reset toolbar", icon: "undo", disabled: isDefault(toolbarLayout.get()), onSelect: () => toolbarLayout.reset() },
+        {
+          kind: "sub", label: "Advanced", icon: "sliders", items: [
+            { kind: "action", label: "Customize shortcuts…", icon: "keyboard", onSelect: () => actions.showShortcuts({ customize: true }) },
+            {
+              kind: "action", label: "Reset all shortcuts", icon: "undo", disabled: keyOverridesStore.count() === 0,
+              onSelect: () => {
+                keyOverridesStore.resetAll();
+                editor.toast("Shortcuts reset");
+              },
+            },
+          ],
+        },
         { kind: "note", content: "Saved on this device only." },
       ],
     },
@@ -324,6 +342,7 @@ export function mainMenuItems(o: {
 }
 
 function MainMenu({ editor, actions }: { editor: Editor; actions: MenuActions }) {
+  useKeymapVersion(); // labels follow custom shortcuts
   const { open, setOpen, ref, close } = usePopover();
   const ui = useUi(editor);
   const p = usePrefs();
@@ -375,6 +394,7 @@ export function TopBar({ editor, actions, live, boardId, sidebar, session, recor
   editor: Editor; actions: MenuActions; live: LiveSync; boardId: string; sidebar: SidebarControl;
   session: BoardSession; recorder: ScreenRecorder;
 }) {
+  useKeymapVersion(); // labels follow custom shortcuts
   const ui = useUi(editor);
   return (
     <>
@@ -389,23 +409,23 @@ export function TopBar({ editor, actions, live, boardId, sidebar, session, recor
       </div>
       <CollabBar editor={editor} live={live} session={session} recorder={recorder} />
       <div className="ob-island ob-zoombar">
-        <button className="ob-btn" title={`Undo · ${kbd("edit.undo")}`} aria-label="Undo" disabled={!ui.canUndo} onClick={() => editor.undo()}>
+        <button className="ob-btn" title={withKey("Undo", "edit.undo")} aria-label="Undo" disabled={!ui.canUndo} onClick={() => editor.undo()}>
           <Icon name="undo" />
         </button>
-        <button className="ob-btn" title={`Redo · ${kbd("edit.redo")}`} aria-label="Redo" disabled={!ui.canRedo} onClick={() => editor.redo()}>
+        <button className="ob-btn" title={withKey("Redo", "edit.redo")} aria-label="Redo" disabled={!ui.canRedo} onClick={() => editor.redo()}>
           <Icon name="redo" />
         </button>
         <span className="ob-sep" />
-        <button className="ob-btn" title={`Zoom out · ${kbd("view.zoomOut")}`} aria-label="Zoom out" onClick={() => editor.zoomStep(-1)}>
+        <button className="ob-btn" title={withKey("Zoom out", "view.zoomOut")} aria-label="Zoom out" onClick={() => editor.zoomStep(-1)}>
           <Icon name="minus" />
         </button>
-        <button className="ob-btn ob-zoom" title={`Zoom to 100% · ${kbd("view.zoom100")}`} aria-label="Zoom to 100%" onClick={() => editor.resetZoom()}>
+        <button className="ob-btn ob-zoom" title={withKey("Zoom to 100%", "view.zoom100")} aria-label="Zoom to 100%" onClick={() => editor.resetZoom()}>
           <ZoomLabel editor={editor} />
         </button>
-        <button className="ob-btn" title={`Zoom in · ${kbd("view.zoomIn")}`} aria-label="Zoom in" onClick={() => editor.zoomStep(1)}>
+        <button className="ob-btn" title={withKey("Zoom in", "view.zoomIn")} aria-label="Zoom in" onClick={() => editor.zoomStep(1)}>
           <Icon name="plus" />
         </button>
-        <button className="ob-btn" title={`Zoom to fit · ${kbd("view.zoomFit")}`} aria-label="Zoom to fit" onClick={() => editor.zoomToFit()}>
+        <button className="ob-btn" title={withKey("Zoom to fit", "view.zoomFit")} aria-label="Zoom to fit" onClick={() => editor.zoomToFit()}>
           <Icon name="fit" />
         </button>
       </div>

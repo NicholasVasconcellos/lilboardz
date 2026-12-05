@@ -4,6 +4,7 @@ import { BoardStore } from "../store";
 import { newBoardId, readBoardIdFromHash } from "../../sync/room";
 import { Editor } from "../engine/editor";
 import { exportPng, exportSvg } from "../engine/export";
+import { embedRefFromText } from "../engine/clipboard";
 import { focusItem, readItemParam, toCsv } from "../engine/commands";
 import { ContextMenu, type ContextActions } from "./ContextMenu";
 import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, safeFileName, serializeBoard } from "../engine/file";
@@ -17,6 +18,7 @@ import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
 import { useAction, useUi } from "./useEditor";
+import { FlowHint } from "./FlowHint";
 import { draggingPackShape, PACK_DRAG_TYPE } from "./PackSections";
 import { setShapesPanelOpen, toggleShapesPanel } from "./ShapesPanel";
 import { filesFromDrop, isLooseSvgs, packFromPicked, svgShapes } from "../../packs/importer";
@@ -32,13 +34,28 @@ import { SessionOverlays } from "./collab/Overlays";
 import { captureFileName } from "./collab/capture";
 import { Minimap } from "./Minimap";
 import { ShortcutsPanel, useShortcutsPanel } from "./Shortcuts";
-import type { KeyGroup } from "@open-board/schema/keymap";
+import type { ActionId, KeyGroup } from "@open-board/schema/keymap";
+import { isRebound, keyOverrideConflicts } from "../engine/keymap";
+// Loads this device's custom keys before the first key press.
+import "../prefs/keyOverrides";
+import { CommandBarHost, OPEN_COMMAND_BAR } from "./commandbar/CommandBarHost";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
 import { getDefaultThemeId, markFreshBoard, takeFreshBoard } from "./themePrefs";
 
 installChrome();
+
+let clashWarned = false;
+/** Once per session: custom keys that clash with other keys (plan 01b §3.5). */
+function warnKeyClashes(ed: Editor) {
+  if (clashWarned) return;
+  const ids = new Set(keyOverrideConflicts().flatMap(([a, b]) => [a, b]).filter((id) => isRebound(id as ActionId)));
+  if (!ids.size) return;
+  clashWarned = true;
+  const n = ids.size;
+  ed.toast(`${n} custom shortcut${n === 1 ? "" : "s"} clash with other keys. Open Settings > Advanced.`);
+}
 
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
@@ -115,6 +132,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     const untrack = trackInLibrary(store, boardId);
     setEditor(ed);
     setLive(sync);
+    warnKeyClashes(ed);
     // New boards start with the user's default theme (never overwrite a shared board's theme).
     if (takeFreshBoard(boardId) && !(pendingImport?.boardId === boardId && pendingImport.theme)) {
       void store.whenLoaded.then(() => {
@@ -207,7 +225,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0, theme: store.getThemeId() };
         location.hash = id;
       },
-      showShortcuts: (opts?: { group?: KeyGroup }) => setShortcuts(opts ?? {}),
+      showShortcuts: (opts?: { group?: KeyGroup; customize?: boolean }) => setShortcuts(opts ?? {}),
+      showCommandBar: () => window.dispatchEvent(new Event(OPEN_COMMAND_BAR)),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
         const json = serializeBoard(store.getName(), visibleRecords());
@@ -229,10 +248,13 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   // S toggles the shapes panel (when the board has focus).
   useAction(editor, "view.shapesPanel", () => toggleShapesPanel());
 
-  /** Drops on the board: a shape from the panel, SVG files (placed), or a pack/folder/zip (imported). */
+  /**
+   * Drops on the board: a shape from the panel, SVG files (placed), a pack/folder/zip (imported),
+   * or a link (from the address bar or a page), which becomes an embed card at the drop point.
+   */
   const onDragOver = useCallback((e: React.DragEvent) => {
     const types = e.dataTransfer.types;
-    if (types.includes(PACK_DRAG_TYPE) || types.includes("Files")) {
+    if (types.includes(PACK_DRAG_TYPE) || types.includes("Files") || types.includes("text/uri-list")) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
     }
@@ -246,7 +268,16 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       editor.insertIcon(draggingPackShape.shape, draggingPackShape.pack, at);
       return;
     }
-    if (!e.dataTransfer.types.includes("Files")) return;
+    if (!e.dataTransfer.types.includes("Files")) {
+      if (e.defaultPrevented) return; // handled by the editor (shape panel drag)
+      const list = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
+      const first = list.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("#"));
+      const ref = first ? embedRefFromText(first) : null;
+      // dragover accepted the link, so always claim the drop: otherwise Firefox navigates the tab to it.
+      if (ref || e.dataTransfer.types.includes("text/uri-list")) e.preventDefault();
+      if (ref) editor.insertEmbed(ref, at);
+      return;
+    }
     e.preventDefault();
     try {
       const files = await filesFromDrop(e.dataTransfer);
@@ -307,7 +338,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           {contextActions && <ContextMenu editor={editor} actions={contextActions} />}
           <Toast editor={editor} />
           {p.minimap && <Minimap editor={editor} />}
-          {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} focusSeq={shortcuts.seq} onClose={() => setShortcuts(false)} />}
+          {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} focusSeq={shortcuts.seq} customize={shortcuts.customize} onClose={() => setShortcuts(false)} />}
+          <CommandBarHost editor={editor} />
         </>
       )}
       <input
@@ -350,6 +382,7 @@ function Toast({ editor }: { editor: Editor }) {
   return (
     <div className="ob-toast-region" role="status" aria-live="polite">
       {ui.toast && <div className="ob-toast">{ui.toast}</div>}
+      <FlowHint mode={ui.flow} />
     </div>
   );
 }
