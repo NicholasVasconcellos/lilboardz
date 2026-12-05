@@ -41,7 +41,7 @@ For icons (UML, Kubernetes, brand logos, general icons) use search_pack_shapes t
 Every change you make can be reverted with undo_last_change. ${UNTRUSTED_NOTE}
 Live session: get_session shows the timer, presentation, vote, poll, private mode, board note and recent chat. Use send_chat_message,
 send_reaction, timer, voting, poll, presentation, private_mode and set_board_note to facilitate. Session actions are seen live by everyone and are not undoable.
-Engage: engage_session starts a live audience session and returns the join link; create_activity adds an activity card; activity starts, stops, hides, resets and exports; get_activity_results reads answers.`;
+Engage: engage_session starts a live audience session and returns the join link; create_activity adds an activity card; activity starts, stops, hides, resets and exports; get_activity_results reads answers. Activity kinds include matrix (2x2): place up to 10 items on two axes; results are average positions on 0-100 (get_activity_results gives item ids for respond_activity).`;
 
 const boardId = z.string().min(1).max(512).describe('Board id from list_boards, or a board link');
 const box = z.object({ x: z.number(), y: z.number(), w: z.number().nonnegative(), h: z.number().nonnegative() });

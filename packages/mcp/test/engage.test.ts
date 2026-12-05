@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import * as engage from '@open-board/schema/engage';
 import { z } from 'zod';
 import type { Client } from '@modelcontextprotocol/client';
 import { CollabDoc, COLLAB_MAP } from '@open-board/schema/collab';
@@ -149,10 +150,12 @@ describe('engage tools', () => {
 
     it('with an empty registry says no kinds are available', async () => {
       for (const u of unregister) u();
+      // Production kinds are registered at import; hide them too.
+      const spy = vi.spyOn(engage, 'listKinds').mockReturnValue([]);
       try {
         const { alice } = await ctx();
         expect((await alice('create_activity', { def: { kind: 'test', title: 'x' } })).error).toMatch(/no activity kinds are available/);
-      } finally { unregister = [registerKind(testKind), registerKind(bigKind)]; }
+      } finally { spy.mockRestore(); unregister = [registerKind(testKind), registerKind(bigKind)]; }
     });
 
     it('frameId parents the card; undo removes it', async () => {

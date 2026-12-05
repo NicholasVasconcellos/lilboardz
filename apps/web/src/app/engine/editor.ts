@@ -35,7 +35,7 @@ import { expandGroups, handleCommandKey } from "./commands";
 import type { Peer } from "../../sync/presence";
 import { safeLinkHref } from "../../security/links";
 import { cardState } from "@open-board/schema/engage";
-import { NO_ENGAGE, type EngageCardContext } from "./activityCard";
+import { drawActivityHover, NO_ENGAGE, type EngageCardContext } from "./activityCard";
 
 /** A record without the activity `results` field (copies, pastes, duplicates). */
 export function withoutResults<T extends AnyRecord>(r: T): T {
@@ -1168,6 +1168,8 @@ export class Editor {
   // ===================================================================
   /** Live engage session info the cards draw with. Set by EngageHost; never stored on cards. */
   engageCard: EngageCardContext = NO_ENGAGE;
+  /** Page point under the mouse while it is over an activity card (hover detail). */
+  cardPointer: Vec | null = null;
   setEngageCard(c: EngageCardContext) {
     const cur = this.engageCard;
     if (cur.liveSessionId === c.liveSessionId && cur.joinUrl === c.joinUrl && cur.participants === c.participants) return;
@@ -1229,6 +1231,19 @@ export class Editor {
     }
   }
 
+  /** Hover detail of the activity card under the mouse, drawn in page space on the overlay. */
+  private renderCardHover(ctx: CanvasRenderingContext2D) {
+    const pt = this.cardPointer;
+    const s = this.hoverId && pt && !this.interaction ? this.store.getShape(this.hoverId) : null;
+    if (!s || s.type !== "activity") return;
+    const z = this.camera.z;
+    const o = this.pageToScreen({ x: 0, y: 0 });
+    ctx.save();
+    ctx.setTransform(this.dpr * z, 0, 0, this.dpr * z, this.dpr * o.x, this.dpr * o.y);
+    drawActivityHover(ctx, s, { zoom: z, engage: this.engageCard }, pt!);
+    ctx.restore();
+  }
+
   private renderOverlay() {
     const ctx = this.overlayCtx;
     const { dpr } = this;
@@ -1248,6 +1263,7 @@ export class Editor {
       if (closed) ctx.closePath();
     };
     this.renderPlacePreview(ctx);
+    this.renderCardHover(ctx);
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = ACCENT;
     // Hover and binding hints
@@ -2197,6 +2213,12 @@ export class Editor {
       const shown = onDot ? null : hover;
       if (shown !== this.hoverId) {
         this.hoverId = shown;
+        this.requestRender(false);
+      }
+      // Activity cards may show detail under the pointer (overlay only).
+      const onCard = shown && this.store.getShape(shown)?.type === "activity" ? info.page : null;
+      if (onCard || this.cardPointer) {
+        this.cardPointer = onCard;
         this.requestRender(false);
       }
       this.updateCursor(handle);

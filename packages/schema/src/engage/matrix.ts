@@ -163,9 +163,9 @@ const itemInput = z.union([
 
 /**
  * MCP `create_activity` member for a matrix: plain item texts and friendly axis fields.
- * Strict, so a full stored def (axes in `x`/`y`, quadrants as tl/tr/...) falls through to `MatrixDef`.
+ * A full stored def (axes in `x`/`y`, quadrants as tl/tr/bl/br, items with ids) also fits.
  */
-export const MatrixInput = z.strictObject({
+export const MatrixInput = z.object({
   kind: z.literal("matrix"),
   title: z.string().min(1).max(MAX_ACTIVITY_TITLE),
   items: z.array(itemInput).min(MATRIX_MIN_ITEMS).max(MATRIX_MAX_ITEMS).describe("Things people place on the grid (1-10): texts or { text, color }"),
@@ -173,15 +173,17 @@ export const MatrixInput = z.strictObject({
   xAxis: axisInput.optional().describe("{ name, low?, high? }: horizontal axis, low on the left. Overrides the preset"),
   yAxis: axisInput.optional().describe("{ name, low?, high? }: vertical axis, low at the bottom. Overrides the preset"),
   quadrants: z
-    .object({ topLeft: quadIn, topRight: quadIn, bottomLeft: quadIn, bottomRight: quadIn })
-    .partial()
+    .union([MatrixQuadrants, z.object({ topLeft: quadIn, topRight: quadIn, bottomLeft: quadIn, bottomRight: quadIn }).partial()])
     .optional()
-    .describe("Quadrant labels; empty string = none. Default from the preset"),
+    .describe("Quadrant labels { topLeft, topRight, bottomLeft, bottomRight }; empty string = none. Default from the preset"),
   showSpread: z.boolean().optional().describe("Keep up to 50 individual placements per item for hover (default true)"),
   requireAll: z.boolean().optional().describe("People must place every item (default false: items can be skipped)"),
   anonymous: z.boolean().optional(),
   hideResults: z.boolean().optional(),
   presenterCanAnswer: z.boolean().optional(),
+  /** Stored-def spellings of xAxis / yAxis. */
+  x: axisInput.optional(),
+  y: axisInput.optional(),
 });
 export type MatrixInput = z.infer<typeof MatrixInput>;
 
@@ -199,14 +201,17 @@ const cleanAxis = (a: z.infer<typeof axisInput> | undefined, base: MatrixAxis): 
  */
 export function matrixDefFrom(input: MatrixInput): MatrixDef {
   const preset: MatrixPresetId = input.preset ?? "prioritization";
-  if (preset === "custom" && !(input.xAxis?.name?.trim() && input.yAxis?.name?.trim())) {
+  const xIn = input.xAxis ?? input.x;
+  const yIn = input.yAxis ?? input.y;
+  if (preset === "custom" && !(xIn?.name?.trim() && yIn?.name?.trim())) {
     throw new Error("a custom matrix needs xAxis.name and yAxis.name");
   }
   const base = matrixPreset(preset);
-  const x = cleanAxis(input.xAxis, base.x);
-  const y = cleanAxis(input.yAxis, base.y);
+  const x = cleanAxis(xIn, base.x);
+  const y = cleanAxis(yIn, base.y);
   if (!x.name || !y.name) throw new Error("axis names can't be empty");
-  const q = input.quadrants ?? {};
+  const qi = input.quadrants ?? {};
+  const q = "tl" in qi ? { topLeft: qi.tl, topRight: qi.tr, bottomLeft: qi.bl, bottomRight: qi.br } : qi;
   const qc = (v: string | undefined, d: string) => (v === undefined ? d : cleanText(v, MATRIX_MAX_QUADRANT));
   const quadrants: MatrixQuadrants = {
     tl: qc(q.topLeft, base.quadrants.tl),
@@ -522,7 +527,14 @@ export const matrixKind: ActivityKind<MatrixDef, MatrixResponse, MatrixResults> 
   exportPlan: matrixExportPlan,
   csvRows: matrixCsvRows,
   input: MatrixInput,
-  fromInput: (input: MatrixInput) => matrixDefFrom(input),
+  fromInput: (input: MatrixInput) => {
+    try {
+      return matrixDefFrom(input);
+    } catch (e) {
+      // Reported to MCP callers as invalid input.
+      throw new z.ZodError([{ code: "custom", path: ["def"], message: e instanceof Error ? e.message : String(e), input }]);
+    }
+  },
   check: matrixCheck,
   size: { w: MATRIX_CARD_W, h: MATRIX_CARD_H },
   examples: {

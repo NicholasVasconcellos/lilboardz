@@ -1,0 +1,307 @@
+/**
+ * 2x2 matrix on a phone (plan 07, 3.3): one item per step (drag the dot, tap the grid, or
+ * use two sliders), then a review list. The host shell owns Send / Sent / Change answer.
+ * DOM and SVG built with React only; every string is a text node.
+ * Must not import app or engine code (join chunk rule).
+ */
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { classic } from "@open-board/schema";
+import { MATRIX_MID, matrixRows, type MatrixDef, type MatrixItem, type MatrixResponse, type MatrixResults } from "@open-board/schema/engage";
+import type { KindJoinUI, ParticipantProps } from "../types";
+import { clampValue, readableOn } from "./plot";
+import "./matrix.css";
+
+export const MX = {
+  progress: (i: number, n: number) => `Item ${i} of ${n}`,
+  hint: "Drag the dot, tap the grid, or use the sliders.",
+  middle: "Keep in the middle",
+  back: "Back",
+  skip: "Skip",
+  next: "Next",
+  review: "Review",
+  mustPlace: "Place this item to continue.",
+  check: "Check your answers",
+  skipped: "Skipped",
+  edit: (t: string) => `Edit ${t}`,
+  nothing: "Place at least one item.",
+  left: (n: number) => (n === 1 ? "1 item left to place." : `${n} items left to place.`),
+  noAnswers: "No answers yet",
+  answers: (n: number) => (n === 1 ? "1 answer" : `${n} answers`),
+} as const;
+
+type Places = Map<string, [number, number]>;
+
+export const itemColor = (c: MatrixItem["color"]) => classic.palette[c]?.solid ?? "#888888";
+
+function placesFrom(def: MatrixDef, v: MatrixResponse | null): Places {
+  const ids = new Set(def.items.map((i) => i.id));
+  const m: Places = new Map();
+  for (const [id, x, y] of v?.places ?? []) if (ids.has(id) && !m.has(id)) m.set(id, [x, y]);
+  return m;
+}
+
+/** The response for the current places (item order), or null when it can't be sent yet. */
+export function responseOf(def: MatrixDef, places: Places): MatrixResponse | null {
+  const list = def.items.filter((i) => places.has(i.id)).map((i) => [i.id, ...places.get(i.id)!] as [string, number, number]);
+  if (list.length === 0) return null;
+  if (def.requireAll && list.length < def.items.length) return null;
+  return { places: list };
+}
+
+const pct = (v: number) => `${v}%`;
+
+/** The square grid: interactive (one dot) or read-only (numbered dots). Hidden from screen readers. */
+export function MiniGrid({
+  def, dots, onPlace, disabled,
+}: {
+  def: MatrixDef;
+  dots: Array<{ item: MatrixItem; index: number; x: number; y: number; hollow?: boolean; small?: boolean }>;
+  onPlace?(x: number, y: number): void;
+  disabled?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef(false);
+  const place = (e: ReactPointerEvent) => {
+    const el = ref.current;
+    if (!el || !onPlace || disabled) return;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
+    onPlace(clampValue(((e.clientX - r.left) / r.width) * 100), clampValue((1 - (e.clientY - r.top) / r.height) * 100));
+  };
+  return (
+    <div className="ob-mx-wrap">
+      <div className="ob-mx-yname">{def.y.name}</div>
+      <div className="ob-mx-gridcol">
+        <div className="ob-mx-end ob-mx-yhigh">{def.y.high}</div>
+        <div
+          ref={ref}
+          className={"ob-mx-grid" + (onPlace ? " ob-mx-live" : "")}
+          aria-hidden="true"
+          data-testid="matrix-grid"
+          onPointerDown={(e) => {
+            if (!onPlace || disabled) return;
+            drag.current = true;
+            try {
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+            } catch {
+              /* jsdom / synthetic events */
+            }
+            place(e);
+          }}
+          onPointerMove={(e) => {
+            if (drag.current) place(e);
+          }}
+          onPointerUp={() => (drag.current = false)}
+          onPointerCancel={() => (drag.current = false)}
+        >
+          <span className="ob-mx-q ob-mx-tl">{def.quadrants.tl}</span>
+          <span className="ob-mx-q ob-mx-tr">{def.quadrants.tr}</span>
+          <span className="ob-mx-q ob-mx-bl">{def.quadrants.bl}</span>
+          <span className="ob-mx-q ob-mx-br">{def.quadrants.br}</span>
+          {dots.map((d) => {
+            const bg = itemColor(d.item.color);
+            return (
+              <span
+                key={d.item.id}
+                className={"ob-mx-dot" + (d.hollow ? " ob-mx-hollow" : "") + (d.small ? " ob-mx-small" : "")}
+                style={{ left: pct(d.x), top: pct(100 - d.y), background: d.hollow ? "transparent" : bg, color: readableOn(bg), borderColor: bg }}
+              >
+                {d.hollow ? "" : d.index + 1}
+              </span>
+            );
+          })}
+        </div>
+        <div className="ob-mx-end ob-mx-ylow">{def.y.low}</div>
+        <div className="ob-mx-xends">
+          <span>{def.x.low}</span>
+          <span>{def.x.high}</span>
+        </div>
+        <div className="ob-mx-xname">{def.x.name}</div>
+      </div>
+    </div>
+  );
+}
+
+function Slider({ axis, item, value, onChange, disabled }: { axis: MatrixDef["x"]; item: MatrixItem; value: number; onChange(v: number): void; disabled: boolean }) {
+  return (
+    <label className="ob-mx-slider">
+      <span className="ob-mx-slabel">{axis.name}</span>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={1}
+        value={value}
+        disabled={disabled}
+        aria-label={`${axis.name} for ${item.text}`}
+        aria-valuetext={`${value} of 100, between ${axis.low || "low"} and ${axis.high || "high"}`}
+        onChange={(e) => onChange(clampValue(Number(e.target.value)))}
+      />
+      <span className="ob-mx-sends" aria-hidden="true">
+        <span>{axis.low}</span>
+        <span>{axis.high}</span>
+      </span>
+    </label>
+  );
+}
+
+export function MatrixParticipant({ def, value, onChange, disabled }: ParticipantProps<MatrixDef, MatrixResponse>) {
+  const [places, setPlaces] = useState<Places>(() => placesFrom(def, value));
+  // Coming back to change a sent answer starts at the review.
+  const [step, setStep] = useState(() => (value && placesFrom(def, value).size ? def.items.length : 0));
+  const heading = useRef<HTMLHeadingElement>(null);
+  const first = useRef(true);
+  const items = def.items;
+  const n = items.length;
+  const at = Math.min(step, n);
+
+  // Items removed by the host: drop their places; the step stays in range.
+  const ids = items.map((i) => i.id).join(",");
+  useEffect(() => {
+    setPlaces((p) => {
+      const keep = new Set(items.map((i) => i.id));
+      const next: Places = new Map([...p].filter(([id]) => keep.has(id)));
+      return next.size === p.size ? p : next;
+    });
+  }, [ids]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    onChange(responseOf(def, places));
+  }, [places, def]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Screen readers announce the new item: focus its heading on every step (not on mount).
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    heading.current?.focus();
+  }, [at]);
+
+  const set = (id: string, x: number, y: number) => setPlaces((p) => new Map(p).set(id, [x, y]));
+
+  if (at >= n) {
+    const missing = items.filter((i) => !places.has(i.id)).length;
+    const placed = items.map((item, index) => ({ item, index, p: places.get(item.id) })).filter((r) => r.p);
+    const label = placed.map(({ item, index, p }) => `${index + 1}, ${item.text}: ${def.x.name} ${p![0]}, ${def.y.name} ${p![1]}`).join(". ");
+    return (
+      <div className="ob-mx">
+        <h2 ref={heading} tabIndex={-1} className="ob-mx-h2">{MX.check}</h2>
+        <div role="img" aria-label={label || MX.nothing}>
+          <MiniGrid def={def} dots={placed.map(({ item, index, p }) => ({ item, index, x: p![0], y: p![1] }))} />
+        </div>
+        <ul className="ob-mx-review">
+          {items.map((item, i) => {
+            const p = places.get(item.id);
+            return (
+              <li key={item.id}>
+                <button type="button" className="ob-join-option ob-mx-row" disabled={disabled} aria-label={MX.edit(item.text)} onClick={() => setStep(i)}>
+                  <span className="ob-mx-num" style={{ background: itemColor(item.color), color: readableOn(itemColor(item.color)) }} aria-hidden="true">{i + 1}</span>
+                  <span className="ob-mx-rowtext">{item.text}</span>
+                  <span className="ob-mx-rowval">{p ? `${def.x.name} ${p[0]} · ${def.y.name} ${p[1]}` : MX.skipped}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {places.size === 0 ? (
+          <p className="ob-join-line">{MX.nothing}</p>
+        ) : def.requireAll && missing > 0 ? (
+          <p className="ob-join-line">{MX.left(missing)}</p>
+        ) : null}
+      </div>
+    );
+  }
+
+  const item = items[at]!;
+  const p = places.get(item.id);
+  const [vx, vy] = p ?? [MATRIX_MID, MATRIX_MID];
+  const last = at === n - 1;
+  return (
+    <div className="ob-mx">
+      <p className="ob-mx-progress">{MX.progress(at + 1, n)}</p>
+      <div className="ob-mx-bar" role="progressbar" aria-valuemin={0} aria-valuemax={n} aria-valuenow={at + 1} aria-label={MX.progress(at + 1, n)}>
+        <span style={{ width: pct(((at + 1) / n) * 100) }} />
+      </div>
+      <h2 ref={heading} tabIndex={-1} className="ob-mx-h2">
+        <span className="ob-mx-num" style={{ background: itemColor(item.color), color: readableOn(itemColor(item.color)) }} aria-hidden="true">{at + 1}</span>{" "}
+        {item.text}
+      </h2>
+      <MiniGrid def={def} disabled={disabled} dots={[{ item, index: at, x: vx, y: vy, hollow: !p }]} onPlace={(x, y) => set(item.id, x, y)} />
+      {!p && <p className="ob-mx-hint">{MX.hint}</p>}
+      <Slider axis={def.x} item={item} value={vx} disabled={disabled} onChange={(v) => set(item.id, v, p ? vy : MATRIX_MID)} />
+      <Slider axis={def.y} item={item} value={vy} disabled={disabled} onChange={(v) => set(item.id, p ? vx : MATRIX_MID, v)} />
+      {!p && (
+        <button type="button" className="ob-join-link" disabled={disabled} onClick={() => set(item.id, MATRIX_MID, MATRIX_MID)}>
+          {MX.middle}
+        </button>
+      )}
+      {def.requireAll && !p && <p className="ob-join-line">{MX.mustPlace}</p>}
+      <div className="ob-mx-nav">
+        {at > 0 && (
+          <button type="button" className="ob-join-btn" onClick={() => setStep(at - 1)}>
+            {MX.back}
+          </button>
+        )}
+        {!def.requireAll && !p && (
+          <button type="button" className="ob-join-btn" onClick={() => setStep(at + 1)}>
+            {MX.skip}
+          </button>
+        )}
+        <button type="button" className="ob-join-btn" disabled={!p} onClick={() => setStep(at + 1)}>
+          {last ? MX.review : MX.next}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Group averages on the phone (no individual dots of other people). */
+export function MatrixParticipantResults({ def, results }: { def: MatrixDef; results: MatrixResults }) {
+  const rows = matrixRows(def, results);
+  if (results.respondents === 0) return <p className="ob-join-line">{MX.noAnswers}</p>;
+  const placed = rows.filter((r) => r.r);
+  return (
+    <div className="ob-mx" aria-label="Results">
+      <MiniGrid def={def} dots={placed.map(({ item, index, r }) => ({ item, index, x: r!.x!, y: r!.y! }))} />
+      <ul className="ob-join-results ob-mx-legend">
+        {rows.map(({ item, index, r }) => (
+          <li key={item.id}>
+            <span>
+              <span className="ob-mx-num" style={{ background: itemColor(item.color), color: readableOn(itemColor(item.color)) }} aria-hidden="true">{index + 1}</span>{" "}
+              {item.text}
+            </span>
+            <span className="ob-join-count">{r ? `${def.x.name} ${r.x} · ${def.y.name} ${r.y} · ${MX.answers(r.n)}` : MX.noAnswers}</span>
+          </li>
+        ))}
+      </ul>
+      <table className="ob-mx-sr">
+        <caption>Average positions, 0 to 100</caption>
+        <thead>
+          <tr>
+            <th scope="col">Item</th>
+            <th scope="col">{def.x.name}</th>
+            <th scope="col">{def.y.name}</th>
+            <th scope="col">Answers</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ item, r }) => (
+            <tr key={item.id}>
+              <th scope="row">{item.text}</th>
+              <td>{r ? r.x : ""}</td>
+              <td>{r ? r.y : ""}</td>
+              <td>{r ? r.n : 0}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export const matrixJoin: KindJoinUI<MatrixDef, MatrixResponse, MatrixResults> = {
+  kind: "matrix",
+  Participant: MatrixParticipant,
+  ParticipantResults: MatrixParticipantResults,
+};

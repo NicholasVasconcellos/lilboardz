@@ -42,6 +42,11 @@ export interface KindCanvasUI<D = any, S = any> {
   cardSvg(def: D, results: S | null, env: CardEnv): string;
   /** One line, for the Engage panel list. */
   summary(def: D, results: S | null): string;
+  /**
+   * Optional hover focus (board overlay, same page coordinates as `drawCard`). Called while the
+   * pointer is over the card body with results shown; returns false when nothing is focused.
+   */
+  drawHover?(ctx: CanvasRenderingContext2D, def: D, results: S, env: CardEnv, point: { x: number; y: number }): boolean;
 }
 
 export interface KindEditorUI<D = any> {
