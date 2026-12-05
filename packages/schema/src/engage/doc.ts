@@ -1,0 +1,403 @@
+/**
+ * Engage doc access (00, 3.2). Same style as CollabDoc: cheap to construct,
+ * every read validated, writes in one transaction with `origin`.
+ *
+ *   doc.getMap("engage")      "session" -> EngageSession
+ *   doc.getMap("activities")  <shapeId> -> PublishedActivity
+ *   doc.getMap("responses")   <shapeId>|<participantKey>[|<itemId>] -> ResponseEnvelope
+ *                             <shapeId>|mod|... -> facilitator state (kinds)
+ *   doc.getArray("reactions") Reaction (capped)
+ */
+import * as Y from "yjs";
+import { z } from "zod";
+import { MAX_REACTIONS, REACTIONS_ARRAY, Reaction } from "../collab";
+import { isShapeIdRef } from "../comments";
+import { randomId } from "../ids";
+import { Author, KEY, cleanText } from "../text";
+import { collectResponses, byCodeUnit, type Collected } from "./aggregate";
+import {
+  ACTIVITIES_MAP,
+  ENGAGE_MAP,
+  MAX_ACTIVITIES,
+  MAX_ITEMS_PER_PARTICIPANT,
+  MAX_PARTICIPANT_NAME,
+  MAX_RESPONSE_BYTES,
+  MAX_RESULTS_BYTES,
+  MAX_REVISION,
+  MAX_SESSION_TITLE,
+  MOD_SEGMENT,
+  RESPONSES_MAP,
+} from "./constants";
+import { getKind, isBackground, isStorableDef, parseDef, type AggregateCtx, type ActivityKind } from "./registry";
+import {
+  EngageSession,
+  PublishedActivity,
+  ResponseEnvelope,
+  type ActivitySnapshot,
+  type AnyDef,
+  type StoredDef,
+} from "./types";
+
+z.config({ jitless: true });
+
+const parse = <T>(s: z.ZodType<T>, v: unknown): T | null => {
+  const r = s.safeParse(v);
+  return r.success ? r.data : null;
+};
+
+const jsonEq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+export interface SnapshotOpts {
+  /** The board's (full) def. Kinds with `toPublic` aggregate from it, not from the redacted published def. */
+  def?: unknown;
+  /** Other activities on the board, for kinds with `derive` (leaderboard). */
+  peers?: Array<{ def: AnyDef; results: unknown }>;
+  full?: boolean;
+}
+
+export class EngageDoc {
+  readonly session_: Y.Map<unknown>;
+  readonly activitiesMap: Y.Map<unknown>;
+  readonly responses: Y.Map<unknown>;
+  readonly reactions: Y.Array<unknown>;
+
+  constructor(readonly doc: Y.Doc, readonly origin: unknown = null) {
+    this.session_ = doc.getMap(ENGAGE_MAP);
+    this.activitiesMap = doc.getMap(ACTIVITIES_MAP);
+    this.responses = doc.getMap(RESPONSES_MAP);
+    this.reactions = doc.getArray(REACTIONS_ARRAY);
+  }
+
+  private tx(fn: () => void) {
+    this.doc.transact(fn, this.origin);
+  }
+
+  /** Calls `l` on any change to the session, activities or responses (not reactions). */
+  subscribe(l: () => void): () => void {
+    const on = () => l();
+    this.session_.observe(on);
+    this.activitiesMap.observe(on);
+    this.responses.observe(on);
+    return () => {
+      this.session_.unobserve(on);
+      this.activitiesMap.unobserve(on);
+      this.responses.unobserve(on);
+    };
+  }
+
+  /** Calls `l` with each valid reaction added after subscribing. */
+  onReaction(l: (r: Reaction) => void): () => void {
+    const on = (e: Y.YArrayEvent<unknown>) => {
+      for (const d of e.changes.delta) {
+        if (!Array.isArray(d.insert)) continue;
+        for (const v of d.insert) {
+          const r = parse(Reaction, v);
+          if (r) l(r);
+        }
+      }
+    };
+    this.reactions.observe(on);
+    return () => this.reactions.unobserve(on);
+  }
+
+  // ---- session ----
+  session(): EngageSession | null {
+    return parse(EngageSession, this.session_.get("session"));
+  }
+  startSession(id: string, title: string, by: Author, now = Date.now()): EngageSession {
+    const s = EngageSession.parse({
+      id,
+      title: cleanText(title, MAX_SESSION_TITLE),
+      by,
+      startedAt: now,
+      endedAt: null,
+      current: null,
+      reactions: true,
+    });
+    this.tx(() => this.session_.set("session", s));
+    return s;
+  }
+  /** Closes open activities, current = null, endedAt = now. */
+  endSession(now = Date.now()) {
+    const s = this.session();
+    this.tx(() => {
+      for (const { id, pub } of this.activities()) {
+        if (pub.state === "open") this.activitiesMap.set(id, { ...pub, state: "closed", closedAt: now });
+      }
+      if (s) this.session_.set("session", { ...s, current: null, endedAt: s.endedAt ?? now });
+    });
+  }
+  setReactions(on: boolean) {
+    const s = this.session();
+    if (!s || s.reactions === on) return;
+    this.tx(() => this.session_.set("session", { ...s, reactions: on }));
+  }
+  /** Set the foreground activity on devices (null = waiting). */
+  setCurrent(id: string | null) {
+    const s = this.session();
+    if (!s || s.current === id) return;
+    if (id !== null && !isShapeIdRef(id)) throw new Error("bad activity id");
+    this.tx(() => this.session_.set("session", { ...s, current: id }));
+  }
+
+  // ---- activities ----
+  /** The published activity, or null (missing, malformed, or def not storable). */
+  activity(id: string): PublishedActivity | null {
+    if (!isShapeIdRef(id)) return null;
+    const p = parse(PublishedActivity, this.activitiesMap.get(id));
+    return p && isStorableDef(p.def) ? p : null;
+  }
+  /** Sorted by id, first MAX_ACTIVITIES valid entries. */
+  activities(): Array<{ id: string; pub: PublishedActivity }> {
+    const ids = [...this.activitiesMap.keys()].filter(isShapeIdRef).sort(byCodeUnit);
+    const out: Array<{ id: string; pub: PublishedActivity }> = [];
+    for (const id of ids) {
+      const pub = this.activity(id);
+      if (pub) out.push({ id, pub });
+      if (out.length >= MAX_ACTIVITIES) break;
+    }
+    return out;
+  }
+  /**
+   * Start or reopen. Closes every other open foreground activity and sets current, in one
+   * transaction. `def` is the def to publish (already redacted for kinds with `toPublic`).
+   */
+  open(id: string, def: StoredDef, now = Date.now()): PublishedActivity {
+    if (!isShapeIdRef(id)) throw new Error("bad activity id");
+    if (!isStorableDef(def)) throw new Error("invalid activity definition");
+    const s = this.session();
+    if (!s || s.endedAt !== null) throw new Error("no live session");
+    const old = this.activity(id);
+    const parsed = parseDef(def);
+    const background = isBackground(def);
+    const pub: PublishedActivity = old
+      ? { ...old, def, state: "open", closedAt: null }
+      : {
+          def,
+          state: "open",
+          openedAt: now,
+          closedAt: null,
+          hideResults: parsed?.hideResults ?? false,
+          revision: 0,
+          revealed: false,
+        };
+    PublishedActivity.parse(pub);
+    this.tx(() => {
+      if (!background) {
+        for (const o of this.activities()) {
+          if (o.id !== id && o.pub.state === "open" && !isBackground(o.pub.def)) {
+            this.activitiesMap.set(o.id, { ...o.pub, state: "closed", closedAt: now });
+          }
+        }
+      }
+      this.activitiesMap.set(id, pub);
+      if (!background) this.session_.set("session", { ...s, current: id });
+    });
+    return pub;
+  }
+  /** Replace the published def only; no-op when equal. */
+  republish(id: string, def: StoredDef) {
+    const pub = this.activity(id);
+    if (!pub || !isStorableDef(def) || jsonEq(pub.def, def)) return;
+    this.tx(() => this.activitiesMap.set(id, { ...pub, def }));
+  }
+  close(id: string, now = Date.now()) {
+    const pub = this.activity(id);
+    if (!pub || pub.state === "closed") return;
+    this.tx(() => this.activitiesMap.set(id, { ...pub, state: "closed", closedAt: now }));
+  }
+  setHidden(id: string, hidden: boolean) {
+    const pub = this.activity(id);
+    if (!pub || pub.hideResults === hidden) return;
+    this.tx(() => this.activitiesMap.set(id, { ...pub, hideResults: hidden }));
+  }
+  /** Kinds with `toPublic`: publish the full def and mark revealed (or hide it again). */
+  setRevealed(id: string, revealed: boolean, def: StoredDef) {
+    const pub = this.activity(id);
+    if (!pub) return;
+    if (!isStorableDef(def)) throw new Error("invalid activity definition");
+    if (pub.revealed === revealed && jsonEq(pub.def, def)) return;
+    this.tx(() => this.activitiesMap.set(id, { ...pub, revealed, def }));
+  }
+  /** Only when closed: revision + 1, deletes this activity's response keys, state stays closed. */
+  reset(id: string) {
+    const pub = this.activity(id);
+    if (!pub) return;
+    if (pub.state === "open") throw new Error("stop the activity first");
+    this.tx(() => {
+      this.deleteKeys(id);
+      this.activitiesMap.set(id, { ...pub, revision: Math.min(MAX_REVISION, pub.revision + 1), revealed: false });
+    });
+  }
+  /** Card deleted from the board. */
+  remove(id: string) {
+    const s = this.session();
+    this.tx(() => {
+      this.activitiesMap.delete(id);
+      this.deleteKeys(id);
+      if (s && s.current === id) this.session_.set("session", { ...s, current: null });
+    });
+  }
+  private deleteKeys(id: string) {
+    const prefix = id + "|";
+    for (const k of [...this.responses.keys()]) if (k.startsWith(prefix)) this.responses.delete(k);
+  }
+
+  // ---- facilitator state (kindAction) ----
+  getMod(id: string, suffix: string): unknown {
+    return this.responses.get(`${id}|${MOD_SEGMENT}|${suffix}`);
+  }
+  setMod(id: string, suffix: string, value: unknown) {
+    if (!suffix.split("|").every((p) => KEY.test(p))) throw new Error("bad key");
+    const k = `${id}|${MOD_SEGMENT}|${suffix}`;
+    if (value !== undefined && (JSON.stringify(value) ?? "").length > MAX_RESPONSE_BYTES) throw new Error("value too large");
+    this.tx(() => (value === undefined ? this.responses.delete(k) : this.responses.set(k, value)));
+  }
+  /** Run a kind's facilitator op (00, 5.4). Throws on a bad payload or a kind without ops. */
+  kindAction(id: string, payload: unknown, def?: unknown, now = Date.now()) {
+    const pub = this.activity(id);
+    if (!pub) throw new Error("activity is not published");
+    const d = parseDef(def ?? pub.def);
+    const kind = d && getKind(d.kind);
+    if (!d || !kind?.kindAction) throw new Error("this activity has no extra actions");
+    const p = kind.kindAction.schema.parse(payload);
+    this.tx(() =>
+      kind.kindAction!.apply(
+        { def: d, activityId: id, now, setMod: (s, v) => this.setMod(id, s, v), getMod: (s) => this.getMod(id, s) },
+        p,
+      ),
+    );
+  }
+
+  // ---- responses ----
+  /** Write one participant's answer. Throws: no open activity, bad key, bad data, too large. */
+  respond(
+    id: string,
+    participantKey: string,
+    data: unknown,
+    who?: { name?: string; color?: string },
+    opts?: { itemId?: string; now?: number },
+  ) {
+    const pub = this.activity(id);
+    if (!pub || pub.state !== "open") throw new Error("activity is not open");
+    const def = parseDef(pub.def);
+    const kind = def && getKind(def.kind);
+    if (!def || !kind) throw new Error("unknown activity kind");
+    if (!KEY.test(participantKey) || participantKey === MOD_SEGMENT || kind.reservedKeys?.includes(participantKey)) {
+      throw new Error("bad participant key");
+    }
+    const value = kind.response.parse(data);
+    if (kind.check) {
+      const c = kind.check(def, value);
+      if (c !== true) throw new Error(c);
+    }
+    let key = `${id}|${participantKey}`;
+    if (kind.keys === "multi") {
+      const itemId = opts?.itemId;
+      if (!itemId || !KEY.test(itemId)) throw new Error("bad item id");
+      key += `|${itemId}`;
+      const limit = Math.min(kind.maxItems?.(def) ?? MAX_ITEMS_PER_PARTICIPANT, MAX_ITEMS_PER_PARTICIPANT);
+      const mine = this.myResponses(id, participantKey).filter((e) => e.key !== `${participantKey}|${itemId}`);
+      if (mine.length >= limit) throw new Error(`only ${limit} answers per person`);
+    } else if (opts?.itemId !== undefined) {
+      throw new Error("this activity takes one answer per person");
+    }
+    if (!kind.canChange && this.myResponses(id, participantKey).some((e) => e.key === key.slice(id.length + 1))) {
+      throw new Error("answers to this activity cannot be changed");
+    }
+    const env: ResponseEnvelope = { rev: pub.revision, at: opts?.now ?? Date.now(), data: value };
+    if (!def.anonymous) {
+      const name = cleanText(who?.name, MAX_PARTICIPANT_NAME);
+      if (name) env.name = name;
+      if (who?.color && /^#[0-9a-f]{6}$/i.test(who.color)) env.color = who.color;
+    }
+    if ((JSON.stringify(env) ?? "").length > MAX_RESPONSE_BYTES) throw new Error("answer too large");
+    this.tx(() => this.responses.set(key, env));
+  }
+  retract(id: string, participantKey: string, itemId?: string) {
+    if (!KEY.test(participantKey)) return;
+    const key = itemId === undefined ? `${id}|${participantKey}` : `${id}|${participantKey}|${itemId}`;
+    if (this.responses.has(key)) this.tx(() => this.responses.delete(key));
+  }
+  /** This participant's entries for the current revision (validated envelopes, raw data). */
+  myResponses(id: string, participantKey: string): Array<{ key: string; env: ResponseEnvelope }> {
+    const pub = this.activity(id);
+    if (!pub || !KEY.test(participantKey)) return [];
+    const single = `${id}|${participantKey}`;
+    const out: Array<{ key: string; env: ResponseEnvelope }> = [];
+    const check = (k: string) => {
+      const env = parse(ResponseEnvelope, this.responses.get(k));
+      if (env && env.rev === pub.revision) out.push({ key: k.slice(id.length + 1), env: env as ResponseEnvelope });
+    };
+    if (this.responses.has(single)) check(single);
+    const prefix = single + "|";
+    const keys: string[] = [];
+    for (const k of this.responses.keys()) if (k.startsWith(prefix)) keys.push(k);
+    keys.sort(byCodeUnit).slice(0, MAX_ITEMS_PER_PARTICIPANT * 2).forEach(check);
+    return out;
+  }
+  /** Validated, capped entries for aggregation; null when not published. */
+  collect(id: string, opts?: { def?: unknown }): Collected | null {
+    const pub = this.activity(id);
+    if (!pub) return null;
+    const r = this.resolve(pub, opts?.def);
+    if (!r) return { responses: [], respondents: 0, extra: [], capped: false };
+    return collectResponses(this.responses, id, r.kind, r.def, pub.revision);
+  }
+  private resolve(pub: PublishedActivity, boardDef?: unknown): { kind: ActivityKind; def: AnyDef } | null {
+    const pd = parseDef(pub.def);
+    if (!pd) return null;
+    const bd = boardDef === undefined ? null : parseDef(boardDef);
+    const def = bd && bd.kind === pd.kind ? bd : pd;
+    const kind = getKind(def.kind);
+    return kind ? { kind, def } : null;
+  }
+  /** Snapshot for the board; null when there is no session or the activity is not published. */
+  snapshot(id: string, opts?: SnapshotOpts): ActivitySnapshot | null {
+    const s = this.session();
+    const pub = this.activity(id);
+    if (!s || !pub) return null;
+    const r = this.resolve(pub, opts?.def);
+    const c = r ? collectResponses(this.responses, id, r.kind, r.def, pub.revision) : null;
+    let data: unknown = null;
+    if (r && c) {
+      const ctx: AggregateCtx = {
+        revision: pub.revision,
+        state: pub.state,
+        closedAt: pub.closedAt,
+        revealed: pub.revealed,
+        sessionId: s.id,
+        extra: c.extra,
+        full: opts?.full,
+      };
+      try {
+        const raw = r.kind.derive ? r.kind.derive(r.def, ctx, opts?.peers ?? []) : r.kind.aggregate(r.def, c.responses, ctx);
+        data = r.kind.results.parse(raw);
+        if ((JSON.stringify(data) ?? "").length > MAX_RESULTS_BYTES) data = null; // kind broke its cap: fail closed
+      } catch {
+        data = null;
+      }
+    }
+    const snap: ActivitySnapshot = {
+      session: s.id,
+      rev: pub.revision,
+      state: pub.state,
+      hidden: pub.hideResults,
+      respondents: c?.respondents ?? 0,
+      data,
+    };
+    if (r?.kind.toPublic) snap.revealed = pub.revealed;
+    return snap;
+  }
+
+  // ---- reactions ----
+  react(emoji: string, by: Author, now = Date.now()): Reaction {
+    const r = Reaction.parse({ id: randomId(), by, emoji, at: now });
+    this.tx(() => {
+      this.reactions.push([r]);
+      const over = this.reactions.length - MAX_REACTIONS;
+      if (over > 0) this.reactions.delete(0, over);
+    });
+    return r;
+  }
+}

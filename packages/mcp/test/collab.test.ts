@@ -34,7 +34,8 @@ describe('collaboration tools', () => {
     const { svc } = setup();
     await connect(svc, principal());
     const names = (await open[0]!.listTools()).tools.map((t) => t.name);
-    expect(names.slice(-10)).toEqual(['get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'poll', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
+    expect(names.slice(-15)).toEqual(['get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'poll', 'presentation', 'capture_view', 'private_mode', 'set_board_note',
+      'engage_session', 'create_activity', 'activity', 'respond_activity', 'get_activity_results']);
     expect(names[0]).toBe('list_boards');
   });
 

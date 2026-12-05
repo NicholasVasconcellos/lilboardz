@@ -71,3 +71,37 @@ export async function roomOptions(boardId: string, signalingEnv?: string): Promi
     signaling: parseSignalingUrls(signalingEnv),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Engage (audience) rooms. Own prefixes, so an engage id and a board id never
+// share a room or a key purpose. The audience only ever gets the engage id.
+// ---------------------------------------------------------------------------
+
+/** Host tabs contact every newcomer directly (star plus thin mesh); see plan 01, 9.2. */
+export const ENGAGE_HOST_MAX_CONNS = 64;
+/** Participants: callers add a random 0..3. */
+export const ENGAGE_PARTICIPANT_MAX_CONNS = 8;
+export const ENGAGE_AGENT_MAX_CONNS = 10;
+
+export interface EngageRoomOptions extends RoomOptions {
+  maxConns: { host: number; participant: number; agent: number };
+}
+
+/**
+ * Usage:
+ *   const { roomName, password, signaling, maxConns } = await engageRoomOptions(engageId);
+ *   new WebrtcProvider(roomName, doc, { password, signaling, maxConns: maxConns.host });
+ */
+export async function engageRoomOptions(engageId: string, signalingEnv?: string): Promise<EngageRoomOptions> {
+  if (!isValidBoardId(engageId)) throw new Error("Invalid engage id");
+  return {
+    roomName: "obe1-" + (await sha256Hex("open-board:engage:v1:" + engageId)),
+    password: engageId,
+    signaling: parseSignalingUrls(signalingEnv),
+    maxConns: { host: ENGAGE_HOST_MAX_CONNS, participant: ENGAGE_PARTICIPANT_MAX_CONNS, agent: ENGAGE_AGENT_MAX_CONNS },
+  };
+}
+
+/** Engage ids have the board id format. */
+export const readEngageIdFromHash = readBoardIdFromHash;
+export const createEngageId = (): string => createBoardId();

@@ -1,0 +1,757 @@
+/**
+ * EngageHost: one per board tab (plan 01, 5.3). Idle until the tab hosts: then it keeps
+ * the engage doc (IndexedDB + y-webrtc) and runs the bridge between the board doc and
+ * the engage doc (5.4). Pure bridge rules live in @open-board/schema/engage (bridge.ts);
+ * timers (throttle, close settle, size watch) live here.
+ */
+import * as Y from "yjs";
+import { IndexeddbPersistence } from "y-indexeddb";
+import { shareEngageDoc } from "./localDocs";
+import { WebrtcProvider } from "y-webrtc";
+import { Awareness } from "y-protocols/awareness";
+import { randomId, type ShapeOf, type ShapeRecord } from "@open-board/schema";
+import {
+  BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, enforceOneOpen, getKind,
+  nextSnapshot, parseDef, peersOf, publishedFor, syncDefs, type ActivitySnapshot, type BoardView, type EngageLink, type Reaction,
+  type StoredDef,
+} from "@open-board/schema/engage";
+import type { Editor } from "../app/engine/editor";
+import type { StoreChange } from "../app/store";
+import type { BoardSession } from "../sync/session";
+import type { LiveSync } from "../sync/live";
+import { createEngageId, engageRoomOptions } from "../sync/room";
+import type { EngageActivityView, EngageHostApi, EngageView } from "./hostTypes";
+import { countParticipants } from "./awareness";
+import { exportCsv, exportStickies } from "./export";
+import { joinUrl } from "./qr";
+import { cleanupSeen, engageDbName, noteSeen, readAutostart, writeAutostart } from "./storage";
+
+export interface EngageHostOptions {
+  /** Attach y-webrtc (default true). Tests pass false. */
+  connect?: boolean;
+  signalingEnv?: string;
+  /** Persist the engage doc in IndexedDB (default: when indexedDB exists). */
+  persist?: boolean;
+  /** Size watch threshold (default MAX_ENGAGE_DOC_BYTES). Tests lower it. */
+  maxDocBytes?: number;
+}
+
+/** Engage doc writes from this tab. */
+export const ENGAGE_HOST_ORIGIN = Symbol("open-board-engage-host");
+export const SIZE_WATCH_MS = 30_000;
+export const PARTICIPANTS_MS = 1000;
+/** How long a host control waits for the linked session to sync into a fresh engage doc. */
+export const SESSION_WAIT_MS = 10_000;
+/** Reactions shown per second at most (the rest are dropped). */
+export const MAX_REACTIONS_PER_SEC = 10;
+export const CAP_NOTICE = `This activity reached ${MAX_RESPONDENTS} participants. More answers are not counted.`;
+
+interface Conn {
+  engageId: string;
+  doc: Y.Doc;
+  engage: EngageDoc;
+  awareness: Awareness;
+  persistence: IndexeddbPersistence | null;
+  provider: WebrtcProvider | null;
+  ready: Promise<void>;
+  isReady: boolean;
+  offs: Array<() => void>;
+}
+
+const jsonEq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+export class EngageHost implements EngageHostApi {
+  private conn: Conn | null = null;
+  private link: EngageLink | null = null;
+  private hosting = false;
+  /** Engage id this tab is starting (its link is not in the board yet). */
+  private starting: string | null = null;
+  private listeners = new Set<() => void>();
+  private reactionListeners = new Set<(r: Reaction) => void>();
+  private view: EngageView;
+  private dirty = true;
+  private offs: Array<() => void> = [];
+  private destroyed = false;
+  private participants = 0;
+  private overloaded = false;
+  private notice: string | null = null;
+  private noticed = new Set<string>();
+  private autostart = readAutostart();
+  private hostPresentCache = false;
+
+  // bridge timers
+  private lastRun = new Map<string, number>();
+  private timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private settle = new Map<string, ReturnType<typeof setTimeout>>();
+  private prevState = new Map<string, "open" | "closed">();
+  private sizeTimer: ReturnType<typeof setInterval> | undefined;
+  private countTimer: ReturnType<typeof setTimeout> | undefined;
+  private countDirty = false;
+  private reactionTimes: number[] = [];
+
+  // presentation hook
+  private slideFrame: string | null = null;
+  private hookStarted: string | null = null;
+
+  constructor(
+    readonly editor: Editor,
+    readonly session: BoardSession,
+    readonly live: LiveSync | null,
+    private opts: EngageHostOptions = {},
+  ) {
+    this.view = this.compute();
+    this.offs.push(session.collab.subscribe(this.onCollab));
+    this.offs.push(editor.store.subscribe(this.onStore));
+    this.offs.push(session.subscribe(this.onSession));
+    if (live) this.offs.push(live.subscribePresence(this.onPresence));
+    cleanupSeen({ keep: session.collab.engage()?.engageId ?? null });
+    this.onCollab();
+    void editor.store.whenLoaded.then(() => {
+      if (!this.destroyed) this.onCollab();
+    });
+  }
+
+  /** The engage doc this tab hosts (null when idle). For tests and the participant panel. */
+  get engage(): EngageDoc | null {
+    return this.conn?.engage ?? null;
+  }
+
+  // ---------------------------------------------------------------------
+  // View
+  // ---------------------------------------------------------------------
+
+  getView = (): EngageView => {
+    if (this.dirty) {
+      this.dirty = false;
+      this.view = this.compute();
+    }
+    return this.view;
+  };
+  subscribe = (l: () => void) => {
+    this.listeners.add(l);
+    return () => {
+      this.listeners.delete(l);
+    };
+  };
+
+  private changed() {
+    if (this.destroyed) return;
+    this.dirty = true;
+    const link = this.link;
+    this.editor.setEngageCard({
+      liveSessionId: link?.sessionId ?? null,
+      joinUrl: link ? joinUrl(link.engageId) : null,
+      participants: this.hosting && this.conn ? this.participants : null,
+    });
+    for (const l of this.listeners) l();
+  }
+
+  private hostPresent(): boolean {
+    if (this.hosting) return true;
+    return !!this.live?.getPeers().some((p) => p.hosting === true);
+  }
+
+  private activityCards(): Array<ShapeOf<"activity">> {
+    const ids = this.editor.store.shapes().filter((s) => s.type === "activity").map((s) => s.id);
+    return this.editor.sortByZ(ids).map((id) => this.editor.store.getShape(id) as ShapeOf<"activity">);
+  }
+
+  private compute(): EngageView {
+    const link = this.link;
+    const live = link?.sessionId ?? null;
+    const activities: EngageActivityView[] = this.activityCards().map((s) => {
+      const raw = s.props.def as Record<string, unknown>;
+      const kind = getKind(raw.kind);
+      const def = kind ? parseDef(raw) : null;
+      const results = s.results ?? null;
+      const parent = this.editor.store.getShape(s.parentId);
+      return {
+        id: s.id,
+        kind: typeof raw.kind === "string" ? raw.kind : "",
+        label: kind && def ? kind.label : "Update needed",
+        title: typeof raw.title === "string" ? raw.title : "",
+        state: cardState(results, live),
+        hidden: results?.hidden ?? false,
+        respondents: results?.respondents ?? 0,
+        oldSession: !!results && results.session !== live,
+        known: !!(kind && def),
+        presenterCanAnswer: def?.presenterCanAnswer === true,
+        parentFrame: parent?.type === "frame" ? parent.id : null,
+        results,
+      };
+    });
+    this.hostPresentCache = this.hostPresent();
+    return {
+      link,
+      hosting: this.hosting,
+      hostPresent: this.hostPresentCache,
+      session: this.hosting ? (this.conn?.engage.session() ?? null) : null,
+      participants: this.hosting && this.conn ? this.participants : null,
+      joinUrl: link ? joinUrl(link.engageId) : null,
+      activities,
+      overloaded: this.overloaded,
+      autostart: this.autostart,
+      notice: this.notice,
+    };
+  }
+
+  // ---------------------------------------------------------------------
+  // Link and engage doc lifecycle
+  // ---------------------------------------------------------------------
+
+  private onCollab = () => {
+    if (this.destroyed) return;
+    const link = this.session.collab.engage();
+    const prev = this.link;
+    this.link = link;
+    const id = link?.engageId ?? null;
+    if (this.conn && this.conn.engageId !== id && this.conn.engageId !== this.starting) {
+      // Link replaced (another host won) or cleared (session ended elsewhere).
+      this.closeConn();
+      if (!link) this.setHosting(false);
+      else if (this.hosting) void this.open(link.engageId);
+    }
+    // Resume after reload: the link was started by this user.
+    if (link && !this.hosting && !this.starting && link.by.key === this.session.key && prev?.engageId !== link.engageId) {
+      this.setHosting(true);
+      void this.open(link.engageId);
+    }
+    if (!jsonEq(prev, link)) this.changed();
+  };
+
+  private setHosting(on: boolean) {
+    this.hosting = on;
+    this.live?.setHosting(on);
+    if (on && this.sizeTimer === undefined) this.sizeTimer = setInterval(this.checkSize, SIZE_WATCH_MS);
+    if (!on && this.sizeTimer !== undefined) {
+      clearInterval(this.sizeTimer);
+      this.sizeTimer = undefined;
+    }
+  }
+
+  /** Open (or reuse) the engage doc for an id. Resolves once local persistence loaded. */
+  private open(engageId: string): Promise<void> {
+    if (this.conn?.engageId === engageId) return this.conn.ready;
+    this.closeConn();
+    const doc = new Y.Doc();
+    const engage = new EngageDoc(doc, ENGAGE_HOST_ORIGIN);
+    const awareness = new Awareness(doc);
+    awareness.setLocalState({ r: "h", k: this.session.key });
+    const persist = this.opts.persist ?? typeof indexedDB !== "undefined";
+    const persistence = persist ? new IndexeddbPersistence(engageDbName(engageId), doc) : null;
+    noteSeen(engageId);
+    const conn: Conn = {
+      engageId, doc, engage, awareness, persistence, provider: null, isReady: false, offs: [],
+      ready: Promise.resolve(),
+    };
+    this.conn = conn;
+    // "Answer here" in this tab reuses this doc (one provider per room per tab).
+    conn.offs.push(shareEngageDoc(engageId, doc));
+    conn.offs.push(engage.subscribe(() => this.onEngage(conn)));
+    conn.offs.push(engage.onReaction((r) => this.gotReaction(conn, r)));
+    const onAw = () => this.onAwareness(conn);
+    awareness.on("change", onAw);
+    conn.offs.push(() => awareness.off("change", onAw));
+    conn.ready = (async () => {
+      if (persistence) await persistence.whenSynced;
+      if (this.conn !== conn) return;
+      conn.isReady = true;
+      if (this.opts.connect !== false) {
+        const o = await engageRoomOptions(engageId, this.opts.signalingEnv);
+        if (this.conn !== conn) return;
+        conn.provider = new WebrtcProvider(o.roomName, doc, {
+          password: o.password, signaling: o.signaling, awareness, maxConns: o.maxConns.host,
+        });
+      }
+      this.initStates(conn);
+      this.onEngage(conn);
+      this.changed();
+    })();
+    return conn.ready;
+  }
+
+  private closeConn() {
+    const c = this.conn;
+    if (!c) return;
+    this.conn = null;
+    for (const t of this.timers.values()) clearTimeout(t);
+    for (const t of this.settle.values()) clearTimeout(t);
+    this.timers.clear();
+    this.settle.clear();
+    this.lastRun.clear();
+    this.prevState.clear();
+    clearTimeout(this.countTimer);
+    this.countTimer = undefined;
+    this.participants = 0;
+    this.overloaded = false;
+    for (const o of c.offs) o();
+    c.provider?.destroy();
+    c.awareness.setLocalState(null);
+    c.awareness.destroy();
+    // The doc stays in IndexedDB (cleanup after 7 days, 4.7).
+    void c.persistence?.destroy();
+    c.doc.destroy();
+  }
+
+  /** The engage doc, after this tab became a host for the current link. */
+  private async ensureHost(): Promise<EngageDoc | null> {
+    const link = this.link;
+    if (!link) return null;
+    if (!this.hosting) this.setHosting(true);
+    await this.open(link.engageId);
+    const c = this.conn;
+    if (c?.engageId === link.engageId) await this.waitForSession(c, link.sessionId);
+    this.changed();
+    return this.conn?.engageId === link.engageId ? this.conn.engage : null;
+  }
+
+  /**
+   * A tab that takes over (or presses a host control) may not have the session yet: its engage
+   * doc is empty until a peer syncs it. Wait for the linked session (at most SESSION_WAIT_MS) so the
+   * control acts on it instead of on an empty doc.
+   */
+  private waitForSession(c: Conn, sessionId: string): Promise<void> {
+    const has = () => this.conn !== c || c.engage.session()?.id === sessionId;
+    if (has()) return Promise.resolve();
+    return new Promise((resolve) => {
+      let off = () => {};
+      let finished = false;
+      const t = setTimeout(() => done(), SESSION_WAIT_MS);
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(t);
+        off();
+        resolve();
+      };
+      off = c.engage.subscribe(() => {
+        if (has()) done();
+      });
+      c.offs.push(done);
+    });
+  }
+
+  /** Run `fn` on the engage doc now when ready, else once this tab hosts. */
+  private withEngage(fn: (e: EngageDoc) => void) {
+    const c = this.conn;
+    if (c && c.isReady && this.hosting && c.engageId === this.link?.engageId) {
+      fn(c.engage);
+      return;
+    }
+    void this.ensureHost().then((e) => e && fn(e));
+  }
+
+  // ---------------------------------------------------------------------
+  // Session
+  // ---------------------------------------------------------------------
+
+  async startSession(title = ""): Promise<void> {
+    const engageId = createEngageId();
+    const sessionId = randomId();
+    this.starting = engageId;
+    try {
+      this.setHosting(true);
+      await this.open(engageId);
+      const conn = this.conn;
+      if (!conn || conn.engageId !== engageId || this.destroyed) return;
+      const me = this.session.me();
+      const s = conn.engage.startSession(sessionId, title, me);
+      this.session.collab.setEngage({ engageId, sessionId, by: me, startedAt: s.startedAt });
+    } finally {
+      this.starting = null;
+    }
+    this.onCollab();
+    this.changed();
+  }
+
+  async takeOver(): Promise<void> {
+    await this.ensureHost();
+  }
+
+  endSession() {
+    const link = this.link;
+    const c = this.conn;
+    if (link && !(c && c.isReady && c.engageId === link.engageId && c.engage.session()?.id === link.sessionId)) {
+      // Not hosting this session (yet): join it first so the engage doc records the end and
+      // participants see "ended" (5.4 rule 10), instead of only clearing the board link.
+      void this.ensureHost().then(() => {
+        if (this.session.collab.engage()?.engageId === link.engageId) this.finishEnd();
+      });
+      return;
+    }
+    this.finishEnd();
+  }
+
+  private finishEnd() {
+    const c = this.conn;
+    if (c && c.engageId === this.link?.engageId) {
+      const open = c.engage.activities().filter((a) => a.pub.state === "open").map((a) => a.id);
+      c.engage.endSession();
+      // Final snapshots without the settle delay.
+      for (const id of open) this.writeSnapshot(c, id, true);
+    }
+    this.session.collab.clearEngage();
+    this.closeConn();
+    this.setHosting(false);
+    this.slideFrame = null;
+    this.hookStarted = null;
+    this.onCollab();
+    this.changed();
+  }
+
+  // ---------------------------------------------------------------------
+  // Card controls
+  // ---------------------------------------------------------------------
+
+  private card(id: string): ShapeOf<"activity"> | null {
+    const s = this.editor.store.getShape(id);
+    return s?.type === "activity" ? s : null;
+  }
+
+  async start(shapeId: string): Promise<void> {
+    const card = this.card(shapeId);
+    const def = card && parseDef(card.props.def);
+    if (!card || !def || !def.title.trim()) return;
+    if (!this.link) await this.startSession();
+    const e = await this.ensureHost();
+    const c = this.conn;
+    if (!e || !c) return;
+    const s = e.session();
+    if (!s || s.endedAt !== null) return;
+    const now = this.card(shapeId);
+    if (!now) return;
+    // Results from an earlier session are cleared (the UI confirmed first).
+    if (now.results && now.results.session !== s.id) this.editor.store.setResults(shapeId, null);
+    const pub = e.activity(shapeId);
+    e.open(shapeId, publishedFor(now.props.def as StoredDef, pub?.revealed ?? false));
+    this.onEngage(c);
+  }
+
+  stop(shapeId: string) {
+    this.withEngage((e) => e.close(shapeId));
+  }
+
+  /** Results on the card from a session that is not the live one (the engage doc has nothing to change). */
+  private oldResults(shapeId: string): ActivitySnapshot | null {
+    const r = this.card(shapeId)?.results ?? null;
+    return r && r.session !== this.link?.sessionId ? r : null;
+  }
+
+  setHidden(shapeId: string, hidden: boolean) {
+    const old = this.oldResults(shapeId);
+    if (old) {
+      // Closed card from an earlier session: the board snapshot is the record.
+      if (old.hidden !== hidden) this.editor.store.setResults(shapeId, { ...old, hidden });
+      return;
+    }
+    this.withEngage((e) => e.setHidden(shapeId, hidden));
+  }
+
+  reset(shapeId: string) {
+    if (this.oldResults(shapeId)) {
+      this.clearTimers(shapeId);
+      this.editor.store.setResults(shapeId, null);
+      this.noticed.delete(shapeId);
+      return;
+    }
+    this.withEngage((e) => {
+      const pub = e.activity(shapeId);
+      if (pub?.state === "open") return; // only when stopped
+      // Board first: the card goes back to Draft and the bridge leaves it there.
+      this.clearTimers(shapeId);
+      this.editor.store.setResults(shapeId, null);
+      this.noticed.delete(shapeId);
+      if (pub) e.reset(shapeId);
+    });
+  }
+
+  reveal(shapeId: string) {
+    const card = this.card(shapeId);
+    if (!card) return;
+    this.withEngage((e) => e.setRevealed(shapeId, true, card.props.def as StoredDef));
+  }
+
+  kindOp(shapeId: string, payload: unknown) {
+    const card = this.card(shapeId);
+    if (!card) return;
+    this.withEngage((e) => e.kindAction(shapeId, payload, card.props.def));
+  }
+
+  exportStickies(shapeId: string) {
+    return exportStickies(this.editor, shapeId);
+  }
+
+  csv(shapeId: string) {
+    return exportCsv(this.editor, shapeId);
+  }
+
+  setReactions(on: boolean) {
+    this.withEngage((e) => e.setReactions(on));
+  }
+
+  setAutostart(on: boolean) {
+    this.autostart = on;
+    writeAutostart(on);
+    this.changed();
+  }
+
+  onReaction(l: (r: Reaction) => void) {
+    this.reactionListeners.add(l);
+    return () => {
+      this.reactionListeners.delete(l);
+    };
+  }
+
+  // ---------------------------------------------------------------------
+  // Bridge (5.4)
+  // ---------------------------------------------------------------------
+
+  private boardView(): BoardView {
+    const store = this.editor.store;
+    return {
+      activity: (id) => {
+        const s = store.getShape(id);
+        return s?.type === "activity" ? { def: s.props.def as StoredDef, results: s.results ?? null } : undefined;
+      },
+      activityIds: () => store.shapes().filter((s) => s.type === "activity").map((s) => s.id).sort(),
+    };
+  }
+
+  private active(c: Conn): boolean {
+    return this.hosting && this.conn === c && c.isReady && c.engageId === this.link?.engageId;
+  }
+
+  /** Remember states without treating them as transitions (a host that loads later). */
+  private initStates(c: Conn) {
+    for (const { id, pub } of c.engage.activities()) if (!this.prevState.has(id)) this.prevState.set(id, pub.state);
+  }
+
+  /** Any change to the engage doc's session, activities or responses. */
+  private onEngage(c: Conn) {
+    if (!this.active(c)) {
+      if (this.conn === c) this.changed();
+      return;
+    }
+    enforceOneOpen(c.engage);
+    for (const { id, pub } of c.engage.activities()) {
+      const prev = this.prevState.get(id);
+      this.prevState.set(id, pub.state);
+      if (prev === "open" && pub.state === "closed") {
+        // Rule 5: settle, write one final snapshot, then stop recomputing.
+        this.clearTimers(id);
+        this.settle.set(id, setTimeout(() => {
+          this.settle.delete(id);
+          if (this.active(c)) this.writeSnapshot(c, id, true);
+        }, CLOSE_SETTLE_MS));
+        continue;
+      }
+      if (this.settle.has(id)) continue;
+      this.schedule(c, id);
+    }
+    const sess = JSON.stringify(c.engage.session());
+    if (sess !== this.lastSession) {
+      this.lastSession = sess;
+      this.changed();
+    }
+  }
+  private lastSession = "";
+
+  /** Throttle with leading and trailing edge per activity. */
+  private schedule(c: Conn, id: string) {
+    if (this.timers.has(id)) {
+      this.pending.add(id);
+      return;
+    }
+    const wait = BRIDGE_INTERVAL_MS - (Date.now() - (this.lastRun.get(id) ?? -Infinity));
+    if (wait <= 0) {
+      this.lastRun.set(id, Date.now());
+      this.writeSnapshot(c, id, false);
+      this.arm(c, id, BRIDGE_INTERVAL_MS);
+    } else {
+      this.pending.add(id);
+      this.arm(c, id, wait);
+    }
+  }
+  /** Trailing edge: whatever changed inside the interval is written once at its end. */
+  private arm(c: Conn, id: string, ms: number) {
+    this.timers.set(id, setTimeout(() => {
+      this.timers.delete(id);
+      if (this.pending.delete(id) && this.active(c)) this.schedule(c, id);
+    }, ms));
+  }
+  private pending = new Set<string>();
+
+  private clearTimers(id: string) {
+    const t = this.timers.get(id);
+    if (t) clearTimeout(t);
+    this.timers.delete(id);
+    this.pending.delete(id);
+    const s = this.settle.get(id);
+    if (s) clearTimeout(s);
+    this.settle.delete(id);
+  }
+
+  /** Compute and store one activity's snapshot (rule 4). `final` = close or end. */
+  private writeSnapshot(c: Conn, id: string, final: boolean) {
+    const store = this.editor.store;
+    const card = store.getShape(id);
+    if (card?.type !== "activity") return;
+    const cur = card.results ?? null;
+    const pub = c.engage.activity(id);
+    if (!pub) return;
+    // A closed activity with no board snapshot was reset (or never ran here): stays a draft.
+    if (!final && pub.state === "closed" && cur === null) return;
+    const view = this.boardView();
+    const next = nextSnapshot(cur, c.engage, id, { def: card.props.def, peers: peersOf(view, id) });
+    if (next === undefined) return;
+    store.setResults(id, next);
+    if (next && next.respondents >= MAX_RESPONDENTS && !this.noticed.has(id)) {
+      this.noticed.add(id);
+      this.notice = CAP_NOTICE;
+      this.editor.toast(CAP_NOTICE);
+      this.changed();
+    }
+  }
+
+  private onStore = (ch: StoreChange) => {
+    if (this.destroyed) return;
+    const touches = (id: string) => {
+      const now = this.editor.store.getShape(id);
+      const prev = ch.prev.get(id) as ShapeRecord | undefined;
+      return now?.type === "activity" || prev?.type === "activity";
+    };
+    let hit = false;
+    for (const set of [ch.added, ch.updated, ch.removed]) for (const id of set) if (!hit && touches(id)) hit = true;
+    if (!hit) return;
+    const c = this.conn;
+    if (c && this.active(c) && ch.origin !== BRIDGE_ORIGIN) {
+      // Rules 2 and 9: republish edited defs, remove published activities whose card is gone.
+      syncDefs(this.boardView(), c.engage);
+      this.repairOrphans(c);
+    }
+    this.changed();
+  };
+
+  /**
+   * A card that came back (undo of a delete) may still say "open" for the live session
+   * while it is no longer published: mark its snapshot closed (3.2, rule 9).
+   */
+  private repairOrphans(c: Conn) {
+    const s = c.engage.session();
+    if (!s) return;
+    for (const card of this.activityCards()) {
+      const r = card.results;
+      if (!r || r.state !== "open" || r.session !== s.id) continue;
+      const pub = c.engage.activity(card.id);
+      if (!pub || pub.state === "closed") this.editor.store.setResults(card.id, { ...r, state: "closed" } as ActivitySnapshot);
+    }
+  }
+
+  private checkSize = () => {
+    const c = this.conn;
+    if (!c) return;
+    const over = Y.encodeStateAsUpdate(c.doc).byteLength > (this.opts.maxDocBytes ?? MAX_ENGAGE_DOC_BYTES);
+    if (over !== this.overloaded) {
+      this.overloaded = over;
+      this.changed();
+    }
+  };
+
+  // ---------------------------------------------------------------------
+  // Participants and reactions (5.7)
+  // ---------------------------------------------------------------------
+
+  private onAwareness(c: Conn) {
+    if (this.conn !== c) return;
+    this.countDirty = true;
+    if (this.countTimer !== undefined) return;
+    const run = () => {
+      this.countTimer = undefined;
+      if (this.conn !== c || !this.countDirty) return;
+      this.countDirty = false;
+      const n = countParticipants(c.awareness.getStates());
+      if (n !== this.participants) {
+        this.participants = n;
+        this.changed();
+      }
+      // At most one view update per second.
+      this.countTimer = setTimeout(run, PARTICIPANTS_MS);
+    };
+    run();
+  }
+
+  private gotReaction(c: Conn, r: Reaction) {
+    if (!this.active(c)) return;
+    if (c.engage.session()?.reactions === false) return;
+    const now = Date.now();
+    this.reactionTimes = this.reactionTimes.filter((t) => now - t < 1000);
+    if (this.reactionTimes.length >= MAX_REACTIONS_PER_SEC) return;
+    this.reactionTimes.push(now);
+    for (const l of this.reactionListeners) l(r);
+  }
+
+  /** Board peers' presence changed: someone may have started or stopped hosting. */
+  private onPresence = () => {
+    if (this.hostPresent() !== this.hostPresentCache) this.changed();
+  };
+
+  // ---------------------------------------------------------------------
+  // Presentation hook (5.8)
+  // ---------------------------------------------------------------------
+
+  private onSession = () => {
+    if (this.destroyed) return;
+    const v = this.session.getView();
+    const frame = v.presenting ? (v.presentation?.frameId ?? null) : null;
+    if (frame === this.slideFrame) return;
+    const left = this.slideFrame;
+    this.slideFrame = frame;
+    if (!v.presenting) {
+      // The presentation ended: leaving the slide stops what the hook started there.
+      const id = this.hookStarted;
+      this.hookStarted = null;
+      const c = this.conn;
+      if (id && c && this.active(c) && c.engage.activity(id)?.state === "open") c.engage.close(id);
+      return;
+    }
+    if (!this.autostart || !this.hosting || !this.link) return;
+    const c = this.conn;
+    if (!c || !this.active(c)) return;
+    const e = c.engage;
+    if (left !== null && this.hookStarted) {
+      const id = this.hookStarted;
+      this.hookStarted = null;
+      if (e.activity(id)?.state === "open") e.close(id);
+    }
+    const first = frame === null ? undefined : this.activityCards()
+      .filter((s) => s.parentId === frame)
+      .sort((a, b) => a.y - b.y || a.x - b.x || (a.id < b.id ? -1 : 1))[0];
+    if (!first) {
+      e.setCurrent(null);
+      return;
+    }
+    const sid = e.session()?.id ?? null;
+    const st = cardState(first.results ?? null, sid);
+    if (!first.results) {
+      this.hookStarted = first.id;
+      void this.start(first.id);
+    } else if (first.results.session === sid && st === "closed") {
+      e.setCurrent(first.id);
+    }
+    // Open already, or results from an earlier session: nothing (Start asks to clear).
+  };
+
+  destroy() {
+    if (this.destroyed) return;
+    this.closeConn();
+    if (this.hosting) this.live?.setHosting(false);
+    this.hosting = false;
+    if (this.sizeTimer !== undefined) clearInterval(this.sizeTimer);
+    this.destroyed = true;
+    for (const o of this.offs) o();
+    this.offs = [];
+    this.listeners.clear();
+    this.reactionListeners.clear();
+    this.editor.setEngageCard({ liveSessionId: null, joinUrl: null, participants: null });
+  }
+}

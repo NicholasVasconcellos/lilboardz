@@ -1,0 +1,252 @@
+/**
+ * HTML controls over activity cards (plan 01, 3.3). Real buttons in DOM order after the
+ * canvas; positioned per camera change by writing style.transform through refs (no
+ * React render per frame). At most 12 bars, the selected card first; hidden under
+ * 220 screen px wide and during a drag.
+ */
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { getKind } from "@open-board/schema/engage";
+import type { Editor } from "../../engine/editor";
+import { downloadBlob, safeFileName } from "../../engine/file";
+import type { EngageActivityView, EngageHostApi } from "../../../engage/hostTypes";
+import { MenuList, type MenuItem } from "../MenuList";
+import { useDismiss } from "../collab/useSession";
+import { ConfirmDialog, type ConfirmRequest } from "./Confirm";
+import { answersText, useEngage } from "./useEngage";
+
+export const MAX_OVERLAYS = 12;
+export const MIN_OVERLAY_WIDTH = 220;
+/** Least time between two answer-count announcements per card. */
+const ANNOUNCE_MS = 5000;
+
+export interface ActivityOverlayProps {
+  editor: Editor;
+  host: EngageHostApi;
+  /** This user's key (BoardSession.key): the session starter sees "Answer here" only with presenterCanAnswer. */
+  meKey: string;
+  onEdit(id: string): void;
+  onAnswer(): void;
+  /** Start pressed with no live session: the host starts one; the app opens the Engage panel. */
+  onSessionStarted?(): void;
+}
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Screen box of an activity card, or null. */
+function cardBox(editor: Editor, id: string): Box | null {
+  const s = editor.store.getShape(id);
+  if (!s || s.type !== "activity") return null;
+  const a = editor.pageToScreen({ x: s.x, y: s.y });
+  const z = editor.camera.z;
+  return { x: a.x, y: a.y, w: s.props.w * z, h: s.props.h * z };
+}
+
+/** Cards that get a bar now: on screen, wide enough; selected first; at most 12. */
+export function pickOverlays(editor: Editor, ids: readonly string[]): string[] {
+  const vw = editor.width;
+  const vh = editor.height;
+  const sel = editor.selection;
+  const ok = (id: string) => {
+    const b = cardBox(editor, id);
+    return !!b && b.w >= MIN_OVERLAY_WIDTH && b.x + b.w > 0 && b.y + b.h > 0 && b.x < vw && b.y < vh;
+  };
+  const visible = ids.filter(ok);
+  visible.sort((a, b) => Number(sel.has(b)) - Number(sel.has(a)));
+  return visible.slice(0, MAX_OVERLAYS);
+}
+
+export function ActivityOverlay(props: ActivityOverlayProps) {
+  const { editor, host } = props;
+  const view = useEngage(host);
+  const [shown, setShown] = useState<string[]>([]);
+  const refs = useRef(new Map<string, HTMLDivElement>());
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const ids = view.activities.map((a) => a.id);
+  const idsKey = ids.join("|");
+
+  const place = useCallback(() => {
+    const next = pickOverlays(editor, idsKey ? idsKey.split("|") : []);
+    setShown((cur) => (cur.join("|") === next.join("|") ? cur : next));
+    const hide = editor.isInteracting;
+    for (const [id, el] of refs.current) {
+      const b = cardBox(editor, id);
+      if (!b || hide) {
+        el.style.visibility = "hidden";
+        continue;
+      }
+      el.style.visibility = "visible";
+      el.style.width = `${Math.round(b.w)}px`;
+      el.style.transform = `translate(${Math.round(b.x)}px, ${Math.round(b.y + b.h)}px) translateY(-100%)`;
+    }
+  }, [editor, idsKey]);
+
+  useLayoutEffect(place);
+  useEffect(() => {
+    const offs = [editor.subscribeCamera(place), editor.subscribeFrame(place), editor.subscribeUi(place)];
+    return () => offs.forEach((o) => o());
+  }, [editor, place]);
+
+  const byId = new Map(view.activities.map((a) => [a.id, a]));
+  const starter = !!view.link && view.link.by.key === props.meKey;
+  const liveSession = view.link?.sessionId ?? null;
+
+  return (
+    <div className="ob-engage-overlays">
+      {shown.map((id) => {
+        const a = byId.get(id);
+        if (!a) return null;
+        return (
+          <div
+            key={id}
+            className="ob-engage-bar-wrap"
+            style={{ visibility: "hidden" }}
+            ref={(el) => {
+              if (el) refs.current.set(id, el);
+              else refs.current.delete(id);
+            }}
+          >
+            <CardBar
+              a={a}
+              {...props}
+              canAnswer={!!view.link && (!starter || a.presenterCanAnswer)}
+              hasSession={!!liveSession}
+              ask={setConfirm}
+            />
+          </div>
+        );
+      })}
+      {confirm && <ConfirmDialog req={confirm} onClose={() => setConfirm(null)} />}
+    </div>
+  );
+}
+
+interface CardBarProps extends ActivityOverlayProps {
+  a: EngageActivityView;
+  canAnswer: boolean;
+  hasSession: boolean;
+  ask(r: ConfirmRequest): void;
+}
+
+function CardBar({ a, editor, host, onEdit, onAnswer, onSessionStarted, canAnswer, hasSession, ask }: CardBarProps) {
+  const title = a.title;
+  const toast = (m: string) => editor.toast(m);
+  const doStart = () => {
+    const fresh = !hasSession;
+    host.start(a.id).then(
+      () => {
+        if (fresh) onSessionStarted?.();
+      },
+      () => toast("Couldn't start the activity."),
+    );
+  };
+  const start = () => {
+    if (a.oldSession) {
+      ask({ message: "Start again? The current results on this card are cleared.", confirm: "Start and clear", onConfirm: doStart });
+    } else doStart();
+  };
+  const reset = () => ask({ message: "Clear all answers? This cannot be undone.", confirm: "Clear answers", danger: true, onConfirm: () => host.reset(a.id) });
+  const csv = () => {
+    const text = host.csv(a.id);
+    if (!text) return toast("Nothing to export yet.");
+    downloadBlob(new Blob([text], { type: "text/csv;charset=utf-8" }), `${safeFileName(title, "activity")}.csv`);
+  };
+  const stickies = () => {
+    const r = host.exportStickies(a.id);
+    if (!r) return toast("Nothing to export yet.");
+    editor.setSelection([r.frameId]);
+  };
+  const edit = () => onEdit(a.id);
+  const canReveal = a.state === "closed" && !!getKind(a.kind)?.toPublic && !a.results?.revealed;
+
+  const items: MenuItem[] = [];
+  if (a.state === "draft") {
+    items.push(
+      { kind: "action", label: "Edit", onSelect: edit },
+      { kind: "action", label: "Duplicate", onSelect: () => (editor.setSelection([a.id]), editor.duplicate()) },
+      { kind: "action", label: "Delete", onSelect: () => editor.deleteShapes([a.id]) },
+    );
+  } else if (a.state === "open") {
+    if (canAnswer) items.push({ kind: "action", label: "Answer here", onSelect: onAnswer });
+    items.push({ kind: "action", label: "Download CSV", onSelect: csv });
+  } else {
+    items.push(
+      { kind: "action", label: "Edit", onSelect: edit },
+      { kind: "action", label: "Reset", onSelect: reset },
+      { kind: "action", label: "Export to stickies", onSelect: stickies },
+      { kind: "action", label: "Download CSV", onSelect: csv },
+    );
+    if (canAnswer) items.push({ kind: "action", label: "Answer here", disabled: true, onSelect: () => {} });
+  }
+
+  const unknown = !a.known;
+  return (
+    <div className="ob-engage-bar" role="group" aria-label={`Activity: ${title}`} onPointerDown={(e) => e.stopPropagation()}>
+      {a.state === "draft" && (
+        <>
+          <button className="ob-pill ob-pill-sm ob-pill-primary" aria-label={`Start activity: ${title}`} disabled={!title || unknown} onClick={start}>Start</button>
+          <button className="ob-pill ob-pill-sm" aria-label={`Edit activity: ${title}`} onClick={edit}>Edit</button>
+        </>
+      )}
+      {a.state === "open" && (
+        <button className="ob-pill ob-pill-sm ob-pill-primary" aria-label={`Stop activity: ${title}`} onClick={() => host.stop(a.id)}>Stop</button>
+      )}
+      {a.state === "closed" && (
+        <button className="ob-pill ob-pill-sm ob-pill-primary" aria-label={`Reopen activity: ${title}`} disabled={!title || unknown} onClick={start}>Reopen</button>
+      )}
+      {a.state !== "draft" && (
+        <button
+          className="ob-pill ob-pill-sm"
+          aria-pressed={a.hidden}
+          aria-label={`${a.hidden ? "Show results" : "Hide results"}: ${title}`}
+          onClick={() => host.setHidden(a.id, !a.hidden)}
+        >
+          {a.hidden ? "Show results" : "Hide results"}
+        </button>
+      )}
+      {canReveal && (
+        <button className="ob-pill ob-pill-sm" aria-label={`Reveal answers: ${title}`} onClick={() => host.reveal(a.id)}>Reveal</button>
+      )}
+      <MoreMenu title={title} items={items} />
+      {a.state === "open" && <AnswersStatus n={a.respondents} />}
+    </div>
+  );
+}
+
+function MoreMenu({ title, items }: { title: string; items: MenuItem[] }) {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const ref = useDismiss(open, close);
+  return (
+    <div className="ob-pop-wrap ob-engage-more" ref={ref}>
+      <button className="ob-pill ob-pill-sm" aria-haspopup="menu" aria-expanded={open} aria-label={`More: ${title}`} onClick={() => setOpen(!open)}>
+        More
+      </button>
+      {open && <MenuList items={items} onClose={close} label={`More: ${title}`} className="ob-engage-menu" autoFocus />}
+    </div>
+  );
+}
+
+/** Visually hidden live counter: announces "N answers" at most every 5 s. */
+function AnswersStatus({ n }: { n: number }) {
+  const [said, setSaid] = useState(n);
+  const last = useRef(0);
+  useEffect(() => {
+    if (n === said) return;
+    const wait = Math.max(0, last.current + ANNOUNCE_MS - Date.now());
+    const id = window.setTimeout(() => {
+      last.current = Date.now();
+      setSaid(n);
+    }, wait);
+    return () => clearTimeout(id);
+  }, [n, said]);
+  return (
+    <span className="ob-engage-sr" role="status">
+      {answersText(said)}
+    </span>
+  );
+}
