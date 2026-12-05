@@ -417,6 +417,7 @@ export const openKind: ActivityKind<OpenDef, OpenResponse, OpenResults> = {
       ctx.setMod(`hide|${p.answerId}`, p.op === "hide_answer" ? { at: ctx.now } : undefined);
     },
   },
+  fullResults: openFull,
   respondOp(engage, id, pkey, input, who, now) {
     const p = OpenRespondInput.parse(input);
     if ("text" in p) return { ...openSend(engage, id, pkey, p.text, who, { now }) };

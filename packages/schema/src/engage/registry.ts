@@ -143,6 +143,11 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
     who: { name?: string; color?: string },
     now: number,
   ): Record<string, unknown>;
+  /**
+   * Uncapped results straight from the engage doc (every item, moderation flags), for export,
+   * CSV, review and MCP when a live session is at hand. Null when not published.
+   */
+  fullResults?(engage: EngageDoc, activityId: string, boardDef?: unknown): S | null;
 }
 
 const registry = new Map<string, ActivityKind>();

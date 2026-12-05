@@ -147,11 +147,12 @@ describe('engage tools', () => {
       expect(join).toMatchObject({ name: 'Join instructions', w: 360, h: 420 });
     });
 
-    it('with an empty registry says no kinds are available', async () => {
+    it('a kind that is not registered is refused', async () => {
       for (const u of unregister) u();
       try {
         const { alice } = await ctx();
-        expect((await alice('create_activity', { def: { kind: 'test', title: 'x' } })).error).toMatch(/no activity kinds are available/);
+        // Production kinds (open-ended, ...) stay registered, so the def union just lacks "test".
+        expect((await alice('create_activity', { def: { kind: 'test', title: 'x' } })).error).toMatch(/kind|no activity kinds are available/);
       } finally { unregister = [registerKind(testKind), registerKind(bigKind)]; }
     });
 
