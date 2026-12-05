@@ -3,11 +3,16 @@
  * Synchronous on purpose: a whole script runs against a staged copy of the doc and
  * commits as one change, or not at all.
  */
-import { BoardStore, bounds, type AnchorInput, type ConnectEnds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
+import { BoardStore, bounds, type AnchorInput, type Binding, type ConnectEnds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, hasGeoKind, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
 import { CONNECTION_SIDES, OPPOSITE_SIDE, placeNext, type PlaceMode } from '@open-board/schema';
+import {
+  ALIGN_KINDS, alignMoves, collectUnits, distributeMoves, flowSides, layoutMoves, rotatedAabb, SIDE_ANCHORS, tidyMoves,
+  type AlignKind, type LayoutDirection, type LayoutEdge, type LayoutItem, type LayoutMove, type UnitSet,
+} from '@open-board/schema';
+import { DEFAULT_PAGE } from '../schema.js';
 import { MAX_CONNECT_NODES, orderNodes, planConnections, type ExistingLink } from '@open-board/schema';
 import { DEFAULT_THEME_ID, kindKey, anchorDirection, cardinal, defaultNodeOf, elbowLayout, getTheme, resolveNodeDefaults, themeNodeLayer, THEMES, themePatch, type BoardTheme, type DefaultNode, type ThemeDefaults, type Typography } from '@open-board/schema';
 
@@ -66,7 +71,24 @@ export interface ShapeSummary {
   comments?: number;
 }
 
-export type AlignKind = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
+export type { AlignKind } from '@open-board/schema';
+
+/** Result of align / distribute / tidy / layout: shapes written, and ids left out (locked shapes, connected arrows). */
+export interface OrganizeResult { updated: string[]; skipped: string[] }
+export type LayoutOp =
+  | { op: 'align'; kind: AlignKind }
+  | { op: 'distribute'; axis: 'x' | 'y' }
+  | { op: 'tidy'; gap?: number; cols?: number }
+  | { op: 'layout'; direction: LayoutDirection; rankGap?: number; nodeGap?: number };
+const LAYOUT_MIN = { align: 2, distribute: 3, tidy: 2, layout: 2 } as const;
+const SIDE_VALUES = Object.values(SIDE_ANCHORS);
+const onSideMidpoint = (a: { x: number; y: number }) =>
+  SIDE_VALUES.some((v) => Math.abs(v.x - a.x) < 1e-6 && Math.abs(v.y - a.y) < 1e-6);
+const gapOpt = (v: unknown, name: string): number | undefined => {
+  if (v === undefined) return undefined;
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new BoardError('invalid_input', `${name} must be a number`);
+  return Math.max(0, Math.min(1000, v));
+};
 
 export interface FindQuery {
   type?: ShapeType | ShapeType[];
@@ -616,40 +638,162 @@ export class BoardApi {
 
   /** Line shapes up along one edge or center of their combined bounds. */
   align(ids: string[], kind: AlignKind): string[] {
-    const shapes = this.uniqueIds(ids, 2).map((id) => this.get(id));
-    const all = union(shapes.map(bounds));
-    return this.update(shapes.map((s) => {
-      const b = bounds(s);
-      let dx = 0, dy = 0;
-      switch (kind) {
-        case 'left': dx = all.x - b.x; break;
-        case 'center': dx = all.x + all.w / 2 - (b.x + b.w / 2); break;
-        case 'right': dx = all.x + all.w - (b.x + b.w); break;
-        case 'top': dy = all.y - b.y; break;
-        case 'middle': dy = all.y + all.h / 2 - (b.y + b.h / 2); break;
-        case 'bottom': dy = all.y + all.h - (b.y + b.h); break;
-        default: throw new BoardError('invalid_input', `unknown align ${String(kind)}`);
-      }
-      return { id: s.id, x: s.x + dx, y: s.y + dy };
-    }));
+    return this.organize(ids, { op: 'align', kind }).updated;
   }
 
   /** Equal gaps between shapes along x or y; the outermost two stay put. */
   distribute(ids: string[], axis: 'x' | 'y'): string[] {
-    if (axis !== 'x' && axis !== 'y') throw new BoardError('invalid_input', 'axis must be x or y');
-    const items = this.uniqueIds(ids, 3).map((id) => { const s = this.get(id); return { s, b: bounds(s) }; });
-    const pos = (b: Bounds) => (axis === 'x' ? b.x : b.y);
-    const len = (b: Bounds) => (axis === 'x' ? b.w : b.h);
-    items.sort((p, q) => pos(p.b) + len(p.b) / 2 - (pos(q.b) + len(q.b) / 2));
-    const first = items[0]!.b, last = items[items.length - 1]!.b;
-    const gap = (pos(last) + len(last) - pos(first) - items.reduce((a, i) => a + len(i.b), 0)) / (items.length - 1);
-    let cursor = pos(first);
-    const patches = items.map(({ s, b }) => {
-      const d = cursor - pos(b);
-      cursor += len(b) + gap;
-      return axis === 'x' ? { id: s.id, x: s.x + d } : { id: s.id, y: s.y + d };
-    });
-    return this.update(patches);
+    return this.organize(ids, { op: 'distribute', axis }).updated;
+  }
+
+  /** Snap shapes into a grid, keeping their reading order and the typical existing gap. */
+  tidy(ids: string[], opts: { gap?: number; cols?: number } = {}): OrganizeResult {
+    const o = opts ?? {};
+    return this.organize(ids, { op: 'tidy', gap: o.gap, cols: o.cols });
+  }
+
+  /** Arrange shapes joined by arrows into a flow (default right). Resets bends; arrow ends face the flow. */
+  layout(ids: string[], opts: { direction?: LayoutDirection; rankGap?: number; nodeGap?: number } = {}): OrganizeResult {
+    const o = opts ?? {};
+    return this.organize(ids, { op: 'layout', direction: o.direction ?? 'right', rankGap: o.rankGap, nodeGap: o.nodeGap });
+  }
+
+  /**
+   * Align, distribute, tidy or layout, with the app's math (packages/schema layout.ts):
+   * locked shapes and connected arrows are skipped, frames carry their children,
+   * groups among other shapes move as one block, and shapes that land in or leave
+   * a frame are reparented.
+   */
+  organize(ids: string[], o: LayoutOp): OrganizeResult {
+    const op = o?.op;
+    if (op !== 'align' && op !== 'distribute' && op !== 'tidy' && op !== 'layout') throw new BoardError('invalid_input', `unknown op ${String(op)}`);
+    if (op === 'align' && !ALIGN_KINDS.includes(o.kind)) throw new BoardError('invalid_input', `unknown align ${String(o.kind)}`);
+    if (op === 'distribute' && o.axis !== 'x' && o.axis !== 'y') throw new BoardError('invalid_input', 'axis must be x or y');
+    if (op === 'layout' && o.direction !== 'right' && o.direction !== 'down') throw new BoardError('invalid_input', 'direction must be right or down');
+    const min = LAYOUT_MIN[op];
+    const list = this.uniqueIds(ids, min).map((id) => this.get(id));
+    const byArrow = new Map<string, Binding[]>();
+    for (const b of this.store.bindings()) {
+      const l = byArrow.get(b.fromId);
+      if (l) l.push(b); else byArrow.set(b.fromId, [b]);
+    }
+    const items = list.map((s): LayoutItem => ({
+      id: s.id,
+      box: rotatedAabb(bounds(s), s.type === 'arrow' || s.type === 'frame' ? 0 : s.rotation),
+      parentId: s.parentId,
+      locked: s.isLocked,
+      groupId: groupOf(s),
+      boundArrow: s.type === 'arrow' && byArrow.has(s.id),
+    }));
+    const set = collectUnits(items);
+    if (set.units.length < min) {
+      throw new BoardError('invalid_input', `needs at least ${min} movable shapes (locked shapes and connected arrows are skipped)`);
+    }
+    let moves: LayoutMove[];
+    const extra: ShapePatch[] = [];
+    const anchors: Array<[string, { x: number; y: number }]> = [];
+    switch (o.op) {
+      case 'align': moves = alignMoves(set.units, o.kind); break;
+      case 'distribute': moves = distributeMoves(set.units, o.axis); break;
+      case 'tidy': moves = tidyMoves(set.units, { gap: gapOpt(o.gap, 'gap'), cols: gapOpt(o.cols, 'cols') }); break;
+      case 'layout': {
+        const { edges, arrows } = this.layoutEdges(set, byArrow);
+        if (!edges.length) {
+          throw new BoardError('invalid_input', 'layout needs at least one arrow connecting two of the shapes; use tidy for unconnected shapes');
+        }
+        const r = layoutMoves(set.units, edges, { direction: o.direction, rankGap: gapOpt(o.rankGap, 'rankGap'), nodeGap: gapOpt(o.nodeGap, 'nodeGap') });
+        moves = r.moves;
+        const sides = flowSides(o.direction);
+        for (const { arrow, from, to, start, end } of arrows) {
+          if (arrow.isLocked) continue;
+          const route = resetRoutePatch(arrow);
+          if (route) extra.push(route);
+          if ((r.ranks.get(to) ?? 0) <= (r.ranks.get(from) ?? 0)) continue;
+          // Skip pinned ends here if the keep-connection-points work adds a flag.
+          for (const [b, side] of [[start, sides.out], [end, sides.in]] as const) {
+            const want = SIDE_ANCHORS[side];
+            if (!b.isPrecise || !onSideMidpoint(b.normalizedAnchor)) continue;
+            if (b.normalizedAnchor.x === want.x && b.normalizedAnchor.y === want.y) continue;
+            anchors.push([b.id, { x: want.x, y: want.y }]);
+            this.changed.add(arrow.id);
+          }
+        }
+        break;
+      }
+    }
+    return { updated: this.applyMoves(set, moves, extra, anchors), skipped: set.skipped };
+  }
+
+  /** Arrows bound at both ends to two different units (frame children count as their frame). */
+  private layoutEdges(set: UnitSet, byArrow: Map<string, Binding[]>) {
+    const owner = new Map<string, string>();
+    for (const [unit, members] of set.members) {
+      for (const m of members) for (const id of this.descendants(m)) if (!owner.has(id)) owner.set(id, unit);
+    }
+    const edges: LayoutEdge[] = [];
+    const arrows: Array<{ arrow: ShapeRecord; from: string; to: string; start: Binding; end: Binding }> = [];
+    for (const [arrowId, bs] of byArrow) {
+      const start = bs.find((b) => b.terminal === 'start'), end = bs.find((b) => b.terminal === 'end');
+      if (!start || !end) continue;
+      const arrow = this.store.get(arrowId);
+      if (arrow?.type !== 'arrow') continue;
+      const from = owner.get(start.toId), to = owner.get(end.toId);
+      if (!from || !to || from === to) continue;
+      edges.push({ from, to });
+      arrows.push({ arrow, from, to, start, end });
+    }
+    return { edges, arrows };
+  }
+
+  /** The id and every shape inside it (frames can hold frames). */
+  private descendants(id: string): string[] {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const stack = [id];
+    while (stack.length) {
+      const cur = stack.pop()!;
+      if (seen.has(cur)) continue;
+      seen.add(cur);
+      out.push(cur);
+      for (const c of this.store.children(cur)) stack.push(c.id);
+    }
+    return out;
+  }
+
+  /** Same order as the app: positions and arrow patches, then frame reparenting. Returns written ids. */
+  private applyMoves(set: UnitSet, moves: LayoutMove[], extra: ShapePatch[], anchors: Array<[string, { x: number; y: number }]>): string[] {
+    const patches: ShapePatch[] = [];
+    const topLevel: string[] = [];
+    const moved = new Set<string>();
+    for (const { id, dx, dy } of moves) {
+      if (!dx && !dy) continue;
+      for (const member of set.members.get(id) ?? [id]) {
+        topLevel.push(member);
+        for (const sid of this.descendants(member)) {
+          const r = this.store.get(sid);
+          if (!r || r.isLocked || moved.has(sid)) continue;
+          moved.add(sid);
+          patches.push({ id: sid, x: r.x + dx, y: r.y + dy });
+        }
+      }
+    }
+    const written = new Set(this.update([...patches, ...extra]));
+    this.spend(anchors.length);
+    for (const [bid, a] of anchors) this.store.setAnchor(bid, a);
+    // Reparent shapes whose center now sits in (or outside) a frame, like a drag in the app.
+    const frames = this.store.shapes().filter((f) => f.type === 'frame' && !moved.has(f.id))
+      .sort((a, b) => (a.index < b.index ? 1 : a.index > b.index ? -1 : 0));
+    const re: ShapePatch[] = [];
+    for (const id of topLevel) {
+      const s = this.store.get(id);
+      if (!s || s.type === 'frame' || moved.has(s.parentId) || !moved.has(id)) continue;
+      const c = mid(bounds(s));
+      const f = frames.find((fr) => { const b = bounds(fr); return c.x >= b.x && c.y >= b.y && c.x <= b.x + b.w && c.y <= b.y + b.h; });
+      const parentId = f?.id ?? DEFAULT_PAGE;
+      if (parentId !== s.parentId) re.push({ id, parentId });
+    }
+    for (const id of this.update(re)) written.add(id);
+    return [...written];
   }
 
   /** Put a new frame around shapes and move them into it. Returns the frame id. */
@@ -832,6 +976,14 @@ function pivotOf(list: ShapeRecord[]): Pt {
   }
   const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
   return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+}
+
+/**
+ * Single place that clears an arrow's manual route (auto-layout). If elbow segment
+ * offsets land (in-flight elbow work), clear them here too.
+ */
+function resetRoutePatch(arrow: ShapeRecord): ShapePatch | null {
+  return (arrow.props as { bend?: number }).bend !== 0 ? { id: arrow.id, props: { bend: 0 } } : null;
 }
 
 function groupOf(s: ShapeRecord): string | null {

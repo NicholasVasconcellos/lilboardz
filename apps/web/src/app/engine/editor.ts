@@ -902,6 +902,23 @@ export class Editor {
     return out;
   }
 
+  /**
+   * Parent patches for shapes that now sit in (or outside) a frame. `topLevel` are the moved units;
+   * `moved` is everything that moved with them (frame children) and is never a drop target.
+   */
+  reparentPatches(topLevel: Iterable<string>, moved: Set<string>): Array<[string, RecordPatch]> {
+    const out: Array<[string, RecordPatch]> = [];
+    for (const id of topLevel) {
+      const s = this.store.getShape(id);
+      // Frames stay on the page; children moving with their frame keep their parent.
+      if (!s || s.type === "frame" || moved.has(s.parentId)) continue;
+      const frame = this.frameAt(boxCenter(this.geom(s).box), moved);
+      const parentId = frame?.id ?? DEFAULT_PAGE_ID;
+      if (parentId !== s.parentId) out.push([id, { parentId }]);
+    }
+    return out;
+  }
+
   /** Topmost frame containing a page point, excluding some ids. */
   frameAt(p: Vec, exclude: Set<string>): ShapeOf<"frame"> | null {
     const ids = this.sortByZ(this.spatial.query({ x: p.x, y: p.y, w: 0, h: 0 })).reverse();

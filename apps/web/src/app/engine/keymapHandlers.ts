@@ -107,6 +107,9 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "arrange.align.bottom": withSel(() => cmd.align(editor, "bottom")),
     "arrange.distribute.h": withSel(() => cmd.distribute(editor, "x")),
     "arrange.distribute.v": withSel(() => cmd.distribute(editor, "y")),
+    "arrange.tidy": withSel(() => cmd.tidy(editor)),
+    "arrange.layout.right": withSel(() => cmd.autoLayout(editor, "right")),
+    "arrange.layout.down": withSel(() => cmd.autoLayout(editor, "down")),
 
     // ---- Text (scope "text": the board text editor has focus) ----
     "text.finish": ({ event }) => {
