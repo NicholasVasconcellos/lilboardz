@@ -15,7 +15,7 @@
   --ob-on-ink: #ffffff;
   --ob-on-accent: #ffffff;
   /* Layer scale: board-space layers always sit below app chrome. Use only these.
-     .ob-contextbar sits in the bar tier and after the top bars in the DOM, so it stays above them as before. */
+     .ob-contextbar is in the bar tier and after the top bars and style bar in the DOM, so it paints above those. */
   --ob-z-board: 0;
   --ob-z-board-ui: 1;
   --ob-z-reactions: 2;
