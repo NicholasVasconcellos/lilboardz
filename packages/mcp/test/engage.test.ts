@@ -106,6 +106,21 @@ describe('engage tools', () => {
       expect((await alice('get_session')).data.engage).toEqual({ active: false, participants: null, current: null });
       expect(collab.engage()).not.toBeNull();
     });
+    it('reads fall back to the board snapshot when the session room is unreachable; writes still fail', async () => {
+      const { alice, card, backend, collab } = await ctx();
+      const id = await card();
+      await alice('activity', { id, action: 'start' });
+      await alice('respond_activity', { id, response: { pick: 1 } });
+      const { BoardError } = await import('../src/errors.js');
+      (backend as { openEngage?: unknown }).openEngage = async () => { throw new BoardError('unavailable', 'no one is connected'); };
+      expect((await alice('engage_session', { action: 'status' })).data).toEqual({ session: null });
+      const r = await alice('get_activity_results', { id });
+      expect(r.error).toBeUndefined();
+      expect(r.data.activity.respondents).toBe(1);
+      const link = collab.engage();
+      expect((await alice('activity', { id, action: 'start' })).error).toMatch(/no one is connected/);
+      expect(collab.engage()).toEqual(link);
+    });
   });
 
   describe('create_activity', () => {

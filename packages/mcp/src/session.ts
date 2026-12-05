@@ -231,8 +231,10 @@ export class BoardService {
         try {
           handle = await this.backend.openEngage(p, link.engageId, { create: false, key: me.key });
         } catch (e) {
-          // A link whose session is gone (memory backend, another process) reads as no session.
-          if (!(e instanceof BoardError && e.code === 'not_found')) throw e;
+          // A link whose session is gone (memory backend, another process) reads as no session. So does
+          // an unreachable room for reads (results fall back to the board snapshot); writes still fail,
+          // so `activity start` never replaces a live session's link just because no peer answered.
+          if (!(e instanceof BoardError && (e.code === 'not_found' || (need === 'read' && e.code === 'unavailable')))) throw e;
         }
         const s = handle ? new EngageDoc(handle.doc).session() : null;
         if (handle && s && s.id === link.sessionId && s.endedAt === null) engage = new EngageDoc(handle.doc, canWrite ? origin : null);

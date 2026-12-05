@@ -40,6 +40,8 @@ export interface EngageHostOptions {
 export const ENGAGE_HOST_ORIGIN = Symbol("open-board-engage-host");
 export const SIZE_WATCH_MS = 30_000;
 export const PARTICIPANTS_MS = 1000;
+/** How long a host control waits for the linked session to sync into a fresh engage doc. */
+export const SESSION_WAIT_MS = 10_000;
 /** Reactions shown per second at most (the rest are dropped). */
 export const MAX_REACTIONS_PER_SEC = 10;
 export const CAP_NOTICE = `This activity reached ${MAX_RESPONDENTS} participants. More answers are not counted.`;
@@ -297,8 +299,36 @@ export class EngageHost implements EngageHostApi {
     if (!link) return null;
     if (!this.hosting) this.setHosting(true);
     await this.open(link.engageId);
+    const c = this.conn;
+    if (c?.engageId === link.engageId) await this.waitForSession(c, link.sessionId);
     this.changed();
     return this.conn?.engageId === link.engageId ? this.conn.engage : null;
+  }
+
+  /**
+   * A tab that takes over (or presses a host control) may not have the session yet: its engage
+   * doc is empty until a peer syncs it. Wait for the linked session (at most SESSION_WAIT_MS) so the
+   * control acts on it instead of on an empty doc.
+   */
+  private waitForSession(c: Conn, sessionId: string): Promise<void> {
+    const has = () => this.conn !== c || c.engage.session()?.id === sessionId;
+    if (has()) return Promise.resolve();
+    return new Promise((resolve) => {
+      let off = () => {};
+      let finished = false;
+      const t = setTimeout(() => done(), SESSION_WAIT_MS);
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(t);
+        off();
+        resolve();
+      };
+      off = c.engage.subscribe(() => {
+        if (has()) done();
+      });
+      c.offs.push(done);
+    });
   }
 
   /** Run `fn` on the engage doc now when ready, else once this tab hosts. */

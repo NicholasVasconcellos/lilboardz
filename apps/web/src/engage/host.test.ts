@@ -1,8 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import * as Y from "yjs";
 import {
   BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, CommonDef, EXPORT_COLS, EXPORT_GAP, EXPORT_OFFSET, EXPORT_PAD, EXPORT_STICKY,
   EngageDoc, MAX_EXPORT_STICKIES, MAX_RESPONDENTS, registerKind, type ActivityKind, type ActivitySnapshot,
+  type StoredDef,
 } from "@open-board/schema/engage";
 import { testKind } from "@open-board/schema/engage/testkind";
 import { createBoardId, type ShapeOf } from "@open-board/schema";
@@ -10,7 +12,7 @@ import { BoardStore, type StoreChange } from "../app/store";
 import { Editor } from "../app/engine/editor";
 import { LiveSync } from "../sync/live";
 import { BoardSession } from "../sync/session";
-import { CAP_NOTICE, EngageHost, SIZE_WATCH_MS } from "./host";
+import { CAP_NOTICE, EngageHost, SESSION_WAIT_MS, SIZE_WATCH_MS } from "./host";
 import { insertActivity } from "./insert";
 import { AUTOSTART_KEY } from "./storage";
 
@@ -124,7 +126,10 @@ describe("EngageHost session", () => {
     t.session.collab.setEngage({ engageId: createBoardId(), sessionId: "s1", by: { key: "someoneelse", name: "Bob", color: "#1971c2" }, startedAt: 1 });
     await flush();
     expect(t.host.getView()).toMatchObject({ hosting: false, hostPresent: false });
-    await t.host.takeOver();
+    const taking = t.host.takeOver();
+    // Nobody syncs the session: take over still finishes after the wait.
+    await vi.advanceTimersByTimeAsync(SESSION_WAIT_MS);
+    await taking;
     expect(t.host.getView()).toMatchObject({ hosting: true, hostPresent: true });
     // A new tab of the starter resumes hosting by itself.
     const u = mk();
@@ -132,6 +137,23 @@ describe("EngageHost session", () => {
     await flush();
     expect(u.host.getView().hosting).toBe(true);
     expect(u.host.engage).not.toBeNull();
+  });
+
+  it("a host control pressed before the session synced acts once it arrives", async () => {
+    const t = mk();
+    const id = insertActivity(t.editor, "test")!;
+    // The session runs elsewhere: a peer's engage doc has it, with this card open.
+    const peer = new EngageDoc(new Y.Doc(), "peer");
+    peer.startSession("s1", "", { key: "someoneelse", name: "Bob", color: "#1971c2" });
+    peer.open(id, t.card(id).props.def as StoredDef);
+    t.session.collab.setEngage({ engageId: createBoardId(), sessionId: "s1", by: { key: "someoneelse", name: "Bob", color: "#1971c2" }, startedAt: 1 });
+    await flush();
+    t.host.stop(id);
+    await flush();
+    expect(t.host.engage!.session()).toBeNull();
+    Y.applyUpdate(t.host.engage!.doc, Y.encodeStateAsUpdate(peer.doc));
+    await flush();
+    expect(t.host.engage!.activity(id)!.state).toBe("closed");
   });
 
   it("hostPresent follows board peers' hosting flag", async () => {
