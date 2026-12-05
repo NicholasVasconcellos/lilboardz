@@ -31,7 +31,7 @@ type Input={type:Type|'node'/*theme's default node*/,x?:number,y?:number,parentI
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {
   summary(): {name:string,icon:string,shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
-  find(q?:{type?:Type|Type[],parentId?:string,text?:string,within?:Box,ids?:string[],limit?:number/*<=500*/,offset?:number}):{shapes:Shape[],total:number,nextOffset:number|null};
+  find(q?:{type?:Type|Type[],parentId?:string,text?:string,within?:Box,ids?:string[],groupId?:string/*members of a group*/,sameAs?:string/*shape id: same type, geo kind*/,excludeIds?:string[],limit?:number/*<=500*/,offset?:number}):{shapes:Shape[],total:number,nextOffset:number|null};
   get(id:string): object;                 // full record
   connections(shapeId?:string): {id,from?,to?,fromAnchor?,toAnchor?,label?}[]; // anchor: {x,y} 0..1 of the shape box, or 'auto' (legacy, re-clips)
   create(s:Input|Input[]): string[];      // new ids

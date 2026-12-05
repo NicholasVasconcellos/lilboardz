@@ -7,7 +7,7 @@ import { BoardStore, bounds, type AnchorInput, type ConnectEnds, type BoardInfo,
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, hasGeoKind, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
-import { DEFAULT_THEME_ID, anchorDirection, cardinal, defaultNodeOf, elbowLayout, getTheme, resolveNodeDefaults, themeNodeLayer, THEMES, themePatch, type BoardTheme, type DefaultNode, type ThemeDefaults, type Typography } from '@open-board/schema';
+import { DEFAULT_THEME_ID, kindKey, anchorDirection, cardinal, defaultNodeOf, elbowLayout, getTheme, resolveNodeDefaults, themeNodeLayer, THEMES, themePatch, type BoardTheme, type DefaultNode, type ThemeDefaults, type Typography } from '@open-board/schema';
 
 export interface ThemeInfo {
   id: string; name: string; description: string; mode: string; current: boolean; defaults: ThemeDefaults;
@@ -74,6 +74,12 @@ export interface FindQuery {
   /** Only shapes intersecting this box. */
   within?: Bounds;
   ids?: string[];
+  /** Members of this group (meta.groupId, as returned in rows). */
+  groupId?: string;
+  /** Shapes of the same kind as this shape id (same type; for geo, same props.geo). */
+  sameAs?: string;
+  /** Leave these ids out ("everything except"). */
+  excludeIds?: string[];
   limit?: number;
   offset?: number;
 }
@@ -132,11 +138,16 @@ export class BoardApi {
     if (types) for (const t of types) if (!SHAPE_TYPES.includes(t)) throw new BoardError('invalid_input', `unknown type ${t}`);
     const ids = q.ids ? new Set(q.ids) : null;
     const needle = q.text?.toLowerCase();
+    const exclude = q.excludeIds ? new Set(q.excludeIds) : null;
+    const kind = q.sameAs !== undefined ? kindKey(this.get(q.sameAs)) : null;
     const limit = Math.min(Math.max(1, q.limit ?? 100), this.limits.maxFind);
     const offset = Math.max(0, q.offset ?? 0);
     const hits = this.store.shapes().filter((s) => {
       if (types && !types.has(s.type as ShapeType)) return false;
       if (ids && !ids.has(s.id)) return false;
+      if (exclude?.has(s.id)) return false;
+      if (q.groupId !== undefined && groupOf(s) !== q.groupId) return false;
+      if (kind !== null && kindKey(s) !== kind) return false;
       if (q.parentId && s.parentId !== q.parentId) return false;
       if (needle && !searchText(s).toLowerCase().includes(needle)) return false;
       if (q.within && !intersects(bounds(s), q.within)) return false;
