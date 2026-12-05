@@ -269,6 +269,10 @@ export class Editor {
   private lastDown = { t: 0, p: { x: 0, y: 0 } };
   private pinch: { d0: number; z0: number; page: Vec } | null = null;
   lastPointer: Vec = { x: 0, y: 0 };
+  /** A mouse or pen pointer is over the canvas (touch never counts): text commands land at it. */
+  pointerOnCanvas = false;
+  /** Dashed outline of where a text command will land (command bar ghost). */
+  commandGhost: Box | null = null;
   /** Per-device settings (wheel behavior, snapping, grid). */
   readonly prefs: PrefsStore = defaultPrefs;
 
@@ -1438,7 +1442,31 @@ export class Editor {
         ctx.stroke();
       }
     }
+    // Text command ghost: where the command's result will land.
+    if (this.commandGhost) {
+      const g = this.commandGhost;
+      const a = this.pageToScreen({ x: g.x, y: g.y });
+      ctx.save();
+      ctx.strokeStyle = ACCENT;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(Math.round(a.x) + 0.5, Math.round(a.y) + 0.5, g.w * this.camera.z, g.h * this.camera.z);
+      ctx.restore();
+    }
     if (this.peers.length) this.renderPeers(ctx, poly);
+  }
+
+  /** Show (or with null, clear) the text command ghost outline. */
+  setCommandGhost(b: Box | null) {
+    this.commandGhost = b ? { ...b } : null;
+    this.requestRender(false);
+  }
+
+  /** Where a text command lands: the mouse pointer if it is over the board, else the viewport centre. */
+  commandAnchor(): Vec {
+    const p = this.lastPointer;
+    if (this.pointerOnCanvas && p.x >= 0 && p.y >= 0 && p.x <= this.width && p.y <= this.height) return this.screenToPage(p);
+    return boxCenter(this.viewport);
   }
 
   /** Translucent ghost of the shape a click would place, under the cursor. */
@@ -2302,7 +2330,10 @@ export class Editor {
     on(el, "pointermove", this.onPointerMove);
     on(el, "pointerup", this.onPointerUp);
     on(el, "pointercancel", this.onPointerCancel);
-    on(el, "pointerleave", () => this.setPlaceAt(null));
+    on(el, "pointerleave", () => {
+      this.pointerOnCanvas = false;
+      this.setPlaceAt(null);
+    });
     on(el, "contextmenu", this.onContextMenu);
     on(this.container, "wheel", this.onWheel, { passive: false });
     on(this.container, "gesturestart", this.onGesture, { passive: false } as AddEventListenerOptions);
@@ -2389,6 +2420,7 @@ export class Editor {
   private onPointerMove = (e: PointerEvent) => {
     const info = this.pointerInfo(e);
     this.lastPointer = info.screen;
+    this.pointerOnCanvas = e.pointerType !== "touch";
     if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, info.screen);
     if (this.pinch && this.pointers.size >= 2) {
       const [a, b] = [...this.pointers.values()] as [Vec, Vec];
