@@ -4,7 +4,7 @@
  * dropped (the last row stays, as a single rating). While the activity is open, structural
  * controls (steps, style, add, remove, reorder) are disabled; text edits still apply.
  */
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { cleanText } from "@open-board/schema/collab";
 import {
   MAX_SCALE_FACE_STEPS, MAX_SCALE_LABEL, MAX_SCALE_STATEMENTS, MAX_SCALE_STATEMENT_TEXT, MAX_SCALE_STEPS, MIN_SCALE_STEPS,
@@ -61,6 +61,14 @@ function TextField(props: {
 export function ScaleEditor({ def, onChange, state }: KindEditorProps<ScaleDef>) {
   const uid = useId();
   const locked = state === "open";
+  const list = useRef<HTMLOListElement>(null);
+  // After a row is removed, keep keyboard focus in the list (on the row now at that place).
+  const [focusRow, setFocusRow] = useState<number | null>(null);
+  useEffect(() => {
+    if (focusRow === null) return;
+    list.current?.querySelectorAll<HTMLInputElement>("input")[focusRow]?.focus();
+    setFocusRow(null);
+  }, [focusRow]);
   const emit = (next: ScaleDef) => {
     // Never write an invalid def (the card would show "Update needed").
     if (ScaleDef.safeParse(next).success) onChange(next);
@@ -75,9 +83,8 @@ export function ScaleEditor({ def, onChange, state }: KindEditorProps<ScaleDef>)
     setStatements(list);
   };
   const remove = (i: number) => {
-    const list = def.statements.filter((_, j) => j !== i);
     // A sole statement may be empty (single rating), but one left with text stays as it is.
-    setStatements(list);
+    setStatements(def.statements.filter((_, j) => j !== i));
   };
   const setSteps = (steps: number) => {
     const max = def.style === "faces" ? MAX_SCALE_FACE_STEPS : MAX_SCALE_STEPS;
@@ -87,7 +94,7 @@ export function ScaleEditor({ def, onChange, state }: KindEditorProps<ScaleDef>)
   return (
     <div className="ob-col ob-scale-editor">
       <span className="ob-pop-label" id={`${uid}-st`}>Statements</span>
-      <ol className="ob-poll-edit" aria-labelledby={`${uid}-st`}>
+      <ol ref={list} className="ob-poll-edit" aria-labelledby={`${uid}-st`}>
         {def.statements.map((s, i) => (
           <li key={s.id} className="ob-row">
             <TextField
@@ -107,7 +114,10 @@ export function ScaleEditor({ def, onChange, state }: KindEditorProps<ScaleDef>)
             <button type="button" className="ob-btn ob-btn-sm" aria-label={`Move statement ${i + 1} down`} disabled={locked || i === S - 1} onClick={() => move(i, 1)}>
               <span aria-hidden="true">↓</span>
             </button>
-            <button type="button" className="ob-btn ob-btn-sm" aria-label={`Remove statement ${i + 1}`} disabled={locked || S === 1} onClick={() => remove(i)}>
+            <button type="button" className="ob-btn ob-btn-sm" aria-label={`Remove statement ${i + 1}`} disabled={locked || S === 1} onClick={() => {
+              remove(i);
+              setFocusRow(Math.min(i, S - 2));
+            }}>
               <Icon name="close" size={16} />
             </button>
           </li>

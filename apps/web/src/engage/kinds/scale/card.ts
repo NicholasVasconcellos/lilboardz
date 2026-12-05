@@ -52,11 +52,16 @@ export function scaleCardLayout(def: ScaleDef, results: ScaleResults | null, box
   const chartW = Math.max(0, box.w - sideW);
   const barW = Math.max(1, (chartW - GAP * (steps - 1)) / steps);
   const center = (v: number) => box.x + (v - 1) * (barW + GAP) + barW / 2;
+  // Rows that fit above the axis; in a very short box, one row without the axis (or nothing).
+  const fits = (h: number) => Math.floor((h + 0.5) / rowH);
+  let rows = Math.min(S, fits(rowsH));
+  const axis = rows > 0;
+  if (!axis) rows = Math.min(1, fits(box.h));
 
   def.statements.forEach((s, i) => {
     const r = statementResult(results, s.id);
+    if (i >= rows) return; // no room
     const top = box.y + i * rowH;
-    if (top + ROW_MIN > box.y + rowsH + 0.5 && i > 0) return; // no room
     const color = PALETTE[SCALE_COLORS[i % SCALE_COLORS.length]!].solid;
     const lineY = top + textPx * 0.6;
     const base = top + rowH - 6;
@@ -89,8 +94,8 @@ export function scaleCardLayout(def: ScaleDef, results: ScaleResults | null, box
   });
 
   // axis row
-  const axisY = box.y + Math.min(rowsH, S * rowH) + 12;
-  if (axisY + 8 <= box.y + box.h + 0.5) {
+  const axisY = box.y + rows * rowH + 12;
+  if (axis && axisY + 8 <= box.y + box.h + 0.5) {
     for (let v = 1; v <= steps; v++) {
       let t = "";
       if (def.style === "faces") t = scaleFace(steps, v)?.emoji ?? String(v);

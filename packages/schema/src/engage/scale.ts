@@ -242,7 +242,7 @@ export function aggregateScale(def: ScaleDef, responses: ReadonlyArray<ResponseE
 }
 
 /** Statement text for display: a sole statement with empty text is a single rating of the title. */
-export const statementLabel = (def: ScaleDef, i: number) => def.statements[i]?.text || def.title;
+export const statementLabel = (def: ScaleDef, i: number) => def.statements[i]?.text.trim() || def.title;
 export const isSingleRating = (def: ScaleDef) => def.statements.length === 1 && !def.statements[0]!.text.trim();
 
 /** Results of a statement by id (results may be for an older def). */

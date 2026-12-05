@@ -24,7 +24,7 @@
 .ob-scale-faces input:checked + .ob-scale-face { box-shadow: 0 0 0 2px var(--ob-accent); }
 .ob-scale-opt input:focus-visible + .ob-scale-face { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
 .ob-scale-group:disabled .ob-scale-face { opacity: 0.55; }
-.ob-scale-ends { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; font-size: 13px; color: var(--ob-ink); opacity: 0.75; }
+.ob-scale-ends { display: flex; justify-content: space-between; gap: 12px; overflow-wrap: anywhere; margin-top: 4px; font-size: 13px; color: var(--ob-ink); opacity: 0.75; }
 .ob-scale-ends span:last-child { text-align: end; }
 .ob-scale-clear { min-height: 44px; }
 .ob-scale-hint { opacity: 0.75; }

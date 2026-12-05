@@ -94,6 +94,18 @@ describe("scaleCardLayout", () => {
     for (const t of l.texts) expect(t.y).toBeLessThanOrEqual(small.y + small.h);
   });
 
+  it("a box shorter than one row plus the axis: one row, no axis overlapping it", () => {
+    const d = def();
+    const tiny = { x: 0, y: 0, w: 240, h: 50 };
+    const l = scaleCardLayout(d, results(d, [{ a: 3 }]), tiny);
+    expect(l.baselines).toHaveLength(1);
+    expect(l.texts.every((t) => t.text !== "1")).toBe(true); // no axis ticks
+    for (const b of l.bars) expect(b.y + b.h).toBeLessThanOrEqual(tiny.h);
+    const none = scaleCardLayout(d, null, { ...tiny, h: 20 });
+    expect(none.bars).toHaveLength(0);
+    expect(none.texts).toHaveLength(0);
+  });
+
   it("faces ticks use the face glyphs; stars only label the ends", () => {
     const faces = scaleCardLayout(def({ ...SCALE_PRESETS.faces }), null, box);
     expect(faces.texts.map((t) => t.text)).toContain("😐");
@@ -295,6 +307,14 @@ describe("ScaleEditor", () => {
     click(host.querySelector('[aria-label="Remove statement 1"]'));
     expect(last().statements).toEqual([{ id: "a", text: "Pace" }]);
     expect((host.querySelector('[aria-label="Remove statement 1"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("removing a row keeps focus in the list", () => {
+    const { host } = setup(def({ statements: [{ id: "a", text: "A" }, { id: "b", text: "B" }, { id: "c", text: "C" }] }));
+    const btn = host.querySelector<HTMLButtonElement>('[aria-label="Remove statement 3"]')!;
+    act(() => btn.focus());
+    click(btn);
+    expect(document.activeElement).toBe(host.querySelector('[aria-label="Statement 2"]'));
   });
 
   it("preset sets steps, style, labels; editing a label shows Custom", () => {
