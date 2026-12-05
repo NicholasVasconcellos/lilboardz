@@ -390,6 +390,10 @@ describe("connect", () => {
     expect(cmd.canConnect(ed)).toBe(false);
     expect(cmd.connectShapes(ed)).toEqual([]);
     expect(toast(ed)).toBe("Select up to 100 shapes to connect.");
+    (ed as unknown as { toastMsg: string | null }).toastMsg = null;
+    expect(key(ed, "l")).toBe(true);
+    expect(toast(ed)).toBe("Select up to 100 shapes to connect.");
+    expect(arrows(ed)).toHaveLength(0);
   });
 
   it("L runs connect with 2 shapes; L is not handled with 1 shape; Mod+Shift+L still locks; Shift+L and Alt+L are not connect", () => {

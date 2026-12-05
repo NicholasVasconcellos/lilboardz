@@ -102,7 +102,8 @@ export function connectNodes(editor: Editor): ConnectableNode[] {
     if (key.startsWith("group:") && members.length >= 2) return members.map(single);
   }
   return [...buckets].map(([key, members]) => {
-    if (members.length === 1 && !key.startsWith("group:")) return single(members[0]!);
+    // A lone shape (or a group with one selected member) keeps its own box and rotation.
+    if (members.length === 1) return single(members[0]!);
     const box = unionBoxes(members.map((m) => editor.geom(m).box))!;
     return { id: key, box, rotation: 0, members };
   });
@@ -113,6 +114,12 @@ export function canConnect(editor: Editor): boolean {
   if (editor.tool !== "select" || editor.textEditor.editingId || editor.selection.size < 2) return false;
   const n = connectNodes(editor).length;
   return n >= 2 && n <= MAX_CONNECT_NODES;
+}
+
+/** True when the selection has more connectable nodes than one run may chain (`L` then only toasts). */
+function tooManyToConnect(editor: Editor): boolean {
+  return editor.tool === "select" && !editor.textEditor.editingId && editor.selection.size > MAX_CONNECT_NODES
+    && connectNodes(editor).length > MAX_CONNECT_NODES;
 }
 
 /** The member of `node` nearest to point `p` (ties: lower z). */
@@ -132,7 +139,7 @@ function nearestMember(editor: Editor, node: ConnectableNode, p: Vec): ShapeReco
 /** Join the selected shapes with arrows. Returns the ids of the arrows created. */
 export function connectShapes(editor: Editor): string[] {
   if (!canConnect(editor)) {
-    if (editor.tool === "select" && !editor.textEditor.editingId && connectNodes(editor).length > MAX_CONNECT_NODES) {
+    if (tooManyToConnect(editor)) {
       editor.toast(`Select up to ${MAX_CONNECT_NODES} shapes to connect.`);
     }
     return [];
@@ -684,7 +691,7 @@ export function handleCommandKey(editor: Editor, e: KeyboardEvent): boolean {
   }
   // R3-01: move to keymap
   if (!e.altKey && !e.shiftKey && !e.repeat && e.key.toLowerCase() === "l") {
-    return canConnect(editor) ? run(() => void connectShapes(editor)) : false;
+    return canConnect(editor) || tooManyToConnect(editor) ? run(() => void connectShapes(editor)) : false;
   }
   if (e.shiftKey && has && editor.turnable().length) {
     // Rotate & flip: Shift+R / Alt+Shift+R turn 90°, Shift+H / Shift+V mirror.

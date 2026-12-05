@@ -277,23 +277,23 @@ export class BoardStore {
     this.invalidate();
   }
 
-  /**
-   * Create an arrow bound to two shapes. Each end attaches at a fixed contact
-   * point: a side midpoint ('auto' = the side facing the other shape) or an
-   * explicit box-normalized {x,y} (projected onto the shape's outline by the app).
-   */
   /** Throws limit_exceeded unless `n` more records fit on the board. */
   assertRoom(n: number) {
     if (this.records.size + n > MAX_SHAPES_PER_BOARD) throw new BoardError('limit_exceeded', `boards are limited to ${MAX_SHAPES_PER_BOARD} records`);
   }
 
+  /**
+   * Create an arrow bound to two shapes. Each end attaches at a fixed contact
+   * point: a side midpoint ('auto' = the side facing the other shape) or an
+   * explicit box-normalized {x,y} (projected onto the shape's outline by the app).
+   */
   connect(fromId: string, toId: string, props: Record<string, unknown> = {}, ends: ConnectEnds = {}): ShapeRecord {
     const a = this.get(fromId), b = this.get(toId);
     if (!a) throw new BoardError('not_found', `${fromId} not found`);
     if (!b) throw new BoardError('not_found', `${toId} not found`);
     if (fromId === toId) throw new BoardError('invalid_input', 'cannot connect a shape to itself');
     const anchors = { start: resolveAnchor(a, b, ends.from), end: resolveAnchor(b, a, ends.to) };
-    if (this.records.size + 3 > MAX_SHAPES_PER_BOARD) throw new BoardError('limit_exceeded', `boards are limited to ${MAX_SHAPES_PER_BOARD} records`);
+    this.assertRoom(3);
     const arrow = this.create({ type: 'arrow', props: { ...props, start: center(a), end: center(b) } });
     this.transact(() => {
       for (const [terminal, target] of [['start', fromId], ['end', toId]] as const) {

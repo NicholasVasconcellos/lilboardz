@@ -414,7 +414,6 @@ export class BoardApi {
     const plan = planConnections(ordered, existing);
     // All or nothing: check every limit before the first write.
     this.assertWritable();
-    if (this.writes + plan.create.length > this.limits.maxWrites) this.spend(plan.create.length);
     this.store.assertRoom(plan.create.length * 3);
     this.spend(plan.create.length);
     const arrows = plan.create.map((l) => {
