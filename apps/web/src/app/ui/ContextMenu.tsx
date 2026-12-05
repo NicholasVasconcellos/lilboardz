@@ -61,6 +61,9 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
       ],
     });
   }
+  // Play flow: shapes (no arrows), one arrow, or one frame.
+  const flowSel = shapes.every((s) => s.type !== "arrow") || (n === 1 && shapes[0]?.type === "arrow");
+  if (flowSel) entries.push({ label: "Play flow from here", action: "flow.play", disabled: !editor.getUi().canPlayFlow, run: () => void editor.playFlow() });
   entries.push(
     selectMenu(editor),
     {
@@ -108,6 +111,8 @@ export function selectMenu(editor: Editor): Item {
     submenu: [
       { label: "Same type", action: "select.sameType", run: () => cmd.selectSameType(editor) },
       { label: "Frame contents", disabled: !cmd.hasFrameSelected(editor), run: () => cmd.selectFrameContents(editor) },
+      { label: "Connected", disabled: !cmd.hasConnections(editor), run: () => cmd.selectConnected(editor, "both") },
+      { label: "Downstream", disabled: !cmd.hasConnections(editor), run: () => cmd.selectConnected(editor, "down") },
       { label: "Invert", action: "select.invert", run: () => cmd.invertSelection(editor) },
       "sep",
       { label: "Select all", action: "edit.selectAll", run: () => editor.selectAll() },
@@ -144,6 +149,7 @@ function canvasEntries(editor: Editor, page: { x: number; y: number }, refresh: 
   const entries: Entry[] = [
     { label: "Paste", action: "edit.paste", run: () => void cmd.pasteFromClipboard(editor, page) },
     { label: "Select all", action: "edit.selectAll", disabled: ui.isEmpty, run: () => editor.selectAll() },
+    { label: "Play flow from the start", disabled: !editor.canPlayFlowFromStart(), run: () => void editor.playFlow() },
     "sep",
     { label: "Undo", action: "edit.undo", disabled: !ui.canUndo, run: () => editor.undo() },
     { label: "Redo", action: "edit.redo", disabled: !ui.canRedo, run: () => editor.redo() },

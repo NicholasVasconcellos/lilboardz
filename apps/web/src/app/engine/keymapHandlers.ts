@@ -24,6 +24,13 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     if (!has()) return false;
     fn();
   };
+  /** Flow keys: only while a flow is open, and never inside a menu or dialog (their own keys win). */
+  const flow = (fn: () => void): KeyHandler => ({ event }) => {
+    if (!editor.flow) return false;
+    const el = event?.target as HTMLElement | null;
+    if (el?.closest?.("[role=menu], [role=dialog], [role=listbox]")) return false;
+    fn();
+  };
   const editingShape = () => {
     const id = editor.textEditor.editingId;
     return id ? editor.store.getShape(id) : null;
@@ -125,5 +132,16 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "view.zoomOut": () => editor.zoomStep(-1),
     "view.zoom100": () => editor.resetZoom(),
     "view.zoomFit": () => editor.zoomToFit(),
+
+    // ---- Flow play-through ----
+    "flow.play": () => {
+      if (!editor.selection.size) return false;
+      editor.playFlow();
+    },
+    "flow.toggle": flow(() => editor.flowCommand("toggle")),
+    "flow.next": flow(() => editor.flowCommand("next")),
+    "flow.prev": flow(() => editor.flowCommand("prev")),
+    "flow.stop": flow(() => editor.stopFlow()),
+    "flow.hold": flow(() => {}),
   };
 }

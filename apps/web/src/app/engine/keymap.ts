@@ -195,7 +195,11 @@ export class KeymapDispatcher {
   dispatchCapture(e: KeyboardEvent): boolean {
     if (this.runIntercept(e)) return true;
     const order: KeyScope[] = [];
-    if (!isTypingTarget(e.target)) for (let i = this.scopes.length - 1; i >= 0; i--) order.push(this.scopes[i]!);
+    if (!isTypingTarget(e.target)) {
+      for (let i = this.scopes.length - 1; i >= 0; i--) order.push(this.scopes[i]!);
+      // A flow play-through outranks every other modal scope (e.g. presenting), whatever the push order.
+      order.sort((a, b) => Number(b === "flow") - Number(a === "flow"));
+    }
     order.push("app");
     const done = this.dispatchIn(order, e);
     if (done) e.stopImmediatePropagation();
