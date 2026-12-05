@@ -40,6 +40,11 @@ describe('geo shape kinds', () => {
     expect(api.get(id!).props).toMatchObject({ geo: 'cloud' });
   });
 
+  it('typings list the embed type', () => {
+    expect(BOARD_API_DTS).toMatch(/type Type=[^;]*'embed'/);
+    expect(BOARD_API_DTS).toContain('embed  {url:');
+  });
+
   it('scripts can list kinds and the typings name them', async () => {
     expect(BOARD_API_DTS).toContain('shapeKinds(');
     expect(BOARD_API_DTS).toContain('bpmn-gateway');

@@ -7,7 +7,7 @@ import { BoardStore, bounds, type AnchorInput, type ConnectEnds, type BoardInfo,
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
-import { DEFAULT_THEME_ID, anchorDirection, cardinal, elbowLayout, getTheme, THEMES, themePatch, type BoardTheme, type ThemeDefaults, type Typography } from '@open-board/schema';
+import { DEFAULT_THEME_ID, anchorDirection, embedOpenUrl, embedSiteName, cardinal, elbowLayout, getTheme, THEMES, themePatch, type BoardTheme, type ThemeDefaults, type Typography } from '@open-board/schema';
 
 export interface ThemeInfo {
   id: string; name: string; description: string; mode: string; current: boolean; defaults: ThemeDefaults;
@@ -655,6 +655,10 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (text) o.text = text.length > 280 ? text.slice(0, 280) + '…' : text;
   if (typeof p.emoji === 'string') o.emoji = p.emoji;
   if (s.type === 'gif' && typeof p.alt === 'string' && p.alt) o.text = p.alt;
+  if (s.type === 'embed') {
+    o.text = [s.props.title, embedSiteName(s.props.source)].filter(Boolean).join(' · ');
+    o.link = embedOpenUrl(s.props.source);
+  }
   if (typeof p.color === 'string') o.color = p.color;
   if (typeof p.geo === 'string') o.geo = p.geo;
   if (s.type === 'frame' || s.type === 'icon') o.name = String(p.name ?? '');
@@ -722,7 +726,8 @@ function union(list: Bounds[]): Bounds {
 }
 function searchText(s: ShapeRecord): string {
   const p = s.props as Record<string, unknown>;
-  return [p.text, p.name, p.emoji, p.alt].filter((v) => typeof v === 'string').join(' ');
+  const embed = s.type === 'embed' ? [s.props.title, embedSiteName(s.props.source)] : [];
+  return [p.text, p.name, p.emoji, p.alt, ...embed].filter((v) => typeof v === 'string').join(' ');
 }
 function intersects(a: Bounds, b: Bounds) {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;

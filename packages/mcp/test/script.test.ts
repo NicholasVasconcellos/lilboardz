@@ -36,6 +36,18 @@ describe('code mode through the service (worker + staging)', () => {
     expect(new BoardStore(doc).get(r.result as string)!.props).toMatchObject({ fill: 'solid', fillColor: 'white', strokeColor: 'grey' });
   });
 
+  it("board.create({type:'embed',props:{url}}) works in a script", async () => {
+    const { svc, doc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const id = board.create({ type: 'embed', props: { url: 'https://youtu.be/dQw4w9WgXcQ' } })[0];
+      return { id, found: board.find({ type: 'embed', text: 'YouTube' }).shapes.map((s) => s.link) };
+    `);
+    expect(r).toMatchObject({ ok: true, saved: true });
+    const res = r.result as { id: string; found: string[] };
+    expect(new BoardStore(doc).get(res.id)!.props).toMatchObject({ title: 'YouTube video', source: { provider: 'youtube', id: 'dQw4w9WgXcQ' } });
+    expect(res.found).toContain('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  });
+
   it('a throwing script saves nothing', async () => {
     const { svc, doc } = ctx;
     const before = new BoardStore(doc).shapes().length;

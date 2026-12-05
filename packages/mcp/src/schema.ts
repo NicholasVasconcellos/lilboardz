@@ -91,6 +91,28 @@ function cleanIconSvg(props: Record<string, unknown>) {
   }
 }
 
+/** Embeds: callers pass props.url; it is parsed into a provider source. The raw URL is kept only for generic web pages. */
+function embedFromUrl(props: Record<string, unknown>, given: Record<string, unknown>, create: boolean): void {
+  if (props.url === undefined) return;
+  if (props.source !== undefined) {
+    throw new z.ZodError([{ code: 'custom', path: ['url'], message: 'pass url or source, not both', input: props.url }]);
+  }
+  const ref = typeof props.url === 'string' ? S.parseEmbedUrl(props.url) : null;
+  if (!ref) {
+    throw new z.ZodError([{
+      code: 'custom', path: ['url'], input: props.url,
+      message: 'url must be an https page link (YouTube, Vimeo, Loom, Figma, Google Docs or any public https URL)',
+    }]);
+  }
+  props.source = ref.source;
+  if (given.title === undefined) props.title = ref.title;
+  if (create) {
+    if (given.w === undefined) props.w = ref.w;
+    if (given.h === undefined) props.h = ref.h;
+  }
+  delete props.url;
+}
+
 /** MCP-side tightening on top of the shared schema. */
 function tighten(type: ShapeType, props: Record<string, unknown>) {
   // Pack shapes (`pack/shape`) may not be loaded here; plain ids must be real built-ins (catches typos).
@@ -127,6 +149,7 @@ export function parseProps(type: ShapeType, input: unknown): Record<string, unkn
   }
   if (type === 'draw') normalizeDraw(raw);
   if (type === 'icon') cleanIconSvg(raw);
+  if (type === 'embed') embedFromUrl(raw, given, true);
   const out = PROPS[type].strict().parse(raw) as Record<string, unknown>;
   tighten(type, out);
   lowerHex(out);
@@ -144,6 +167,7 @@ export function parsePartialProps(type: ShapeType, input: unknown): Record<strin
   for (const k of clears) delete raw[k];
   if (type === 'draw') normalizeDraw(raw);
   if (type === 'icon') cleanIconSvg(raw);
+  if (type === 'embed') embedFromUrl(raw, { ...raw }, false);
   const out = schema.parse(raw) as Record<string, unknown>;
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   tighten(type, out);
