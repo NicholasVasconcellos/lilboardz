@@ -74,6 +74,14 @@ export interface ShapeSummary {
   comments?: number;
 }
 
+/**
+ * Most characters a flowSteps result may serialize to. Kept under the MCP tool result cap
+ * (tools.ts MAX_RESULT_CHARS, 32k) so get_flow returns whole JSON, never a cut preview.
+ */
+export const FLOW_MAX_CHARS = 28_000;
+/** Most start ids listed in a flowSteps result (the walk itself still starts from all of them). */
+export const FLOW_MAX_START = 200;
+
 export interface FlowHopView { id: string; from: string; to?: string; label?: string }
 export interface FlowView {
   start: string[];
@@ -307,7 +315,9 @@ export class BoardApi {
         if (!s || s.type === 'arrow') throw new BoardError('not_found', `${String(id)} is not a shape on this board`);
       }
     }
-    const maxSteps = Math.min(FLOW_MAX_STEPS, Math.max(1, Math.floor(opts.maxSteps ?? 200)));
+    const rawMax: unknown = opts.maxSteps === undefined ? 200 : opts.maxSteps;
+    if (typeof rawMax !== 'number' || !Number.isFinite(rawMax)) throw new BoardError('invalid_input', 'maxSteps must be a finite number');
+    const maxSteps = Math.min(FLOW_MAX_STEPS, Math.max(1, Math.floor(rawMax)));
     const g = this.graph();
     const order = flowOrder(g, ids ?? sources(g), {
       maxSteps,
@@ -319,6 +329,20 @@ export class BoardApi {
     const cap = this.limits.maxFind * 4;
     let used = 0;
     let truncated = order.truncated;
+    // The start list gets at most a quarter of the size budget; the steps get the rest.
+    const start: string[] = [];
+    let startChars = 0;
+    for (const id of order.start) {
+      const size = JSON.stringify(id).length + 1;
+      if (start.length >= FLOW_MAX_START || startChars + size > FLOW_MAX_CHARS / 4) break;
+      startChars += size;
+      start.push(id);
+    }
+    if (start.length < order.start.length) truncated = true;
+    // Serialized size so far: envelope and start list, then each row as it is added (with a comma).
+    const envelope = JSON.stringify({ start, steps: [], reached: Number.MAX_SAFE_INTEGER, unreached: Number.MAX_SAFE_INTEGER, truncated: true });
+    let chars = envelope.length;
+    const full = () => chars >= FLOW_MAX_CHARS;
     const cut = (t: unknown) => String(t ?? '').slice(0, 200);
     const hopView = (h: Hop): FlowHopView => {
       const o: FlowHopView = { id: h.arrow, from: h.from };
@@ -328,16 +352,30 @@ export class BoardApi {
       return o;
     };
     const take = <T, U>(list: readonly T[], fn: (x: T) => U): U[] => {
-      const room = Math.max(0, cap - used);
-      if (list.length > room) truncated = true;
-      const out = list.slice(0, room).map(fn);
-      used += out.length;
+      const out: U[] = [];
+      for (const x of list) {
+        if (used >= cap) break;
+        const row = fn(x);
+        const size = JSON.stringify(row).length + 1;
+        if (chars + size > FLOW_MAX_CHARS) {
+          chars = FLOW_MAX_CHARS;
+          break;
+        }
+        chars += size;
+        out.push(row);
+        used++;
+      }
+      if (out.length < list.length) truncated = true;
       return out;
     };
+    // Room for one empty step object.
+    const STEP_SHELL = JSON.stringify({ step: FLOW_MAX_STEPS, nodes: [], arrows: [], loopBacks: [], deadEnds: [] }).length + 1;
     const reached = new Set<string>();
     const steps: FlowView['steps'] = [];
-    for (let i = 0; i < order.steps.length && used < cap; i++) {
+    for (let i = 0; i < order.steps.length && used < cap && !full(); i++) {
       const st = order.steps[i]!;
+      if (chars + STEP_SHELL > FLOW_MAX_CHARS) break;
+      chars += STEP_SHELL;
       for (const n of st.nodes) reached.add(n);
       steps.push({
         step: i,
@@ -356,7 +394,7 @@ export class BoardApi {
     if (steps.length < order.steps.length) truncated = true;
     let unreached = 0;
     for (const id of g.byNode.keys()) if (!reached.has(id)) unreached++;
-    return { start: order.start, steps, reached: reached.size, unreached, truncated };
+    return { start, steps, reached: reached.size, unreached, truncated };
   }
 
   /** Comment threads, oldest first. Default: open threads only. Pictures are not returned (hasImage flag). */

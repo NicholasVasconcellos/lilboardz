@@ -3397,7 +3397,11 @@ export class Editor {
     const top = this.getShapeAt(info.page, { includeLocked: true });
     if (top?.type === "embed") {
       this.setSelection([top.id]);
-      this.activateEmbed(top.id);
+      // A generic site never loads on double-click: a peer could place a locked one over other
+      // shapes so a stray double-click loads their page. It needs the explicit button or Enter.
+      if (top.props.source.provider === "web") {
+        this.toast(EMBED_ANY_URL ? "Press Enter or use \u201cShow site here\u201d to load this site." : "Use \u201cOpen in new tab\u201d to visit this site.");
+      } else this.activateEmbed(top.id);
       return;
     }
     const hit = this.getShapeAt(info.page);

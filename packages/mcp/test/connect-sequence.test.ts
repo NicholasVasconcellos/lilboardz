@@ -113,6 +113,15 @@ describe('connect_sequence tool', () => {
     expect((new BoardStore(doc).get(r.arrows[0])!.props as { dash: string }).dash).toBe('dashed');
     expect((await call('connect_shapes', { fromId: ids[1], toId: ids[0], skipExisting: true })).data).toEqual({ id: r.arrows[0], existing: true });
     expect((await call('connect_sequence', { ids: [ids[0]] })).error).toBeDefined();
+    // Shape ids are 1-300 chars on every tool that takes them.
+    expect((await call('connect_sequence', { ids: [ids[0], ''] })).error).toMatch(/ids/);
+    expect((await call('connect_sequence', { ids: [ids[0], 'x'.repeat(301)] })).error).toBeDefined();
+    expect((await call('connect_sequence', { ids: Array.from({ length: 101 }, () => ids[0]) })).error).toBeDefined();
+    expect((await call('find_shapes', { excludeIds: [''] })).error).toBeDefined();
+    expect((await call('build_flow', { fromId: '', steps: [{ dir: 'right' }] })).error).toBeDefined();
+    expect((await call('add_shape_at_arrow_end', { arrowId: 'x'.repeat(301) })).error).toBeDefined();
+    expect((await call('run_board_command', { command: '#grid 2', parentId: '' })).error).toBeDefined();
+    expect((await call('get_flow', { maxSteps: 2001 })).error).toBeDefined();
   });
 
   it('board.connectSequence is callable from code mode', async () => {

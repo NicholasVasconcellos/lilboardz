@@ -113,6 +113,12 @@ describe("generic links", () => {
     "https://intranet./",
     "https://localhost./x",
     "https://app.local./",
+    "https://router.home.arpa/",
+    "https://nas.lan/",
+    "https://wiki.corp/",
+    "https://hr.intranet/",
+    "https://box.localdomain/",
+    "https://NAS.LAN/",
     `see https://youtu.be/${YT}`,
     `https://example.com/${"a".repeat(2100)}`,
     "",
@@ -120,6 +126,11 @@ describe("generic links", () => {
   ])("rejects %s", (bad) => {
     expect(parseEmbedUrl(bad)).toBeNull();
     expect(parseWebEmbedUrl(bad)).toBeNull();
+  });
+  it("private-name suffixes match whole labels only", () => {
+    for (const url of ["https://lan.example.com/", "https://acme.corporation/", "https://my-intranet.com/", "https://home.arpa.example.org/"]) {
+      expect(parseWebEmbedUrl(url), url).toBe(url);
+    }
   });
   it("lookalike hosts are web, never the provider", () => {
     for (const url of [`https://youtube.com.evil.com/watch?v=${YT}`, `https://evilyoutube.com/watch?v=${YT}`, `https://figma.com.evil.io/design/${FIG}/x`]) {

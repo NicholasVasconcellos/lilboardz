@@ -638,6 +638,21 @@ describe("web embeds", () => {
     expect(ed.activeEmbedId).toBe(s.id);
   });
 
+  it("double-click never loads a generic web embed; Enter still does", () => {
+    const ed = big();
+    const s = ed.insertEmbed(parseEmbedUrl("https://example.com/")!)!;
+    ed.store.update(s.id, { isLocked: true });
+    ed.setSelection([]);
+    dbl(ed, { x: s.x + 10, y: s.y + 10 });
+    expect(ed.activeEmbedId).toBeNull();
+    expect(document.querySelectorAll("iframe")).toHaveLength(0);
+    expect([...ed.selection]).toEqual([s.id]);
+    expect((ed as unknown as { toastMsg: string | null }).toastMsg).toContain("Enter");
+    key(ed, "Enter");
+    expect(ed.activeEmbedId).toBe(s.id);
+    ed.closeEmbed();
+  });
+
   it("pointer down on the canvas closes the open embed", () => {
     const ed = big();
     const s = ed.insertEmbed(ytRef())!;

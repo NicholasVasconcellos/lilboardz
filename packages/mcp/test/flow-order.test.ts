@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import * as Y from 'yjs';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { BoardStore } from '../src/board/store.js';
-import { BoardApi } from '../src/board/api.js';
+import { BoardApi, FLOW_MAX_CHARS, FLOW_MAX_START } from '../src/board/api.js';
 import { buildServer } from '../src/tools.js';
 import { SCOPES } from '../src/auth/principal.js';
 import { setup, principal } from './helpers.js';
@@ -77,6 +77,30 @@ describe('BoardApi.flowSteps', () => {
     expect(f.truncated).toBe(true);
   });
 
+  it('rejects a non-finite or non-number maxSteps with invalid_input', () => {
+    const { api } = fresh();
+    const { a } = board(api);
+    for (const bad of [NaN, Infinity, '5', null, {}] as unknown[]) {
+      expect(() => api.flowSteps(a, { maxSteps: bad as number }), String(bad)).toThrow(/maxSteps/);
+    }
+    expect(api.flowSteps(a, { maxSteps: 2.7 }).steps).toHaveLength(2);
+  });
+
+  it('stays under the result size budget and caps the start list', () => {
+    const { api } = fresh();
+    const text = 'x'.repeat(500);
+    const hub = api.create([{ type: 'geo', x: 0, y: -400 }])[0]!;
+    const many = FLOW_MAX_START + 50;
+    const srcs = api.create(Array.from({ length: many }, (_, i) => ({ type: 'geo' as const, x: (i % 30) * 200, y: Math.floor(i / 30) * 200, props: { text } })));
+    for (const id of srcs) api.connect(id, hub, { text });
+    const f = api.flowSteps();
+    expect(JSON.stringify(f).length).toBeLessThanOrEqual(FLOW_MAX_CHARS);
+    expect(f.start.length).toBeLessThanOrEqual(FLOW_MAX_START);
+    expect(f.start.length).toBeGreaterThan(0);
+    expect(f.steps[0]!.nodes.length).toBeGreaterThan(0);
+    expect(f.truncated).toBe(true);
+  });
+
   it('unreached counts connected shapes the walk never got to', () => {
     const { api } = fresh();
     const { b } = board(api);
@@ -144,6 +168,23 @@ describe('get_flow tool', () => {
     const r = await bob.callTool({ name: 'get_flow', arguments: { boardId: 'b1' } });
     expect(r.isError).toBeFalsy();
     expect(JSON.parse((r.content as Array<{ text: string }>)[0]!.text).start).toEqual([a]);
+  });
+
+  it('a big flow comes back as whole JSON with truncated, never a cut preview', async () => {
+    const { call } = await client('alice');
+    const made = await call('run_board_script', { code: `
+      const text = 'y'.repeat(400);
+      const ids = board.create(Array.from({ length: 120 }, (_, i) => ({ type: 'geo', x: i * 200, y: 0, props: { text } })));
+      for (let i = 1; i < ids.length; i++) board.connect(ids[i - 1], ids[i], { text });
+      return { first: ids[0] };
+    ` });
+    expect(made.isError).toBe(false);
+    const r = await call('get_flow', { startIds: [made.data.result.first], maxSteps: 2000 });
+    expect(r.isError).toBe(false);
+    expect(r.data.preview).toBeUndefined();
+    expect(Array.isArray(r.data.steps)).toBe(true);
+    expect(r.data.steps.length).toBeGreaterThan(1);
+    expect(r.data.truncated).toBe(true);
   });
 
   it('reports an unknown start id as an error', async () => {
