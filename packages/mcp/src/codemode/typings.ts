@@ -31,6 +31,8 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 //  joincard {w=360,h=420,hideQr=false} — shows people how to join the live audience session
 //  icon   {svg:'<svg viewBox=...>…</svg>' (cleaned; currentColor follows color),name,color,fill?:'none'|'semi'|'solid'|'white'(background box, default none),fillColor?:Color(default white),strokeColor?:Color(box outline),w=64,h=64} — for pack shapes use the add_pack_shapes tool
 type ActivityDef={kind:string,title:string,anonymous?:boolean/*default true*/,hideResults?:boolean,presenterCanAnswer?:boolean,...}; // kinds and examples: create_activity tool
+type WordCloudDef={kind:'wordcloud',title:string,maxPerPerson?:number/*1-10, default 3*/,maxWords?:number/*10-100 shown, default 50*/,hidden?:string[]/*word keys*/,merges?:{from:string,into:string}[]}; // response {words:string[]} (<= maxPerPerson, up to 30 chars each)
+type WordCloudOp={op:'hide'|'unhide'|'unmerge',words:string[]}|{op:'merge',from:string[],into:string}; // words are matched case-insensitively
 type Activity={id:string,kind:string,title:string,state:'draft'|'open'|'closed',hidden:boolean,revision:number,respondents:number};
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {
@@ -79,6 +81,7 @@ declare const board: {
   activityResults(id:string): {activity:Activity,def:object,results:object|null,rows:{text:string,value?:number}[]};
   createActivity(def:ActivityDef,o?:{x?,y?,w?,h?,parentId?:string/*frame*/}): string; // draft card id
   exportActivity(id:string): {frameId:string,stickies:number}; // results as a frame of stickies right of the card
+  activityKindOp(id:string,payload:WordCloudOp|{op:string,[k:string]:unknown}): ActivityDef; // edits the def (undoable); kinds with def ops only
 };
 // console.log output and the return value (JSON) come back to you.
 // All writes save together only if the script finishes without throwing and without hitting a limit.`;

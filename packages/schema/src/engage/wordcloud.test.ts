@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { COLORS } from "../colors";
 import { kindContract } from "./testing";
 import { getKind } from "./registry";
+import { stickyText } from "./export";
 import "./kinds";
 import {
   MAX_HIDDEN_WORDS, MAX_MERGES, WordCloudDef, WordCloudResponse, WordCloudResults, WordCloudLimitError,
   aggregateWords, applyWordCloudOp, checkWords, hideWord, mergeWords, normalizeWord, splitEntries, unhideWord,
-  unmergeWord, wordcloudKind, wordcloudRows, type WordCloudDef as Def,
+  unmergeWord, wordcloudCsv, wordcloudKind, wordcloudRows, type WordCloudDef as Def,
 } from "./wordcloud";
 
 const def = (over: Partial<Def> = {}): Def => ({ ...wordcloudKind.defaults(), ...over });
@@ -186,7 +187,8 @@ describe("exportRows", () => {
   it("text with and without count, capped at maxWords, valid colors", () => {
     const r = aggregateWords(def(), rs(["a", "b"], ["a"]));
     const rows = wordcloudRows(def(), r);
-    expect(rows.map((x) => x.text)).toEqual(["a (2)", "b"]);
+    expect(rows.map(stickyText)).toEqual(["a (2)", "b"]);
+    expect(wordcloudCsv(def(), r)).toEqual([["word", "count"], ["a", "2"], ["b", "1"]]);
     for (const x of rows) expect(COLORS).toContain(x.color);
     const many = aggregateWords(def({ maxPerPerson: 10 }), rs(...Array.from({ length: 10 }, (_, i) => Array.from({ length: 10 }, (_, j) => `w${i}${j}`))));
     expect(wordcloudRows(def({ maxWords: 10 }), many)).toHaveLength(10);

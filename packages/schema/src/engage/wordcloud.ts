@@ -180,11 +180,16 @@ export function aggregateWords(def: WordCloudDef, responses: ReadonlyArray<{ key
 }
 
 export function wordcloudRows(def: WordCloudDef, results: WordCloudResults): ExportRow[] {
+  // Sticky text is `word (n)` for n > 1 (stickyText adds the value), the plain word for 1.
   return results.words.slice(0, def.maxWords).map((w) => ({
-    text: w.count > 1 ? `${w.text} (${w.count})` : w.text,
+    text: w.text,
     color: cloudColor(w.key),
-    value: w.count,
+    ...(w.count > 1 ? { value: w.count } : {}),
   }));
+}
+
+export function wordcloudCsv(def: WordCloudDef, results: WordCloudResults): string[][] {
+  return [["word", "count"], ...results.words.slice(0, def.maxWords).map((w) => [w.text, String(w.count)])];
 }
 
 // ---------------------------------------------------------------------------
@@ -276,6 +281,7 @@ export const wordcloudKind: ActivityKind<WordCloudDef, WordCloudResponse, WordCl
   defaults: () => WordCloudDef.parse({ kind: WORDCLOUD_KIND, title: "What word comes to mind?" }),
   aggregate: (def, responses) => aggregateWords(def, responses),
   exportRows: wordcloudRows,
+  csvRows: wordcloudCsv,
   check: checkWords,
   defAction: {
     schema: WordCloudOp,
