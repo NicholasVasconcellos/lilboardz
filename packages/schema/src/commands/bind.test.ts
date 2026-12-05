@@ -78,6 +78,35 @@ describe("bind", () => {
     expect(coerce(t, { value: "#abc", quoted: false }).ok).toBe(false);
   });
 
+  it("a failed token occupies the first param it tried, so later tokens still bind", () => {
+    const g: CommandSpec = {
+      ...spec,
+      params: [
+        { name: "cols", type: { kind: "int", min: 1, max: 20 }, doc: "", positional: true },
+        { name: "rows", type: { kind: "int", min: 1, max: 20 }, doc: "", positional: true },
+      ],
+    };
+    const r = bind(g, scan("#g 3, foo").args);
+    expect(r.errors).toHaveLength(1);
+    expect(r.errors[0]!.message).toBe("rows: expected a number from 1 to 20, got 'foo'");
+    const r2 = bind(g, scan("#g foo, 4").args);
+    // Before: "foo" used up both params and "4" was reported as too many arguments.
+    expect(r2.errors.map((e) => e.param)).toEqual(["cols"]);
+    expect(r2.values.rows).toBe(4);
+  });
+
+  it("a token the rest param can't take names the first param tried", () => {
+    const c: CommandSpec = {
+      ...spec,
+      params: [
+        { name: "size", type: { kind: "int", min: 1, max: 20 }, doc: "", positional: true },
+        { name: "colors", type: { kind: "color" }, doc: "", positional: true, rest: true, default: [] },
+      ],
+    };
+    const r = bind(c, scan("#c teal").args);
+    expect(r.errors.map((e) => e.param)).toEqual(["size"]);
+  });
+
   it("reports the next unfilled positional param", () => {
     expect(b("").next).toBe("orientation");
     expect(b("vertical").next).toBe("lanes");

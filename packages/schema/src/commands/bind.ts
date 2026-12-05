@@ -4,7 +4,8 @@
  * 2. Positional tokens walk positional params in order; a token that doesn't fit an optional
  *    param skips it; a rest param takes every remaining token; an empty token skips one param.
  * 3. Quoted tokens are always text.
- * 4. If no param accepts a token, the error names the first param tried.
+ * 4. If no param accepts a token, the error names the first param tried (or the param that
+ *    rejected it outright, e.g. a number out of range); the token then occupies that param.
  * 5. Named args fill their param; giving a param twice is an error.
  */
 import { Color } from "../index";
@@ -154,7 +155,7 @@ export function bind(spec: CommandSpec, toks: readonly Token[]): Bound {
       if (pi < positional.length && !positional[pi]!.rest) pi++;
       return;
     }
-    let first: { p: ParamSpec; expected: string } | null = null;
+    let first: { p: ParamSpec; expected: string; at: number } | null = null;
     while (pi < positional.length) {
       const q = positional[pi]!;
       if (!q.rest && given.has(q.name)) {
@@ -167,7 +168,12 @@ export function bind(spec: CommandSpec, toks: readonly Token[]): Bound {
           rest.push(t.value);
           tokenParam[i] = q.name;
           given.add(q.name);
-        } else fail(t, q, r.expected);
+          return;
+        }
+        // Rule 4: name the first param tried (unless the rest param rejects it outright); the token occupies it.
+        const f = r.hard || !first ? { p: q, expected: r.expected, at: pi } : first;
+        fail(t, f.p, f.expected);
+        if (!f.p.rest) pi = f.at + 1;
         return;
       }
       if (r.ok) {
@@ -177,15 +183,20 @@ export function bind(spec: CommandSpec, toks: readonly Token[]): Bound {
         pi++;
         return;
       }
-      if (!first) first = { p: q, expected: r.expected };
+      if (!first) first = { p: q, expected: r.expected, at: pi };
       if (r.hard) {
+        // A clear mistake for this param (e.g. out of range): name it, and the token takes it.
         fail(t, q, r.expected);
+        pi++;
         return;
       }
       pi++;
     }
-    if (first) fail(t, first.p, first.expected);
-    else errors.push({ start: t.start, end: t.end, message: `too many arguments: '${shown(t.value)}' is not used` });
+    // A failed token occupies the first param it tried, so later tokens still bind (no "too many" noise).
+    if (first) {
+      fail(t, first.p, first.expected);
+      pi = first.at + 1;
+    } else errors.push({ start: t.start, end: t.end, message: `too many arguments: '${shown(t.value)}' is not used` });
   });
 
   const restParam = positional.find((p) => p.rest);
