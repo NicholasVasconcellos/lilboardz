@@ -14,9 +14,9 @@ import {
   clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
   wheelZoomFactor, zoomAt, type Box, type Camera, type Vec,
 } from "./camera";
-import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, resolveArrowEnds } from "./arrows";
+import { EDGE_MIDPOINTS, bendHandlePoint, nearestOnOutline, resolveArrowEnds, segmentOf, sidePoint, snapPoints } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
-import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
+import { boundsOfPoints, boxCenter, boxCorners, dist, distToSegment, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, surfaceOutline, type RenderEnv } from "./render";
 import { beginMediaFrame, endMediaFrame, onMediaReady } from "./media";
 import { computeGeom, hitShape, keepsAspect, shapeTouchesBox, type ShapeGeom } from "./shapes";
@@ -120,7 +120,8 @@ export interface PointerInfo {
   coalesced: Vec[];
 }
 
-export type HandleId = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "start" | "end" | "mid";
+/** `seg:<k>`: an elbow arrow's segment k (drag to shift it sideways). */
+export type HandleId = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "start" | "end" | "mid" | `seg:${number}`;
 
 /** Side of a shape for quick-create dots. */
 export type QuickDir = "top" | "right" | "bottom" | "left";
@@ -593,7 +594,7 @@ export class Editor {
     const g = this.geom(s);
     const ring = surfaceOutline(s);
     const c = boxCenter(g.box);
-    const geom = ring ? { ...g, outline: g.rotation ? ring.map((p) => rotateAround(p, c, g.rotation)) : ring } : g;
+    const geom = ring ? { ...g, outline: g.rotation ? ring.map((p) => rotateAround(p, c, g.rotation)) : ring, baseOutline: g.outline } : g;
     if (this.contactCache.size > 5000) this.contactCache.clear();
     this.contactCache.set(s.id, { rec: s, theme: ACTIVE_THEME, geom });
     return geom;
@@ -856,10 +857,17 @@ export class Editor {
       const g = this.geom(s);
       const [a, b] = g.outline as [Vec, Vec];
       const hs: Array<{ id: HandleId; p: Vec }> = [{ id: "start", p: a }, { id: "end", p: b }];
+      if (s.isLocked) return hs;
+      if (s.props.kind === "elbow" && g.path) {
+        // One handle per segment long enough on screen to grab apart from its neighbours.
+        g.path.forEach((p, k) => {
+          const q = g.path![k + 1];
+          if (q && dist(p, q) * this.camera.z > 28) hs.push({ id: `seg:${k}`, p: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 } });
+        });
+        return hs;
+      }
       // Bend handle only when the arrow is long enough on screen to grab it apart from the ends.
-      // Elbows routed as a plain L have no segment to move.
-      const bendable = s.props.kind !== "elbow" || (g.bendSeg ?? 1) >= 0;
-      if (!s.isLocked && bendable && dist(a, b) * this.camera.z > 40) hs.push({ id: "mid", p: bendHandlePoint(g.path ?? g.outline, g.bendSeg) });
+      if (dist(a, b) * this.camera.z > 40) hs.push({ id: "mid", p: bendHandlePoint(g.path ?? g.outline, g.bendSeg) });
       return hs;
     }
     const { box, rotation } = f;
@@ -940,21 +948,35 @@ export class Editor {
 
   /** Dot positions in page space. */
   quickDots(s: ShapeRecord): Array<{ dir: QuickDir; p: Vec }> {
-    const b = this.geom(s).bounds;
+    const g = this.geom(s);
+    const b = g.bounds;
     const off = QUICK_DOT_OFFSET / this.camera.z;
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-    return [
+    const dots: Array<{ dir: QuickDir; p: Vec }> = [
       { dir: "top", p: { x: cx, y: b.y - off } },
       { dir: "right", p: { x: b.x + b.w + off, y: cy } },
       { dir: "bottom", p: { x: cx, y: b.y + b.h + off } },
       { dir: "left", p: { x: b.x - off, y: cy } },
     ];
+    if (g.rotation || !g.closed) return dots;
+    // Upright shapes: each dot sits just off that side's real connection point (a chevron's notch, not its box).
+    const step = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] } as const;
+    return dots.map(({ dir }) => {
+      const p = sidePoint(this.contactGeom(s), dir);
+      return { dir, p: { x: p.x + step[dir][0] * off, y: p.y + step[dir][1] * off } };
+    });
   }
 
   /** Point just inside a shape's side, so an arrow started there binds to it. */
   quickEdgePoint(s: ShapeRecord, dir: QuickDir): Vec {
-    const b = this.geom(s).box;
+    const g = this.geom(s);
+    const b = g.box;
     const i = 2;
+    if (!g.rotation && g.closed) {
+      const p = sidePoint(g, dir);
+      const step = { top: [0, 1], right: [-1, 0], bottom: [0, -1], left: [1, 0] } as const;
+      return { x: p.x + step[dir][0] * i, y: p.y + step[dir][1] * i };
+    }
     return {
       top: { x: b.x + b.w / 2, y: b.y + i }, right: { x: b.x + b.w - i, y: b.y + b.h / 2 },
       bottom: { x: b.x + b.w / 2, y: b.y + b.h - i }, left: { x: b.x + i, y: b.y + b.h / 2 },
@@ -1046,6 +1068,25 @@ export class Editor {
     }
     if (prevId !== this.quickId || prevDir !== this.quickHover) this.requestRender(false);
     return !!dot;
+  }
+
+  /** Segment of the single selected (unlocked) elbow arrow under `page`, within `tol` screen px. */
+  elbowSegmentAt(page: Vec, tol = 8): { arrowId: string; seg: number } | null {
+    if (this.selection.size !== 1) return null;
+    const s = this.store.getShape([...this.selection][0]!);
+    if (s?.type !== "arrow" || s.props.kind !== "elbow" || s.isLocked) return null;
+    const path = this.geom(s).path;
+    if (!path) return null;
+    let best: { arrowId: string; seg: number } | null = null;
+    let bestD = tol / this.camera.z;
+    for (let k = 0; k + 1 < path.length; k++) {
+      const d = distToSegment(page, path[k]!, path[k + 1]!);
+      if (d <= bestD) {
+        bestD = d;
+        best = { arrowId: s.id, seg: k };
+      }
+    }
+    return best;
   }
 
   handleAt(screen: Vec, touch = false): HandleId | null {
@@ -1254,8 +1295,9 @@ export class Editor {
         // Side midpoints: where a new connection attaches by default.
         ctx.fillStyle = ACCENT;
         const cg = this.contactGeom(s);
-        for (const anchor of Object.values(EDGE_MIDPOINTS)) {
-          const m = toS(contactPoint(cg, anchor, 0));
+        // Every point a connection snaps to (vertices and edge midpoints of polygon shapes).
+        for (const sp of snapPoints(cg)) {
+          const m = toS(nearestOnOutline(sp, cg.outline).point);
           ctx.beginPath();
           ctx.arc(m.x, m.y, 3.5, 0, Math.PI * 2);
           ctx.fill();
@@ -1287,7 +1329,7 @@ export class Editor {
       for (const h of this.handles()) {
         const s = toS(h.p);
         ctx.beginPath();
-        if (h.id === "mid") {
+        if (h.id === "mid" || segmentOf(h.id) !== null) {
           ctx.arc(s.x, s.y, 5, 0, Math.PI * 2);
           ctx.fillStyle = ACCENT;
           ctx.fill();
@@ -1507,11 +1549,21 @@ export class Editor {
     this.emitUi();
   }
 
+  /** Resize cursor across segment `k` of the selected elbow arrow. */
+  private segmentCursor(k: number): string {
+    const s = this.selection.size === 1 ? this.store.getShape([...this.selection][0]!) : null;
+    const path = s?.type === "arrow" ? this.geom(s).path : undefined;
+    const p = path?.[k], q = path?.[k + 1];
+    if (!p || !q) return "move";
+    return Math.abs(q.y - p.y) < 1e-6 ? "ns-resize" : "ew-resize";
+  }
+
   updateCursor(hoverHandle?: HandleId | null) {
     let c = "default";
     if (this.tool === "hand" || this.spaceHeld) c = this.interaction instanceof tools.PanInteraction ? "grabbing" : "grab";
     else if (this.tool === "eraser") c = "cell";
     else if (this.tool !== "select") c = "crosshair";
+    else if (hoverHandle && segmentOf(hoverHandle) !== null) c = this.segmentCursor(segmentOf(hoverHandle)!);
     else if (hoverHandle) c = HANDLE_CURSOR[hoverHandle] ?? "default";
     else if (this.hoverId) c = "move";
     this.overlayCanvas.style.cursor = c;
@@ -2222,7 +2274,9 @@ export class Editor {
         this.hoverId = shown;
         this.requestRender(false);
       }
-      this.updateCursor(handle);
+      // On a selected elbow's segment: the cursor shows it can be shifted.
+      const seg = handle ? null : this.elbowSegmentAt(info.page);
+      this.updateCursor(handle ?? (seg ? `seg:${seg.seg}` : null));
       if (onDot) this.overlayCanvas.style.cursor = "pointer";
     }
   };

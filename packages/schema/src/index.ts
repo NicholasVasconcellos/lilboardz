@@ -128,6 +128,12 @@ export const ArrowProps = z.object({
   arrowheadStart: Arrowhead,
   arrowheadEnd: Arrowhead,
   text: z.string().max(MAX_TEXT),
+  /**
+   * Elbow only: a hand-edited route (segments dragged by the user). Lanes are
+   * relative to the arrow's x (vertical segments) or y (horizontal ones).
+   * Missing = automatic routing. See `ManualRoute` in ./elbow.
+   */
+  route: z.object({ axis: z.enum(["x", "y"]), lanes: z.array(coord).max(32) }).optional(),
 });
 export const DrawProps = z.object({
   points: z.array(z.tuple([coord, coord, finite.min(0).max(1)])).max(20_000),
