@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { classic, getTheme, type ShapeOf } from "@open-board/schema";
 import { clearRoughCache, decimate, opsToD, ROUGH_CACHE_MAX, ROUGH_MIN_ZOOM, roughActive, roughBuilds, roughD, roughSeed, roundedRectD } from "./rough";
-import { arrowRough, dashAlpha, dashArray, geoRough, rectRough } from "./render";
+import { arrowRough, dashAlpha, dashArray, drawShape, geoRough, rectRough } from "./render";
 import { drawGrid } from "./effects";
 import { shapeToSvg } from "./export";
 import { ensureThemeFonts, themeFontSpecs } from "./fonts";
@@ -103,6 +103,62 @@ describe("rough strokes (Paper theme)", () => {
     setActiveTheme(classic);
     // Classic has no solidText: back to best contrast.
     expect(textPaint(geo("shape:t", 0, { color: "yellow", fillColor: undefined })).color).not.toBe("#ffffff");
+  });
+});
+
+describe("rough strokes on canvas", () => {
+  beforeEach(() => {
+    setActiveTheme(paper);
+    clearRoughCache();
+  });
+
+  function mockCtx() {
+    const calls: { op: string; args: unknown[] }[] = [];
+    const state = { globalAlpha: 1 };
+    const target: Record<string, unknown> = {
+      canvas: { width: 800, height: 600 },
+      getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+      createLinearGradient: () => ({ addColorStop() {} }),
+    };
+    const ctx = new Proxy(target, {
+      get(t, k: string) {
+        if (k in t) return t[k];
+        if (k === "globalAlpha") return state.globalAlpha;
+        return (...args: unknown[]) => calls.push({ op: k, args: [...args, state.globalAlpha] });
+      },
+      set(_t, k: string, v) {
+        if (k === "globalAlpha") state.globalAlpha = v;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+    return { ctx, calls };
+  }
+  const draw = (s: ShapeOf<"geo">, zoom = 1) => {
+    const m = mockCtx();
+    const box = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
+    drawShape(m.ctx, s, { zoom, geom: () => ({ box, rotation: s.rotation }) as unknown as ShapeGeom });
+    return m.calls;
+  };
+
+  it("strokes the cached outline at the shape origin inside the rotation, at the shape's opacity", () => {
+    const s = { ...geo("shape:rot", 40), y: 30, rotation: 0.7, opacity: 0.5 };
+    const calls = draw(s);
+    const rot = calls.findIndex((c) => c.op === "rotate");
+    const tr = calls.findIndex((c, i) => i > rot && c.op === "translate" && c.args[0] === 40 && c.args[1] === 30);
+    expect(rot).toBeGreaterThanOrEqual(0);
+    expect(tr).toBeGreaterThan(rot);
+    const stroke = calls.find((c, i) => i > tr && c.op === "stroke");
+    expect(stroke!.args[0]).toBeInstanceOf(Path2D);
+    expect(stroke!.args[1]).toBe(0.5);
+    expect(roughBuilds()).toBeGreaterThan(0);
+  });
+
+  it("keeps plain strokes for borderless and layered shapes, and when zoomed far out", () => {
+    const n = roughBuilds();
+    draw(geo("shape:nb", 0, { strokeWidth: 0, fill: "none" }));
+    draw(geo("shape:ly", 0, { geo: "multi-document", w: 180, h: 130 }));
+    draw(geo("shape:far"), ROUGH_MIN_ZOOM / 2);
+    expect(roughBuilds()).toBe(n);
   });
 });
 
