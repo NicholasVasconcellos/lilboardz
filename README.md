@@ -14,7 +14,8 @@ npm run dev
 ## Layout
 
 - `apps/web` — landing page (`/`) and board app (`/app/`)
-- `packages/schema` — shared record schema (zod) and Y.Doc layout
+- `packages/schema` — shared record schema (zod) and Y.Doc layout, SVG sanitizer, shape pack format
+- `apps/web/public/packs` — bundled shape packs, built by `scripts/build-packs.ts` (see [docs/shape-packs.md](docs/shape-packs.md))
 
 ## Limits
 

@@ -6,6 +6,7 @@
 - Hosting: GitHub Pages, custom domain lilboardz.com, base path `/` (static only; CNAME in apps/web/public). Landing `/` must not load the canvas bundle. Board app at `/app/`, board id in URL hash: `/app/#<boardId>`.
 - Data: Yjs. Layout and record schema in `packages/schema` (zod). Root map `records`: id -> Y.Map of flat record fields; `props`/`meta` stored as whole JSON values. Validate remote records with `parseRecord` before use.
 - Sync (free): y-indexeddb local-first + y-webrtc for live peers. Hocuspocus server is optional self-host, later.
+- Icon/pack SVG: clean with `sanitizeSvg` (`packages/schema/src/svg.ts`), draw only as an image (img/canvas/`<image href=data:>`), never inline. Bundled packs: `scripts/build-packs.ts`, permissive licenses only (docs/shape-packs.md).
 - Security: never `innerHTML` board data; links from board data go through `safeLinkHref()` (`apps/web/src/security/links.ts`); board ids from `createBoardId()`.
 - y-webrtc: always `new WebrtcProvider(roomName, doc, { password, signaling })` with values from `roomOptions(boardId)` (`packages/schema/src/room.ts`, re-exported by `apps/web/src/sync/room.ts`; the MCP server uses the same export). Live sync: `apps/web/src/sync/live.ts`. Never pass the board id as the room name.
 - Board caps (`MAX_RECORDS`, `MAX_TOTAL_POINTS` in `packages/schema`) bound what this client loads, renders and writes. They don't bound the shared Y.Doc: a peer can still send a bigger doc, and it syncs and persists in full. Records past the caps just stay out of the store.

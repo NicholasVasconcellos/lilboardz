@@ -1182,8 +1182,18 @@ export class Editor {
    * Add a shape-pack shape (SVG icon). Small icons are scaled up to a usable size;
    * notation shapes (tasks, pools) keep their drawn size. Returns the new shape.
    */
+  private lastIcon: { at: Vec; n: number } | null = null;
   insertIcon(shape: PackShape, packId?: string, center?: Vec): ShapeOf<"icon"> {
-    const c = center ?? boxCenter(this.viewport);
+    let c = center;
+    if (!c) {
+      // Repeated clicks in the panel cascade instead of stacking on one spot.
+      const mid = boxCenter(this.viewport);
+      const same = this.lastIcon && dist(this.lastIcon.at, mid) < 1;
+      const n = same ? this.lastIcon!.n + 1 : 0;
+      this.lastIcon = { at: mid, n };
+      const step = 24 / this.camera.z;
+      c = { x: mid.x + (n % 10) * step, y: mid.y + (n % 10) * step };
+    }
     const long = Math.max(shape.w, shape.h);
     const scale = long < 64 ? 64 / long : long > 400 ? 400 / long : 1;
     const w = Math.max(1, Math.round(shape.w * scale));
