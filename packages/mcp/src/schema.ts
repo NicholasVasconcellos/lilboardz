@@ -7,6 +7,11 @@ import { z } from 'zod';
 import * as S from '@open-board/schema';
 
 export const RECORDS_KEY = S.ROOT_MAP;
+export const META_KEY = S.META_MAP;
+export const BOARD_ICONS = S.BOARD_ICONS;
+export const MAX_BOARD_NAME = S.MAX_BOARD_NAME;
+export const parseBoardIcon = S.parseBoardIcon;
+export const parseBoardName = S.parseBoardName;
 export const DEFAULT_PAGE = S.DEFAULT_PAGE_ID;
 export const COLORS = S.COLORS;
 export const GEO_KINDS = S.Geo.options;
@@ -19,7 +24,7 @@ export const MAX_SHAPES_PER_BOARD = S.MAX_RECORDS;
 export const MAX_TOTAL_POINTS = S.MAX_TOTAL_POINTS;
 export const MAX_DOC_BYTES = 20 * 1024 * 1024;
 
-export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame'] as const satisfies readonly S.ShapeType[];
+export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame', 'emoji', 'gif'] as const satisfies readonly S.ShapeType[];
 export type ShapeType = (typeof SHAPE_TYPES)[number];
 export const ShapeTypeEnum = z.enum(SHAPE_TYPES);
 export type ShapeRecord = S.ShapeRecord;
@@ -35,10 +40,12 @@ const DEFAULTS: Record<ShapeType, Record<string, unknown>> = {
   arrow: { start: { x: 0, y: 0 }, end: { x: 100, y: 0 }, bend: 0, color: 'black', dash: 'solid', size: 'm', arrowheadStart: 'none', arrowheadEnd: 'arrow', text: '' },
   draw: { color: 'black', size: 'm', isHighlighter: false, isComplete: true },
   frame: { w: 800, h: 600, name: 'Frame' },
+  emoji: { w: 96, h: 96, sticker: false },
+  gif: { w: 240, h: 180, provider: 'giphy', alt: '' },
 };
 
 const PROPS: Record<ShapeType, z.ZodObject<z.ZodRawShape>> = {
-  sticky: S.StickyProps, text: S.TextProps, geo: S.GeoProps, arrow: S.ArrowProps, draw: S.DrawProps, frame: S.FrameProps,
+  sticky: S.StickyProps, text: S.TextProps, geo: S.GeoProps, arrow: S.ArrowProps, draw: S.DrawProps, frame: S.FrameProps, emoji: S.EmojiProps, gif: S.GifProps,
 };
 
 /** MCP-side tightening on top of the shared schema. */
@@ -97,16 +104,12 @@ function isSafeLink(v: unknown): boolean {
   try { return ['http:', 'https:', 'mailto:'].includes(new URL(v.trim()).protocol); } catch { return false; }
 }
 
-export const Comments = S.Comments;
-export const MAX_COMMENTS = S.MAX_COMMENTS;
-export const parseComments = S.parseComments;
 
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
 /** meta is free-form JSON for integrations. Small, plain, no reserved keys. */
 export const Meta = z
   .record(z.string().max(64), z.unknown())
   .refine((m) => Object.keys(m).every((k) => !RESERVED.has(k)), 'reserved key in meta')
-  .refine((m) => !('comments' in m), 'meta.comments is managed by the comment tools (board.comment / add_comment)')
   .refine((m) => { try { return JSON.stringify(m).length <= 4096; } catch { return false; } }, 'meta must be JSON under 4 KB');
 
 export function validateRecord(rec: unknown): S.ShapeRecord {

@@ -8,8 +8,16 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import * as Y from 'yjs';
 import { RECORDS_KEY } from './schema.js';
+import { COMMENTS_MAP } from '@open-board/schema';
 
-export interface Snapshot { ts: string; records: Record<string, Record<string, unknown> | null> }
+const isComment = (id: string) => id.startsWith('thread:') || id.startsWith('comment:');
+
+export interface Snapshot {
+  ts: string;
+  records: Record<string, Record<string, unknown> | null>;
+  /** Comment map values (plain JSON) by key; null = didn't exist. */
+  comments?: Record<string, unknown>;
+}
 
 const MAX_PER_KEY = 20;
 
@@ -20,18 +28,26 @@ export class SnapshotStore {
   /** Capture current values of `ids` in `doc` (null = didn't exist). */
   static capture(doc: Y.Doc, ids: Iterable<string>): Snapshot {
     const records = doc.getMap<Y.Map<unknown>>(RECORDS_KEY);
+    const comments = doc.getMap<unknown>(COMMENTS_MAP);
     const out: Snapshot['records'] = {};
+    const cm: Record<string, unknown> = {};
     for (const id of ids) {
+      if (isComment(id)) { cm[id] = comments.get(id) ?? null; continue; }
       const m = records.get(id);
       out[id] = m instanceof Y.Map ? (m.toJSON() as Record<string, unknown>) : null;
     }
-    return { ts: new Date().toISOString(), records: out };
+    return { ts: new Date().toISOString(), records: out, ...(Object.keys(cm).length ? { comments: cm } : {}) };
   }
 
   /** Put the records back as they were. Records that didn't exist are deleted, with bindings pointing at them. */
   static restore(doc: Y.Doc, snap: Snapshot, origin: unknown) {
     const records = doc.getMap<Y.Map<unknown>>(RECORDS_KEY);
+    const comments = doc.getMap<unknown>(COMMENTS_MAP);
     doc.transact(() => {
+      for (const [id, val] of Object.entries(snap.comments ?? {})) {
+        if (!isComment(id)) continue;
+        if (val === null) comments.delete(id); else comments.set(id, val);
+      }
       const gone = new Set<string>();
       for (const [id, val] of Object.entries(snap.records)) {
         if (val === null) { records.delete(id); gone.add(id); continue; }

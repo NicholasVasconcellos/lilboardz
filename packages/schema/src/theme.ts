@@ -113,6 +113,8 @@ export interface BoardTheme {
     text: string;
     /** Background behind arrow labels. */
     labelBg: string;
+    /** Outline for objects whose color blends into the canvas (e.g. "white" stickies/strokes). Default: frame.border. */
+    outline?: string;
   };
   sticky: SurfaceToken;
   geo: SurfaceToken;
@@ -158,7 +160,7 @@ export const BoardThemeSchema = z.object({
     "light-blue": swatch, green: swatch, "light-green": swatch, grey: swatch, black: swatch, white: swatch,
   }),
   fonts: z.object({ sans: z.string(), serif: z.string(), mono: z.string(), hand: z.string() }),
-  ink: z.object({ text: color, labelBg: color }),
+  ink: z.object({ text: color, labelBg: color, outline: color.optional() }),
   sticky: surface,
   geo: surface,
   frame: surface.extend({ fill: color, border: color, label: color }),
