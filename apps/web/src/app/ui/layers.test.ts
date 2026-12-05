@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 // jsdom can't compute stacking, so this pins the CSS contract instead: one z-index scale,
 // board-space layers below every chrome layer.
-const dir = join(__dirname);
+const dir = __dirname;
 const appCss = readFileSync(join(dir, "app.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const themeCss = readdirSync(join(dir, "themes"))
   .filter((f) => f.endsWith(".css"))
@@ -64,6 +64,10 @@ describe("layer scale", () => {
   });
 
   it("lifts a layer holding an open popup above other chrome", () => {
-    expect(appCss).toMatch(/\.ob-root > :has\(:is\([^)]*\.ob-menu[^)]*\)\)\s*\{\s*z-index:\s*var\(--ob-z-popover\)/);
+    const lift = /\.ob-root > :has\(:is\(([^)]*)\)\)\s*\{\s*z-index:\s*var\(--ob-z-popover\)/.exec(appCss);
+    expect(lift).not.toBeNull();
+    expect(lift![1]).toContain(".ob-menu");
+    // Popups inside the comment layer must never lift the board layer over chrome.
+    expect(lift![1]).not.toMatch(/\.ob-cmt-(pop|card|pin|anchor)/);
   });
 });

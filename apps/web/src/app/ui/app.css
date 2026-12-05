@@ -14,7 +14,8 @@
   --ob-hover: color-mix(in srgb, var(--ob-ink) 6%, transparent);
   --ob-on-ink: #ffffff;
   --ob-on-accent: #ffffff;
-  /* Layer scale: board-space layers always sit below app chrome. Use only these. */
+  /* Layer scale: board-space layers always sit below app chrome. Use only these.
+     .ob-contextbar sits in the bar tier and after the top bars in the DOM, so it stays above them as before. */
   --ob-z-board: 0;
   --ob-z-board-ui: 1;
   --ob-z-reactions: 2;
@@ -943,14 +944,14 @@ body {
 .ob-stage { z-index: var(--ob-z-board); isolation: isolate; }
 .ob-cmt-layer { z-index: var(--ob-z-board-ui); }
 .ob-reaction-layer { z-index: var(--ob-z-reactions); }
-.ob-contextbar, .ob-center-stack, .ob-follow, .ob-welcome { z-index: var(--ob-z-floating); }
-.ob-topleft, .ob-topright, .ob-zoombar, .ob-toolbar-wrap, .ob-stylebar, .ob-minimap, .ob-cmt-toggle, .ob-presenter { z-index: var(--ob-z-bar); }
+.ob-center-stack, .ob-follow, .ob-welcome { z-index: var(--ob-z-floating); }
+.ob-topleft, .ob-topright, .ob-zoombar, .ob-toolbar-wrap, .ob-stylebar, .ob-contextbar, .ob-minimap, .ob-cmt-toggle, .ob-presenter { z-index: var(--ob-z-bar); }
 .ob-sidebar, .ob-shapes, .ob-panel, .ob-cmt-panel { z-index: var(--ob-z-panel); }
 .ob-cm-wrap { z-index: var(--ob-z-context-menu); }
 .ob-scrim { z-index: var(--ob-z-dialog); }
 .ob-toast-region { z-index: var(--ob-z-toast); }
-.ob-menu, .ob-pop, .ob-theme-panel, .ob-cb-pop, .ob-cmt-menu, .ob-cmt-pop, .ob-side-menu, .ob-collab-menu, .ob-pick-head, .ob-cmt-anchor.is-open { z-index: var(--ob-z-raised); }
-.ob-root > :has(:is(.ob-menu, .ob-pop, .ob-theme-panel, .ob-cb-pop, .ob-picker, .ob-cmt-menu, .ob-side-menu, .ob-collab-menu)) { z-index: var(--ob-z-popover); }
+.ob-menu, .ob-pop, .ob-theme-panel, .ob-cb-pop, .ob-cmt-menu, .ob-cmt-pop, .ob-pick-head, .ob-cmt-anchor.is-open { z-index: var(--ob-z-raised); }
+.ob-root > :has(:is(.ob-menu, .ob-pop, .ob-theme-panel, .ob-cb-pop, .ob-picker, .ob-cmt-menu)) { z-index: var(--ob-z-popover); }
 /* A popup island nested in another island (submenus, theme panel, context-bar popovers) must not
    carry its own backdrop-filter: inside the parent's backdrop root it can't blur the board and
    Chromium paints overlapping layers through it. Give it an opaque base instead, so translucent
