@@ -32,7 +32,7 @@ import { TextEditor } from "./textEditor";
 import * as tools from "./tools";
 import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
 import { expandGroups } from "./commands";
-import { KeymapDispatcher } from "./keymap";
+import { KeymapDispatcher, isTypingTarget } from "./keymap";
 import { engineHandlers } from "./keymapHandlers";
 import type { Peer } from "../../sync/presence";
 import { safeLinkHref } from "../../security/links";
@@ -2328,9 +2328,7 @@ export class Editor {
   };
 
   private isTypingTarget(t: EventTarget | null) {
-    const el = t as HTMLElement | null;
-    if (!el || !el.tagName) return false;
-    return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable || el.tagName === "SELECT";
+    return isTypingTarget(t);
   }
 
   /** True when a key press is aimed at the board, not at a focused control. */

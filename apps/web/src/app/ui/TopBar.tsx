@@ -404,7 +404,7 @@ export function TopBar({ editor, actions, live, boardId, sidebar, session, recor
         <button className="ob-btn" title={`Zoom in · ${kbd("view.zoomIn")}`} aria-label="Zoom in" onClick={() => editor.zoomStep(1)}>
           <Icon name="plus" />
         </button>
-        <button className="ob-btn" title="Zoom to fit · Shift+1" aria-label="Zoom to fit" onClick={() => editor.zoomToFit()}>
+        <button className="ob-btn" title={`Zoom to fit · ${kbd("view.zoomFit")}`} aria-label="Zoom to fit" onClick={() => editor.zoomToFit()}>
           <Icon name="fit" />
         </button>
       </div>

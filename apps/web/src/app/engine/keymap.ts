@@ -21,6 +21,7 @@ import {
   chordsOf,
   formatChord,
   getBinding,
+  parseChord,
   type ActionId,
   type KeyBinding,
   type KeyPlatform,
@@ -50,7 +51,20 @@ const overrideListeners = new Set<() => void>();
 
 /** Replace the chord overrides (id -> chords shown and dispatched on every platform). */
 export function setKeyOverrides(o: KeyOverrides): void {
-  overrides = { ...o };
+  // Drop chords that don't parse (e.g. stale saved data) so one bad entry can't break every key.
+  const clean: KeyOverrides = {};
+  for (const [id, chords] of Object.entries(o) as Array<[ActionId, readonly string[] | undefined]>) {
+    if (!chords || !getBinding(id)) continue;
+    clean[id] = chords.filter((c) => {
+      try {
+        parseChord(c);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  }
+  overrides = clean;
   overridesVersion++;
   for (const fn of overrideListeners) fn();
 }
@@ -68,7 +82,7 @@ export function effectiveBinding(id: ActionId): KeyBinding {
 }
 function withOverride(b: KeyBinding): KeyBinding {
   const o = overrides[b.id as ActionId];
-  return o ? { ...b, keys: o, mac: undefined, aliases: undefined } : b;
+  return o ? { ...b, keys: o, mac: undefined, aliases: undefined, match: undefined } : b;
 }
 
 /** First shown chord of an action, formatted for this platform (glyphs on Mac). */
@@ -108,7 +122,8 @@ function buildIndex(p: KeyPlatform): Index {
   return idx;
 }
 
-function isTypingTarget(t: EventTarget | null): boolean {
+/** True for inputs, textareas, selects and contenteditable elements. */
+export function isTypingTarget(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
   if (!el || !el.tagName) return false;
   return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable || el.tagName === "SELECT";
@@ -249,7 +264,7 @@ export class KeymapDispatcher {
         if (c.binding.repeat === false && e.repeat) {
           // Held toggle: swallow the repeat so it doesn't type or scroll.
           if (this.latest(c.id)) {
-            e.preventDefault();
+            if (c.binding.preventDefault !== false) e.preventDefault();
             return true;
           }
           continue;

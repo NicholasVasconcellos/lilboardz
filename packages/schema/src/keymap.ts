@@ -109,9 +109,9 @@ const EDIT = [
   { id: "edit.copy", label: "Copy", group: "Select & edit", scope: "board", keys: ["mod+c"], dispatch: false, tags: ["clipboard"] },
   { id: "edit.cut", label: "Cut", group: "Select & edit", scope: "board", keys: ["mod+x"], dispatch: false, tags: ["clipboard"] },
   { id: "edit.paste", label: "Paste", group: "Select & edit", scope: "board", keys: ["mod+v"], dispatch: false, tags: ["clipboard"] },
-  { id: "edit.delete", label: "Delete", group: "Select & edit", scope: "board", keys: ["delete", "backspace"], mac: ["backspace", "delete"], tags: ["remove"] },
-  { id: "edit.editText", label: "Edit text", group: "Select & edit", scope: "board", keys: ["enter"], when: "1 shape selected", tags: ["type", "rename"] },
-  { id: "edit.escape", label: "Cancel, then deselect, then Select tool", group: "Select & edit", scope: "board", keys: ["escape"], preventDefault: false, tags: ["deselect", "cancel"] },
+  { id: "edit.delete", label: "Delete", group: "Select & edit", scope: "board", keys: ["delete", "backspace"], mac: ["backspace", "delete"], aliases: ["shift+delete", "shift+backspace"], tags: ["remove"] },
+  { id: "edit.editText", label: "Edit text", group: "Select & edit", scope: "board", keys: ["enter"], aliases: ["shift+enter"], when: "1 shape selected", tags: ["type", "rename"] },
+  { id: "edit.escape", label: "Cancel, then deselect, then Select tool", group: "Select & edit", scope: "board", keys: ["escape"], aliases: ["shift+escape"], preventDefault: false, tags: ["deselect", "cancel"] },
   { id: "edit.nudge", label: "Nudge 1 px (Shift: 10 px)", group: "Select & edit", scope: "board", gesture: "Arrow keys", dispatch: false, tags: ["move"] },
   { id: "edit.nudge.left", label: "Nudge left", group: "Select & edit", scope: "board", keys: ["left"], listed: false },
   { id: "edit.nudge.right", label: "Nudge right", group: "Select & edit", scope: "board", keys: ["right"], listed: false },
@@ -155,7 +155,7 @@ const TEXT = [
   { id: "text.italic", label: "Italic", group: "Text", scope: ["board", "text"], keys: ["mod+i"], host: "ui", tags: ["format"] },
   { id: "text.underline", label: "Underline", group: "Text", scope: ["board", "text"], keys: ["mod+u"], host: "ui", tags: ["format"] },
   { id: "text.finish", label: "Finish editing", group: "Text", scope: "text", keys: ["escape", "mod+enter"], when: "while editing text", tags: ["done", "stop typing"] },
-  { id: "text.finishFrameName", label: "Finish frame name", group: "Text", scope: "text", keys: ["enter"], when: "editing a frame name" },
+  { id: "text.finishFrameName", label: "Finish frame name", group: "Text", scope: "text", keys: ["enter"], aliases: ["shift+enter"], when: "editing a frame name" },
   { id: "text.nextSticky", label: "New sticky note to the right", group: "Text", scope: "text", keys: ["tab"], when: "editing a sticky note", mcpTool: "add_next_shape", tags: ["next", "chain"] },
   { id: "text.prevSticky", label: "New sticky note to the left", group: "Text", scope: "text", keys: ["shift+tab"], when: "editing a sticky note", mcpTool: "add_next_shape", tags: ["next", "chain"] },
 ] as const satisfies readonly KeyBinding[];
@@ -177,8 +177,8 @@ const FILE = [
 
 const COLLAB = [
   { id: "present.toggle", label: "Start or stop presenting", group: "Collaborate", scope: "app", keys: ["mod+alt+p"], match: "code", host: "ui", repeat: false, tags: ["presentation", "follow me"] },
-  { id: "present.next", label: "Next frame", group: "Collaborate", scope: "present", keys: ["right", "down", "pagedown", "space"], host: "ui", when: "while presenting", tags: ["slide"] },
-  { id: "present.prev", label: "Previous frame", group: "Collaborate", scope: "present", keys: ["left", "up", "pageup"], host: "ui", when: "while presenting", tags: ["slide"] },
+  { id: "present.next", label: "Next frame", group: "Collaborate", scope: "present", keys: ["right", "down", "pagedown", "space"], aliases: ["shift+right", "shift+down", "shift+pagedown", "shift+space"], host: "ui", when: "while presenting", tags: ["slide"] },
+  { id: "present.prev", label: "Previous frame", group: "Collaborate", scope: "present", keys: ["left", "up", "pageup"], aliases: ["shift+left", "shift+up", "shift+pageup"], host: "ui", when: "while presenting", tags: ["slide"] },
   { id: "present.stop", label: "Stop presenting", group: "Collaborate", scope: "present", keys: ["escape"], host: "ui", when: "while presenting" },
 ] as const satisfies readonly KeyBinding[];
 
@@ -515,8 +515,13 @@ export function eventChord(e: KeyEventLike, p: KeyPlatform): string | null {
   return [...mods, key].join("+");
 }
 
-function normalizeChord(b: KeyBinding, chord: string): string {
+function normalizeChord(b: KeyBinding, chord: string, p: KeyPlatform): string {
   const c = parseChord(chord);
+  // On Mac, mod also fires from Ctrl: ctrl+z and mod+z are the same press.
+  if (p === "mac" && c.ctrl && !c.meta) {
+    c.ctrl = false;
+    c.mod = true;
+  }
   const mode = b.match ?? defaultMatch(c);
   const dropShift = mode === "key" && isSymbol(c.key);
   const mods = MODS.filter((m) => c[m] && !(m === "shift" && dropShift));
@@ -535,9 +540,9 @@ export function chordConflicts(map: readonly KeyBinding[] = KEYMAP): Array<[stri
         const sa = scopesOf(a), sb = scopesOf(b);
         const overlap = sa.includes("app") || sb.includes("app") || sa.some((s) => sb.includes(s));
         if (!overlap) continue;
-        const nb = new Set(allChordsOf(b, p).map((c) => normalizeChord(b, c)));
+        const nb = new Set(allChordsOf(b, p).map((c) => normalizeChord(b, c, p)));
         for (const c of allChordsOf(a, p)) {
-          if (nb.has(normalizeChord(a, c))) {
+          if (nb.has(normalizeChord(a, c, p))) {
             if (!out.some((x) => x[0] === a.id && x[1] === b.id && x[2] === c)) out.push([a.id, b.id, c]);
           }
         }

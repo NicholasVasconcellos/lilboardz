@@ -70,6 +70,12 @@ describe("keymap registry", () => {
     expect(c).toContainEqual(["a.one", "a.two", "x"]);
     expect(c.some(([a, b]) => a === "a.one" && b === "a.three")).toBe(false);
     expect(c).toContainEqual(["a.four", "a.five", "mod+?"]);
+    // On Mac, mod fires from Ctrl too.
+    const mac = chordConflicts([
+      { id: "b.one", label: "One", group: "Tools", scope: "board", keys: ["mod+z"] },
+      { id: "b.two", label: "Two", group: "Tools", scope: "board", keys: ["ctrl+z"] },
+    ]);
+    expect(mac).toContainEqual(["b.one", "b.two", "mod+z"]);
   });
 
   it("every pointerMod names a POINTER_MODS key", () => {

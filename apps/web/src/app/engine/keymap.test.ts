@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   KEYMAP,
   POINTER_MODS,
-  chordsOf,
+  allChordsOf,
   parseChord,
   scopesOf,
   type ActionId,
@@ -91,25 +91,27 @@ describe("KeymapDispatcher", () => {
     for (const id of engineIds) expect(missing).not.toContain(id);
   });
 
-  it("dispatch table: every dispatched entry fires from its first chord on both platforms", () => {
+  it("dispatch table: every chord and alias of every dispatched entry fires in each of its scopes on both platforms", () => {
     for (const p of ["mac", "other"] as const) {
       setPlatformForTests(p);
       const ed = mk();
       for (const b of MAP.filter((x) => x.dispatch !== false)) {
-        const chord = chordsOf(b, p)[0]!;
-        const spy = vi.fn();
-        const off = ed.keymap.register(b.id as ActionId, spy);
-        const e = eventFor(chord, p);
-        const scope = scopesOf(b)[0]!;
-        let pop = () => {};
-        if (scope === "present") pop = ed.keymap.pushScope("present");
-        if (scope === "board") ed.keymap.dispatchBoard(e);
-        else if (scope === "text") ed.keymap.dispatchText(e);
-        else ed.keymap.dispatchCapture(e);
-        pop();
-        off();
-        expect(spy, `${p} ${b.id} ${chord}`).toHaveBeenCalledTimes(1);
-        expect(e.defaultPrevented, `${p} ${b.id} preventDefault`).toBe(b.preventDefault !== false);
+        for (const chord of allChordsOf(b, p)) {
+          for (const scope of scopesOf(b)) {
+            const spy = vi.fn();
+            const off = ed.keymap.register(b.id as ActionId, spy);
+            const e = eventFor(chord, p);
+            let pop = () => {};
+            if (scope === "present") pop = ed.keymap.pushScope("present");
+            if (scope === "board") ed.keymap.dispatchBoard(e);
+            else if (scope === "text") ed.keymap.dispatchText(e);
+            else ed.keymap.dispatchCapture(e);
+            pop();
+            off();
+            expect(spy, `${p} ${b.id} ${chord} ${scope}`).toHaveBeenCalledTimes(1);
+            expect(e.defaultPrevented, `${p} ${b.id} ${chord} preventDefault`).toBe(b.preventDefault !== false);
+          }
+        }
       }
     }
   });
@@ -217,6 +219,42 @@ describe("KeymapDispatcher", () => {
     expect(ed.keymap.resolve(eventFor("mod+k", "other"))).toEqual([]);
   });
 
+  it("Shift+Right while presenting steps, does not nudge", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01")]);
+    ed.setSelection(["shape:aaaaaa01"]);
+    const next = vi.fn();
+    ed.keymap.register("present.next", next);
+    const pop = ed.keymap.pushScope("present");
+    document.body.dispatchEvent(eventFor("shift+right", "other"));
+    pop();
+    expect(next).toHaveBeenCalledOnce();
+    expect(ed.store.getShape("shape:aaaaaa01")!.x).toBe(0);
+  });
+
+  it("Ctrl/Cmd+B typed in the board text editor runs bold once", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01")]);
+    ed.textEditor.start("shape:aaaaaa01", true);
+    const bold = vi.fn();
+    ed.keymap.register("text.bold", bold);
+    ed.textEditor.el.dispatchEvent(eventFor("mod+b", "other"));
+    expect(bold).toHaveBeenCalledOnce();
+  });
+
+  it("bad override chords are dropped and the rest still dispatch", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.setTool("select");
+    setKeyOverrides({ "tool.hand": ["not a chord", "k"] });
+    expect(keyOverrides()).toEqual({ "tool.hand": ["k"] });
+    document.body.dispatchEvent(eventFor("v", "other"));
+    document.body.dispatchEvent(eventFor("k", "other"));
+    expect(ed.tool).toBe("hand");
+  });
+
   it("run calls a handler without a key event", () => {
     const ed = mk();
     expect(ed.keymap.run("tool.pen")).toBe(true);
@@ -306,12 +344,17 @@ describe("shortcut behavior (real handlers)", () => {
     expect(ed.textEditor.editingId).toBe("shape:aaaaaa01");
   });
 
-  it("Escape cascade: selection, then tool", () => {
+  it("Escape cascade: interaction, selection, tool", () => {
     setPlatformForTests("other");
     const ed = mk();
-    ed.store.put([sticky("shape:aaaaaa01")]);
+    ed.store.put([geo("shape:aaaaaa01")]);
     ed.setTool("hand");
     ed.setSelection(["shape:aaaaaa01"]);
+    ed.startFreeRotate();
+    expect(ed.interaction).not.toBeNull();
+    press("escape");
+    expect(ed.interaction).toBeNull();
+    expect(ed.selection.size).toBe(1);
     press("escape");
     expect(ed.selection.size).toBe(0);
     expect(ed.tool).toBe("hand");
@@ -405,7 +448,7 @@ describe("keymap source rules", () => {
       if (!r.startsWith("ui/") && !r.startsWith("engine/")) continue;
       if (r === "engine/platform.ts") continue;
       const src = readFileSync(f, "utf8");
-      expect(src, r).not.toMatch(/["'`]Ctrl\+|["'`][^"'`\n]*⌘/);
+      expect(src, r).not.toMatch(/["'`](?:Ctrl|Shift|Alt|Cmd)\+|["'`][^"'`\n]*[⌘⌥⇧]/);
     }
   });
 });
