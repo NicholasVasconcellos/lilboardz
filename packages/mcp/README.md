@@ -3,7 +3,7 @@
 Lets AI assistants read and edit Lil Boardz boards through the [Model Context Protocol](https://modelcontextprotocol.io).
 Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Code Copilot, Codex, Windsurf and any other MCP client.
 
-- **10 tools**: `list_boards`, `get_board_summary`, `find_shapes`, `get_shape`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `run_board_script`, `undo_last_change`.
+- **24 tools**: `list_boards`, `rename_board`, `star_board`, `list_spaces`, `create_space`, `rename_space`, `delete_space`, `move_board_to_space`, `get_board_summary`, `find_shapes`, `get_shape`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `add_next_shape`, `organize_shapes`, `list_comments`, `add_comment`, `reply_comment`, `resolve_comment`, `delete_comment`, `run_board_script`, `undo_last_change`.
 - **Code mode** (`run_board_script`): the model writes one short JavaScript program that chains many board calls and returns only what it needs. That uses far fewer tokens than dozens of tool calls. Scripts run in a QuickJS WebAssembly sandbox in a worker thread, against a staged copy of the board. Their changes save as one atomic edit, or not at all.
 - **Undo**: every AI change can be reverted with `undo_last_change`.
 - Protocol: MCP 2026-07-28 (stateless) plus 2025-era clients, through the official TypeScript SDK v2.
@@ -80,7 +80,7 @@ node packages/mcp/dist/cli.js http
 - **Cursor**: `{ "mcpServers": { "open-board": { "url": "https://board.example.com/mcp" } } }`
 - **APIs**: the OpenAI Responses API (`tools: [{ type: "mcp", server_url }]`), the Anthropic Messages API (MCP connector) and Gemini SDKs (MCP sessions) can all call the same URL with a token.
 
-Optional: `OPENBOARD_MCP_UNDO_DIR` keeps undo history across restarts. `OPENBOARD_DEV_JWT_SECRET` (HS256) works only with `NODE_ENV=development`.
+Optional: `OPENBOARD_MCP_UNDO_DIR` keeps undo history across restarts. `OPENBOARD_MCP_LIBRARY_DIR` keeps each user's stars and spaces across restarts. `OPENBOARD_DEV_JWT_SECRET` (HS256) works only with `NODE_ENV=development`.
 
 Scopes: `board:read`, `board:write`, `board:delete`, `board:script`. A token may also carry a `boards` claim that restricts it to specific board ids. What the app must implement is in [docs/app-integration.md](docs/app-integration.md).
 

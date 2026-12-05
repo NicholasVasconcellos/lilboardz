@@ -279,8 +279,8 @@ export class BoardStore {
         const ymap = this.records.get(id);
         if (!cur || !ymap) continue;
         const next: Record<string, unknown> = { ...cur, ...patch };
-        if (patch.props) next.props = { ...(cur as { props?: object }).props, ...patch.props };
-        if (patch.meta) next.meta = { ...(cur as { meta?: object }).meta, ...patch.meta };
+        if (patch.props) next.props = dropUndefined({ ...(cur as { props?: object }).props, ...patch.props });
+        if (patch.meta) next.meta = dropUndefined({ ...(cur as { meta?: object }).meta, ...patch.meta });
         next.id = cur.id;
         const valid = parseRecord(next);
         if (!valid) {
@@ -476,4 +476,10 @@ export class BoardStore {
 
 function pointsOf(r: AnyRecord): number {
   return "type" in r && r.type === "draw" ? (r as { props: { points: unknown[] } }).props.points.length : 0;
+}
+
+/** A patch value of `undefined` removes that key. */
+function dropUndefined(o: Record<string, unknown>): Record<string, unknown> {
+  for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
+  return o;
 }

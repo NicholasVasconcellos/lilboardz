@@ -46,7 +46,7 @@ export function LivePill({ live }: { live: LiveSync }) {
   );
 }
 
-function Avatar({ user, size = 30 }: { user: PeerUser; size?: number }) {
+export function Avatar({ user, size = 30 }: { user: PeerUser; size?: number }) {
   return (
     <span className="ob-avatar" style={{ background: user.color, width: size, height: size }} aria-hidden="true">
       {initials(user.name)}

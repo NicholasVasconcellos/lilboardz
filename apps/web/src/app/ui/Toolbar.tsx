@@ -14,6 +14,7 @@ const TOOLS: Array<{ id: ToolId; icon: string; label: string; key: string }> = [
   { id: "draw", icon: "draw", label: "Pen", key: "P" },
   { id: "eraser", icon: "eraser", label: "Eraser", key: "E" },
   { id: "frame", icon: "frame", label: "Frame", key: "F" },
+  { id: "comment", icon: "comment", label: "Comment", key: "C" },
 ];
 
 const GEOS: Array<{ id: GeoKind; label: string; key?: string }> = [
@@ -104,7 +105,7 @@ export function Toolbar({ editor }: { editor: Editor }) {
           aria-label="Emoji, stickers and GIFs"
           onClick={() => (picker ? closePicker(false) : setPicker(true))}
         >
-          <Icon name="emoji" />
+          <Icon name="cat-people" />
         </button>
       </div>
     </div>

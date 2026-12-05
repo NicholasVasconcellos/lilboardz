@@ -29,8 +29,19 @@ const P: Record<string, ReactNode> = {
   "line-straight": <path d="M5 19L19 5" />,
   "line-elbow": <path d="M5 19h7V5h7" />,
   "line-curved": <path d="M5 19C5 9 13 5 19 5" />,
-  emoji: <path d="M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM8.5 14a4.5 4.5 0 007 0M9 9.5v.5M15 9.5v.5" />,
+  sidebar: <path d="M4.5 5.5h15v13h-15zM9.5 5.5v13" />,
+  home: <path d="M4.5 10.5L12 4.5l7.5 6v9h-5v-5.5h-5v5.5h-5z" />,
+  star: <path d="M12 4l2.4 5 5.4.7-4 3.8 1 5.4L12 16.3 7.2 18.9l1-5.4-4-3.8 5.4-.7z" />,
+  browse: <path d="M4 7.5h6l2 2h8v9H4zM4 7.5V5h6l2 2.5" />,
   search: <path d="M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L20 20" />,
+  folder: <path d="M3.5 6.5h6l2 2h9v10h-17z" />,
+  dots: <path d="M6 12h.01M12 12h.01M18 12h.01" />,
+  comment: <path d="M12 20.5a8.5 8.5 0 10-7.4-4.3L3.5 20.5l4.4-1a8.5 8.5 0 004.1 1zM8.5 10.5h7M8.5 13.5h4.5" />,
+  image: <path d="M4.5 5.5h15v13h-15zM4.5 15.5l4-4 3.5 3.5 2.5-2.5 5 5M14.5 9.5h.01" />,
+  emoji: <path d="M20 12a8 8 0 11-8-8M8.5 14a4 4 0 007 0M9 9.5h.01M14.5 9.5h.01M18 3v5M15.5 5.5h5" />,
+  send: <path d="M12 19V5M6 11l6-6 6 6" />,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
   recent: <path d="M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM12 7.5V12l3 2" />,
   "cat-people": <path d="M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM8.5 14a4.5 4.5 0 007 0M9 9.5v.5M15 9.5v.5" />,
   "cat-nature": <path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14zM5 19l7-7" />,
@@ -43,10 +54,10 @@ const P: Record<string, ReactNode> = {
   reverse: <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,
 };
 
-export function Icon({ name, size = 22 }: { name: string; size?: number }) {
+export function Icon({ name, size = 22, filled = false }: { name: string; size?: number; filled?: boolean }) {
   return (
     <svg
-      width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor"
       strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"
     >
       {P[name]}

@@ -12,6 +12,8 @@ import { randomId } from "./ids";
 
 export { randomId } from "./ids";
 export * from "./room";
+export * from "./library";
+export * from "./comments";
 
 // No runtime code generation: the app's CSP forbids eval/new Function, and
 // zod's JIT probe would otherwise log a CSP violation on every page load.
@@ -34,12 +36,36 @@ export const Size = z.enum(["s", "m", "l", "xl"]);
 export const Align = z.enum(["start", "middle", "end"]);
 export const Fill = z.enum(["none", "semi", "solid", "white"]);
 export const Dash = z.enum(["solid", "dashed", "dotted"]);
-export const Geo = z.enum(["rectangle", "ellipse", "triangle", "diamond", "rounded"]);
+export const Geo = z.enum([
+  "rectangle", "ellipse", "triangle", "diamond", "rounded",
+  "speech", "parallelogram", "star", "hexagon", "pentagon", "octagon", "cross", "trapezoid", "arrow-right", "arrow-left",
+]);
+export const GEOS = Geo.options;
+export const FONTS = ["sans", "serif", "mono", "hand"] as const;
+export const Font = z.enum(FONTS);
 
 const MAX_TEXT = 20_000;
 const finite = z.number().finite();
 const coord = finite.min(-1e7).max(1e7);
 const dim = finite.min(1).max(1e6);
+
+/**
+ * Optional text styling shared by sticky, text and geo shapes (whole-record,
+ * not per character). Missing fields mean the default look.
+ */
+const textStyle = {
+  font: Font.optional(),
+  /** Font size in page px; overrides the size preset for text. */
+  fontSize: finite.min(4).max(400).optional(),
+  bold: z.boolean().optional(),
+  italic: z.boolean().optional(),
+  underline: z.boolean().optional(),
+  strike: z.boolean().optional(),
+  textColor: Color.optional(),
+  highlight: Color.optional(),
+  /** Untrusted: always pass through safeLinkHref before use. */
+  link: z.string().max(2048).optional(),
+};
 
 const base = {
   id: ShapeId,
@@ -55,15 +81,19 @@ const base = {
 
 export const StickyProps = z.object({
   w: dim, h: dim, color: Color, size: Size, align: Align,
-  text: z.string().max(MAX_TEXT),
+  text: z.string().max(MAX_TEXT), ...textStyle,
 });
 export const TextProps = z.object({
   w: dim, color: Color, size: Size, align: Align, autoSize: z.boolean(),
-  text: z.string().max(MAX_TEXT),
+  text: z.string().max(MAX_TEXT), ...textStyle,
 });
 export const GeoProps = z.object({
   w: dim, h: dim, geo: Geo, color: Color, fill: Fill, dash: Dash, size: Size,
-  align: Align, text: z.string().max(MAX_TEXT),
+  align: Align, text: z.string().max(MAX_TEXT), ...textStyle,
+  /** Fill color; defaults to `color` (the border color). */
+  fillColor: Color.optional(),
+  /** Border width in page px (0 = no border); defaults to the size preset. */
+  strokeWidth: finite.min(0).max(40).optional(),
 });
 export const Point = z.object({ x: coord, y: coord });
 export const ArrowKind = z.enum(["straight", "elbow", "curved"]);

@@ -4,7 +4,7 @@
  * `getUi()/subscribeUi()` (discrete state) and never re-renders per frame.
  */
 import {
-  createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape, parseRecord,
+  createBindingId, createShapeId, DEFAULT_PAGE_ID, GEOS, isShape, parseRecord,
   type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
 import type { BoardStore, RecordPatch, StoreChange } from "../store";
@@ -15,7 +15,7 @@ import {
 import { bendHandlePoint, resolveArrowEnds } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
-import { drawDotGrid, drawShape, type RenderEnv } from "./render";
+import { drawDotGrid, drawShape, shapeBadges, type RenderEnv } from "./render";
 import { beginMediaFrame, endMediaFrame, onMediaReady } from "./media";
 import { computeGeom, hitShape, keepsAspect, shapeTouchesBox, type ShapeGeom } from "./shapes";
 import { SpatialIndex } from "./spatial";
@@ -24,15 +24,17 @@ import { ACCENT, CANVAS_BG, FONT_FAMILY, GRID_DOT, SNAP_GUIDE, STICKY_SIZE, type
 import { TextEditor } from "./textEditor";
 import * as tools from "./tools";
 import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
+import { expandGroups, handleCommandKey } from "./commands";
 import type { Peer } from "../../sync/presence";
+import { safeLinkHref } from "../../security/links";
 
 /** What the emoji / sticker / GIF picker hands to the board. */
 export type MediaItem =
   | { kind: "emoji" | "sticker"; emoji: string }
   | { kind: "gif"; id: string; title: string; w: number; h: number };
 
-export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "draw" | "eraser" | "frame";
-export type GeoKind = "rectangle" | "ellipse" | "triangle" | "diamond" | "rounded";
+export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "draw" | "eraser" | "frame" | "comment";
+export type GeoKind = (typeof GEOS)[number];
 export type FillKind = "none" | "semi" | "solid" | "white";
 export type DashKind = "solid" | "dashed" | "dotted";
 export type { ArrowKind, Arrowhead } from "@open-board/schema";
@@ -61,6 +63,16 @@ export interface SelectionStyle {
   kind: ArrowKind | null;
   arrowheadStart: Arrowhead | null;
   arrowheadEnd: Arrowhead | null;
+  /** Props shared by every selected shape (same value), by key. Text and geometry are left out. */
+  props: Record<string, unknown>;
+  /** Every selected shape is locked. */
+  locked: boolean;
+}
+
+/** Panel the context toolbar should open (bumped `seq` = open again). */
+export interface PanelRequest {
+  name: "link";
+  seq: number;
 }
 
 export interface UiState {
@@ -74,6 +86,7 @@ export interface UiState {
   isEmpty: boolean;
   loaded: boolean;
   toast: string | null;
+  panelRequest: PanelRequest | null;
 }
 
 export interface PointerInfo {
@@ -97,6 +110,13 @@ const QUICK_DOT_OFFSET = 22;
 /** Page units between a shape and the one quick-create makes. */
 export const QUICK_GAP = 80;
 
+/** Right-click on the board: where, and what it hit (null = empty canvas). */
+export interface ContextMenuRequest {
+  client: Vec;
+  page: Vec;
+  targetId: string | null;
+}
+
 export interface Interaction {
   move(e: PointerInfo): void;
   up(e: PointerInfo): void;
@@ -110,6 +130,12 @@ const HANDLE_CURSOR: Record<string, string> = {
 
 /** Rebalance z-order keys before they reach this length (schema cap: 64). */
 export const INDEX_SOFT_MAX = 40;
+
+/** Text styling props carried over when converting shapes. */
+const TEXT_STYLE_KEYS = ["font", "fontSize", "bold", "italic", "underline", "strike", "textColor", "highlight", "link"] as const;
+
+/** Props too big or too geometric to compare for the toolbar. */
+const SELECTION_SKIP = new Set(["text", "points", "w", "h", "start", "end", "name"]);
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -162,6 +188,9 @@ export class Editor {
   private disposers: Array<() => void> = [];
   private uiListeners = new Set<() => void>();
   private cameraListeners = new Set<(c: Camera) => void>();
+  private commentPlaceListeners = new Set<(p: Vec) => void>();
+  private commentShapeListeners = new Set<(id: string) => void>();
+  private contextMenuListeners = new Set<(r: ContextMenuRequest) => void>();
   private userCameraListeners = new Set<() => void>();
   /** Other people on the board: cursors and selections drawn on the overlay. */
   peers: readonly Peer[] = [];
@@ -239,6 +268,56 @@ export class Editor {
       this.cameraListeners.delete(l);
     };
   }
+  /** Clicks on the board with the comment tool (page coordinates). */
+  subscribeCommentPlace(l: (p: Vec) => void) {
+    this.commentPlaceListeners.add(l);
+    return () => {
+      this.commentPlaceListeners.delete(l);
+    };
+  }
+  /** "Comment on this shape" requests (context toolbar button). */
+  subscribeCommentShape(l: (id: string) => void) {
+    this.commentShapeListeners.add(l);
+    return () => {
+      this.commentShapeListeners.delete(l);
+    };
+  }
+  /** Open the comment composer pinned to a shape. */
+  commentOn(id: string) {
+    if (!this.store.getShape(id)) return;
+    for (const l of this.commentShapeListeners) l(id);
+  }
+
+  /** Where a comment dropped at `p` sits: on the top shape there (as a 0..1 spot in its box), or free. */
+  commentAnchorAt(p: Vec): { x: number; y: number; anchor: { id: string; nx: number; ny: number } | null } {
+    const s = this.getShapeAt(p, { margin: 0 });
+    if (!s) return { x: p.x, y: p.y, anchor: null };
+    const g = this.geom(s);
+    const local = rotateAround(p, boxCenter(g.box), -g.rotation);
+    const nx = g.box.w ? (local.x - g.box.x) / g.box.w : 0.5;
+    const ny = g.box.h ? (local.y - g.box.y) / g.box.h : 0.5;
+    const clamp = (v: number) => Math.min(1, Math.max(0, v));
+    return { x: p.x, y: p.y, anchor: { id: s.id, nx: clamp(nx), ny: clamp(ny) } };
+  }
+
+  /** Page point of a comment anchor (follows moves, resizes, rotation and live drags); null if the shape is gone. */
+  commentAnchorPoint(a: { id: string; nx: number; ny: number }): Vec | null {
+    const s = this.store.getShape(a.id);
+    if (!s) return null;
+    const g = this.geom(s);
+    let p = rotateAround({ x: g.box.x + a.nx * g.box.w, y: g.box.y + a.ny * g.box.h }, boxCenter(g.box), g.rotation);
+    const t = this.transient;
+    if (t?.ids.has(a.id)) p = { x: p.x + t.dx, y: p.y + t.dy };
+    return p;
+  }
+
+  subscribeContextMenu(l: (r: ContextMenuRequest) => void) {
+    this.contextMenuListeners.add(l);
+    return () => {
+      this.contextMenuListeners.delete(l);
+    };
+  }
+
   /** Camera moves not made by follow mode (pan, zoom, fit...). */
   subscribeUserCamera(l: () => void) {
     this.userCameraListeners.add(l);
@@ -278,6 +357,7 @@ export class Editor {
       isEmpty: this.spatial.size === 0,
       loaded: this.loaded,
       toast: this.toastMsg,
+      panelRequest: this.panelReq,
     };
   }
 
@@ -287,10 +367,24 @@ export class Editor {
     const common = <T>(vals: T[]): T | null => (vals.length && vals.every((v) => v === vals[0]) ? vals[0]! : null);
     const colors: ColorName[] = [], fills: FillKind[] = [], dashes: DashKind[] = [], sizes: SizeName[] = [], geos: GeoKind[] = [];
     const kinds: ArrowKind[] = [], startHeads: Arrowhead[] = [], endHeads: Arrowhead[] = [];
+    const shared = new Map<string, string>();
+    const sharedKeys = new Set<string>();
+    let first = true;
+    let locked = true;
     for (const id of this.selection) {
       const s = this.store.getShape(id);
       if (!s) continue;
       types.add(s.type);
+      if (!s.isLocked) locked = false;
+      const entries = Object.entries(s.props).filter(([k]) => !SELECTION_SKIP.has(k));
+      if (first) for (const [k, v] of entries) shared.set(k, JSON.stringify(v));
+      else {
+        const mine = new Map(entries.map(([k, v]) => [k, JSON.stringify(v)]));
+        for (const [k, v] of shared) if (mine.get(k) !== v) sharedKeys.add(k);
+        // Keys some shapes lack stay out (unless all lack them).
+        for (const k of shared.keys()) if (!mine.has(k)) sharedKeys.add(k);
+      }
+      first = false;
       const p = s.props as Record<string, unknown>;
       if (typeof p.color === "string") colors.push(p.color as ColorName);
       if (typeof p.fill === "string") fills.push(p.fill as FillKind);
@@ -303,10 +397,13 @@ export class Editor {
         endHeads.push(s.props.arrowheadEnd);
       }
     }
+    const props: Record<string, unknown> = {};
+    for (const [k, v] of shared) if (!sharedKeys.has(k)) props[k] = JSON.parse(v);
     return {
       types: [...types].sort(),
       color: common(colors), fill: common(fills), dash: common(dashes), size: common(sizes), geo: common(geos),
       kind: common(kinds), arrowheadStart: common(startHeads), arrowheadEnd: common(endHeads),
+      props, locked: types.size > 0 && locked,
     };
   }
 
@@ -540,7 +637,9 @@ export class Editor {
   }
 
   /** Topmost shape at a page point. */
-  getShapeAt(p: Vec, opts: { margin?: number; filter?: (s: ShapeRecord) => boolean } = {}): ShapeRecord | null {
+  getShapeAt(
+    p: Vec, opts: { margin?: number; filter?: (s: ShapeRecord) => boolean; includeLocked?: boolean } = {},
+  ): ShapeRecord | null {
     const margin = (opts.margin ?? 8) / this.camera.z;
     const frameLabelPad = 30 / this.camera.z;
     // Frame titles sit above the frame, so look a little further down for frames.
@@ -548,9 +647,25 @@ export class Editor {
     const sorted = this.sortByZ(ids).reverse();
     for (const id of sorted) {
       const s = this.store.getShape(id);
-      if (!s || s.isLocked) continue;
+      if (!s || (s.isLocked && !opts.includeLocked)) continue;
       if (opts.filter && !opts.filter(s)) continue;
       if (hitShape(s, this.geom(s), p, margin, this.camera.z)) return s;
+    }
+    return null;
+  }
+
+  /** Link or comment badge under a page point (topmost shape first). */
+  badgeAt(p: Vec): { shape: ShapeRecord; kind: "link" | "comment" } | null {
+    const r = 30 / this.camera.z;
+    const ids = this.sortByZ(this.spatial.query({ x: p.x - r, y: p.y - r, w: r * 2, h: r * 2 })).reverse();
+    for (const id of ids) {
+      const s = this.store.getShape(id);
+      if (!s || (s.type !== "sticky" && s.type !== "text" && s.type !== "geo")) continue;
+      const g = this.geom(s);
+      const q = g.rotation ? rotateAround(p, boxCenter(g.box), -g.rotation) : p;
+      for (const b of shapeBadges(s, g.box, this.camera.z)) {
+        if (q.x >= b.box.x && q.y >= b.box.y && q.x <= b.box.x + b.box.w && q.y <= b.box.y + b.box.h) return { shape: s, kind: b.kind };
+      }
     }
     return null;
   }
@@ -600,6 +715,8 @@ export class Editor {
     const f = this.selectionFrame();
     if (!f) return [];
     if (this.textEditor.editingId) return [];
+    // Locked shapes can be selected (to unlock them) but not resized.
+    if (this.selectedShapes().every((x) => x.isLocked)) return [];
     const s = f.single;
     if (s?.type === "arrow") {
       const g = this.geom(s);
@@ -862,7 +979,37 @@ export class Editor {
       if (this.dirtyOverlay) this.renderOverlay();
       this.dirtyScene = false;
       this.dirtyOverlay = false;
+      for (const l of this.frameListeners) l();
     });
+  }
+
+  private frameListeners = new Set<() => void>();
+  /** Called after every rendered frame (camera moves, drags). Keep listeners cheap: no React state. */
+  subscribeFrame = (fn: () => void) => {
+    this.frameListeners.add(fn);
+    return () => {
+      this.frameListeners.delete(fn);
+    };
+  };
+
+  /** Screen-space bounds of the selection, or null if nothing is selected. */
+  selectionScreenBounds(): Box | null {
+    const boxes: Box[] = [];
+    for (const s of this.selectedShapes()) boxes.push(this.geom(s).bounds);
+    if (!boxes.length) return null;
+    const b = unionBoxes(boxes);
+    if (!b) return null;
+    const t = this.transient;
+    const dx = t ? t.dx : 0;
+    const dy = t ? t.dy : 0;
+    const a = this.pageToScreen({ x: b.x + dx, y: b.y + dy });
+    const z = this.camera.z;
+    return { x: a.x, y: a.y, w: b.w * z, h: b.h * z };
+  }
+
+  /** True while a drag, resize or other pointer interaction is running. */
+  get isInteracting(): boolean {
+    return !!this.interaction && !(this.interaction instanceof tools.PanInteraction);
   }
 
   renderEnv(zoom = this.camera.z): RenderEnv {
@@ -1170,6 +1317,87 @@ export class Editor {
     this.emitUi();
   }
 
+  /**
+   * Patch props on selected shapes whose type is in `types` (all if omitted).
+   * Only keys the shape type supports are written; `undefined` clears a key.
+   */
+  setProps(patch: Record<string, unknown>, types?: readonly string[]) {
+    const patches: Array<[string, RecordPatch]> = [];
+    for (const s of this.selectedShapes()) {
+      if (types && !types.includes(s.type)) continue;
+      if (s.isLocked) continue;
+      patches.push([s.id, { props: patch }]);
+    }
+    if (patches.length) this.store.updateMany(patches);
+    this.emitUi();
+  }
+
+  /** Lock or unlock the selection (locked shapes can be selected by click, not moved or edited). */
+  setLocked(locked: boolean) {
+    const patches: Array<[string, RecordPatch]> = [];
+    for (const s of this.selectedShapes()) if (s.isLocked !== locked) patches.push([s.id, { isLocked: locked }]);
+    if (patches.length) this.store.updateMany(patches);
+    if (locked) this.textEditor.stop();
+    this.requestRender();
+    this.emitUi();
+  }
+
+  /**
+   * Turn selected sticky notes, text and shapes into another kind, keeping
+   * id, position, size, text and text styling (arrows stay attached).
+   */
+  convertSelection(target: "sticky" | "sticky-wide" | "text" | GeoKind) {
+    const out: ShapeRecord[] = [];
+    for (const s of this.selectedShapes()) {
+      if (s.isLocked || (s.type !== "sticky" && s.type !== "text" && s.type !== "geo")) continue;
+      const box = this.geom(s).box;
+      const p = s.props as Record<string, unknown>;
+      const keep: Record<string, unknown> = {};
+      for (const k of TEXT_STYLE_KEYS) if (p[k] !== undefined) keep[k] = p[k];
+      const common = { ...keep, text: s.props.text, align: s.props.align, size: s.props.size };
+      const base = { ...s, meta: s.meta };
+      if (target === "sticky" || target === "sticky-wide") {
+        const h = s.type === "sticky" ? s.props.h : Math.max(Math.min(box.w, box.h), 80);
+        const w = target === "sticky" ? h : h * 2;
+        if (s.type === "sticky" && s.props.w === w) continue;
+        const color = s.type === "sticky" ? s.props.color : this.styles.stickyColor;
+        out.push({ ...base, type: "sticky", props: { ...common, w, h, color } } as ShapeRecord);
+      } else if (target === "text") {
+        if (s.type === "text") continue;
+        const color = s.type === "geo" ? s.props.color : "black";
+        out.push({ ...base, type: "text", props: { ...common, w: Math.max(box.w, 40), color, autoSize: false } } as ShapeRecord);
+      } else {
+        if (s.type === "geo") {
+          if (s.props.geo !== target) out.push({ ...s, props: { ...s.props, geo: target } });
+          continue;
+        }
+        const color = s.type === "sticky" ? s.props.color : s.props.color;
+        const fill: FillKind = s.type === "sticky" ? "solid" : "none";
+        out.push({
+          ...base, type: "geo",
+          props: { ...common, w: Math.max(box.w, 40), h: Math.max(box.h, 40), geo: target, color, fill, dash: "solid" },
+        } as ShapeRecord);
+      }
+    }
+    if (out.length) this.store.put(out);
+    this.requestRender();
+    this.emitUi();
+  }
+
+  /** Open a shape's link in a new tab (only safe protocols). */
+  openLink(s: ShapeRecord) {
+    const href = safeLinkHref((s.props as Record<string, unknown>).link);
+    if (!href) return this.toast("This link can't be opened.");
+    window.open(href, "_blank", "noopener,noreferrer");
+  }
+
+  /** Ask the context toolbar to open a panel for the selection. */
+  requestPanel(name: PanelRequest["name"]) {
+    this.panelReq = { name, seq: (this.panelReq?.seq ?? 0) + 1 };
+    this.emitUi();
+  }
+  private panelReq: PanelRequest | null = null;
+
   // ===================================================================
   // Commands
   // ===================================================================
@@ -1273,7 +1501,7 @@ export class Editor {
   }
 
   deleteSelection() {
-    this.deleteShapes(this.selection);
+    this.deleteShapes([...this.selection].filter((id) => !this.store.getShape(id)?.isLocked));
   }
 
   nudge(dx: number, dy: number) {
@@ -1344,11 +1572,21 @@ export class Editor {
     if (!shapes.length) return [];
     const idMap = new Map<string, string>();
     for (const s of shapes) idMap.set(s.id, createShapeId());
+    // Copies form their own groups, never joining the originals'.
+    const groupMap = new Map<string, string>();
+    const regroup = (meta: Record<string, unknown>) => {
+      const g = meta.groupId;
+      if (typeof g !== "string" || !g) return meta;
+      if (!groupMap.has(g)) groupMap.set(g, createShapeId().slice("shape:".length));
+      return { ...meta, groupId: groupMap.get(g)! };
+    };
     const sorted = [...shapes].sort((a, b) => compareIndex(a.index, b.index));
     const keys = this.indexAbove(sorted.length);
     const out: AnyRecord[] = sorted.map((s, i) => {
       const parent = idMap.get(s.parentId);
-      return { ...s, id: idMap.get(s.id)!, parentId: parent ?? DEFAULT_PAGE_ID, index: keys[i]!, x: s.x + dx, y: s.y + dy } as ShapeRecord;
+      return {
+        ...s, id: idMap.get(s.id)!, parentId: parent ?? DEFAULT_PAGE_ID, index: keys[i]!, x: s.x + dx, y: s.y + dy, meta: regroup(s.meta),
+      } as ShapeRecord;
     });
     for (const b of bindings) {
       const from = idMap.get(b.fromId);
@@ -1447,7 +1685,7 @@ export class Editor {
     on(el, "pointermove", this.onPointerMove);
     on(el, "pointerup", this.onPointerUp);
     on(el, "pointercancel", this.onPointerCancel);
-    on(el, "contextmenu", (e: Event) => e.preventDefault());
+    on(el, "contextmenu", this.onContextMenu);
     on(this.container, "wheel", this.onWheel, { passive: false });
     on(this.container, "gesturestart", this.onGesture, { passive: false } as AddEventListenerOptions);
     on(this.container, "gesturechange", this.onGesture, { passive: false } as AddEventListenerOptions);
@@ -1498,6 +1736,10 @@ export class Editor {
       return;
     }
     if (e.button !== 0) return;
+    if (this.tool === "comment") {
+      for (const l of this.commentPlaceListeners) l(info.page);
+      return;
+    }
     if (isDouble && this.tool === "select") {
       this.onDoubleClick(info);
       return;
@@ -1585,6 +1827,24 @@ export class Editor {
     this.textEditor.start(s.id, false, step);
   }
 
+  private onContextMenu = (e: MouseEvent) => {
+    e.preventDefault();
+    if (this.interaction || this.pinch) return;
+    if (this.textEditor.editingId) this.textEditor.stop();
+    const info = this.pointerInfo(e);
+    const hit = this.tool === "select" || this.tool === "hand"
+      ? this.getShapeAt(info.page, { includeLocked: true })
+      : null;
+    if (this.tool !== "select") this.setTool("select");
+    if (hit) {
+      if (!this.selection.has(hit.id)) this.setSelection(expandGroups(this, [hit.id]));
+    } else {
+      this.setSelection([]);
+    }
+    const req = { client: { x: e.clientX, y: e.clientY }, page: info.page, targetId: hit?.id ?? null };
+    for (const l of this.contextMenuListeners) l(req);
+  };
+
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const r = this.overlayCanvas.getBoundingClientRect();
@@ -1652,6 +1912,7 @@ export class Editor {
       e.preventDefault();
       return;
     }
+    if (handleCommandKey(this, e)) return;
     if (mod) {
       switch (key) {
         case "z":
@@ -1738,7 +1999,7 @@ export class Editor {
     if (e.shiftKey) return;
     const toolKeys: Record<string, [ToolId, GeoKind?]> = {
       v: ["select"], h: ["hand"], n: ["sticky"], t: ["text"], r: ["geo", "rectangle"], o: ["geo", "ellipse"],
-      d: ["geo", "diamond"], a: ["arrow"], p: ["draw"], e: ["eraser"], f: ["frame"],
+      d: ["geo", "diamond"], a: ["arrow"], p: ["draw"], e: ["eraser"], f: ["frame"], c: ["comment"],
     };
     const tk = toolKeys[key];
     if (tk) {
@@ -1786,6 +2047,7 @@ export class Editor {
     this.uiListeners.clear();
     this.cameraListeners.clear();
     this.userCameraListeners.clear();
+    this.contextMenuListeners.clear();
   }
 
   // Helpers for interactions

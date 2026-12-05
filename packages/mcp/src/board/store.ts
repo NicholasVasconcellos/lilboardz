@@ -159,8 +159,14 @@ export class BoardStore {
     const parent = patch.parentId !== undefined ? this.checkParent(patch.parentId, patch.id) : cur.parentId;
     if (parent !== cur.parentId) { next.parentId = parent; next.index = this.indexAtEnd(parent); }
     if (patch.order) next.index = patch.order === 'front' ? this.indexAtEnd(parent) : this.indexAtStart(parent);
-    if (patch.props) next.props = { ...cur.props, ...parsePartialProps(cur.type, patch.props) };
-    if (patch.meta) next.meta = Meta.parse({ ...cur.meta, ...patch.meta });
+    if (patch.props) {
+      const props: Record<string, unknown> = { ...cur.props, ...parsePartialProps(cur.type, patch.props) };
+      for (const k of Object.keys(props)) if (props[k] === undefined) delete props[k]; // null in the patch = clear
+      next.props = props;
+    }
+    if (patch.meta) {
+      next.meta = Meta.parse({ ...(cur.meta as Record<string, unknown>), ...patch.meta });
+    }
     const rec = validateRecord({ ...cur, ...next });
     this.transact(() => { for (const [k, v] of Object.entries(next)) m.set(k, v); });
     if (next.parentId !== undefined || next.index !== undefined) this.invalidate();

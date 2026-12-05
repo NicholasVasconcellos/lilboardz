@@ -49,6 +49,8 @@ const TOOL_TYPE: Record<string, string> = { sticky: "sticky", text: "text", geo:
 
 export function StyleBar({ editor }: { editor: Editor }) {
   const ui = useUi(editor);
+  // A selection gets the floating context toolbar instead (contextbar/).
+  if (ui.selectionStyle && ui.tool === "select") return null;
   const sel = ui.selectionStyle;
   const types = sel ? sel.types : TOOL_TYPE[ui.tool] ? [TOOL_TYPE[ui.tool]!] : [];
   if (!types.length) return null;
