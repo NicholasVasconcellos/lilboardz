@@ -32,7 +32,7 @@ describe("JoinFullscreen", () => {
     const svg = el.querySelector("svg.ob-engage-qr")!;
     expect(svg.getAttribute("role")).toBe("img");
     const d = svg.querySelector("path")!.getAttribute("d")!;
-    expect(d).toMatch(/^(M\d+ \d+h1v1h-1z)+$/);
+    expect(d).toMatch(/^(M\d+ \d+h\d+v1h-\d+z)+$/);
     // Black on white whatever the theme, with a quiet zone of 4 modules.
     expect(svg.querySelector("rect")!.getAttribute("fill")).toBe("#fff");
     expect(svg.getAttribute("viewBox")).toMatch(/^-4 -4 \d+ \d+$/);

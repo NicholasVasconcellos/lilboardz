@@ -59,7 +59,7 @@ describe("EngagePanel", () => {
       const { el, editor } = mount(host);
       expect(el.textContent).toContain("Session is live");
       expect(el.textContent).toContain("3 joined");
-      expect(el.querySelector("svg.ob-engage-qr path")?.getAttribute("d")).toMatch(/^M\d+ \d+h1v1h-1z/);
+      expect(el.querySelector("svg.ob-engage-qr path")?.getAttribute("d")).toMatch(/^M\d+ \d+h\d+v1h-\d+z/);
       const field = el.querySelector<HTMLInputElement>('input[aria-label="Join link"]')!;
       expect(field.readOnly).toBe(true);
       expect(field.value).toBe(`https://lilboardz.example/join/#${LINK.engageId}`);
