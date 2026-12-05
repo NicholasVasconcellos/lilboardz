@@ -3,7 +3,7 @@
  * without these props render exactly as before.
  */
 import type { FONTS } from "@open-board/schema";
-import { FONT_FAMILY, FONT_SIZE, STICKY_FONT, type SizeName } from "./theme";
+import { FONT_FAMILY, FONT_SIZE, onThemeChange, STICKY_FONT, type SizeName } from "./theme";
 
 export type FontName = (typeof FONTS)[number];
 
@@ -28,6 +28,12 @@ export interface TextStyle {
 }
 
 export const PLAIN: TextStyle = { family: FONT_FAMILY, bold: false, italic: false, underline: false, strike: false, key: "" };
+
+// Font stacks follow the active theme.
+onThemeChange((t) => {
+  Object.assign(FONT_STACKS, t.fonts);
+  PLAIN.family = t.fonts.sans;
+});
 
 export function textStyleOf(props: Record<string, unknown>): TextStyle {
   const font = typeof props.font === "string" && props.font in FONT_STACKS ? (props.font as FontName) : "sans";

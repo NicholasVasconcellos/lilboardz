@@ -15,12 +15,17 @@ import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
 import { useUi } from "./useEditor";
+import { installChrome } from "./themeChrome";
+import { getDefaultThemeId, markFreshBoard, takeFreshBoard } from "./themePrefs";
+
+installChrome();
 
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
   const id = readBoardIdFromHash(location.hash);
   if (id) return id;
   const fresh = newBoardId();
+  markFreshBoard(fresh);
   history.replaceState(null, "", `${location.pathname}${location.search}#${fresh}`);
   return fresh;
 }
@@ -53,6 +58,12 @@ function Board({ boardId }: { boardId: string }) {
     const unbind = bindPresence(ed, sync);
     setEditor(ed);
     setLive(sync);
+    // New boards start with the user's default theme (never overwrite a shared board's theme).
+    if (takeFreshBoard(boardId)) {
+      void store.whenLoaded.then(() => {
+        if (!disposed && store.getThemeId() === undefined && store.size === 0) store.initThemeId(getDefaultThemeId());
+      });
+    }
     const pending = pendingImport?.boardId === boardId ? pendingImport : null;
     if (pending) {
       pendingImport = null;
@@ -92,6 +103,7 @@ function Board({ boardId }: { boardId: string }) {
     try {
       const parsed = parseBoardFile(await file.text());
       const id = createBoardId();
+      markFreshBoard(id);
       pendingImport = { boardId: id, name: parsed.name, records: parsed.records, overLimit: parsed.overLimit };
       location.hash = id;
     } catch (err) {
@@ -106,7 +118,9 @@ function Board({ boardId }: { boardId: string }) {
     const scope = () => (editor.selection.size ? [...editor.selection] : null);
     return {
       newBoard: () => {
-        location.hash = createBoardId();
+        const id = createBoardId();
+        markFreshBoard(id);
+        location.hash = id;
       },
       openFile: () => fileRef.current?.click(),
       saveFile: () => {

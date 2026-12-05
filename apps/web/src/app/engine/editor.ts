@@ -15,11 +15,13 @@ import {
 import { bendHandlePoint, resolveArrowEnds } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
-import { drawDotGrid, drawShape, shapeBadges, type RenderEnv } from "./render";
+import { drawShape, shapeBadges, type RenderEnv } from "./render";
 import { computeGeom, hitShape, shapeTouchesBox, type ShapeGeom } from "./shapes";
 import { SpatialIndex } from "./spatial";
 import type { Guide } from "./snapping";
-import { ACCENT, CANVAS_BG, FONT_FAMILY, GRID_DOT, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
+import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, themeFont, type ColorName, type SizeName } from "./theme";
+import { drawGrid, paintBackground, withAlpha } from "./effects";
+import { getTheme, themePatch, type BoardTheme, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
 import * as tools from "./tools";
 import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
@@ -83,6 +85,8 @@ export interface UiState {
   loaded: boolean;
   toast: string | null;
   panelRequest: PanelRequest | null;
+  /** Active board theme id. */
+  themeId: string;
 }
 
 export interface PointerInfo {
@@ -210,11 +214,15 @@ export class Editor {
     this.sceneCtx = this.sceneCanvas.getContext("2d")!;
     this.overlayCtx = this.overlayCanvas.getContext("2d")!;
     this.textEditor = new TextEditor(this, container);
+    this.syncTheme(false);
     this.ui = this.computeUi();
 
     this.rebuildAll();
     this.disposers.push(store.subscribe(this.onStoreChange));
-    this.disposers.push(store.subscribeMeta(() => this.emitUi()));
+    this.disposers.push(store.subscribeMeta(() => {
+      this.syncTheme();
+      this.emitUi();
+    }));
     this.disposers.push(store.subscribeRejected((n) => {
       this.toast(n === 1 ? "One item couldn't be saved." : `${n} items couldn't be saved.`);
     }));
@@ -306,6 +314,7 @@ export class Editor {
       loaded: this.loaded,
       toast: this.toastMsg,
       panelRequest: this.panelReq,
+      themeId: ACTIVE_THEME.id,
     };
   }
 
@@ -365,6 +374,55 @@ export class Editor {
       this.emitUi();
     }, 2400);
     this.emitUi();
+  }
+
+  // ===================================================================
+  // Themes
+  // ===================================================================
+  /** Make the board's stored theme the active one (fonts, colors, effects). */
+  private syncTheme(rebuild = true) {
+    const t = getTheme(this.store.getThemeId());
+    if (t === ACTIVE_THEME && rebuild) return;
+    const changed = t !== ACTIVE_THEME;
+    setActiveTheme(t);
+    if (changed || !rebuild) this.useThemeDefaults(t);
+    if (changed && rebuild) this.rebuildAll();
+  }
+
+  /** New objects follow the theme's defaults. */
+  private useThemeDefaults(t: BoardTheme) {
+    const d = t.defaults;
+    this.styles = { ...this.styles, color: d.geo.color, stickyColor: d.sticky.color, fill: d.geo.fill, dash: d.geo.dash, kind: d.arrow.kind };
+  }
+
+  /**
+   * Switch this board's theme (one undo step). `toAll` also restyles existing
+   * objects to the theme defaults; `colors` resets their colors too.
+   * Returns the number of restyled objects.
+   */
+  applyTheme(id: string, opts: { toAll?: boolean } & ThemePatchOptions = {}): number {
+    const t = getTheme(id);
+    let n = 0;
+    this.store.transact(() => {
+      this.store.setThemeId(t.id);
+      if (opts.toAll) n = this.restyleAll(t, opts);
+    });
+    this.syncTheme();
+    this.emitUi();
+    return n;
+  }
+
+  /** Restyle shapes (all, or the given ids) to a theme's defaults. */
+  restyleAll(t: BoardTheme = ACTIVE_THEME, opts: ThemePatchOptions & { ids?: Iterable<string> } = {}): number {
+    const patches: Array<[string, { props: Record<string, unknown> }]> = [];
+    const shapes = opts.ids ? [...opts.ids].map((id) => this.store.getShape(id)).filter((s): s is ShapeRecord => !!s) : this.store.shapes();
+    for (const s of shapes) {
+      if (s.isLocked) continue;
+      const p = themePatch(s as { type: string; props: Record<string, unknown> }, t, opts);
+      if (p) patches.push([s.id, { props: p }]);
+    }
+    if (patches.length) this.store.updateMany(patches);
+    return patches.length;
   }
 
   // ===================================================================
@@ -970,9 +1028,8 @@ export class Editor {
     const ctx = this.sceneCtx;
     const { dpr, camera: c } = this;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = CANVAS_BG;
-    ctx.fillRect(0, 0, this.width, this.height);
-    drawDotGrid(ctx, c, this.width, this.height, GRID_DOT, dpr);
+    paintBackground(ctx, this.width, this.height, ACTIVE_THEME.canvas.background);
+    drawGrid(ctx, c, this.width, this.height, ACTIVE_THEME.canvas.grid, dpr);
     ctx.setTransform(dpr * c.z, 0, 0, dpr * c.z, dpr * c.z * c.x, dpr * c.z * c.y);
     const vp = expandBox(this.viewport, 64 / c.z);
     const visible = new Set(this.spatial.query(vp));
@@ -1057,7 +1114,7 @@ export class Editor {
         }
         if (h.id === "start" || h.id === "end") ctx.arc(s.x, s.y, 5.5, 0, Math.PI * 2);
         else ctx.rect(s.x - 4.5, s.y - 4.5, 9, 9);
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = HANDLE_FILL;
         ctx.fill();
         ctx.stroke();
       }
@@ -1068,7 +1125,7 @@ export class Editor {
       const a = this.pageToScreen({ x: this.marquee.x, y: this.marquee.y });
       const w = this.marquee.w * this.camera.z;
       const h = this.marquee.h * this.camera.z;
-      ctx.fillStyle = "rgba(59, 91, 219, 0.08)";
+      ctx.fillStyle = withAlpha(ACCENT, 0.08);
       ctx.fillRect(a.x, a.y, w, h);
       ctx.strokeRect(a.x + 0.5, a.y + 0.5, w, h);
     }
@@ -1106,7 +1163,7 @@ export class Editor {
       const from = horiz ? { x: a.x + sign * sw, y: a.y } : { x: a.x, y: a.y + sign * sh };
       const to = horiz ? { x: b.x - sign * (w / 2 + 4), y: b.y } : { x: b.x, y: b.y - sign * (h / 2 + 4) };
       ctx.globalAlpha = 0.55;
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = HANDLE_FILL;
       ctx.strokeStyle = ACCENT;
       ctx.lineWidth = 1.5;
       ctx.setLineDash([6, 4]);
@@ -1136,7 +1193,7 @@ export class Editor {
       const on = d.dir === this.quickHover;
       ctx.beginPath();
       ctx.arc(p.x, p.y, on ? 7 : 5, 0, Math.PI * 2);
-      ctx.fillStyle = on ? ACCENT : "#ffffff";
+      ctx.fillStyle = on ? ACCENT : HANDLE_FILL;
       ctx.fill();
       ctx.stroke();
     }
@@ -1365,7 +1422,7 @@ export class Editor {
     const s: ShapeOf<"sticky"> = {
       ...this.baseShape(center.x - STICKY_SIZE / 2, center.y - STICKY_SIZE / 2),
       type: "sticky",
-      props: { w: STICKY_SIZE, h: STICKY_SIZE, color, size: "m", align: "middle", text: "" },
+      props: { w: STICKY_SIZE, h: STICKY_SIZE, color, size: "m", align: "middle", text: "", ...themeFont("sticky") },
     };
     const frame = this.frameAt(center, new Set());
     if (frame) s.parentId = frame.id;

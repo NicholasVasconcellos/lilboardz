@@ -2,7 +2,7 @@
  * BoardStore: one Y.Doc per board, laid out as described in @open-board/schema.
  *
  *   doc.getMap(ROOT_MAP): id -> Y.Map of flat record fields (props/meta whole JSON)
- *   doc.getMap(META_MAP): { schemaVersion, name }
+ *   doc.getMap(META_MAP): { schemaVersion, name, theme? }
  *
  * Every record read from the doc goes through parseRecord; invalid records are
  * ignored (kept out of the cache). Local writes use LOCAL_ORIGIN so only they
@@ -11,7 +11,7 @@
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import {
-  MAX_RECORDS, MAX_TOTAL_POINTS, META_MAP, ROOT_MAP, SCHEMA_VERSION, isShape, parseRecord,
+  MAX_RECORDS, MAX_TOTAL_POINTS, META_MAP, THEME_META_KEY, ThemeId, ROOT_MAP, SCHEMA_VERSION, isShape, parseRecord,
   type AnyRecord, type BindingRecord, type ShapeRecord,
 } from "@open-board/schema";
 
@@ -139,6 +139,20 @@ export class BoardStore {
   }
   setName(name: string) {
     this.transact(() => this.meta.set("name", name.slice(0, MAX_NAME)));
+  }
+  /** Board theme id (raw; resolve with getTheme, unknown ids mean the default). */
+  getThemeId(): string | undefined {
+    const t = this.meta.get(THEME_META_KEY);
+    return ThemeId.safeParse(t).success ? (t as string) : undefined;
+  }
+  /** Theme for a brand-new board: not an undo step. */
+  initThemeId(id: string) {
+    if (!ThemeId.safeParse(id).success) return;
+    this.doc.transact(() => this.meta.set(THEME_META_KEY, id), INIT_ORIGIN);
+  }
+  setThemeId(id: string) {
+    if (!ThemeId.safeParse(id).success) return;
+    this.transact(() => this.meta.set(THEME_META_KEY, id));
   }
   subscribeMeta(l: () => void) {
     this.metaListeners.add(l);

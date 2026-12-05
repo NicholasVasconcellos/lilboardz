@@ -1,3 +1,4 @@
+import { ThemePicker } from "./ThemePicker";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { APP_NAME, LICENSE, REPO_URL } from "../../config";
 import type { Editor } from "../engine/editor";
@@ -144,6 +145,7 @@ export function TopBar({ editor, actions, live }: { editor: Editor; actions: Men
         <LivePill live={live} />
         <Avatars live={live} />
         <ShareButton editor={editor} />
+        <ThemePicker editor={editor} />
         <span className="ob-sep" />
         <button className="ob-btn" title={`Undo · ${mod}Z`} aria-label="Undo" disabled={!ui.canUndo} onClick={() => editor.undo()}>
           <Icon name="undo" />
