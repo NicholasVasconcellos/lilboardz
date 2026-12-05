@@ -231,7 +231,9 @@ const R3_MULTI_SELECT = [
   { id: "select.invert", label: "Invert selection", group: "Select & edit", scope: "board", keys: ["mod+shift+a"], tags: ["reverse", "select others"] },
   { id: "select.sameType", label: "Select same type", group: "Select & edit", scope: "board", keys: ["mod+alt+a"], when: "with a selection", tags: ["similar", "kind"], mcpTool: "find_shapes" },
 ] as const satisfies readonly KeyBinding[]; // plan 02
-const R3_CONNECT = [] as const satisfies readonly KeyBinding[]; // plan 03
+const R3_CONNECT = [
+  { id: "arrange.connect", label: "Connect selected shapes", group: "Arrange", scope: "board", keys: ["l"], repeat: false, when: "2 or more selected", tags: ["arrow", "link", "edge"], mcpTool: "connect" },
+] as const satisfies readonly KeyBinding[]; // plan 03
 const R3_THEME = [] as const satisfies readonly KeyBinding[]; // plan 04
 const R3_AUTO_ALIGN = [] as const satisfies readonly KeyBinding[]; // plan 05
 const R3_GIF = [] as const satisfies readonly KeyBinding[]; // plan 06

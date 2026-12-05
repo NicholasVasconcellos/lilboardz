@@ -14,7 +14,7 @@ import {
   clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
   wheelZoomFactor, zoomAt, type Box, type Camera, type Vec,
 } from "./camera";
-import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, resolveArrowEnds } from "./arrows";
+import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, newArrowProps, resolveArrowEnds } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, surfaceOutline, type RenderEnv } from "./render";
@@ -1026,10 +1026,7 @@ export class Editor {
     const arrow: ShapeOf<"arrow"> = {
       ...this.baseShape(a.x, a.y, arrowIndex),
       type: "arrow",
-      props: {
-        start: { x: 0, y: 0 }, end: { x: b.x - a.x, y: b.y - a.y }, bend: 0,
-        color: "black", dash: "solid", size: "m", arrowheadStart: "none", arrowheadEnd: "arrow", text: "",
-      },
+      props: newArrowProps(this.styles, { x: b.x - a.x, y: b.y - a.y }),
     };
     const step = this.store.beginStep();
     this.store.transact(() => {

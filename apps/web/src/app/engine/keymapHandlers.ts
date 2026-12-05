@@ -78,6 +78,12 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "select.invert": () => cmd.invertSelection(editor),
     "select.sameType": () => cmd.selectSameType(editor),
 
+    // ---- Connect (plan 03) ----
+    "arrange.connect": () => {
+      if (!cmd.canConnect(editor) && !cmd.tooManyToConnect(editor)) return false;
+      void cmd.connectShapes(editor);
+    },
+
     // ---- Arrange ----
     "arrange.front": () => editor.bringToFront(),
     "arrange.back": () => editor.sendToBack(),

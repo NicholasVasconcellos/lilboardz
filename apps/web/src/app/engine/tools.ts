@@ -6,7 +6,7 @@ import { POINTER_MODS } from "@open-board/schema/keymap";
 import type { RecordPatch, UndoStep } from "../store";
 import type { Box, Vec } from "./camera";
 import type { Editor, HandleId, Interaction, PointerInfo, SelectionSnapshot } from "./editor";
-import { bendFromDrag, midpointAnchorNear, slideAnchor } from "./arrows";
+import { bendFromDrag, midpointAnchorNear, newArrowProps, slideAnchor } from "./arrows";
 import { boundsOfPoints, boxCenter, dist, distToPolyline, rotateAround, unionBoxes } from "./geom";
 import { snapBox } from "./snapping";
 import { keepsAspect } from "./shapes";
@@ -434,11 +434,7 @@ export class ArrowCreateInteraction implements Interaction {
     const arrow: ShapeOf<"arrow"> = {
       ...editor.baseShape(p.x, p.y),
       type: "arrow",
-      props: {
-        start: { x: 0, y: 0 }, end: { x: endPage.x - p.x, y: endPage.y - p.y }, bend: 0,
-        color: styles.color, dash: styles.dash, size: styles.size, kind: styles.kind,
-        arrowheadStart: styles.arrowheadStart, arrowheadEnd: styles.arrowheadEnd, text: "",
-      },
+      props: newArrowProps(styles, { x: endPage.x - p.x, y: endPage.y - p.y }),
     };
     const target = this.start[POINTER_MODS.noBind] ? null : editor.bindableAt(p);
     editor.store.transact(() => {

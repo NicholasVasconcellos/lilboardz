@@ -1,10 +1,11 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { setPlatformForTests } from "./platform";
 import { kbd } from "./keymap";
-import type { ShapeOf } from "@open-board/schema";
+import { MAX_RECORDS, type ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor } from "./editor";
 import * as cmd from "./commands";
+import { arrowRoute, resolveArrowEnds } from "./arrows";
 
 beforeAll(() => {
   const ctx = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10 }) : () => {}) });
@@ -198,6 +199,261 @@ describe("links and labels", () => {
     expect(kbd("edit.paste")).toBe("Ctrl+V");
   });
 
+});
+
+describe("connect", () => {
+  const geo = (n: number, x: number, y: number, w = 100, h = 100): ShapeOf<"geo"> => ({
+    id: id(n), type: "geo", parentId: "page:main", index: `a${n}`, x, y, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w, h, geo: "rectangle", color: "black", fill: "white", dash: "solid", size: "m", align: "middle", text: "" },
+  });
+  const ready = (...shapes: ShapeOf<"geo" | "sticky">[]) => {
+    const ed = mk();
+    ed.setTool("select");
+    ed.store.put(shapes);
+    return ed;
+  };
+  const arrows = (ed: Editor) => ed.store.shapes().filter((s) => s.type === "arrow") as ShapeOf<"arrow">[];
+  const ends = (ed: Editor, arrowId: string) =>
+    Object.fromEntries(ed.bindingsOf(arrowId).map((b) => [b.terminal, { id: b.toId, at: b.normalizedAnchor, precise: b.isPrecise }]));
+  const toast = (ed: Editor) => (ed as unknown as { toastMsg: string | null }).toastMsg;
+  const key = (ed: Editor, k: string, o: KeyboardEventInit = {}) => ed.keymap.dispatchBoard(new KeyboardEvent("keydown", { key: k, code: `Key${k.toUpperCase()}`, cancelable: true, ...o }));
+
+  it("two shapes side by side: one arrow, bindings right -> left, both precise", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
+    ed.setSelection([id(1), id(2)]);
+    const made = cmd.connectShapes(ed);
+    expect(made).toHaveLength(1);
+    expect(ends(ed, made[0]!)).toEqual({
+      start: { id: id(1), at: { x: 1, y: 0.5 }, precise: true },
+      end: { id: id(2), at: { x: 0, y: 0.5 }, precise: true },
+    });
+  });
+
+  it("two stacked shapes: bindings bottom -> top", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 0, 300));
+    ed.setSelection([id(1), id(2)]);
+    const [a] = cmd.connectShapes(ed);
+    expect(ends(ed, a!)).toMatchObject({ start: { id: id(1), at: { x: 0.5, y: 1 } }, end: { id: id(2), at: { x: 0.5, y: 0 } } });
+  });
+
+  it("click order wins when selectionOrdered is true (right shape clicked first points right-to-left)", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
+    ed.pick([id(2)], "replace");
+    ed.pick([id(1)], "add");
+    const [a] = cmd.connectShapes(ed);
+    expect(ends(ed, a!)).toMatchObject({ start: { id: id(2), at: { x: 0, y: 0.5 } }, end: { id: id(1), at: { x: 1, y: 0.5 } } });
+  });
+
+  it("unordered selection uses reading order", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
+    ed.setSelection([id(2), id(1)]);
+    expect(ed.selectionOrdered).toBe(false);
+    const [a] = cmd.connectShapes(ed);
+    expect(ends(ed, a!)).toMatchObject({ start: { id: id(1) }, end: { id: id(2) } });
+  });
+
+  it("three shapes make a chain of two arrows, each with two bindings", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0), geo(3, 600, 0));
+    ed.setSelection([id(3), id(1), id(2)]);
+    const made = cmd.connectShapes(ed);
+    expect(made).toHaveLength(2);
+    expect(ends(ed, made[0]!)).toMatchObject({ start: { id: id(1) }, end: { id: id(2) } });
+    expect(ends(ed, made[1]!)).toMatchObject({ start: { id: id(2) }, end: { id: id(3) } });
+    expect(toast(ed)).toBe("Connected 3 shapes");
+  });
+
+  it("existing A->B is skipped: nothing written, existing arrow selected, toast \"Already connected\"", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
+    ed.setSelection([id(1), id(2)]);
+    const [first] = cmd.connectShapes(ed);
+    const undo = ed.store.undoManager.undoStack.length;
+    ed.setSelection([id(1), id(2)]);
+    expect(cmd.connectShapes(ed)).toEqual([]);
+    expect(arrows(ed)).toHaveLength(1);
+    expect([...ed.selection]).toEqual([first]);
+    expect(toast(ed)).toBe("Already connected");
+    expect(ed.store.undoManager.undoStack.length).toBe(undo);
+  });
+
+  it("existing B->A is skipped the same way", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
+    ed.pick([id(2)], "replace");
+    ed.pick([id(1)], "add");
+    const [first] = cmd.connectShapes(ed);
+    ed.pick([id(1)], "replace");
+    ed.pick([id(2)], "add");
+    expect(cmd.connectShapes(ed)).toEqual([]);
+    expect([...ed.selection]).toEqual([first]);
+  });
+
+  it("chain with one existing pair creates only the missing arrow", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0), geo(3, 600, 0));
+    ed.setSelection([id(1), id(2)]);
+    cmd.connectShapes(ed);
+    ed.setSelection([id(1), id(2), id(3)]);
+    const made = cmd.connectShapes(ed);
+    expect(made).toHaveLength(1);
+    expect(ends(ed, made[0]!)).toMatchObject({ start: { id: id(2) }, end: { id: id(3) } });
+    expect(arrows(ed)).toHaveLength(2);
+  });
+
+  it("arrows and draw shapes in the selection are ignored", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
+    ed.setSelection([id(1), id(2)]);
+    const [a] = cmd.connectShapes(ed);
+    ed.store.put([{
+      id: "shape:pen00001", type: "draw", parentId: "page:main", index: "a9", x: 0, y: 500, rotation: 0, opacity: 1, isLocked: false, meta: {},
+      props: { points: [[0, 0, 0.5], [50, 50, 0.5]], color: "black", size: "m", isHighlighter: false, isComplete: true },
+    }]);
+    ed.setSelection([a!, "shape:pen00001", id(1)]);
+    expect(cmd.canConnect(ed)).toBe(false);
+    ed.setSelection([a!, "shape:pen00001", id(1), id(2)]);
+    expect(cmd.connectNodes(ed).map((n) => n.id)).toEqual([id(1), id(2)]);
+  });
+
+  it("a group counts as one node and attaches at its nearest member", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 0, 300), geo(3, 600, 300));
+    ed.setSelection([id(1), id(2)]);
+    cmd.group(ed);
+    ed.setSelection([id(1), id(2), id(3)]);
+    expect(cmd.connectNodes(ed)).toHaveLength(2);
+    const made = cmd.connectShapes(ed);
+    expect(made).toHaveLength(1);
+    expect(ends(ed, made[0]!)).toMatchObject({ start: { id: id(2), at: { x: 1, y: 0.5 } }, end: { id: id(3), at: { x: 0, y: 0.5 } } });
+  });
+
+  it("a lone selected member of a group keeps its own box and rotation", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 0, 300), geo(3, 600, 0));
+    ed.setSelection([id(1), id(2)]);
+    cmd.group(ed);
+    ed.store.update(id(1), { rotation: Math.PI / 2 });
+    ed.setSelection([id(1), id(3)]);
+    const node = cmd.connectNodes(ed).find((n) => n.id === id(1));
+    expect(node?.rotation).toBeCloseTo(Math.PI / 2);
+    expect(node?.members.map((m) => m.id)).toEqual([id(1)]);
+  });
+
+  it("a single selected group connects its members", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
+    ed.setSelection([id(1), id(2)]);
+    cmd.group(ed);
+    expect(cmd.connectShapes(ed)).toHaveLength(1);
+  });
+
+  it("a frame is skipped when its children are selected", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
+    ed.store.put([{
+      id: "shape:frame001", type: "frame", parentId: "page:main", index: "a0", x: -50, y: -50, rotation: 0, opacity: 1, isLocked: false, meta: {},
+      props: { w: 600, h: 300, name: "F" },
+    }]);
+    ed.store.update(id(1), { parentId: "shape:frame001" });
+    ed.setSelection(["shape:frame001", id(1), id(2)]);
+    expect(cmd.connectNodes(ed).map((n) => n.id)).toEqual([id(1), id(2)]);
+  });
+
+  it("locked shapes can be connected", () => {
+    const ed = ready({ ...geo(1, 0, 0), isLocked: true }, geo(2, 300, 0));
+    ed.setSelection([id(1), id(2)]);
+    expect(cmd.connectShapes(ed)).toHaveLength(1);
+  });
+
+  it("one undo removes all arrows and bindings; redo restores them", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0), geo(3, 600, 0));
+    ed.setSelection([id(1), id(2), id(3)]);
+    cmd.connectShapes(ed);
+    expect(ed.store.bindings()).toHaveLength(4);
+    ed.undo();
+    expect(arrows(ed)).toHaveLength(0);
+    expect(ed.store.bindings()).toHaveLength(0);
+    ed.redo();
+    expect(arrows(ed)).toHaveLength(2);
+    expect(ed.store.bindings()).toHaveLength(4);
+  });
+
+  it("arrow uses editor.styles (kind elbow, dashed, color)", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
+    Object.assign(ed.styles, { kind: "elbow", dash: "dashed", color: "red" });
+    ed.setSelection([id(1), id(2)]);
+    cmd.connectShapes(ed);
+    expect(arrows(ed)[0]!.props).toMatchObject({ kind: "elbow", dash: "dashed", color: "red", bend: 0, text: "" });
+  });
+
+  it("new arrows are selected afterwards", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0), geo(3, 600, 0));
+    ed.setSelection([id(1), id(2), id(3)]);
+    const made = cmd.connectShapes(ed);
+    expect([...ed.selection]).toEqual(made);
+  });
+
+  it("canConnect is false with one shape, with tool != select, while editing text, and above MAX_CONNECT_NODES", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
+    ed.setSelection([id(1)]);
+    expect(cmd.canConnect(ed)).toBe(false);
+    ed.setSelection([id(1), id(2)]);
+    expect(cmd.canConnect(ed)).toBe(true);
+    ed.textEditor.start(id(1));
+    expect(cmd.canConnect(ed)).toBe(false);
+    ed.textEditor.stop();
+    ed.setTool("hand");
+    ed.setTool("select");
+    ed.setSelection([id(1), id(2)]);
+    ed.tool = "geo";
+    expect(cmd.canConnect(ed)).toBe(false);
+    ed.tool = "select";
+    const many = Array.from({ length: 101 }, (_, i) => geo(100 + i, i * 150, 1000));
+    ed.store.put(many);
+    ed.setSelection(many.map((s) => s.id));
+    expect(cmd.canConnect(ed)).toBe(false);
+    expect(cmd.connectShapes(ed)).toEqual([]);
+    expect(toast(ed)).toBe("Select up to 100 shapes to connect.");
+    (ed as unknown as { toastMsg: string | null }).toastMsg = null;
+    expect(key(ed, "l")).toBe(true);
+    expect(toast(ed)).toBe("Select up to 100 shapes to connect.");
+    expect(arrows(ed)).toHaveLength(0);
+  });
+
+  it("L runs connect with 2 shapes; L is not handled with 1 shape; Mod+Shift+L still locks; Shift+L and Alt+L are not connect", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
+    ed.setSelection([id(1)]);
+    expect(key(ed, "l")).toBe(false);
+    ed.setSelection([id(1), id(2)]);
+    expect(key(ed, "l", { shiftKey: true })).toBe(false);
+    expect(key(ed, "l", { altKey: true })).toBe(false);
+    expect(key(ed, "l", { repeat: true })).toBe(true); // held key: swallowed, does not connect
+    expect(arrows(ed)).toHaveLength(0);
+    expect(key(ed, "l")).toBe(true);
+    expect(arrows(ed)).toHaveLength(1);
+    ed.setSelection([id(1), id(2)]);
+    expect(key(ed, "L", { ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(ed.store.getShape(id(1))!.isLocked).toBe(true);
+    expect(arrows(ed)).toHaveLength(1);
+  });
+
+  it("refuses and toasts when the board would pass MAX_RECORDS", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
+    ed.setSelection([id(1), id(2)]);
+    Object.defineProperty(ed.store, "size", { configurable: true, get: () => MAX_RECORDS - 2 });
+    expect(cmd.connectShapes(ed)).toEqual([]);
+    expect(toast(ed)).toBe("This board is full.");
+    expect(arrows(ed)).toHaveLength(0);
+  });
+
+  it("facing-side bindings on an elbow resolve to a route with no backtracking", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 300, 80));
+    ed.styles.kind = "elbow";
+    ed.setSelection([id(1), id(2)]);
+    const [a] = cmd.connectShapes(ed);
+    const arrow = ed.store.getShape(a!) as ShapeOf<"arrow">;
+    const e = resolveArrowEnds(arrow, ed.bindingsOf(a!), (sid) => {
+      const s = ed.store.getShape(sid);
+      return s ? ed.geom(s) : null;
+    });
+    expect(e.da).toEqual({ x: 1, y: 0 });
+    expect(e.db).toEqual({ x: -1, y: 0 });
+    const route = arrowRoute("elbow", e.a, e.b, 0, e.da, e.db, e.boxes);
+    expect([2, 4]).toContain(route.length);
+    for (let i = 1; i < route.length; i++) expect(route[i]!.x).toBeGreaterThanOrEqual(route[i - 1]!.x);
+  });
 });
 
 describe("selection queries", () => {
