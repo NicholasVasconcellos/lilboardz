@@ -3,12 +3,14 @@ import type { ShapeOf, ShapeRecord } from "@open-board/schema";
 import type { Box, Vec } from "./camera";
 import { polylineMid } from "./arrows";
 import { boxCenter } from "./geom";
-import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
-import { fitText, layoutText, type TextLayout } from "./text";
+import { frameLabelBox, FRAME_LABEL_PX, geoPoints, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
+import { fitText, layoutText, measure, type TextLayout } from "./text";
+import { cssFont, fontSizeOf, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
+import { drawEmoji, drawGif } from "./media";
 import { iconColor, iconImage } from "./iconImages";
 import {
-  DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, PALETTE, STICKY_FONT,
-  STICKY_PADDING, STROKE_WIDTH, font,
+  ACCENT, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, PALETTE, STICKY_MIN_FONT,
+  STICKY_PADDING, STROKE_WIDTH, font, type ColorName,
 } from "./theme";
 
 export interface RenderEnv {
@@ -18,20 +20,39 @@ export interface RenderEnv {
   editingId?: string | null;
   /** Shapes drawn faded (eraser preview). */
   faded?: ReadonlySet<string>;
+  /** Draw link badges (off for export). */
+  badges?: boolean;
+  /** Play GIFs (live canvas). Off for exports, which take the current frame. */
+  animate?: boolean;
 }
 
 // ---------- shared layout helpers (also used by SVG export and the text editor) ----------
 export function stickyLayout(s: ShapeOf<"sticky">): TextLayout {
   return fitText(
     s.props.text,
-    STICKY_FONT[s.props.size],
+    fontSizeOf("sticky", s.props),
     Math.max(1, s.props.w - STICKY_PADDING * 2),
     Math.max(1, s.props.h - STICKY_PADDING * 2),
+    STICKY_MIN_FONT,
+    textStyleOf(s.props),
   );
 }
 
 export function geoLayout(s: ShapeOf<"geo">): TextLayout {
-  return layoutText(s.props.text, FONT_SIZE[s.props.size], Math.max(1, s.props.w - GEO_PADDING * 2));
+  return layoutText(s.props.text, fontSizeOf("geo", s.props), Math.max(1, s.props.w - GEO_PADDING * 2), textStyleOf(s.props));
+}
+
+/** Border width of a geo shape (0 = no border). */
+export const geoStrokeWidth = (s: ShapeOf<"geo">) => s.props.strokeWidth ?? STROKE_WIDTH[s.props.size];
+
+/** Text color and highlight for a text-bearing shape. */
+export function textPaint(s: ShapeOf<"sticky"> | ShapeOf<"text"> | ShapeOf<"geo">): { color: string; highlight: string | null } {
+  const p = s.props;
+  const highlight = p.highlight ? PALETTE[p.highlight].note : null;
+  if (p.textColor) return { color: PALETTE[p.textColor].solid, highlight };
+  if (s.type === "sticky") return { color: PALETTE[s.props.color].noteText, highlight };
+  if (s.type === "geo") return { color: geoColors(s).text, highlight };
+  return { color: PALETTE[s.props.color].solid, highlight };
 }
 
 function luminance(hex: string): number {
@@ -46,9 +67,10 @@ export const readableOn = (bg: string) => (luminance(bg) > 0.4 ? "#1d1f23" : "#f
 
 export function geoColors(s: ShapeOf<"geo">) {
   const sw = PALETTE[s.props.color];
-  const fill = s.props.fill === "solid" ? sw.solid : s.props.fill === "semi" ? sw.semi : s.props.fill === "white" ? "#ffffff" : null;
+  const fw = PALETTE[(s.props.fillColor ?? s.props.color) as ColorName];
+  const fill = s.props.fill === "solid" ? fw.solid : s.props.fill === "semi" ? fw.semi : s.props.fill === "white" ? "#ffffff" : null;
   const stroke = s.props.color === "white" ? "#c9c6bd" : sw.solid;
-  const text = s.props.fill === "solid" ? readableOn(sw.solid) : s.props.color === "white" ? "#1d1f23" : "#1d1f23";
+  const text = s.props.fill === "solid" ? readableOn(fw.solid) : "#1d1f23";
   return { fill, stroke, text };
 }
 
@@ -126,6 +148,7 @@ function withRotation(ctx: CanvasRenderingContext2D, box: Box, r: number) {
 
 function drawLines(
   ctx: CanvasRenderingContext2D, l: TextLayout, box: Box, align: string, color: string, zoom: number, vCenter: boolean,
+  st: TextStyle = PLAIN, highlight: string | null = null,
 ) {
   if (!l.lines.length) return;
   const top = vCenter ? box.y + (box.h - l.height) / 2 : box.y;
@@ -143,17 +166,92 @@ function drawLines(
     ctx.globalAlpha /= 0.25;
     return;
   }
-  ctx.font = font(l.fontSize);
+  const t = textX(align, box.x, box.w);
+  const spans = st.underline || st.strike || highlight
+    ? l.lines.map((line) => {
+        const w = measure(line, l.fontSize, st);
+        return { x: t.align === "center" ? t.x - w / 2 : t.align === "right" ? t.x - w : t.x, w };
+      })
+    : null;
+  if (highlight && spans) {
+    ctx.fillStyle = highlight;
+    l.lines.forEach((line, i) => {
+      if (!line) return;
+      const pad = l.fontSize * 0.12;
+      ctx.fillRect(spans[i]!.x - pad, top + i * l.lineHeight + l.lineHeight * 0.08, spans[i]!.w + pad * 2, l.lineHeight * 0.84);
+    });
+  }
+  ctx.font = cssFont(l.fontSize, st);
   ctx.fillStyle = color;
   ctx.textBaseline = "middle";
-  const t = textX(align, box.x, box.w);
   ctx.textAlign = t.align;
   l.lines.forEach((line, i) => ctx.fillText(line, t.x, top + i * l.lineHeight + l.lineHeight / 2));
+  if (spans && (st.underline || st.strike)) {
+    const th = Math.max(1, l.fontSize / 15);
+    l.lines.forEach((line, i) => {
+      if (!line) return;
+      const mid = top + i * l.lineHeight + l.lineHeight / 2;
+      const sp = spans[i]!;
+      if (st.underline) ctx.fillRect(sp.x, mid + l.fontSize * 0.42, sp.w, th);
+      if (st.strike) ctx.fillRect(sp.x, mid - th / 2 + l.fontSize * 0.04, sp.w, th);
+    });
+  }
+}
+
+/** Corner badges (link) for a shape: page-space boxes. Comments are DOM pins (ui/Comments.tsx). */
+export function shapeBadges(s: ShapeRecord, box: Box, zoom: number): Array<{ kind: "link"; box: Box }> {
+  const out: Array<{ kind: "link"; box: Box }> = [];
+  const size = 22 / zoom;
+  // Just above the top-right corner, clear of the resize handle.
+  const x = box.x + box.w - size;
+  const y = box.y - size - 8 / zoom;
+  const p = s.props as Record<string, unknown>;
+  if (typeof p.link === "string" && p.link) out.push({ kind: "link", box: { x, y, w: size, h: size } });
+  return out;
+}
+
+function drawBadges(ctx: CanvasRenderingContext2D, s: ShapeRecord, box: Box, zoom: number) {
+  const badges = shapeBadges(s, box, zoom);
+  if (!badges.length) return;
+  for (const b of badges) {
+    const r = b.box.w / 2;
+    const cx = b.box.x + r;
+    const cy = b.box.y + r;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.lineWidth = 1 / zoom;
+    ctx.strokeStyle = "#c9c6bd";
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1 / zoom, 1 / zoom);
+    {
+      // Two linked rounded bars.
+      ctx.strokeStyle = "#1d1f23";
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = "round";
+      ctx.rotate(-Math.PI / 4);
+      ctx.beginPath();
+      ctx.roundRect(-7, -2.5, 8, 5, 2.5);
+      ctx.roundRect(-1, -2.5, 8, 5, 2.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 }
 
 export function traceGeo(ctx: CanvasRenderingContext2D | Path2D, s: ShapeOf<"geo">) {
   const { x, y } = s;
   const { w, h } = s.props;
+  const pts = geoPoints(s.props.geo, { x, y, w, h });
+  if (pts) {
+    ctx.moveTo(pts[0]!.x, pts[0]!.y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i]!.x, pts[i]!.y);
+    ctx.closePath();
+    return;
+  }
   switch (s.props.geo) {
     case "ellipse":
       ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
@@ -207,7 +305,8 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
         ctx.beginPath();
         ctx.rect(x, y, w, h);
         ctx.clip();
-        drawLines(ctx, stickyLayout(s), inner, s.props.align, sw.noteText, z, true);
+        const paint = textPaint(s);
+        drawLines(ctx, stickyLayout(s), inner, s.props.align, paint.color, z, true, textStyleOf(s.props), paint.highlight);
         ctx.restore();
       }
       break;
@@ -216,28 +315,39 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       if (env.editingId === s.id) break;
       const l = textLayoutFor(s);
       const b = g.box;
-      drawLines(ctx, l, { x: b.x + TEXT_PAD, y: b.y + TEXT_PAD, w: b.w - TEXT_PAD * 2, h: b.h }, s.props.align, PALETTE[s.props.color].solid === "#ffffff" ? "#ffffff" : PALETTE[s.props.color].solid, z, false);
+      const paint = textPaint(s);
+      drawLines(ctx, l, { x: b.x + TEXT_PAD, y: b.y + TEXT_PAD, w: b.w - TEXT_PAD * 2, h: b.h }, s.props.align, paint.color, z, false, textStyleOf(s.props), paint.highlight);
       break;
     }
     case "geo": {
       const c = geoColors(s);
-      const sw = STROKE_WIDTH[s.props.size];
+      const sw = geoStrokeWidth(s);
       ctx.beginPath();
       traceGeo(ctx, s);
       if (c.fill) {
         ctx.fillStyle = c.fill;
         ctx.fill();
       }
-      ctx.lineWidth = sw;
-      ctx.strokeStyle = c.stroke;
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
-      if (s.props.dash !== "solid" && z > 0.25) ctx.setLineDash(dashArray(s.props.dash, sw));
-      ctx.stroke();
-      ctx.setLineDash([]);
+      if (sw > 0) {
+        ctx.lineWidth = sw;
+        ctx.strokeStyle = c.stroke;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        if (s.props.dash !== "solid" && z > 0.25) ctx.setLineDash(dashArray(s.props.dash, sw));
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (!c.fill && z > 0.2) {
+        // No border and no fill: a faint outline so the shape stays findable.
+        ctx.lineWidth = 1 / z;
+        ctx.strokeStyle = "rgba(29, 31, 35, 0.18)";
+        ctx.setLineDash([4 / z, 4 / z]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
       if (s.props.text && env.editingId !== s.id) {
         const inner = { x: s.x + GEO_PADDING, y: s.y + GEO_PADDING, w: s.props.w - GEO_PADDING * 2, h: s.props.h - GEO_PADDING * 2 };
-        drawLines(ctx, geoLayout(s), inner, s.props.align, c.text, z, true);
+        const paint = textPaint(s);
+        drawLines(ctx, geoLayout(s), inner, s.props.align, paint.color, z, true, textStyleOf(s.props), paint.highlight);
       }
       break;
     }
@@ -306,6 +416,12 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       }
       break;
     }
+    case "emoji":
+      drawEmoji(ctx, s, z);
+      break;
+    case "gif":
+      drawGif(ctx, s, { animate: !!env.animate });
+      break;
     case "frame": {
       const { x, y } = s;
       const { w, h } = s.props;
@@ -330,6 +446,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       break;
     }
   }
+  if (env.badges !== false && (s.type === "sticky" || s.type === "text" || s.type === "geo") && z > 0.15) drawBadges(ctx, s, g.box, z);
   ctx.restore();
 }
 

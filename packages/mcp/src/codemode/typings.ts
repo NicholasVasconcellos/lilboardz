@@ -1,20 +1,25 @@
 /** TypeScript-style description of the `board` object, shown to the model in the run_board_script tool. Keep it short. */
 export const BOARD_API_DTS = `// Global \`board\` (sync; await optional). World px; x,y = top-left. One page; frames hold shapes.
 type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'light-green'|'grey'|'black'|'white';
-type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'icon';
+type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'emoji'|'gif'|'icon';
 type Box={x:number,y:number,w:number,h:number};
-type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true};
+type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,emoji?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true,groupId?:string,link?:string,comments?:number};
 type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?:number,isLocked?:boolean,props?:object,meta?:object};
 // props (all optional; size:'s'|'m'|'l'|'xl'; align:'start'|'middle'|'end'):
-//  sticky {text,color='yellow',size,align,w=200,h=200}
-//  text   {text,color,size,align,w,autoSize}
-//  geo    {geo:'rectangle'|'rounded'|'ellipse'|'triangle'|'diamond',text,color,fill:'none'|'semi'|'solid'|'white',dash:'solid'|'dashed'|'dotted',size,align,w=160,h=100}
+//  sticky {text,color='yellow'(paper),size,align,w=200,h=200,...TextStyle}
+//  text   {text,color,size,align,w,autoSize,...TextStyle}
+//  geo    {geo:Geo,text,color(border),fill:'none'|'semi'|'solid'|'white',fillColor?:Color,strokeWidth?:0-40(0=no border),dash:'solid'|'dashed'|'dotted',size,align,w=160,h=100,...TextStyle}
+//  TextStyle (optional, whole shape): {font:'sans'|'serif'|'mono'|'hand',fontSize:4-400,bold,italic,underline,strike:boolean,textColor:Color,highlight:Color,link:'https://…'|'mailto:…'}
+//  Geo='rectangle'|'rounded'|'ellipse'|'triangle'|'diamond'|'speech'|'parallelogram'|'star'|'hexagon'|'pentagon'|'octagon'|'cross'|'trapezoid'|'arrow-right'|'arrow-left'
+//  In update, prop:null clears an optional prop (e.g. {textColor:null}).
 //  frame  {name,w=800,h=600}
 //  arrow  {start:{x,y},end:{x,y},bend,kind:'straight'|'elbow'|'curved',text,color,dash,size,arrowheadStart,arrowheadEnd:'none'|'arrow'|'dot'}
 //  draw   {points:[x,y][],color,size,isHighlighter}
+//  emoji  {emoji:'🎉' (one emoji, skin tones/ZWJ ok),sticker:boolean=false /*white die-cut look*/,w=96,h=96}
+//  gif    {gifId:'<GIPHY media id>',alt,w=240,h=180,provider:'giphy'} // id only, never a URL
 //  icon   {svg:'<svg viewBox=...>…</svg>' (cleaned; currentColor follows color),name,color,w=64,h=64} — for pack shapes use the add_pack_shapes tool
 declare const board: {
-  summary(): {shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
+  summary(): {name:string,icon:string,shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
   find(q?:{type?:Type|Type[],parentId?:string,text?:string,within?:Box,ids?:string[],limit?:number/*<=500*/,offset?:number}):{shapes:Shape[],total:number,nextOffset:number|null};
   get(id:string): object;                 // full record
   connections(shapeId?:string): {id,from?,to?,label?}[];
@@ -24,6 +29,23 @@ declare const board: {
   connect(fromId:string,toId:string,props?:object): string; // bound arrow
   stickies(texts:string[],o?:{x?,y?,cols?,gap?,color?:Color,parentId?}): string[];
   arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // tidy grid
+  reverse(arrowIds:string|string[]): string[];            // swap arrowheads
+  next(fromId:string,dir:'top'|'right'|'bottom'|'left',o?:{text?,props?,arrow?:object}): {id,arrow}; // copy beside + bound arrow
+  group(ids:string[]): string;            // >=2 shapes; returns groupId (selected/moved together in the app)
+  ungroup(ids:string[]): string[];
+  groupMembers(ids:string[]): string[];   // ids + everything grouped with them
+  lock(ids:string[],locked?:boolean): string[]; // locked shapes can't be moved, edited or deleted
+  align(ids:string[],kind:'left'|'center'|'right'|'top'|'middle'|'bottom'): string[];
+  distribute(ids:string[],axis:'x'|'y'): string[]; // >=3 shapes, equal gaps
+  frame(ids:string[],o?:{name?,padding?}): string;  // wrap shapes in a new frame; returns frame id
+  // Comments: threads pinned to a shape (moves with it) or to a board point.
+  comments(q?:{status?:'open'|'resolved'|'all'/*default open*/,shapeId?:string,text?:string,limit?,offset?}):{threads:{id,x,y,shapeId?,resolved,author,createdAt,comments:{id,author,text,hasImage?,createdAt}[]}[],total,nextOffset};
+  comment(c:{text:string,shapeId?:string,x?:number,y?:number}): string; // new thread id
+  reply(threadId:string,text:string): string;
+  resolveComment(threadId:string,resolved?:boolean/*default true*/): string;
+  deleteComment(id:string): string[];     // thread (with replies) or one reply
+  info(): {name:string,icon:string};
+  setInfo(p:{name?:string,icon?:string/*emoji from update_board's list, '' removes*/}): {name:string,icon:string};
 };
 // console.log output and the return value (JSON) come back to you.
 // All writes save together only if the script finishes without throwing and without hitting a limit.`;

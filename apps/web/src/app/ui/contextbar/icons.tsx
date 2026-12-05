@@ -1,0 +1,38 @@
+import type { ReactNode } from "react";
+
+/** Icons for the context toolbar (24x24, stroke). */
+const P: Record<string, ReactNode> = {
+  convert: <path d="M5 9h12l-3-3M19 15H7l3 3" />,
+  chevron: <path d="M7 10l5 5 5-5" />,
+  bold: <path d="M7 5h6a3.5 3.5 0 010 7H7zM7 12h7a3.5 3.5 0 010 7H7z" />,
+  italic: <path d="M10 5h8M6 19h8M14 5l-4 14" />,
+  underline: <path d="M7 4v7a5 5 0 0010 0V4M5 20h14" />,
+  strike: <path d="M4 12h16M16.5 7.5C16 5.8 14.3 5 12 5 9.5 5 7.5 6.2 7.5 8.3c0 1.4.9 2.4 2.6 3.1M8 16.5c.6 1.7 2.3 2.5 4.3 2.5 2.6 0 4.5-1.3 4.5-3.4 0-.7-.2-1.3-.6-1.8" />,
+  "align-start": <path d="M4 6h16M4 10h10M4 14h16M4 18h10" />,
+  "align-middle": <path d="M4 6h16M7 10h10M4 14h16M7 18h10" />,
+  "align-end": <path d="M4 6h16M10 10h10M4 14h16M10 18h10" />,
+  link: <path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1" />,
+  "text-color": <path d="M7 16l5-12 5 12M8.7 12h6.6" />,
+  highlight: <path d="M14.5 4.5l5 5-7 7H8v-4.5zM8 16.5L5.5 19" />,
+  comment: <path d="M5 5h14a1 1 0 011 1v10a1 1 0 01-1 1h-8l-4 3v-3H5a1 1 0 01-1-1V6a1 1 0 011-1zM8.5 11h.01M12 11h.01M15.5 11h.01" />,
+  lock: <path d="M6.5 11h11v8.5h-11zM8.5 11V8a3.5 3.5 0 017 0v3" />,
+  unlock: <path d="M6.5 11h11v8.5h-11zM8.5 11V8a3.5 3.5 0 016.8-1.2" />,
+  more: <path d="M12 5.5h.01M12 12h.01M12 18.5h.01" />,
+  "border-none": <path d="M5 5l14 14M4 4h16v16H4z" />,
+  external: <path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5" />,
+  "sticky-shape": <path d="M4.5 4.5h15v9.5l-5.5 5.5H4.5zM14 19.5V14h5.5" />,
+  "text-shape": <path d="M5 7V5h14v2M12 5v14M9 19h6" />,
+};
+
+export function CbIcon({ name, size = 20, color }: { name: string; size?: number; color?: string }) {
+  const dots = name === "more" || name === "comment";
+  return (
+    <svg
+      width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={dots && name === "more" ? 3 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"
+    >
+      {P[name]}
+      {color && <rect x="5" y="19.5" width="14" height="3" rx="1" fill={color} stroke="none" />}
+    </svg>
+  );
+}

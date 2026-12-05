@@ -26,6 +26,29 @@ describe('BoardApi', () => {
     expect(api.find().total).toBe(1);
   });
 
+  it('emoji, sticker and gif shapes: defaults, search, validation', () => {
+    const { doc, api } = fresh();
+    const [e, st, g] = api.create([
+      { type: 'emoji', props: { emoji: '👋🏽' } },
+      { type: 'emoji', x: 120, props: { emoji: '🎉', sticker: true, w: 160, h: 160 } },
+      { type: 'gif', x: 400, props: { gifId: '3o7TKSjRrfIPjeiVyM', alt: 'party cat' } },
+    ]);
+    expect(api.get(e!).props).toEqual({ w: 96, h: 96, emoji: '👋🏽', sticker: false });
+    expect(api.get(g!).props).toMatchObject({ provider: 'giphy', gifId: '3o7TKSjRrfIPjeiVyM', w: 240, h: 180 });
+    for (const id of [e, st, g]) expect(parseRecord({ id, ...(doc.getMap('records').get(id!) as Y.Map<unknown>).toJSON() })).not.toBeNull();
+    expect(api.find({ text: '🎉' }).shapes.map((s) => s.id)).toEqual([st]);
+    expect(api.find({ text: 'party' }).shapes[0]).toMatchObject({ id: g, type: 'gif', text: 'party cat' });
+    expect(api.find({ type: 'emoji' }).shapes[0]).toMatchObject({ emoji: '👋🏽' });
+    expect(api.summary().counts).toMatchObject({ emoji: 2, gif: 1 });
+    // Only real emoji; GIFs only by id, never a URL.
+    expect(() => api.create({ type: 'emoji', props: { emoji: 'hello' } })).toThrow();
+    expect(() => api.create({ type: 'emoji' })).toThrow();
+    expect(() => api.create({ type: 'gif', props: { gifId: 'https://evil.example/a.gif' } })).toThrow();
+    expect(() => api.create({ type: 'gif', props: { gifId: 'abcd1234', provider: 'tenor' } })).toThrow();
+    api.update({ id: e!, props: { emoji: '👋🏿' } });
+    expect(api.get(e!).props).toMatchObject({ emoji: '👋🏿' });
+  });
+
   it('partial update changes only listed props', () => {
     const { api } = fresh();
     const [id] = api.create({ type: 'geo', props: { geo: 'diamond', color: 'blue', text: 'x' } });
@@ -60,6 +83,32 @@ describe('BoardApi', () => {
     const removed = api.remove(f!);
     expect(removed.sort()).toEqual([f, a].sort());
     expect([...doc.getMap('records').keys()].some((k) => k.startsWith('binding:') && (doc.getMap('records').get(k) as Y.Map<unknown>).get('toId') === a)).toBe(false);
+  });
+
+  it('arrow options: kind/bend/heads validate, reverse swaps heads', () => {
+    const { api } = fresh();
+    const [a, b] = api.create([{ type: 'geo' }, { type: 'geo', x: 400 }]);
+    const arrow = api.connect(a!, b!, { kind: 'elbow', bend: 20, dash: 'dashed' });
+    expect(api.get(arrow).props).toMatchObject({ kind: 'elbow', bend: 20, arrowheadStart: 'none', arrowheadEnd: 'arrow' });
+    api.update({ id: arrow, props: { kind: 'curved', arrowheadStart: 'dot' } });
+    api.reverse(arrow);
+    expect(api.get(arrow).props).toMatchObject({ kind: 'curved', arrowheadStart: 'arrow', arrowheadEnd: 'dot' });
+    expect(() => api.update({ id: arrow, props: { kind: 'zigzag' } })).toThrow();
+    expect(() => api.reverse(a!)).toThrow(/not an arrow/);
+  });
+
+  it('next() adds a styled copy beside the shape, bound by an arrow, skipping occupied spots', () => {
+    const { api } = fresh();
+    const [a] = api.create({ type: 'geo', x: 0, y: 0, props: { w: 100, h: 50, color: 'blue', fill: 'solid', text: 'A' } });
+    api.create({ type: 'sticky', x: 180, y: 0 }); // blocks the first spot to the right
+    const { id, arrow } = api.next(a!, 'right', { text: 'B' });
+    const s = api.get(id);
+    expect(s).toMatchObject({ type: 'geo', x: 540, y: 0 }); // 180 and 360 overlap the 200px sticky
+    expect(s.props).toMatchObject({ w: 100, h: 50, color: 'blue', fill: 'solid', text: 'B' });
+    expect(api.connections(a)).toEqual([{ id: arrow, from: a, to: id }]);
+    expect(api.get(api.next(a!, 'top').id)).toMatchObject({ x: 0, y: -130 });
+    expect(() => api.next(arrow, 'left')).toThrow();
+    expect(() => api.next(a!, 'up' as never)).toThrow();
   });
 
   it('locked shapes cannot be edited or deleted until unlocked', () => {
@@ -127,5 +176,76 @@ describe('performance on big boards (review finding H1)', () => {
     expect(Date.now() - t).toBeLessThan(1000);
     expect(api.get(ids[0]!).props).toMatchObject({ text: 'moved', color: 'red' });
     expect(api.find({ text: 'moved' }).total).toBe(500);
+  });
+});
+
+describe('text styling, new shapes, links and comments', () => {
+  it('creates and updates styled text and new geo kinds that pass the shared schema', () => {
+    const { doc, api } = fresh();
+    const [id] = api.create({
+      type: 'geo',
+      props: { geo: 'star', text: 'Hi', font: 'serif', fontSize: 30, bold: true, underline: true, textColor: 'red', highlight: 'yellow', fillColor: 'blue', fill: 'solid', strokeWidth: 0 },
+    });
+    const m = doc.getMap('records').get(id!) as Y.Map<unknown>;
+    expect(parseRecord({ id, ...m.toJSON() })).not.toBeNull();
+    api.update({ id: id!, props: { geo: 'speech', italic: true, textColor: null } });
+    const p = api.get(id!).props as Record<string, unknown>;
+    expect(p).toMatchObject({ geo: 'speech', italic: true, bold: true, font: 'serif' });
+    expect('textColor' in p).toBe(false);
+    expect(() => api.update({ id: id!, props: { text: null } })).toThrow();
+    expect(() => api.create({ type: 'geo', props: { geo: 'blob' } })).toThrow();
+  });
+
+  it('only accepts http, https and mailto links', () => {
+    const { api } = fresh();
+    const [id] = api.create({ type: 'sticky', props: { link: 'https://example.com/a' } });
+    expect(api.find({ ids: [id!] }).shapes[0]).toMatchObject({ link: 'https://example.com/a' });
+    expect(() => api.create({ type: 'sticky', props: { link: 'javascript:alert(1)' } })).toThrow(/link/);
+    expect(() => api.update({ id: id!, props: { link: 'data:text/html,x' } })).toThrow(/link/);
+    api.update({ id: id!, props: { link: null } });
+    expect('link' in api.get(id!).props).toBe(false);
+  });
+
+  it('comments pin to shapes (also locked ones) and show as counts in find', () => {
+    const { api } = fresh();
+    const [id] = api.create({ type: 'sticky', isLocked: true, props: { text: 'x' } });
+    const t1 = api.comment({ shapeId: id!, text: 'Looks good' });
+    api.comment({ shapeId: id!, text: 'Second' });
+    expect(api.comments({ shapeId: id! }).threads.map((t) => t.comments[0]!.text)).toEqual(['Looks good', 'Second']);
+    expect(api.find({ ids: [id!] }).shapes[0]).toMatchObject({ comments: 2 });
+    api.resolveComment(t1);
+    expect(api.find({ ids: [id!] }).shapes[0]).toMatchObject({ comments: 1 });
+    expect(() => api.comment({ shapeId: id!, text: '   ' })).toThrow(/empty/);
+    expect(() => new BoardApi(api.store, true).comment({ shapeId: id!, text: 'no' })).toThrow();
+  });
+});
+
+describe('board info (name and icon)', () => {
+  it('reads and writes the same meta map the app uses', () => {
+    const { doc, api } = fresh();
+    expect(api.info()).toEqual({ name: '', icon: '' });
+    expect(api.setInfo({ name: '  Sprint retro ', icon: '🚀' })).toEqual({ name: 'Sprint retro', icon: '🚀' });
+    const meta = doc.getMap('meta');
+    expect(meta.get('name')).toBe('Sprint retro');
+    expect(meta.get('icon')).toBe('🚀');
+    expect(api.summary()).toMatchObject({ name: 'Sprint retro', icon: '🚀', shapeCount: 0 });
+    expect(api.changed.has('board:meta')).toBe(true);
+    api.setInfo({ icon: '' });
+    expect(meta.has('icon')).toBe(false);
+    expect(api.info().name).toBe('Sprint retro');
+  });
+
+  it('rejects bad names and icons; ignores junk written by others', () => {
+    const { doc, api } = fresh();
+    expect(() => api.setInfo({ icon: '<img src=x>' })).toThrow(/icon/);
+    expect(() => api.setInfo({ name: 'x'.repeat(201) })).toThrow(/200/);
+    expect(() => api.setInfo({ name: 5 as never })).toThrow(/string/);
+    doc.getMap('meta').set('icon', 'javascript:');
+    expect(api.info().icon).toBe('');
+  });
+
+  it('read-only calls cannot rename', () => {
+    const doc = new Y.Doc();
+    expect(() => new BoardApi(new BoardStore(doc), true).setInfo({ name: 'x' })).toThrow(/read-only/);
   });
 });

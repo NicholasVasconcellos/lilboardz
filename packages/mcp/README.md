@@ -3,7 +3,8 @@
 Lets AI assistants read and edit Lil Boardz boards through the [Model Context Protocol](https://modelcontextprotocol.io).
 Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Code Copilot, Codex, Windsurf and any other MCP client.
 
-- **14 tools**: `list_boards`, `get_board_summary`, `find_shapes`, `get_shape`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `run_board_script`, `list_shape_packs`, `search_pack_shapes`, `add_pack_shapes`, `import_shape_pack`, `undo_last_change`.
+- **29 tools**: `list_boards`, `rename_board`, `star_board`, `list_spaces`, `create_space`, `rename_space`, `delete_space`, `move_board_to_space`, `get_board_summary`, `find_shapes`, `get_shape`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `add_next_shape`, `organize_shapes`, `list_comments`, `add_comment`, `reply_comment`, `resolve_comment`, `delete_comment`, `update_board`, `run_board_script`, `list_shape_packs`, `search_pack_shapes`, `add_pack_shapes`, `import_shape_pack`, `undo_last_change`.
+- Per-device app preferences (mouse or trackpad, snapping, grid, minimap, alerts, reduced motion, high contrast) live in the browser's localStorage, not on the board, so there is nothing for an agent to read or change.
 - **Shape packs**: the same packs as the app's Shapes panel (BPMN, UML, Kubernetes, Lucide, Tabler, brand logos). `search_pack_shapes` finds shapes by words, `add_pack_shapes` places them as `icon` shapes, and `import_shape_pack` takes a pack the model wrote (JSON + SVG, cleaned with the app's sanitizer). Packs load from `https://lilboardz.com/packs/`; set `OPENBOARD_PACKS` to another https URL or a local folder (for example `apps/web/public/packs`).
 - **Code mode** (`run_board_script`): the model writes one short JavaScript program that chains many board calls and returns only what it needs. That uses far fewer tokens than dozens of tool calls. Scripts run in a QuickJS WebAssembly sandbox in a worker thread, against a staged copy of the board. Their changes save as one atomic edit, or not at all.
 - **Undo**: every AI change can be reverted with `undo_last_change`.
@@ -81,7 +82,7 @@ node packages/mcp/dist/cli.js http
 - **Cursor**: `{ "mcpServers": { "open-board": { "url": "https://board.example.com/mcp" } } }`
 - **APIs**: the OpenAI Responses API (`tools: [{ type: "mcp", server_url }]`), the Anthropic Messages API (MCP connector) and Gemini SDKs (MCP sessions) can all call the same URL with a token.
 
-Optional: `OPENBOARD_MCP_UNDO_DIR` keeps undo history across restarts. `OPENBOARD_DEV_JWT_SECRET` (HS256) works only with `NODE_ENV=development`.
+Optional: `OPENBOARD_MCP_UNDO_DIR` keeps undo history across restarts. `OPENBOARD_MCP_LIBRARY_DIR` keeps each user's stars and spaces across restarts. `OPENBOARD_DEV_JWT_SECRET` (HS256) works only with `NODE_ENV=development`.
 
 Scopes: `board:read`, `board:write`, `board:delete`, `board:script`. A token may also carry a `boards` claim that restricts it to specific board ids. What the app must implement is in [docs/app-integration.md](docs/app-integration.md).
 

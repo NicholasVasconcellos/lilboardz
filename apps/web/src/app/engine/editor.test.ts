@@ -167,3 +167,72 @@ describe("quick-create", () => {
     expect(ed.quickTarget()).toBeNull();
   });
 });
+
+describe("context toolbar commands", () => {
+  it("setProps writes text styling and undefined clears it", () => {
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa1", "a1")]);
+    ed.setSelection(["shape:aaaaaa1"]);
+    ed.setProps({ bold: true, font: "serif", textColor: "red" }, ["sticky", "text", "geo"]);
+    let p = ed.store.getShape("shape:aaaaaa1")!.props as Record<string, unknown>;
+    expect(p).toMatchObject({ bold: true, font: "serif", textColor: "red" });
+    ed.setProps({ textColor: undefined });
+    p = ed.store.getShape("shape:aaaaaa1")!.props as Record<string, unknown>;
+    expect("textColor" in p).toBe(false);
+  });
+
+  it("convertSelection keeps id, text and style; sticky -> star -> text", () => {
+    const ed = mk();
+    const s = sticky("shape:aaaaaa2", "a1");
+    s.props.text = "hello";
+    ed.store.put([{ ...s, props: { ...s.props, bold: true } }]);
+    ed.setSelection([s.id]);
+    ed.convertSelection("star");
+    let r = ed.store.getShape(s.id)!;
+    expect(r.type).toBe("geo");
+    expect(r.props).toMatchObject({ geo: "star", text: "hello", bold: true });
+    ed.convertSelection("text");
+    r = ed.store.getShape(s.id)!;
+    expect(r.type).toBe("text");
+    expect(r.props).toMatchObject({ text: "hello", bold: true });
+  });
+
+  it("locked shapes are selectable by click but not moved, and setProps skips them", () => {
+    const ed = mk();
+    ed.store.put([{ ...sticky("shape:aaaaaa3", "a1"), isLocked: true }]);
+    expect(ed.getShapeAt({ x: 100, y: 100 })).toBeNull();
+    expect(ed.getShapeAt({ x: 100, y: 100 }, { includeLocked: true })?.id).toBe("shape:aaaaaa3");
+    ed.setSelection(["shape:aaaaaa3"]);
+    ed.setProps({ bold: true });
+    expect((ed.store.getShape("shape:aaaaaa3")!.props as Record<string, unknown>).bold).toBeUndefined();
+    ed.setLocked(false);
+    expect(ed.store.getShape("shape:aaaaaa3")!.isLocked).toBe(false);
+  });
+});
+
+describe("insertMedia (emoji / sticker / GIF picker)", () => {
+  it("places an emoji at the viewport center, selects it and fans out repeats", () => {
+    const ed = mk();
+    ed.setTool("geo");
+    const a = ed.insertMedia({ kind: "emoji", emoji: "👋🏽" })!;
+    expect(a).toMatchObject({ type: "emoji", props: { emoji: "👋🏽", sticker: false } });
+    expect([...ed.selection]).toEqual([a.id]);
+    expect(ed.tool).toBe("select");
+    const b = ed.insertMedia({ kind: "sticker", emoji: "🎉" })!;
+    expect(b).toMatchObject({ type: "emoji", props: { sticker: true } });
+    expect(b.x === a.x && b.y === a.y).toBe(false);
+    expect(ed.store.getShape(b.id)).toBeTruthy();
+  });
+  it("sizes GIFs by their aspect ratio and stores only the id", () => {
+    const ed = mk();
+    const g = ed.insertMedia({ kind: "gif", id: "3o7TKSjRrfIPjeiVyM", title: "cat", w: 200, h: 100 })! as ShapeOf<"gif">;
+    expect(g.props).toMatchObject({ provider: "giphy", gifId: "3o7TKSjRrfIPjeiVyM", alt: "cat" });
+    expect(g.props.h / g.props.w).toBeCloseTo(0.5, 1);
+  });
+  it("refuses invalid items", () => {
+    const ed = mk();
+    expect(ed.insertMedia({ kind: "emoji", emoji: "<b>hi</b>" })).toBeNull();
+    expect(ed.insertMedia({ kind: "gif", id: "https://evil.example/x", title: "", w: 1, h: 1 })).toBeNull();
+    expect(ed.store.shapes()).toHaveLength(0);
+  });
+});

@@ -1,6 +1,7 @@
-import { font, LINE_HEIGHT, STICKY_MIN_FONT } from "./theme";
+import { LINE_HEIGHT, STICKY_MIN_FONT } from "./theme";
+import { cssFont, PLAIN, type TextStyle } from "./textStyle";
 
-type Measure = (text: string, fontPx: number) => number;
+type Measure = (text: string, fontPx: number, st?: TextStyle) => number;
 
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 function getCtx(): CanvasRenderingContext2D | null {
@@ -18,18 +19,19 @@ function getCtx(): CanvasRenderingContext2D | null {
 
 const widthCache = new Map<string, number>();
 /** Width of `text` at a 100px reference font, scaled. */
-export const measure: Measure = (text, fontPx) => {
-  let w = widthCache.get(text);
+export const measure: Measure = (text, fontPx, st = PLAIN) => {
+  const key = st.key ? `${st.key}|${text}` : text;
+  let w = widthCache.get(key);
   if (w === undefined) {
     const ctx = getCtx();
     if (ctx) {
-      ctx.font = font(100);
+      ctx.font = cssFont(100, st);
       w = ctx.measureText(text).width;
     } else {
       w = text.length * 55;
     }
     if (widthCache.size > 50_000) widthCache.clear();
-    widthCache.set(text, w);
+    widthCache.set(key, w);
   }
   return (w * fontPx) / 100;
 };
@@ -45,8 +47,8 @@ export interface TextLayout {
 const layoutCache = new Map<string, TextLayout>();
 
 /** Wrap text into lines that fit `maxWidth` (Infinity = no wrapping). */
-export function layoutText(text: string, fontSize: number, maxWidth: number): TextLayout {
-  const key = `${fontSize}|${maxWidth}|${text}`;
+export function layoutText(text: string, fontSize: number, maxWidth: number, st: TextStyle = PLAIN): TextLayout {
+  const key = `${st.key}|${fontSize}|${maxWidth}|${text}`;
   const hit = layoutCache.get(key);
   if (hit) return hit;
   const lines: string[] = [];
@@ -54,7 +56,7 @@ export function layoutText(text: string, fontSize: number, maxWidth: number): Te
   for (const para of text.split("\n")) {
     if (maxWidth === Infinity) {
       lines.push(para);
-      width = Math.max(width, measure(para, fontSize));
+      width = Math.max(width, measure(para, fontSize, st));
       continue;
     }
     const words = para.split(/(\s+)/);
@@ -62,12 +64,12 @@ export function layoutText(text: string, fontSize: number, maxWidth: number): Te
     for (const word of words) {
       if (!word) continue;
       const next = line + word;
-      if (measure(next, fontSize) <= maxWidth || !line) {
-        if (!line && measure(word, fontSize) > maxWidth && !/^\s+$/.test(word)) {
+      if (measure(next, fontSize, st) <= maxWidth || !line) {
+        if (!line && measure(word, fontSize, st) > maxWidth && !/^\s+$/.test(word)) {
           // Break a single long word by characters.
           let chunk = "";
           for (const ch of word) {
-            if (measure(chunk + ch, fontSize) > maxWidth && chunk) {
+            if (measure(chunk + ch, fontSize, st) > maxWidth && chunk) {
               lines.push(chunk);
               chunk = ch;
             } else chunk += ch;
@@ -81,7 +83,7 @@ export function layoutText(text: string, fontSize: number, maxWidth: number): Te
     }
     lines.push(line.trimEnd());
   }
-  for (const l of lines) width = Math.max(width, measure(l, fontSize));
+  for (const l of lines) width = Math.max(width, measure(l, fontSize, st));
   const lineHeight = fontSize * LINE_HEIGHT;
   const layout = { lines, fontSize, lineHeight, width, height: lines.length * lineHeight };
   if (layoutCache.size > 20_000) layoutCache.clear();
@@ -90,13 +92,14 @@ export function layoutText(text: string, fontSize: number, maxWidth: number): Te
 }
 
 /** Largest font (<= base, >= min) at which text fits in w x h; wraps at min size. */
-export function fitText(text: string, base: number, w: number, h: number, min = STICKY_MIN_FONT): TextLayout {
+export function fitText(text: string, base: number, w: number, h: number, min = STICKY_MIN_FONT, st: TextStyle = PLAIN): TextLayout {
   let size = base;
+  min = Math.min(min, base);
   while (size > min) {
-    const l = layoutText(text, size, w);
-    const longestWord = Math.max(0, ...text.split(/\s+/).map((t) => measure(t, size)));
+    const l = layoutText(text, size, w, st);
+    const longestWord = Math.max(0, ...text.split(/\s+/).map((t) => measure(t, size, st)));
     if (l.height <= h && longestWord <= w) return l;
     size = Math.max(min, Math.floor(size * 0.9));
   }
-  return layoutText(text, min, w);
+  return layoutText(text, min, w, st);
 }

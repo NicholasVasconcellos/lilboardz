@@ -35,6 +35,7 @@ function prodService() {
     backend: prodBackend(),
     undoDir: process.env.OPENBOARD_MCP_UNDO_DIR,
     packs: process.env.OPENBOARD_PACKS || undefined,
+    libraryDir: process.env.OPENBOARD_MCP_LIBRARY_DIR,
     callsPerMinute: Number(process.env.OPENBOARD_MCP_CALLS_PER_MIN ?? 120),
     scriptsPerMinute: Number(process.env.OPENBOARD_MCP_SCRIPTS_PER_MIN ?? 20),
   });
