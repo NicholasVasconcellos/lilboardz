@@ -151,8 +151,9 @@ export function ChoiceEditor({ def: raw, onChange, locked = false }: KindEditorP
             value={limit}
             disabled={locked}
             onChange={(e) => {
+              if (e.target.value.trim() === "") return; // mid-edit: keep the stored limit
               const v = Math.round(Number(e.target.value));
-              if (Number.isFinite(v)) set({ maxVotes: Math.max(2, Math.min(MAX_CHOICE_VOTES, def.options.length, v)) });
+              if (Number.isFinite(v) && v >= 1) set({ maxVotes: Math.max(2, Math.min(MAX_CHOICE_VOTES, def.options.length, v)) });
             }}
           />
         </label>
