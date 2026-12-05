@@ -155,4 +155,54 @@ describe("ActivityOverlay", () => {
     expect(picked[0]).toBe("shape:c14");
     expect(picked).not.toContain("shape:tiny");
   });
+
+  it("qa: Questions button with the review badge opens the manage panel; a second Q&A start asks first", () => {
+    const host = fakeHost(
+      liveView({
+        activities: [
+          activityView({ id: "shape:qa1", kind: "qa", state: "open", results: { session: "s", rev: 0, state: "open", hidden: false, respondents: 1, data: { counts: { pending: 2 } } } }),
+          activityView({ id: "shape:qa2", kind: "qa", state: "draft", title: "Second" }),
+        ],
+      }),
+    );
+    const editor = fakeEditor([{ id: "shape:qa1" }, { id: "shape:qa2" }]);
+    const onManage = vi.fn();
+    out = render(<ActivityOverlay editor={editor} host={host} meKey="x" onEdit={vi.fn()} onAnswer={vi.fn()} onManage={onManage} />);
+    const q = out.host.querySelector<HTMLElement>('button[aria-label^="Questions:"]')!;
+    expect(q.textContent).toContain("2");
+    click(q);
+    expect(onManage).toHaveBeenCalledWith("shape:qa1");
+    click(out.host.querySelector('button[aria-label="Start activity: Second"]'));
+    expect(host.start).not.toHaveBeenCalled();
+    const dlg = out.host.querySelector('[role="alertdialog"]')!;
+    expect(dlg.textContent).toContain("Another Q&A is open. Close it and open this one?");
+    click(byText(dlg, "Close and open"));
+    expect(host.start).toHaveBeenCalledWith("shape:qa2");
+  });
+
+  it("qa: Next question on the bar only while this tab hosts; disabled with nothing to show next", () => {
+    const snap = (data: unknown) => ({ session: "s", rev: 0, state: "open" as const, hidden: false, respondents: 1, data });
+    const a = (data: unknown) => activityView({ id: "shape:qa1", kind: "qa", state: "open", results: snap(data) });
+    const row = (id: string) => ({ id, text: "Q", votes: 0, at: 1 });
+    const host = fakeHost(liveView({ activities: [a({ counts: {}, current: null, live: [row("Qa1aaaaaaaaaaaaa")], answered: [] })] }));
+    const editor = fakeEditor([{ id: "shape:qa1" }]);
+    out = render(<ActivityOverlay editor={editor} host={host} meKey="x" onEdit={vi.fn()} onAnswer={vi.fn()} />);
+    const next = () => out!.host.querySelector<HTMLButtonElement>('button[aria-label^="Next question:"]');
+    expect(next()!.disabled).toBe(false);
+    click(next());
+    expect(host.kindOp).toHaveBeenCalledWith("shape:qa1", { op: "next" });
+    // The only live question is already shown.
+    act(() => host.setView(liveView({ activities: [a({ counts: {}, current: row("Qa1aaaaaaaaaaaaa"), live: [row("Qa1aaaaaaaaaaaaa")], answered: [] })] })));
+    expect(next()!.disabled).toBe(true);
+    // A refused op shows a toast instead of throwing.
+    act(() => host.setView(liveView({ activities: [a({ counts: {}, current: null, live: [row("Qa1aaaaaaaaaaaaa")], answered: [] })] })));
+    host.kindOp.mockImplementation(() => {
+      throw new Error("no live question to show");
+    });
+    click(next());
+    expect(editor.toast).toHaveBeenCalled();
+    // Another tab hosts: no button.
+    act(() => host.setView(liveView({ hosting: false, activities: [a({ counts: {}, current: null, live: [row("Qa1aaaaaaaaaaaaa")], answered: [] })] })));
+    expect(next()).toBeNull();
+  });
 });

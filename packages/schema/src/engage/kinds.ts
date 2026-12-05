@@ -10,6 +10,7 @@ import { rankingKind } from "./ranking";
 import { pointsKind } from "./points";
 import { openKind } from "./open";
 import { scaleKind } from "./scale";
+import { qaKind } from "./qa";
 import { pinKind } from "./pin";
 
 const PRODUCTION_KINDS: ActivityKind[] = [
@@ -20,6 +21,7 @@ const PRODUCTION_KINDS: ActivityKind[] = [
   matrixKind,
   openKind,
   scaleKind,
+  qaKind,
   pinKind,
 ];
 

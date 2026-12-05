@@ -182,12 +182,15 @@ export class EngageDoc {
           revealed: false,
         };
     PublishedActivity.parse(pub);
+    const kindOf = (d: unknown) => (d as { kind?: unknown } | null)?.kind;
     this.tx(() => {
-      if (!background) {
-        for (const o of this.activities()) {
-          if (o.id !== id && o.pub.state === "open" && !isBackground(o.pub.def)) {
-            this.activitiesMap.set(o.id, { ...o.pub, state: "closed", closedAt: now });
-          }
+      // A foreground start closes other foreground activities; a background start closes the
+      // other open activity of its own kind (one open Q&A per session, 00 5.5).
+      for (const o of this.activities()) {
+        if (o.id === id || o.pub.state !== "open") continue;
+        const bg = isBackground(o.pub.def);
+        if (background ? bg && kindOf(o.pub.def) === def.kind : !bg) {
+          this.activitiesMap.set(o.id, { ...o.pub, state: "closed", closedAt: now });
         }
       }
       this.activitiesMap.set(id, pub);
@@ -269,8 +272,11 @@ export class EngageDoc {
           def: d,
           activityId: id,
           now,
+          revision: pub.revision,
+          closedAt: pub.closedAt,
           setMod: (s, v) => this.setMod(id, s, v),
           getMod: (s) => this.getMod(id, s),
+          collect: () => collectResponses(this.responses, id, kind, d, pub.revision),
           entries: () => this.collect(id, { def: d })?.responses ?? [],
         },
         p,

@@ -69,6 +69,26 @@ function ActivityBody({ client, view, heading, onChangeName, footer, onScreen, c
     onScreen?.(screen);
   }, [screen, onScreen]);
 
+  if (known && ui.Screen) {
+    const Screen = ui.Screen;
+    return (
+      <Fragment key="screen">
+        <Screen
+          engage={client.engage}
+          activityId={cur.id}
+          def={def}
+          participantKey={client.key}
+          name={view.name}
+          color={client.color}
+          online={view.online}
+          heading={heading}
+          onChangeName={onChangeName}
+        />
+        {footer?.(screen)}
+      </Fragment>
+    );
+  }
+
   if (screen === "unknown" || !def || !ui) {
     return (
       <Fragment key="unknown">
@@ -198,3 +218,4 @@ function ActivityBody({ client, view, heading, onChangeName, footer, onScreen, c
     </Fragment>
   );
 }
+export { backgroundUi } from "./Background";

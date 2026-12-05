@@ -11,6 +11,8 @@ export * from "./bridge";
 export * from "./open";
 export * from "./wordcloud";
 export * from "./wordcloudLayout";
+export * from "./qa";
+export * from "./qaDoc";
 export * from "./ranking";
 export * from "./points";
 export * from "./matrix";

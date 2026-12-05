@@ -40,6 +40,7 @@ type WordCloudOp={op:'hide'|'unhide'|'unmerge',words:string[]}|{op:'merge',from:
 // open-ended: {kind:'open',title,maxPerPerson?:1..10 /*3*/,layout?:'grid'|'flow',sort?:'newest'|'top',likes?:boolean,color?:Color /*yellow*/}
 type OpenResults={total:number,hidden:number,respondents:number,more:number,masked?:true,answers:{id:string,text:string,at:number,likes:number,name?:string,hidden?:true}[]};
 //  scale: {kind:'scale',title,statements:string[] /*1-6; one '' = single rating*/,preset?:'agree'|'ten'|'faces'|'stars',steps?:2..10,style?:'numbers'|'stars'|'faces' /*faces: 2..5*/,minLabel?,maxLabel?}; results per statement: counts, n, skipped, avg, median
+// qa (Q&A) def: {kind:'qa',title,moderation?:false,upvotes?:true,sort?:'top'|'recent',maxPerPerson?:5/*1-10*/,maxLength?:200/*50-300*/}; results {counts:{total,pending,live,answered,hidden,people,votes},current,live[],answered[]} (rows {id,text,votes,at,name?,answeredAt?}). Asking, voting and moderating need the engage tools.
 // pin (Pin on image): {kind:'pin',title,maxPins?:1..10,display?:'dots'|'heatmap',correct?:{shape:'rect'|'ellipse',x,y,w,h}[] /*fractions 0..1, max 4*/,imageBase64?:string /*JPEG|PNG|WebP <=150kB, <=1280px*/,imageMediaId?:string,imageFromShapeIds?:string[] /*a tab captures*/,imageAlt?:string}
 type Activity={id:string,kind:string,title:string,state:'draft'|'open'|'closed',hidden:boolean,revision:number,respondents:number};
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline

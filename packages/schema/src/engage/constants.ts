@@ -27,8 +27,8 @@ export const ACTIVITY_DEFAULT_H = 360;
 export const JOINCARD_MIN = 200;
 export const JOINCARD_DEFAULT_W = 360;
 export const JOINCARD_DEFAULT_H = 420;
-/** Extra entries (facilitator state, stamps) read per activity besides responses. */
-export const MAX_EXTRA_ENTRIES = 2000;
+/** Extra entries (facilitator state, stamps, Q&A upvotes) read per activity besides responses. */
+export const MAX_EXTRA_ENTRIES = 20_000;
 /**
  * Reserved first key segment for facilitator state: `${activityId}|mod|...` (00, 5.4).
  * Never counted as a participant. Kinds may reserve more segments (`reservedKeys`).

@@ -67,6 +67,12 @@ export interface KindActionCtx<D> {
   /** Current-revision participant entries (validated, capped, as `aggregate` gets them). */
   entries?(): ResponseEntry[];
   now: number;
+  /** Published revision (facilitator entries carry it like responses). */
+  revision: number;
+  /** When the activity was stopped (null while open); readers ignore entries stamped well after it. */
+  closedAt: number | null;
+  /** Current validated responses and extra entries of this activity (as `aggregate` gets them). */
+  collect(): { responses: ResponseEntry[]; extra: ExtraEntry[] };
 }
 export interface KindAction<D = any, P extends { op: string } = { op: string }> {
   /** Payload schema, including the `op` literal(s). */

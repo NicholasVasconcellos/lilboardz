@@ -1,0 +1,38 @@
+/* Q&A on the join page (plan 09). Join page variables only (light and dark). */
+.ob-qa-join { display: flex; flex-direction: column; gap: 12px; padding-bottom: 88px; }
+.ob-qa-now { position: sticky; top: 0; z-index: 1; border: 2px solid var(--ob-accent); background: var(--ob-accent-soft); color: var(--ob-ink); border-radius: var(--ob-radius); padding: 10px 12px; }
+.ob-qa-now-label { margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.ob-qa-now-text { margin: 4px 0; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.ob-qa-meta { margin: 2px 0 0; font-size: 13px; color: var(--ob-muted); }
+.ob-qa-jtabs { display: flex; border-bottom: 1px solid var(--ob-line); }
+.ob-qa-jtab { flex: 1; min-height: 44px; background: none; border: 0; border-bottom: 3px solid transparent; font: inherit; font-size: 15px; color: var(--ob-muted); }
+.ob-qa-jtab[aria-selected="true"] { color: var(--ob-ink); font-weight: 600; border-bottom-color: var(--ob-accent); }
+.ob-qa-sortrow { display: flex; justify-content: flex-end; }
+.ob-qa-sortrow .ob-join-link { min-height: 44px; }
+.ob-qa-jlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ob-qa-jrow { display: flex; gap: 10px; align-items: flex-start; background: var(--ob-panel); border: 1px solid var(--ob-line); border-radius: var(--ob-radius); padding: 8px 10px; }
+.ob-qa-vote { flex: none; min-width: 48px; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; border: 1.5px solid var(--ob-line); border-radius: 10px; background: var(--ob-panel); color: var(--ob-ink); font: inherit; font-weight: 700; font-size: 15px; }
+.ob-qa-vote[aria-pressed="true"] { background: var(--ob-accent); border-color: var(--ob-accent); color: var(--ob-on-accent); }
+.ob-qa-vote:disabled { opacity: 0.7; }
+.ob-qa-jbody { flex: 1; min-width: 0; }
+.ob-qa-jtext { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ob-qa-chip { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--ob-line); border-radius: 8px; font-size: 12px; color: var(--ob-ink); }
+.ob-qa-confirm { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+.ob-qa-confirm .ob-join-link, .ob-qa-jbody > .ob-join-link { min-height: 44px; }
+.ob-qa-bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--ob-bg); border-top: 1px solid var(--ob-line); display: flex; justify-content: center; }
+.ob-qa-bar > * { width: 100%; max-width: 520px; margin: 0; }
+.ob-qa-sheet-wrap { position: fixed; inset: 0; z-index: 10; background: color-mix(in srgb, var(--ob-ink) 35%, transparent); display: flex; align-items: flex-end; justify-content: center; }
+.ob-qa-sheet { width: 100%; max-width: 560px; background: var(--ob-panel); color: var(--ob-ink); border-radius: var(--ob-radius) var(--ob-radius) 0 0; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+.ob-qa-area { width: 100%; resize: vertical; }
+.ob-qa-switch { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.ob-qa-sheet-actions { display: flex; gap: 8px; }
+.ob-qa-sheet-actions .ob-join-btn { flex: 1; }
+.ob-join-bgbar { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 5; display: flex; gap: 8px; }
+.ob-join-bgbtn { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.ob-join-bgcount { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--ob-accent); color: var(--ob-on-accent); font-size: 13px; text-align: center; }
+.ob-join-bgdot { position: absolute; top: 4px; right: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--ob-accent); }
+.ob-join-back { min-height: 44px; align-self: flex-start; }
+@media (prefers-reduced-motion: no-preference) {
+  .ob-qa-sheet { animation: ob-qa-up 160ms ease-out; }
+}
+@keyframes ob-qa-up { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }

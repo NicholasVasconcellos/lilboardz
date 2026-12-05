@@ -502,6 +502,11 @@ export class EngageHost implements EngageHostApi {
     this.withEngage((e) => e.kindAction(shapeId, payload, card.props.def));
   }
 
+  liveDoc(): EngageDoc | null {
+    const c = this.conn;
+    return c && c.isReady && this.hosting && c.engageId === this.link?.engageId ? c.engage : null;
+  }
+
   exportStickies(shapeId: string) {
     return exportStickies(this.editor, shapeId, this.liveResults(shapeId) ?? undefined);
   }

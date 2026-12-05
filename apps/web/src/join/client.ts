@@ -19,6 +19,7 @@ import {
   EngageAwareness,
   EngageDoc,
   getKind,
+  isBackground,
   parseDef,
   type ActivitySnapshot,
   type AnyDef,
@@ -88,6 +89,8 @@ export interface ParticipantView {
   closedOffline: boolean;
   /** Increments each time the host resets an activity this client was following. */
   restarts: number;
+  /** Published background activities (Q&A) of a known kind, other than `current`; open ones first. Closed ones stay readable while they hold answers. */
+  background: Array<{ id: string; kind: string; title: string; open: boolean }>;
 }
 
 /** What the client needs from a y-webrtc provider (tests pass a fake). */
@@ -317,6 +320,18 @@ export class ParticipantClient {
       if (prev !== undefined && current.revision > prev) this.restarts++;
       this.revisions.set(current.id, current.revision);
     }
+    const background: ParticipantView["background"] = [];
+    if (session && session.endedAt === null) {
+      for (const { id, pub } of ed.activities()) {
+        if (id === current?.id || !isBackground(pub.def)) continue;
+        const d = parseDef(pub.def);
+        // A closed one with nothing in it (stopped empty, or reset) has nothing to read: leave it out.
+        if (pub.state !== "open" && (ed.collect(id)?.respondents ?? 0) === 0) continue;
+        if (d) background.push({ id, kind: d.kind, title: d.title, open: pub.state === "open" });
+      }
+      // Open ones first (stable by id otherwise).
+      background.sort((a, b) => Number(b.open) - Number(a.open));
+    }
     const mine = current ? ed.myResponses(current.id, this.key) : [];
     const navOk = navOnline();
     const online = !this.connectMode ? navOk : navOk && (this.peers > 0 || now - this.noPeersSince < NO_PEERS_MS);
@@ -334,6 +349,7 @@ export class ParticipantClient {
       pendingOffline: this.pending,
       closedOffline: !!current && current.state === "closed" && this.offlineSent.has(current.id) && mine.length > 0,
       restarts: this.restarts,
+      background,
     };
   }
 

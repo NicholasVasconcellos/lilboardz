@@ -18,6 +18,8 @@ import { ActivityOverlay } from "../engage/ActivityOverlay";
 import { ActivityEditor } from "../engage/ActivityEditor";
 import { JoinFullscreen } from "../engage/JoinFullscreen";
 import { SidePanel } from "./CollabBar";
+import { parseDef } from "@open-board/schema/engage";
+import { editorKinds } from "../../../engage/kinds/editor";
 
 /** "Answer here" panel: its own chunk (join page components). */
 const ParticipantPanel = lazy(() => import("../engage/ParticipantPanel"));
@@ -218,12 +220,12 @@ function EngageLayer({ editor, session, engage }: { editor: Editor; session: Boa
   const panel = useSession(session).panel;
   // A session side panel takes the same spot: opening one closes the editor and the answer panel.
   useEffect(() => {
-    if (panel) ui.set({ editing: null, answering: false });
+    if (panel) ui.set({ editing: null, answering: false, managing: null });
   }, [panel, ui]);
   const openEditor = useCallback(
     (id: string) => {
       session.setPanel(null);
-      ui.set({ editing: id, answering: false });
+      ui.set({ editing: id, answering: false, managing: null });
     },
     [session, ui],
   );
@@ -246,10 +248,15 @@ function EngageLayer({ editor, session, engage }: { editor: Editor; session: Boa
         onEdit={openEditor}
         onAnswer={() => {
           session.setPanel(null);
-          ui.set({ answering: true, editing: null });
+          ui.set({ answering: true, editing: null, managing: null });
         }}
         onSessionStarted={() => session.setPanel("engage")}
+        onManage={(id) => {
+          session.setPanel(null);
+          ui.set({ managing: id, editing: null, answering: false });
+        }}
       />
+      {st.managing && <ManagePanel editor={editor} host={host} id={st.managing} meKey={session.key} me={me} onClose={() => ui.set({ managing: null })} />}
       {st.editing && (
         <SidePanel title="Edit activity" onClose={closeEditor} wide>
           <ActivityEditor editor={editor} host={host} id={st.editing} onClose={closeEditor} />
@@ -262,6 +269,34 @@ function EngageLayer({ editor, session, engage }: { editor: Editor; session: Boa
       )}
       {st.join && <JoinFullscreen host={host} toast={(m) => editor.toast(m)} onClose={closeJoin} />}
     </>
+  );
+}
+
+/** A kind's manage side panel (Q&A "Questions") for one activity card. */
+function ManagePanel({ editor, host, id, meKey, me, onClose }: { editor: Editor; host: EngageHostApi; id: string; meKey: string; me: { name: string; color: string }; onClose(): void }) {
+  const shape = useSyncExternalStore(
+    (l) => editor.store.subscribe(l),
+    () => editor.store.getShape(id),
+  );
+  const def = shape?.type === "activity" ? parseDef(shape.props.def) : null;
+  const ui = def ? editorKinds.get(def.kind) : undefined;
+  if (!shape || !def || !ui?.Manage) return null;
+  const Manage = ui.Manage;
+  return (
+    <SidePanel title={ui.manageLabel ?? "Manage"} onClose={onClose} wide>
+      <Manage
+        host={host}
+        id={id}
+        def={def}
+        meKey={meKey}
+        me={me}
+        toast={(m) => editor.toast(m)}
+        setDef={(next) => {
+          if (shape.isLocked) return;
+          editor.store.update(id, { props: { def: { ...next, kind: def.kind } } });
+        }}
+      />
+    </SidePanel>
   );
 }
 
