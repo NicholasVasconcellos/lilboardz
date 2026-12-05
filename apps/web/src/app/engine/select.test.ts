@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor, type PointerInfo } from "./editor";
-import { setMacForTests } from "./commands";
+import { setPlatformForTests } from "./platform";
 import * as tools from "./tools";
 
 // Multi-select: click matrix, marquee modes, click order, Mac Ctrl-click.
@@ -22,7 +22,7 @@ afterEach(() => {
     e.destroy();
     e.store.destroy();
   }
-  setMacForTests(null);
+  setPlatformForTests(null);
 });
 
 function mk() {
@@ -412,7 +412,7 @@ describe("pointer events", () => {
   });
 
   it("mac ctrl-click: pointerdown starts no interaction and does not change the selection", () => {
-    setMacForTests(true);
+    setPlatformForTests("mac");
     const ed = mk();
     ed.store.put([sticky(1), sticky(2)]);
     ed.pick([id(1)], "replace");
@@ -424,7 +424,7 @@ describe("pointer events", () => {
   });
 
   it("mac ctrl-click: contextmenu after pointerdown opens the menu request", () => {
-    setMacForTests(true);
+    setPlatformForTests("mac");
     const ed = mk();
     ed.store.put([sticky(1)]);
     const reqs: unknown[] = [];
@@ -436,7 +436,7 @@ describe("pointer events", () => {
   });
 
   it("mac ctrl-click: contextmenu before pointerdown opens it too", () => {
-    setMacForTests(true);
+    setPlatformForTests("mac");
     const ed = mk();
     ed.store.put([sticky(1)]);
     const reqs: unknown[] = [];
@@ -450,7 +450,7 @@ describe("pointer events", () => {
   });
 
   it("non-mac ctrl-click toggles", () => {
-    setMacForTests(false);
+    setPlatformForTests("other");
     const ed = mk();
     ed.store.put([sticky(1), sticky(2)]);
     ed.pick([id(1)], "replace");
@@ -460,7 +460,7 @@ describe("pointer events", () => {
   });
 
   it("mac cmd-click toggles, mac ctrl does not count as toggle", () => {
-    setMacForTests(true);
+    setPlatformForTests("mac");
     const ed = mk();
     ed.store.put([sticky(1), sticky(2)]);
     ed.pick([id(1)], "replace");

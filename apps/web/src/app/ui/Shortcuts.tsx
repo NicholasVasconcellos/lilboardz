@@ -1,38 +1,11 @@
 import { useEffect, useRef } from "react";
-import { isMac } from "../engine/editor";
+import { KEY_GROUPS, listShortcuts, type ShortcutRow } from "@open-board/schema/keymap";
+import { platform } from "../engine/platform";
 
-const mod = isMac ? "⌘" : "Ctrl";
-const alt = isMac ? "⌥" : "Alt";
-const shift = isMac ? "⇧" : "Shift";
-
-const GROUPS: Array<[string, Array<[string, string]>]> = [
-  ["Tools", [
-    ["V", "Select"], ["H", "Hand (pan)"], ["N", "Sticky note"], ["T", "Text"], ["R", "Rectangle"],
-    ["O", "Ellipse"], ["D", "Diamond"], ["A", "Arrow"], ["P", "Pen"], ["E", "Eraser"], ["F", "Frame"], ["S", "Shapes and icons"],
-  ]],
-  ["Edit", [
-    [`${mod} Z`, "Undo"], [`${mod} Shift Z`, "Redo"], [`${mod} D`, "Duplicate"],
-    [`${mod} C / X / V`, "Copy, cut, paste"], ["Delete", "Delete"], ["Enter", "Edit text"],
-    ["Arrows", "Nudge (Shift: 10px)"], ["] / [", "Bring to front / send to back"], ["Esc", "Deselect"],
-    ["Shift R", "Rotate 90° right (Alt: left)"], ["Shift H / V", "Flip horizontal / vertical"],
-  ]],
-  ["Selection", [
-    [`${shift} / ${mod} click`, "Add or remove"], [`${alt} click`, "Select inside a group"],
-    [`${shift} / ${mod} drag`, "Add with selection box"], [`${alt} drag (empty area)`, "Remove with selection box"],
-    [`${mod} A`, "Select all"], [`${mod} ${shift} A`, "Invert selection"], [`${mod} ${alt} A`, "Select same type"],
-    ...(isMac ? [["Ctrl click", "Open menu"] as [string, string]] : []),
-  ]],
-  // R3-05: move to keymap registry
-  ["Arrange", [
-    [`${alt} A / D`, "Align left / right"], [`${alt} W / S`, "Align top / bottom"], [`${alt} H / V`, "Align center / middle"],
-    [`${alt} ${shift} H / V`, "Distribute horizontally / vertically"], [`${alt} ${shift} T`, "Tidy up into a grid"],
-    [`${alt} ${shift} L / K`, "Auto-layout right / down"],
-  ]],
-  ["View", [
-    ["Space + drag", "Pan"], [`${mod} + / -`, "Zoom in / out"], [`${mod} 0`, "Zoom to 100%"],
-    ["Shift 1", "Zoom to fit"], [`${mod} S`, "Save as file"], ["?", "This list"],
-  ]],
-];
+function groups(): Array<[string, ShortcutRow[]]> {
+  const rows = listShortcuts(platform());
+  return KEY_GROUPS.map((g) => [g, rows.filter((r) => r.group === g)] as [string, ShortcutRow[]]).filter(([, r]) => r.length);
+}
 
 export function ShortcutsDialog({ onClose }: { onClose(): void }) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -59,14 +32,14 @@ export function ShortcutsDialog({ onClose }: { onClose(): void }) {
           <button ref={closeRef} className="ob-btn ob-btn-sm" aria-label="Close" onClick={onClose}>✕</button>
         </div>
         <div className="ob-kb-grid">
-          {GROUPS.map(([title, rows]) => (
+          {groups().map(([title, rows]) => (
             <section key={title}>
               <h3>{title}</h3>
               <dl>
-                {rows.map(([k, v]) => (
-                  <div key={k + v}>
-                    <dt><kbd>{k}</kbd></dt>
-                    <dd>{v}</dd>
+                {rows.map((r) => (
+                  <div key={r.id}>
+                    <dt><kbd>{r.keys.length ? r.keys.join(" or ") : r.gesture}</kbd></dt>
+                    <dd>{r.label}{r.when ? ` (${r.when})` : ""}</dd>
                   </div>
                 ))}
               </dl>

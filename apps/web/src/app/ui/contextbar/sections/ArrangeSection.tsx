@@ -1,18 +1,19 @@
 /** Arrange popover: align, distribute, tidy up and auto-layout for 2+ selected items. */
 import * as cmd from "../../../engine/commands";
 import type { Editor } from "../../../engine/editor";
+import { kbd } from "../../../engine/keymap";
 import { keepCanvasFocus } from "../../Toolbar";
 import type { SectionProps } from "../ContextBar";
 import { CbIcon } from "../icons";
 import { BarGroup, MenuItem, Popover, usePopover } from "../parts";
 
-const ALIGNS: Array<{ kind: cmd.AlignKind; label: string; key: string }> = [
-  { kind: "left", label: "Align left", key: "A" },
-  { kind: "center", label: "Align center", key: "H" },
-  { kind: "right", label: "Align right", key: "D" },
-  { kind: "top", label: "Align top", key: "W" },
-  { kind: "middle", label: "Align middle", key: "V" },
-  { kind: "bottom", label: "Align bottom", key: "S" },
+const ALIGNS: Array<{ kind: cmd.AlignKind; label: string }> = [
+  { kind: "left", label: "Align left" },
+  { kind: "center", label: "Align center" },
+  { kind: "right", label: "Align right" },
+  { kind: "top", label: "Align top" },
+  { kind: "middle", label: "Align middle" },
+  { kind: "bottom", label: "Align bottom" },
 ];
 
 export function ArrangeSection({ editor }: SectionProps) {
@@ -33,8 +34,6 @@ export function ArrangeMenu({ editor }: { editor: Editor }) {
     pop.close();
   };
   const info = cmd.arrangeInfo(editor);
-  const alt = (k: string) => cmd.shortcutLabel(["alt", k]);
-  const altShift = (k: string) => cmd.shortcutLabel(["alt", "shift", k]);
   return (
     <div role="menu" aria-label="Arrange">
       <div className="ob-cb-arrange-grid">
@@ -45,7 +44,7 @@ export function ArrangeMenu({ editor }: { editor: Editor }) {
             role="menuitem"
             className="ob-cb-arrange-btn"
             aria-label={a.label}
-            title={`${a.label} · ${alt(a.key)}`}
+            title={`${a.label} · ${kbd(`arrange.align.${a.kind}`) ?? ""}`}
             disabled={info.units < 2}
             onMouseDown={keepCanvasFocus}
             onClick={run(() => cmd.align(editor, a.kind))}
@@ -55,16 +54,16 @@ export function ArrangeMenu({ editor }: { editor: Editor }) {
         ))}
       </div>
       <hr className="ob-cb-hr" />
-      <MenuItem label="Distribute horizontally" icon={<CbIcon name="dist-h" size={18} />} shortcut={altShift("H")}
+      <MenuItem label="Distribute horizontally" icon={<CbIcon name="dist-h" size={18} />} shortcut={kbd("arrange.distribute.h")}
         disabled={info.units < 3} onClick={run(() => cmd.distribute(editor, "x"))} />
-      <MenuItem label="Distribute vertically" icon={<CbIcon name="dist-v" size={18} />} shortcut={altShift("V")}
+      <MenuItem label="Distribute vertically" icon={<CbIcon name="dist-v" size={18} />} shortcut={kbd("arrange.distribute.v")}
         disabled={info.units < 3} onClick={run(() => cmd.distribute(editor, "y"))} />
       <hr className="ob-cb-hr" />
-      <MenuItem label="Tidy up" icon={<CbIcon name="tidy" size={18} />} shortcut={altShift("T")}
+      <MenuItem label="Tidy up" icon={<CbIcon name="tidy" size={18} />} shortcut={kbd("arrange.tidy")}
         disabled={info.units < 2} onClick={run(() => cmd.tidy(editor))} />
-      <MenuItem label="Auto-layout right" icon={<CbIcon name="flow-right" size={18} />} shortcut={altShift("L")}
+      <MenuItem label="Auto-layout right" icon={<CbIcon name="flow-right" size={18} />} shortcut={kbd("arrange.layout.right")}
         disabled={!info.canLayout} onClick={run(() => cmd.autoLayout(editor, "right"))} />
-      <MenuItem label="Auto-layout down" icon={<CbIcon name="flow-down" size={18} />} shortcut={altShift("K")}
+      <MenuItem label="Auto-layout down" icon={<CbIcon name="flow-down" size={18} />} shortcut={kbd("arrange.layout.down")}
         disabled={!info.canLayout} onClick={run(() => cmd.autoLayout(editor, "down"))} />
     </div>
   );

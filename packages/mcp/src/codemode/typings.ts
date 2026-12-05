@@ -11,7 +11,7 @@ type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'
 type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'emoji'|'gif'|'icon';
 type Box={x:number,y:number,w:number,h:number};
 type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,emoji?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true,groupId?:string,link?:string,comments?:number,rotation?:number/*deg*/,flipX?:true,flipY?:true};
-type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?:number/*radians*/,isLocked?:boolean,props?:object,meta?:object};
+type Input={type:Type|'node'/*theme's default node*/,x?:number,y?:number,parentId?:string/*frame id*/,rotation?:number/*radians*/,isLocked?:boolean,props?:object,meta?:object};
 // props (all optional; size:'s'|'m'|'l'|'xl'; align:'start'|'middle'|'end'):
 //  sticky {text,color='yellow'(paper),size,align,w=200,h=200,...TextStyle}
 //  text   {text,color,size,align,w,autoSize,...TextStyle}
@@ -37,7 +37,8 @@ declare const board: {
   create(s:Input|Input[]): string[];      // new ids
   update(p:{id:string,x?,y?,parentId?,rotation?,isLocked?,props?:object,meta?:object,order?:'front'|'back'}|Array<...>): string[];
   remove(ids:string|string[]): string[];  // also removes frame contents
-  connect(fromId:string,toId:string,props?:object,ends?:{from?:Side,to?:Side}): string; // bound arrow; ends fixed at side midpoints (default 'auto' = side facing the other shape)
+  connect(fromId:string,toId:string,props?:object,ends?:{from?:Side,to?:Side},o?:{skipExisting?:boolean}): string; // bound arrow; ends fixed at side midpoints (default 'auto' = side facing the other shape); skipExisting returns an arrow already linking the two
+  connectSequence(ids:string[],o?:{order?:'given'|'auto',skipExisting?:boolean,props?:object}): {arrows:string[],skipped:{from:string,to:string,existing:string}[]}; // chain a->b->c; 'auto' = reading order; already-linked pairs skipped
   setConnectionAnchor(arrowId:string,terminal:'start'|'end',anchor:Side): {x,y}; // slide one end along its shape's edge
   shapeKinds(q?:{query?:string,category?:'basic'|'flowchart'|'bpmn'}): {id,label,categories,w,h}[];
   stickies(texts:string[],o?:{x?,y?,cols?,gap?,color?:Color,parentId?}): string[];
@@ -68,7 +69,8 @@ declare const board: {
   info(): {name:string,icon:string};
   setInfo(p:{name?:string,icon?:string/*icon id from update_board's list, '' removes*/}): {name:string,icon:string};
   // Themes restyle the whole board (colors, fonts, effects). New shapes get the theme's defaults.
-  themes(): {id,name,description,mode,current:boolean,defaults,fonts,typography/*per sticky|geo|text|label: {font,weight,boldWeight,letterSpacing,lineHeight}*/}[];
+  defaultNode(): {type:'sticky'}|{type:'geo',geo:string}; // what a new node is on this board (theme default)
+  themes(): {id,name,description,mode,current:boolean,defaults/*incl. node?:'sticky'|'geo', geo.geo?*/,fonts,typography/*per sticky|geo|text|label: {font,weight,boldWeight,letterSpacing,lineHeight}*/}[];
   theme(): string;                        // current theme id
   setTheme(id:string,o?:{applyToAll?:boolean,colors?:boolean,sizes?:boolean/*reset fontSize to auto-fit*/}): {theme:string,restyled:string[]};
   applyTheme(o?:{ids?:string[],colors?:boolean/*also reset colors*/,sizes?:boolean/*reset fontSize to auto-fit*/}): string[]; // restyle to theme defaults (text drops own font)

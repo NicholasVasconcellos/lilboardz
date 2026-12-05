@@ -5,14 +5,15 @@
  */
 import { BoardStore, bounds, type AnchorInput, type Binding, type ConnectEnds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
-import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
+import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, hasGeoKind, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
 import {
   ALIGN_KINDS, alignMoves, collectUnits, distributeMoves, flowSides, layoutMoves, rotatedAabb, SIDE_ANCHORS, tidyMoves,
   type AlignKind, type LayoutDirection, type LayoutEdge, type LayoutItem, type LayoutMove, type UnitSet,
 } from '@open-board/schema';
 import { DEFAULT_PAGE } from '../schema.js';
-import { DEFAULT_THEME_ID, kindKey, anchorDirection, cardinal, elbowLayout, getTheme, THEMES, themePatch, type BoardTheme, type ThemeDefaults, type Typography } from '@open-board/schema';
+import { MAX_CONNECT_NODES, orderNodes, planConnections, type ExistingLink } from '@open-board/schema';
+import { DEFAULT_THEME_ID, kindKey, anchorDirection, cardinal, defaultNodeOf, elbowLayout, getTheme, resolveNodeDefaults, themeNodeLayer, THEMES, themePatch, type BoardTheme, type DefaultNode, type ThemeDefaults, type Typography } from '@open-board/schema';
 
 export interface ThemeInfo {
   id: string; name: string; description: string; mode: string; current: boolean; defaults: ThemeDefaults;
@@ -23,10 +24,13 @@ export interface ThemeInfo {
 /** Public theme summary (no render tokens). */
 export const themeInfo = (t: BoardTheme) => ({ id: t.id, name: t.name, description: t.description, mode: t.mode, defaults: t.defaults, fonts: t.fonts, typography: t.typography });
 
+/** create() input: a shape, or type 'node' for the board theme's default node. */
+export type CreateInput = Omit<ShapeInput, 'type'> & { type: ShapeType | 'node' };
+
 /** Fill props the caller left out with the theme's defaults for that type. */
 function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
   const def = (d as unknown as Record<string, Record<string, unknown> | undefined>)[i.type];
-  if (!def) return i;
+  if (!def || typeof def !== 'object') return i;
   const props = { ...(i.props ?? {}) } as Record<string, unknown>;
   for (const [k, v] of Object.entries(def)) {
     if (v === undefined || k in props) continue;
@@ -301,11 +305,16 @@ export class BoardApi {
     return this.store.info();
   }
 
-  create(input: ShapeInput | ShapeInput[]): string[] {
+  create(input: CreateInput | CreateInput[]): string[] {
     const list = Array.isArray(input) ? input : [input];
     this.spend(list.length);
     const theme = this.themedDefaults();
-    return list.map((i) => {
+    const node = list.some((i) => i?.type === 'node') ? this.defaultNode() : null;
+    return list.map((raw) => {
+      let i = raw as ShapeInput;
+      if (raw?.type === 'node' && node) {
+        i = { ...raw, type: node.type, props: node.type === 'geo' ? { geo: node.geo, ...(raw.props ?? {}) } : raw.props };
+      }
       const s = this.store.create(theme ? withThemeDefaults(i, theme) : i);
       this.changed.add(s.id);
       return s.id;
@@ -318,6 +327,13 @@ export class BoardApi {
   themes(): ThemeInfo[] {
     const cur = this.store.themeId();
     return THEMES.map((t) => ({ ...themeInfo(t), current: t.id === cur }));
+  }
+
+  /** What a new node is on this board (the app's double-click): theme default, sticky when the theme has none. */
+  defaultNode(): DefaultNode {
+    const t = getTheme(this.store.themeId());
+    // default-styles: the board's geo.geo layer plugs in after the theme layer.
+    return defaultNodeOf(resolveNodeDefaults(themeNodeLayer(t)), 'sticky', hasGeoKind);
   }
 
   /** Board theme id. */
@@ -414,12 +430,67 @@ export class BoardApi {
     return elbowLayout(a, b, bend, da, db, { a: da && ea?.box, b: db && eb?.box }).axis;
   }
 
-  /** Bound arrow between two shapes. `ends` picks where each end touches (side, 'auto' or {x,y}); default: facing side midpoints. */
-  connect(fromId: string, toId: string, props: Record<string, unknown> = {}, ends: ConnectEnds = {}): string {
+  /**
+   * Bound arrow between two shapes. `ends` picks where each end touches (side, 'auto' or {x,y}); default: facing side midpoints.
+   * `opts.skipExisting`: when an arrow already links the two (either way), return its id instead of adding another.
+   */
+  connect(fromId: string, toId: string, props: Record<string, unknown> = {}, ends: ConnectEnds = {}, opts: { skipExisting?: boolean } = {}): string {
+    if (opts?.skipExisting) {
+      const found = this.linkBetween(fromId, toId);
+      if (found) return found;
+    }
     this.spend(1);
     const a = this.store.connect(fromId, toId, props, ends ?? {});
     this.changed.add(a.id);
     return a.id;
+  }
+
+  /** Chain shapes with bound arrows: ids[0] -> ids[1] -> …; pairs already linked (either way) are skipped unless skipExisting is false. */
+  connectSequence(ids: string[], opts: { order?: 'given' | 'auto'; skipExisting?: boolean; props?: Record<string, unknown> } = {}):
+    { arrows: string[]; skipped: Array<{ from: string; to: string; existing: string }> } {
+    const o = opts ?? {};
+    const list = this.uniqueIds(ids, 2);
+    if (list.length > MAX_CONNECT_NODES) throw new BoardError('invalid_input', `at most ${MAX_CONNECT_NODES} shapes`);
+    if (o.order !== undefined && o.order !== 'given' && o.order !== 'auto') throw new BoardError('invalid_input', "order must be 'given' or 'auto'");
+    const nodes = list.map((id) => {
+      const s = this.get(id);
+      if (s.type === 'arrow' || s.type === 'draw') throw new BoardError('invalid_input', `${id} is a ${s.type}; arrows attach to shapes`);
+      return { id, box: bounds(s), rotation: s.rotation || 0 };
+    });
+    const ordered = o.order === 'auto' ? orderNodes(nodes) : nodes;
+    const existing = o.skipExisting === false ? [] : this.existingLinks(new Set(list));
+    const plan = planConnections(ordered, existing);
+    // All or nothing: check every limit before the first write.
+    this.assertWritable();
+    this.store.assertRoom(plan.create.length * 3);
+    this.spend(plan.create.length);
+    const arrows = plan.create.map((l) => {
+      const a = this.store.connect(l.from, l.to, o.props ?? {}, { from: l.fromSide, to: l.toSide });
+      this.changed.add(a.id);
+      return a.id;
+    });
+    return { arrows, skipped: plan.skipped };
+  }
+
+  /** Id of an arrow bound to both shapes (either direction), if any. */
+  linkBetween(aId: string, bId: string): string | undefined {
+    this.get(aId); this.get(bId);
+    return this.existingLinks(new Set([String(aId), String(bId)]))[0]?.arrowId;
+  }
+
+  /** Arrows with both ends on shapes in `ids` (two different ones). Uncapped, unlike connections(). */
+  private existingLinks(ids: ReadonlySet<string>): ExistingLink[] {
+    const ends = new Map<string, { start?: string; end?: string }>();
+    for (const b of this.store.bindings()) {
+      const e = ends.get(String(b.fromId)) ?? {};
+      e[b.terminal] = String(b.toId);
+      ends.set(String(b.fromId), e);
+    }
+    const out: ExistingLink[] = [];
+    for (const [arrowId, e] of ends) {
+      if (e.start && e.end && e.start !== e.end && ids.has(e.start) && ids.has(e.end)) out.push({ arrowId, from: e.start, to: e.end });
+    }
+    return out;
   }
 
   /** Move where one end of a connector touches its shape (the app's drag-along-edge). Returns the new anchor. */

@@ -1,11 +1,9 @@
 /** Comment, lock and the overflow menu (arrange, duplicate, delete). */
-import { isMac } from "../../../engine/editor";
+import { kbd } from "../../../engine/keymap";
 import { Icon } from "../../icons";
 import type { SectionProps } from "../ContextBar";
 import { CbIcon } from "../icons";
 import { BarButton, BarGroup, MenuItem, Popover, usePopover } from "../parts";
-
-const mod = isMac ? "⌘" : "Ctrl+";
 
 export function CommonSection({ editor, sel }: SectionProps) {
   const more = usePopover("more");
@@ -21,11 +19,11 @@ export function CommonSection({ editor, sel }: SectionProps) {
       </BarButton>
       <Popover id="more" label="More" button={<CbIcon name="more" />} width={220}>
         <div role="menu" aria-label="More">
-          <MenuItem label="Bring to front" shortcut="]" icon={<Icon name="front" size={18} />} onClick={run(() => editor.bringToFront())} />
-          <MenuItem label="Send to back" shortcut="[" icon={<Icon name="back" size={18} />} onClick={run(() => editor.sendToBack())} />
-          <MenuItem label="Duplicate" shortcut={`${mod}D`} icon={<Icon name="duplicate" size={18} />} onClick={run(() => editor.duplicate())} />
+          <MenuItem label="Bring to front" shortcut={kbd("arrange.front")} icon={<Icon name="front" size={18} />} onClick={run(() => editor.bringToFront())} />
+          <MenuItem label="Send to back" shortcut={kbd("arrange.back")} icon={<Icon name="back" size={18} />} onClick={run(() => editor.sendToBack())} />
+          <MenuItem label="Duplicate" shortcut={kbd("edit.duplicate")} icon={<Icon name="duplicate" size={18} />} onClick={run(() => editor.duplicate())} />
           <hr className="ob-cb-hr" />
-          <MenuItem label="Delete" shortcut="Del" danger icon={<Icon name="trash" size={18} />} onClick={run(() => editor.deleteSelection())} />
+          <MenuItem label="Delete" shortcut={kbd("edit.delete")} danger icon={<Icon name="trash" size={18} />} onClick={run(() => editor.deleteSelection())} />
         </div>
       </Popover>
     </BarGroup>

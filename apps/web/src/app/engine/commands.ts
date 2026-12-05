@@ -4,10 +4,10 @@
  * frames, templates, CSV, links and clipboard helpers.
  */
 import {
-  alignMoves, collectUnits, createShapeId, DEFAULT_PAGE_ID, distributeMoves, flowSides, invertIds, isShape, layoutMoves,
-  rotatedAabb, sameKindIds, ShapeId, SIDE_ANCHORS, tidyMoves,
-  type AlignKind, type AnyRecord, type BindingRecord, type LayoutDirection, type LayoutEdge, type LayoutItem,
-  type LayoutMove, type ShapeOf, type ShapeRecord, type UnitSet,
+  alignMoves, collectUnits, createShapeId, DEFAULT_PAGE_ID, distributeMoves, facingSides, flowSides, invertIds, isShape,
+  layoutMoves, MAX_CONNECT_NODES, MAX_RECORDS, orderNodes, planConnections, rotatedAabb, sameKindIds, ShapeId, SIDE_ANCHORS, tidyMoves,
+  type AlignKind, type AnyRecord, type BindingRecord, type ConnectNode, type ExistingLink, type LayoutDirection, type LayoutEdge,
+  type LayoutItem, type LayoutMove, type ShapeOf, type ShapeRecord, type UnitSet,
 } from "@open-board/schema";
 import type { RecordPatch } from "../store";
 import type { Vec } from "./camera";
@@ -16,7 +16,9 @@ import { INDEX_SOFT_MAX, type Editor } from "./editor";
 import { exportPng } from "./export";
 import { keysBetween } from "./fractional";
 import { computeGeom } from "./shapes";
-import { unionBoxes } from "./geom";
+import { boxCenter, unionBoxes } from "./geom";
+import { newArrowProps } from "./arrows";
+import { kbd } from "./keymap";
 
 // ---------------------------------------------------------------------
 // Groups (stored as meta.groupId; null or missing = not grouped)
@@ -67,6 +69,146 @@ export function ungroup(editor: Editor) {
   const patches = editor.selectedShapes().filter((s) => groupIdOf(s)).map((s) => [s.id, { meta: { groupId: null } }] as const);
   if (patches.length) editor.store.updateMany(patches);
   editor.emitUi();
+}
+
+// ---------------------------------------------------------------------
+// Connect (join selected shapes with arrows, in click or reading order)
+// ---------------------------------------------------------------------
+export type ConnectableNode = ConnectNode & { members: ShapeRecord[] };
+
+/** Selected shapes an arrow can attach to, with groups collapsed to one node. */
+export function connectNodes(editor: Editor): ConnectableNode[] {
+  // Insertion order (click order when known); selectedShapes() sorts by z.
+  const shapes: ShapeRecord[] = [];
+  for (const id of editor.selection) {
+    const s = editor.store.getShape(id);
+    if (s && s.type !== "arrow" && s.type !== "draw") shapes.push(s);
+  }
+  // A frame whose children are selected too is a container here, not a node.
+  const parents = new Set(shapes.map((s) => s.parentId));
+  const kept = shapes.filter((s) => !(s.type === "frame" && parents.has(s.id)));
+  const buckets = new Map<string, ShapeRecord[]>();
+  for (const s of kept) {
+    const g = groupIdOf(s);
+    const key = g ? `group:${g}` : s.id;
+    const list = buckets.get(key);
+    if (list) list.push(s);
+    else buckets.set(key, [s]);
+  }
+  const single = (s: ShapeRecord): ConnectableNode => {
+    const g = editor.geom(s);
+    return { id: s.id, box: g.box, rotation: g.rotation, members: [s] };
+  };
+  if (buckets.size === 1) {
+    const [[key, members]] = [...buckets] as [[string, ShapeRecord[]]];
+    // One whole group selected: connect its members.
+    if (key.startsWith("group:") && members.length >= 2) return members.map(single);
+  }
+  return [...buckets].map(([key, members]) => {
+    // A lone shape (or a group with one selected member) keeps its own box and rotation.
+    if (members.length === 1) return single(members[0]!);
+    const box = unionBoxes(members.map((m) => editor.geom(m).box))!;
+    return { id: key, box, rotation: 0, members };
+  });
+}
+
+/** True when `L` / Connect would act: select tool, not typing, 2..MAX_CONNECT_NODES nodes. */
+export function canConnect(editor: Editor): boolean {
+  if (editor.tool !== "select" || editor.textEditor.editingId || editor.selection.size < 2) return false;
+  const n = connectNodes(editor).length;
+  return n >= 2 && n <= MAX_CONNECT_NODES;
+}
+
+/** True when the selection has more connectable nodes than one run may chain (`L` then only toasts). */
+export function tooManyToConnect(editor: Editor): boolean {
+  return editor.tool === "select" && !editor.textEditor.editingId && editor.selection.size > MAX_CONNECT_NODES
+    && connectNodes(editor).length > MAX_CONNECT_NODES;
+}
+
+/** The member of `node` nearest to point `p` (ties: lower z). */
+function nearestMember(editor: Editor, node: ConnectableNode, p: Vec): ShapeRecord {
+  if (node.members.length === 1) return node.members[0]!;
+  const byZ = editor.sortByZ(node.members.map((m) => m.id));
+  let best = node.members[0]!, bestD = Infinity;
+  for (const id of byZ) {
+    const m = node.members.find((x) => x.id === id)!;
+    const c = boxCenter(editor.geom(m).box);
+    const d = Math.hypot(c.x - p.x, c.y - p.y);
+    if (d < bestD) { best = m; bestD = d; }
+  }
+  return best;
+}
+
+/** Join the selected shapes with arrows. Returns the ids of the arrows created. */
+export function connectShapes(editor: Editor): string[] {
+  if (!canConnect(editor)) {
+    if (tooManyToConnect(editor)) {
+      editor.toast(`Select up to ${MAX_CONNECT_NODES} shapes to connect.`);
+    }
+    return [];
+  }
+  const nodes = connectNodes(editor);
+  const ordered = editor.selectionOrdered ? nodes : orderNodes(nodes);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const nodeOf = new Map<string, string>();
+  for (const n of nodes) for (const m of n.members) nodeOf.set(m.id, n.id);
+  // Arrows already joining two of these nodes, either way.
+  const ends = new Map<string, { start?: string; end?: string }>();
+  for (const b of editor.store.bindings()) {
+    const e = ends.get(b.fromId) ?? {};
+    e[b.terminal] = b.toId;
+    ends.set(b.fromId, e);
+  }
+  const existing: ExistingLink[] = [];
+  for (const [arrowId, e] of ends) {
+    const from = e.start && nodeOf.get(e.start), to = e.end && nodeOf.get(e.end);
+    if (from && to && from !== to) existing.push({ arrowId, from, to });
+  }
+  const plan = planConnections(ordered, existing);
+  if (!plan.create.length) {
+    editor.setSelection(plan.skipped.map((s) => s.existing));
+    editor.toast("Already connected");
+    return [];
+  }
+  if (editor.store.size + plan.create.length * 3 > MAX_RECORDS) {
+    editor.toast("This board is full.");
+    return [];
+  }
+  const indexes = editor.indexAbove(plan.create.length);
+  const arrows: ShapeOf<"arrow">[] = [];
+  const bindings: BindingRecord[] = [];
+  plan.create.forEach((link, i) => {
+    const na = byId.get(link.from)!, nb = byId.get(link.to)!;
+    const from = nearestMember(editor, na, boxCenter(nb.box));
+    const to = nearestMember(editor, nb, boxCenter(na.box));
+    let sides = { from: link.fromSide, to: link.toSide };
+    if (na.members.length > 1 || nb.members.length > 1) {
+      // The plan's sides were for the group boxes; redo them for the chosen members.
+      const ga = editor.geom(from), gb = editor.geom(to);
+      sides = facingSides({ id: from.id, box: ga.box, rotation: ga.rotation }, { id: to.id, box: gb.box, rotation: gb.rotation });
+    }
+    const a = boxCenter(editor.geom(from).box), b = boxCenter(editor.geom(to).box);
+    const arrow: ShapeOf<"arrow"> = {
+      ...editor.baseShape(a.x, a.y, indexes[i]),
+      type: "arrow",
+      props: newArrowProps(editor.styles, { x: b.x - a.x, y: b.y - a.y }),
+    };
+    arrows.push(arrow);
+    bindings.push(
+      editor.makeBinding(arrow.id, "start", from.id, SIDE_ANCHORS[sides.from]),
+      editor.makeBinding(arrow.id, "end", to.id, SIDE_ANCHORS[sides.to]),
+    );
+  });
+  const step = editor.store.beginStep();
+  editor.store.transact(() => {
+    editor.store.put(arrows);
+    editor.store.put(bindings);
+  }, { merge: step });
+  const ids = arrows.map((a) => a.id);
+  editor.setSelection(ids);
+  if (ordered.length > 2) editor.toast(`Connected ${ordered.length} shapes`);
+  editor.emitUi();
+  return ids;
 }
 
 // ---------------------------------------------------------------------
@@ -437,7 +579,7 @@ export async function pasteFromClipboard(editor: Editor, at: Vec) {
     if (res.kind === "records") insertAt(editor, res.records, at);
     else editor.pasteLines(res.text);
   } catch {
-    editor.toast(`Clipboard blocked. Press ${modLabel()}V to paste.`);
+    editor.toast(`Clipboard blocked. Press ${kbd("edit.paste")} to paste.`);
   }
 }
 
@@ -451,7 +593,7 @@ export function copySelection(editor: Editor) {
   } catch {
     ok = false;
   }
-  if (!ok) editor.toast(`Press ${modLabel()}C to copy.`);
+  if (!ok) editor.toast(`Press ${kbd("edit.copy")} to copy.`);
 }
 
 export async function copyAsImage(editor: Editor) {
@@ -617,88 +759,4 @@ export function insertTemplate(editor: Editor, id: string, at: Vec) {
   const recs = loadTemplate(id);
   if (!recs?.length) return editor.toast("This template can't be opened.");
   insertAt(editor, recs, at);
-}
-
-// ---------------------------------------------------------------------
-// Shortcut labels (Mac glyphs, Ctrl+ elsewhere)
-// ---------------------------------------------------------------------
-export type Key = "mod" | "alt" | "shift" | string;
-
-let mac: boolean | null = null;
-export function setMacForTests(v: boolean | null) {
-  mac = v;
-}
-export const isMacNow = (): boolean =>
-  mac ?? (typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent));
-
-export function modLabel(): string {
-  return isMacNow() ? "⌘" : "Ctrl+";
-}
-
-export function shortcutLabel(keys: Key[]): string {
-  const m = isMacNow();
-  const name = (k: Key) => {
-    if (k === "mod") return m ? "⌘" : "Ctrl";
-    if (k === "alt") return m ? "⌥" : "Alt";
-    if (k === "shift") return m ? "⇧" : "Shift";
-    if (k === "Backspace") return m ? "⌫" : "Backspace";
-    if (k === "Delete") return m ? "⌦" : "Del";
-    return k;
-  };
-  return m ? keys.map(name).join("") : keys.map(name).join("+");
-}
-
-// ---------------------------------------------------------------------
-// Keyboard shortcuts for these commands
-// ---------------------------------------------------------------------
-/** Handles a keydown aimed at the board. Returns true if it ran a command. */
-export function handleCommandKey(editor: Editor, e: KeyboardEvent): boolean {
-  const mod = e.ctrlKey || e.metaKey;
-  const code = e.code;
-  const run = (fn: () => void) => {
-    e.preventDefault();
-    fn();
-    return true;
-  };
-  const has = editor.selection.size > 0;
-  if (mod) {
-    // "A" by key (AZERTY keeps working); Mac Option+A types "å", so the Alt variant also accepts the code.
-    const isA = e.key.toLowerCase() === "a" || (e.altKey && code === "KeyA");
-    if (isA && !(e.altKey && e.shiftKey)) {
-      if (e.altKey) return run(() => selectSameType(editor));
-      if (e.shiftKey) return run(() => invertSelection(editor));
-      return run(() => editor.selectAll());
-    }
-    if (e.altKey && e.shiftKey && code === "KeyC") return has ? run(() => void copyLink(editor)) : false;
-    if (e.altKey && !e.shiftKey && code === "KeyC") return has ? run(() => copyStyle(editor)) : false;
-    if (e.altKey && !e.shiftKey && code === "KeyV") return run(() => pasteStyle(editor));
-    if (e.altKey) return false;
-    if (e.shiftKey && code === "KeyC") return has ? run(() => void copyAsImage(editor)) : false;
-    if (code === "KeyG") return run(() => (e.shiftKey ? ungroup(editor) : group(editor)));
-    if (e.shiftKey && code === "KeyL") return run(() => toggleLock(editor));
-    if (!e.shiftKey && code === "Backspace") return has ? run(() => clearContent(editor)) : false;
-    if (!e.shiftKey && code === "BracketRight") return run(() => shiftZ(editor, 1));
-    if (!e.shiftKey && code === "BracketLeft") return run(() => shiftZ(editor, -1));
-    return false;
-  }
-  if (e.shiftKey && has && editor.turnable().length) {
-    // Rotate & flip: Shift+R / Alt+Shift+R turn 90°, Shift+H / Shift+V mirror.
-    if (code === "KeyR") return run(() => editor.rotateSelection(e.altKey ? -90 : 90));
-    if (!e.altKey && code === "KeyH") return run(() => editor.flipSelection("horizontal"));
-    if (!e.altKey && code === "KeyV") return run(() => editor.flipSelection("vertical"));
-  }
-  if (e.altKey && has) {
-    const alignKeys: Record<string, AlignKind> = {
-      KeyA: "left", KeyH: "center", KeyD: "right", KeyW: "top", KeyV: "middle", KeyS: "bottom",
-    };
-    // R3-05: move to keymap registry
-    if (e.shiftKey && code === "KeyT") return run(() => tidy(editor));
-    if (e.shiftKey && code === "KeyL") return run(() => autoLayout(editor, "right"));
-    if (e.shiftKey && code === "KeyK") return run(() => autoLayout(editor, "down"));
-    if (e.shiftKey && code === "KeyH") return run(() => distribute(editor, "x"));
-    if (e.shiftKey && code === "KeyV") return run(() => distribute(editor, "y"));
-    const a = !e.shiftKey ? alignKeys[code] : undefined;
-    if (a) return run(() => align(editor, a));
-  }
-  return false;
 }

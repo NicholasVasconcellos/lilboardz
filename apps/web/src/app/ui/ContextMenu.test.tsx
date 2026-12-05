@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor } from "../engine/editor";
-import { setMacForTests } from "../engine/commands";
+import { setPlatformForTests } from "../engine/platform";
 import { ContextMenu, selectMenu } from "./ContextMenu";
 
 beforeAll(() => {
@@ -20,7 +20,7 @@ beforeAll(() => {
 const cleanup: Array<() => void> = [];
 afterEach(() => {
   for (const f of cleanup.splice(0)) f();
-  setMacForTests(null);
+  setPlatformForTests(null);
 });
 
 function mk() {
@@ -49,17 +49,17 @@ describe("Select submenu", () => {
     ed.store.put([shape(1), shape(2, "frame")]);
     ed.setSelection([shape(1).id]);
     const m = selectMenu(ed);
-    const rows = m.submenu!.filter((e) => e !== "sep") as Array<{ label: string; disabled?: boolean; keys?: string[] }>;
+    const rows = m.submenu!.filter((e) => e !== "sep") as Array<{ label: string; disabled?: boolean; action?: string }>;
     expect(rows.map((r) => r.label)).toEqual(["Same type", "Frame contents", "Invert", "Select all"]);
     expect(rows[1]!.disabled).toBe(true);
-    expect(rows[0]!.keys).toEqual(["mod", "alt", "A"]);
-    expect(rows[2]!.keys).toEqual(["mod", "shift", "A"]);
+    expect(rows[0]!.action).toBe("select.sameType");
+    expect(rows[2]!.action).toBe("select.invert");
     ed.setSelection([shape(2).id]);
     expect((selectMenu(ed).submenu![1] as { disabled?: boolean }).disabled).toBe(false);
   });
 
   it("a Mac ctrl pointerdown right after opening does not close the menu", async () => {
-    setMacForTests(true);
+    setPlatformForTests("mac");
     const ed = mk();
     ed.store.put([shape(1)]);
     const host = document.createElement("div");
