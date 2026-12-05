@@ -21,6 +21,7 @@ import { drawShape, shapeBadges, type RenderEnv } from "./render";
 import { beginMediaFrame, endMediaFrame, onMediaReady } from "./media";
 import { computeGeom, hitShape, keepsAspect, shapeTouchesBox, type ShapeGeom } from "./shapes";
 import { SpatialIndex } from "./spatial";
+import { canTurn, flipPatches, pivotOf, rotatePatches, setRotationPatches, toDegrees, type FlipAxis, type Turnable } from "./transform";
 import type { Guide } from "./snapping";
 import { prefs as defaultPrefs, type PrefsStore } from "../prefs/prefs";
 import { WheelDetector, wheelAction } from "../prefs/wheel";
@@ -1218,6 +1219,7 @@ export class Editor {
       }
     }
     this.renderQuick(ctx);
+    if (this.interaction instanceof tools.FreeRotateInteraction) this.renderFreeRotate(ctx, this.interaction);
     // Marquee
     if (this.marquee) {
       const a = this.pageToScreen({ x: this.marquee.x, y: this.marquee.y });
@@ -1241,6 +1243,34 @@ export class Editor {
       }
     }
     if (this.peers.length) this.renderPeers(ctx, poly);
+  }
+
+  /** Free rotate: a spoke from the pivot to the pointer and the angle turned. */
+  private renderFreeRotate(ctx: CanvasRenderingContext2D, it: tools.FreeRotateInteraction) {
+    const c = this.pageToScreen(it.pivot);
+    const p = this.pageToScreen(it.pointer);
+    ctx.save();
+    ctx.strokeStyle = ACCENT;
+    ctx.fillStyle = ACCENT;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(c.x, c.y);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    const label = `${toDegrees(it.angle)}°`;
+    ctx.font = `600 12px ${FONT_FAMILY}`;
+    const w = ctx.measureText(label).width + 12;
+    const x = p.x + 14, y = p.y + 14;
+    ctx.fillRect(x, y, w, 20);
+    ctx.fillStyle = "#ffffff";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, x + 6, y + 10);
+    ctx.restore();
   }
 
   private renderQuick(ctx: CanvasRenderingContext2D) {
@@ -1416,6 +1446,48 @@ export class Editor {
     }
     if (patches.length) this.store.updateMany(patches);
     this.emitUi();
+  }
+
+  /** Selected shapes that rotate / flip can change (no frames, no locked shapes). */
+  turnable(): Turnable[] {
+    return this.selectedShapes().filter(canTurn).map((rec) => ({ rec, geom: this.geom(rec) }));
+  }
+
+  /** Rotate the selection by `degrees` (clockwise on screen) around its center. */
+  rotateSelection(degrees: number) {
+    const items = this.turnable();
+    if (!items.length || !Number.isFinite(degrees)) return;
+    this.store.updateMany(rotatePatches(items, (degrees * Math.PI) / 180, pivotOf(items)));
+    this.emitUi();
+  }
+
+  /** Set each selected shape's rotation to `degrees` (0 = upright). */
+  setRotation(degrees: number) {
+    const items = this.turnable();
+    if (!items.length || !Number.isFinite(degrees)) return;
+    this.store.updateMany(setRotationPatches(items, (degrees * Math.PI) / 180));
+    this.emitUi();
+  }
+
+  /** Mirror the selection left-right or top-bottom across its center. */
+  flipSelection(axis: FlipAxis) {
+    const items = this.turnable();
+    if (!items.length) return;
+    this.store.updateMany(flipPatches(items, axis, pivotOf(items), this.store.bindings()));
+    this.emitUi();
+  }
+
+  /**
+   * Free rotate: the selection follows the pointer around its center until a click
+   * (commit) or Esc (cancel). Snaps to every 45°; Shift snaps to 15°.
+   */
+  startFreeRotate() {
+    if (!this.turnable().length) return;
+    if (this.interaction) this.cancelInteraction();
+    this.textEditor.stop();
+    this.interaction = new tools.FreeRotateInteraction(this, this.screenToPage(this.lastPointer));
+    this.overlayCanvas.style.cursor = "grabbing";
+    this.requestRender();
   }
 
   /**
@@ -1957,6 +2029,17 @@ export class Editor {
       return;
     }
     if (this.pointers.size > 1) return;
+    if (this.interaction instanceof tools.FreeRotateInteraction) {
+      // Free rotate: any click places the shape where it is now.
+      const it = this.interaction;
+      this.interaction = null;
+      it.up();
+      this.pointers.delete(e.pointerId);
+      this.updateCursor();
+      this.requestRender();
+      this.emitUi();
+      return;
+    }
     if (this.interaction) this.cancelInteraction();
 
     const now = performance.now();

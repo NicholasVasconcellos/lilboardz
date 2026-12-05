@@ -37,7 +37,7 @@ export interface ShapePatch {
 /** Board-level fields shown in the app's top bar. */
 export interface BoardInfo { name: string; icon: string }
 
-export interface Binding { id: string; fromId: string; toId: string; terminal: 'start' | 'end' }
+export interface Binding { id: string; fromId: string; toId: string; terminal: 'start' | 'end'; normalizedAnchor: { x: number; y: number } }
 
 const Coord = { min: -WORLD_LIMIT, max: WORLD_LIMIT };
 
@@ -220,7 +220,9 @@ export class BoardStore {
     const cur = this.get(patch.id);
     const m = this.records.get(patch.id);
     if (!cur || !m) throw new BoardError('not_found', `${patch.id} not found`);
-    if (cur.isLocked && patch.isLocked !== false) throw new BoardError('locked', `${patch.id} is locked; unlock it first with isLocked:false`);
+    if (cur.isLocked && patch.isLocked !== false && !structuralOnly(patch)) {
+      throw new BoardError('locked', `${patch.id} is locked; unlock it first with isLocked:false`);
+    }
     const next: Record<string, unknown> = {};
     if (patch.x !== undefined) next.x = num(patch.x, 'x', Coord);
     if (patch.y !== undefined) next.y = num(patch.y, 'y', Coord);
@@ -293,6 +295,14 @@ export class BoardStore {
     return arrow;
   }
 
+  /** Point a bound arrow end at another spot on its shape (0..1 in the shape's box). */
+  setAnchor(bindingId: string, anchor: { x: number; y: number }) {
+    const m = this.records.get(bindingId);
+    if (!m || !bindingId.startsWith('binding:')) throw new BoardError('not_found', `${bindingId} not found`);
+    const a = BindingRecord.shape.normalizedAnchor.parse(anchor);
+    this.transact(() => m.set('normalizedAnchor', a));
+  }
+
   // ---------- helpers ----------
 
   private checkParent(parentId: string, childId: string): string {
@@ -327,6 +337,20 @@ export function center(s: ShapeRecord): { x: number; y: number } {
   const b = bounds(s);
   return { x: clamp(b.x + b.w / 2), y: clamp(b.y + b.h / 2) };
 }
+/**
+ * Locked shapes still take organizing changes, like in the app: group / ungroup
+ * (meta.groupId), z-order and moving into a frame (parentId). Nothing that moves,
+ * resizes or edits them.
+ */
+function structuralOnly(p: ShapePatch): boolean {
+  for (const k of Object.keys(p) as Array<keyof ShapePatch>) {
+    if (p[k] === undefined || k === 'id' || k === 'order' || k === 'parentId') continue;
+    if (k === 'meta' && Object.keys(p.meta!).every((m) => m === 'groupId')) continue;
+    return false;
+  }
+  return true;
+}
+
 export function bounds(s: ShapeRecord): Bounds {
   const p = s.props as Record<string, unknown>;
   if (s.type === 'arrow') {

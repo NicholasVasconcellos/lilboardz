@@ -1,5 +1,5 @@
 import { GEO_ID_RE } from "@open-board/schema";
-import { flatten, hull, type Ops, type Pt, type Rect } from "./path";
+import { flatten, hull, transform, type Ops, type Pt, type Rect } from "./path";
 
 /**
  * One shape kind. Geometry is a function of the shape's own box (w x h, origin top-left),
@@ -140,18 +140,30 @@ function bump() {
 const cache = new Map<string, ShapeParts>();
 const CACHE_MAX = 2000;
 
-export function shapeParts(id: string, w: number, h: number): ShapeParts {
-  const key = `${id}|${w}|${h}`;
+/**
+ * Geometry of a shape at w x h, in box space. flipX / flipY mirror it inside its box
+ * (the text area moves with it; the text itself is never mirrored).
+ */
+export function shapeParts(id: string, w: number, h: number, flipX = false, flipY = false): ShapeParts {
+  const key = `${id}|${w}|${h}|${flipX ? 1 : 0}${flipY ? 1 : 0}`;
   let p = cache.get(key);
   if (p) return p;
   const def = getShapeDef(id);
+  const sx = flipX ? -1 : 1, sy = flipY ? -1 : 1, tx = flipX ? w : 0, ty = flipY ? h : 0;
+  const m = (o: Ops): Ops => (flipX || flipY ? transform(o, sx, sy, tx, ty) : o);
+  const t = def.text?.(w, h) ?? { x: 0, y: 0, w, h };
   p = {
     def,
-    body: def.body(w, h),
-    lines: def.lines?.(w, h) ?? [],
-    ink: def.ink?.(w, h) ?? [],
-    preview: def.preview?.(w, h) ?? [],
-    text: def.text?.(w, h) ?? { x: 0, y: 0, w, h },
+    body: m(def.body(w, h)),
+    lines: m(def.lines?.(w, h) ?? []),
+    ink: m(def.ink?.(w, h) ?? []),
+    preview: m(def.preview?.(w, h) ?? []),
+    // Labels under the shape (t.y >= h) stay under it on a vertical flip.
+    text: {
+      x: flipX ? w - t.x - t.w : t.x,
+      y: flipY && t.y < h ? h - t.y - t.h : t.y,
+      w: t.w, h: t.h,
+    },
   };
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
   cache.set(key, p);
@@ -159,8 +171,8 @@ export function shapeParts(id: string, w: number, h: number): ShapeParts {
 }
 
 /** Closed outline used for hit testing, selection and arrow attachment (box space). */
-export function hitOutline(id: string, w: number, h: number): Pt[] {
-  const { def, body } = shapeParts(id, w, h);
+export function hitOutline(id: string, w: number, h: number, flipX = false, flipY = false): Pt[] {
+  const { def, body } = shapeParts(id, w, h, flipX, flipY);
   const box = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
   if (def.open) return box;
   const subs = flatten(body);

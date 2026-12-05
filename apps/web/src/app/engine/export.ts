@@ -2,12 +2,13 @@
 import { polylineMid } from "./arrows";
 import { gifMediaUrl, type ShapeRecord } from "@open-board/schema";
 import { EMOJI_FONT } from "./media";
-import { shapeParts, toSvgPath, type Ops } from "@open-board/shapes";
+import { toSvgPath, type Ops } from "@open-board/shapes";
 import type { Box, Vec } from "./camera";
 import type { Editor } from "./editor";
 import { boxCenter } from "./geom";
 import {
   arrowHeadPoints, dashArray, drawOutline, drawShape, geoColors, geoLayout, geoStrokeWidth, geoTextBox, iconBackground, readableOn, stickyLayout, textPaint, textX,
+  geoParts,
 } from "./render";
 import { textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
 import { layoutText, type TextLayout } from "./text";
@@ -95,7 +96,7 @@ function dashAttr(dash: string, w: number): string {
 function geoSvg(s: Extract<ShapeRecord, { type: "geo" }>): string {
   const c = geoColors(s);
   const w = geoStrokeWidth(s);
-  const p = shapeParts(s.props.geo, s.props.w, s.props.h);
+  const p = geoParts(s);
   const lw = w > 0 ? w : STROKE_WIDTH[s.props.size];
   const stroke = `stroke="${w > 0 ? c.stroke : "none"}" stroke-width="${n(w)}" stroke-linejoin="round" stroke-linecap="round"`;
   const dash = dashAttr(p.def.dash ?? s.props.dash, w);
@@ -185,7 +186,11 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
         ? `<rect x="${n(s.x)}" y="${n(s.y)}" width="${n(s.props.w)}" height="${n(s.props.h)}" rx="${n(bg.radius)}" fill="${bg.fill ? esc(bg.fill) : "none"}"` +
           (bg.stroke ? ` stroke="${esc(bg.stroke)}" stroke-width="${n(bg.width)}"` : "") + "/>"
         : "";
-      return `${open}${box}<image x="${n(s.x)}" y="${n(s.y)}" width="${n(s.props.w)}" height="${n(s.props.h)}" preserveAspectRatio="none" href="${href}"/></g>`;
+      const { flipX, flipY } = s.props;
+      const mirror = flipX || flipY
+        ? ` transform="translate(${n(flipX ? 2 * s.x + s.props.w : 0)} ${n(flipY ? 2 * s.y + s.props.h : 0)}) scale(${flipX ? -1 : 1} ${flipY ? -1 : 1})"`
+        : "";
+      return `${open}${box}<image${mirror} x="${n(s.x)}" y="${n(s.y)}" width="${n(s.props.w)}" height="${n(s.props.h)}" preserveAspectRatio="none" href="${href}"/></g>`;
     }
     case "emoji": {
       const { w, h, emoji, sticker } = s.props;
