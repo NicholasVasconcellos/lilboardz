@@ -8,6 +8,7 @@ export * from "./export";
 export * from "./aggregate";
 export * from "./doc";
 export * from "./bridge";
+export * from "./open";
 export * from "./wordcloud";
 export * from "./wordcloudLayout";
 export * from "./ranking";

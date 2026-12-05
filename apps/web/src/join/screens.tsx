@@ -11,6 +11,7 @@ export const SCREEN_COPY = {
   badLinkTitle: "This join link is not valid",
   badLink: "Ask the host for a new link, or scan the QR code again.",
   connecting: "Connecting",
+  loading: "Loading…",
   slow: "Still looking for the session. Check your connection.",
   unreachableTitle: "Can't reach this session",
   unreachable:
