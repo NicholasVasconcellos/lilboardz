@@ -334,6 +334,9 @@ describe('web embeds', () => {
     expect(api.find({ text: 'Demo' }).shapes[0]).toMatchObject({ id: t, type: 'embed', text: 'Demo · youtube.com', link: `https://www.youtube.com/watch?v=${YT}` });
     expect(api.find({ text: 'example.com' }).shapes.map((s) => s.id)).toEqual([w]);
 
+    // embeds never rotate (the app ignores rotation for them)
+    expect(() => api.rotate([w!], 90)).toThrow(/nothing to turn/);
+
     // url on a non-embed type is still rejected
     expect(() => api.create({ type: 'sticky', props: { url: 'https://example.com/' } })).toThrow();
     expect(() => api.update({ id: w!, props: { bogus: 1 } })).toThrow();

@@ -677,5 +677,8 @@ describe("web embeds", () => {
     const v = ed.insertEmbed(ytRef())!;
     expect(canRotate(v)).toBe(false);
     expect(ed.geom({ ...v, rotation: 1 }).rotation).toBe(0);
+    // Rotate commands skip embeds, like frames, so no hidden rotation is stored.
+    ed.rotateSelection(90);
+    expect(ed.store.getShape(v.id)!.rotation).toBe(0);
   });
 });

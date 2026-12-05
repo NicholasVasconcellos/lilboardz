@@ -621,8 +621,8 @@ export class BoardApi {
 
   /** Shapes rotate/flip change: frames and locked shapes are skipped; at least one must remain. */
   private turnable(ids: string[]): ShapeRecord[] {
-    const list = this.uniqueIds(ids, 1).map((id) => this.get(id)).filter((s) => !s.isLocked && s.type !== 'frame');
-    if (!list.length) throw new BoardError('invalid_input', 'nothing to turn: frames and locked shapes don\'t rotate or flip');
+    const list = this.uniqueIds(ids, 1).map((id) => this.get(id)).filter((s) => !s.isLocked && s.type !== 'frame' && s.type !== 'embed');
+    if (!list.length) throw new BoardError('invalid_input', 'nothing to turn: frames, embeds and locked shapes don\'t rotate or flip');
     return list;
   }
 
@@ -666,7 +666,7 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (s.type === 'icon' && typeof p.fill === 'string' && p.fill !== 'none') o.fill = p.fill;
   if (!s.parentId.startsWith('page:')) o.parentId = s.parentId;
   if (s.isLocked) o.locked = true;
-  if (s.rotation && s.type !== 'arrow' && s.type !== 'frame') o.rotation = Math.round((normRad(s.rotation) / DEG) * 100) / 100;
+  if (s.rotation && s.type !== 'arrow' && s.type !== 'frame' && s.type !== 'embed') o.rotation = Math.round((normRad(s.rotation) / DEG) * 100) / 100;
   if (p.flipX === true) o.flipX = true;
   if (p.flipY === true) o.flipY = true;
   const g = groupOf(s);
