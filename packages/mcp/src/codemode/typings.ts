@@ -42,6 +42,8 @@ type OpenResults={total:number,hidden:number,respondents:number,more:number,mask
 //  scale: {kind:'scale',title,statements:string[] /*1-6; one '' = single rating*/,preset?:'agree'|'ten'|'faces'|'stars',steps?:2..10,style?:'numbers'|'stars'|'faces' /*faces: 2..5*/,minLabel?,maxLabel?}; results per statement: counts, n, skipped, avg, median
 // qa (Q&A) def: {kind:'qa',title,moderation?:false,upvotes?:true,sort?:'top'|'recent',maxPerPerson?:5/*1-10*/,maxLength?:200/*50-300*/}; results {counts:{total,pending,live,answered,hidden,people,votes},current,live[],answered[]} (rows {id,text,votes,at,name?,answeredAt?}). Asking, voting and moderating need the engage tools.
 // pin (Pin on image): {kind:'pin',title,maxPins?:1..10,display?:'dots'|'heatmap',correct?:{shape:'rect'|'ellipse',x,y,w,h}[] /*fractions 0..1, max 4*/,imageBase64?:string /*JPEG|PNG|WebP <=150kB, <=1280px*/,imageMediaId?:string,imageFromShapeIds?:string[] /*a tab captures*/,imageAlt?:string}
+// quiz: {kind:'quiz',title,options:(string|{text:string})[] /*2-6*/,correct:number[] /*0-based, distinct, at least one*/,timeLimitSec?:5..120|null /*default 30*/,speedBonus?:boolean /*default true*/,reveal?:'manual'|'auto'} (never anonymous); results {answered,counts:number[],revealed,correctCount,scores:{name,option,correct,ms,points/*<=1000*/}[] /*empty until revealed*/,endsAt,closedAt}
+// leaderboard: {kind:'leaderboard',title?} (sums the revealed quizzes of the session; nothing to answer); results {quizzes,players,rows:{rank,name,points,correct,ms}[]}
 type Activity={id:string,kind:string,title:string,state:'draft'|'open'|'closed',hidden:boolean,revision:number,respondents:number};
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {
@@ -94,6 +96,7 @@ declare const board: {
   createActivity(def:ActivityDef,o?:{x?,y?,w?,h?,parentId?:string/*frame*/}): string; // draft card id
   exportActivity(id:string): {frameId:string,stickies:number}; // results as a frame of stickies right of the card
   activityKindOp(id:string,payload:WordCloudOp|{op:string,[k:string]:unknown}): ActivityDef; // edits the def (undoable); kinds with def ops only
+  updatePin(id:string,patch:{display?:'dots'|'heatmap',revealCorrect?:boolean}): ActivityDef; // pin on image card: card view and showing the correct area (undoable; a live session republishes it)
   // Board default styles for new shapes (below props you pass, above the theme). Types: sticky|geo|text|arrow|draw.
   defaultStyles(): {board:object,theme:object,effective:object};
   setDefaultStyles(s:{sticky?:{color,size,align,w,h,font,fontSize,textColor},geo?:{geo,color,fill,fillColor,dash,strokeWidth,size,align,w,h,font,fontSize,textColor},text?:{color,size,align,font,fontSize},arrow?:{color,dash,size,kind,arrowheadStart,arrowheadEnd},draw?:{color,size}}|null): {board:object,effective:object}; // partial merge; key:null clears, type:null clears the type, null clears all

@@ -154,8 +154,22 @@ export class BoardService {
     this.audit({ ts: new Date().toISOString(), user: p.userId, client: p.clientId, board, tool, ok, ...extra });
   }
 
+  /** Principals whose tool call already paid its one rate charge (see chargeOnce). */
+  private readonly prepaid = new WeakSet<Principal>();
+
+  /**
+   * Charge one call now and return a copy of `p` whose read/write/engage/session calls are not charged
+   * again: for a tool call that makes several service calls. Use the copy only within that tool call.
+   */
+  chargeOnce(p: Principal): Principal {
+    this.rate(p);
+    const once = { ...p };
+    this.prepaid.add(once);
+    return once;
+  }
+
   rate(p: Principal, kind: 'call' | 'script' = 'call') {
-    if (!this.calls.take(p.userId)) throw new BoardError('rate_limited', 'too many requests; wait a minute and retry');
+    if (!this.prepaid.has(p) && !this.calls.take(p.userId)) throw new BoardError('rate_limited', 'too many requests; wait a minute and retry');
     if (kind === 'script' && !this.scripts.take(p.userId)) throw new BoardError('rate_limited', 'too many scripts; wait a minute and retry');
   }
 

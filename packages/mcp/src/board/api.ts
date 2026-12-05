@@ -426,8 +426,12 @@ export class BoardApi {
     if (raw.kind !== 'pin') throw new BoardError('invalid_input', 'this action is for pin on image activities only');
     const cur = PinDef.safeParse(raw);
     if (!cur.success) throw new BoardError('invalid_input', 'this card\'s definition is not valid; edit it first');
-    if (patch.revealCorrect && cur.data.correct.length === 0) throw new BoardError('invalid_input', 'this activity has no correct area');
-    const next = { ...cur.data, ...patch };
+    // Scripts pass plain JSON: take only the two fields, checked.
+    const { display, revealCorrect } = (patch ?? {}) as { display?: unknown; revealCorrect?: unknown };
+    if (display !== undefined && display !== 'dots' && display !== 'heatmap') throw new BoardError('invalid_input', 'display must be dots or heatmap');
+    if (revealCorrect !== undefined && typeof revealCorrect !== 'boolean') throw new BoardError('invalid_input', 'revealCorrect must be true or false');
+    if (revealCorrect && cur.data.correct.length === 0) throw new BoardError('invalid_input', 'this activity has no correct area');
+    const next = { ...cur.data, ...(display !== undefined ? { display } : {}), ...(revealCorrect !== undefined ? { revealCorrect } : {}) };
     this.update({ id, props: { def: next } });
     return next;
   }
