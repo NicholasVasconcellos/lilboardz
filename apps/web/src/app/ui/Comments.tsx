@@ -496,20 +496,21 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
     const r = layer.current!.getBoundingClientRect();
     return editor.screenToPage({ x: e.clientX - r.left - press.grabX, y: e.clientY - r.top - press.grabY });
   };
-  const onPinPointerDown = (e: ReactPointerEvent<HTMLButtonElement>, t: ThreadView) => {
+  const onPinPointerDown = (e: ReactPointerEvent<HTMLElement>, id: string, pos: Pos, mine: boolean) => {
     e.stopPropagation();
     suppressClick.current = false;
-    if (t.author.id !== me.id || e.button !== 0 || !layer.current) return;
+    if (!mine || e.button !== 0 || !layer.current) return;
+    if (id === "draft") e.preventDefault(); // keep typing focus in the draft's composer
     // Grab offset: pointer relative to the pin's tip (its page position on screen).
     const r = layer.current.getBoundingClientRect();
-    const tip = editor.pageToScreen(pinPos(t));
+    const tip = editor.pageToScreen(pinPos(pos));
     pressRef.current = {
-      id: t.id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
+      id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
       grabX: e.clientX - r.left - tip.x, grabY: e.clientY - r.top - tip.y, moved: false,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
-  const onPinPointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+  const onPinPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
     const press = pressRef.current;
     if (!press || press.pointerId !== e.pointerId) return;
     if (!press.moved) {
@@ -521,13 +522,15 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
     dragRef.current = { id: press.id, pos: { x: p.x, y: p.y, anchor: null } };
     place();
   };
-  const onPinPointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
+  const onPinPointerUp = (e: ReactPointerEvent<HTMLElement>) => {
     const press = pressRef.current;
     if (!press || press.pointerId !== e.pointerId) return;
     if (press.moved) {
       suppressClick.current = true;
       // Re-anchor by drop target: onto a shape, or free on the board.
-      comments.move(press.id, me.id, editor.commentAnchorAt(dragPage(e, press)));
+      const to = editor.commentAnchorAt(dragPage(e, press));
+      if (press.id === "draft") setDraft(to);
+      else comments.move(press.id, me.id, to);
     }
     endDrag();
   };
@@ -551,8 +554,8 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
   // The dragged thread went away (deleted or hidden): drop the drag.
   useEffect(() => {
     const press = pressRef.current;
-    if (press && !shown.some((t) => t.id === press.id)) endDrag();
-  }, [shown, endDrag]);
+    if (press && (press.id === "draft" ? !draft : !shown.some((t) => t.id === press.id))) endDrag();
+  }, [shown, draft, endDrag]);
 
   const focusThread = (t: ThreadView) => {
     setVisible(true);
@@ -593,7 +596,7 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
                 className={`ob-cmt-pin${t.resolved ? " is-resolved" : ""}${t.author.id === me.id ? " is-mine" : ""}`}
                 aria-label={`Comment by ${first.author.name}${t.comments.length > 1 ? `, ${t.comments.length - 1} replies` : ""}`}
                 aria-expanded={t.id === openId}
-                onPointerDown={(e) => onPinPointerDown(e, t)}
+                onPointerDown={(e) => onPinPointerDown(e, t.id, t, t.author.id === me.id)}
                 onPointerMove={onPinPointerMove}
                 onPointerUp={onPinPointerUp}
                 onPointerCancel={endDrag}
@@ -621,7 +624,19 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
         })}
         {draft && (
           <div data-pin="draft" className="ob-cmt-anchor is-open">
-            <span className="ob-cmt-pin is-draft"><Avatar author={me} /></span>
+            <span
+              className="ob-cmt-pin is-draft is-mine"
+              title="Drag to move"
+              onPointerDown={(e) => onPinPointerDown(e, "draft", draft, true)}
+              onPointerMove={onPinPointerMove}
+              onPointerUp={onPinPointerUp}
+              onPointerCancel={endDrag}
+              onLostPointerCapture={(e) => {
+                if (pressRef.current?.pointerId === e.pointerId) endDrag();
+              }}
+            >
+              <Avatar author={me} />
+            </span>
             <div className="ob-island ob-cmt-card ob-cmt-draft" role="dialog" aria-label="New comment" onPointerDown={(e) => e.stopPropagation()}>
               <Composer
                 placeholder="Comment or @mention"
