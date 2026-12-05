@@ -20,6 +20,7 @@ export * from "./comments";
 export * from "./meta";
 export * from "./elbow";
 export * from "./connect";
+export * from "./select";
 
 // No runtime code generation: the app's CSP forbids eval/new Function, and
 // zod's JIT probe would otherwise log a CSP violation on every page load.

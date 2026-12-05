@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 import { isMac } from "../engine/editor";
 
 const mod = isMac ? "⌘" : "Ctrl";
+const alt = isMac ? "⌥" : "Alt";
+const shift = isMac ? "⇧" : "Shift";
 
 const GROUPS: Array<[string, Array<[string, string]>]> = [
   ["Tools", [
@@ -9,12 +11,18 @@ const GROUPS: Array<[string, Array<[string, string]>]> = [
     ["O", "Ellipse"], ["D", "Diamond"], ["A", "Arrow"], ["P", "Pen"], ["E", "Eraser"], ["F", "Frame"], ["S", "Shapes and icons"],
   ]],
   ["Edit", [
-    [`${mod} Z`, "Undo"], [`${mod} Shift Z`, "Redo"], [`${mod} A`, "Select all"], [`${mod} D`, "Duplicate"],
+    [`${mod} Z`, "Undo"], [`${mod} Shift Z`, "Redo"], [`${mod} D`, "Duplicate"],
     [`${mod} C / X / V`, "Copy, cut, paste"], ["Delete", "Delete"], ["Enter", "Edit text"],
     ["Arrows", "Nudge (Shift: 10px)"], ["] / [", "Bring to front / send to back"], ["Esc", "Deselect"],
     ["Shift R", "Rotate 90° right (Alt: left)"], ["Shift H / V", "Flip horizontal / vertical"],
     // R3-01: move to keymap
     ["L", "Connect selected shapes"], [`${mod} G`, "Group"], [`${mod} Shift G`, "Ungroup"],
+  ]],
+  ["Selection", [
+    [`${shift} / ${mod} click`, "Add or remove"], [`${alt} click`, "Select inside a group"],
+    [`${shift} / ${mod} drag`, "Add with selection box"], [`${alt} drag (empty area)`, "Remove with selection box"],
+    [`${mod} A`, "Select all"], [`${mod} ${shift} A`, "Invert selection"], [`${mod} ${alt} A`, "Select same type"],
+    ...(isMac ? [["Ctrl click", "Open menu"] as [string, string]] : []),
   ]],
   ["View", [
     ["Space + drag", "Pan"], [`${mod} + / -`, "Zoom in / out"], [`${mod} 0`, "Zoom to 100%"],

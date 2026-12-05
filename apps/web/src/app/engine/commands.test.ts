@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { MAX_RECORDS, type ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor } from "./editor";
@@ -236,7 +236,8 @@ describe("connect", () => {
 
   it("click order wins when selectionOrdered is true (right shape clicked first points right-to-left)", () => {
     const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
-    ed.setSelection([id(2), id(1)], { ordered: true });
+    ed.pick([id(2)], "replace");
+    ed.pick([id(1)], "add");
     const [a] = cmd.connectShapes(ed);
     expect(ends(ed, a!)).toMatchObject({ start: { id: id(2), at: { x: 0, y: 0.5 } }, end: { id: id(1), at: { x: 1, y: 0.5 } } });
   });
@@ -274,9 +275,11 @@ describe("connect", () => {
 
   it("existing B->A is skipped the same way", () => {
     const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
-    ed.setSelection([id(2), id(1)], { ordered: true });
+    ed.pick([id(2)], "replace");
+    ed.pick([id(1)], "add");
     const [first] = cmd.connectShapes(ed);
-    ed.setSelection([id(1), id(2)], { ordered: true });
+    ed.pick([id(1)], "replace");
+    ed.pick([id(2)], "add");
     expect(cmd.connectShapes(ed)).toEqual([]);
     expect([...ed.selection]).toEqual([first]);
   });
@@ -448,5 +451,93 @@ describe("connect", () => {
     const route = arrowRoute("elbow", e.a, e.b, 0, e.da, e.db, e.boxes);
     expect([2, 4]).toContain(route.length);
     for (let i = 1; i < route.length; i++) expect(route[i]!.x).toBeGreaterThanOrEqual(route[i - 1]!.x);
+  });
+});
+
+describe("selection queries", () => {
+  const key = (init: KeyboardEventInit) => new KeyboardEvent("keydown", { cancelable: true, ...init });
+  const geo = (n: number, kind: string, extra: Partial<ShapeOf<"geo">> = {}): ShapeOf<"geo"> => ({
+    id: id(n), type: "geo", parentId: "page:main", index: `a${n}`, x: n * 200, y: 0,
+    rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 100, h: 100, geo: kind, color: "black", fill: "none", dash: "solid", size: "m", align: "middle", text: "" },
+    ...extra,
+  } as ShapeOf<"geo">);
+
+  it("Mod+Shift+A inverts and skips locked and hidden shapes", () => {
+    const ed = mk();
+    ed.store.put([sticky(1, "a1"), sticky(2, "a2", 200), { ...sticky(3, "a3", 400), isLocked: true }, sticky(4, "a4", 600)]);
+    ed.setHidden((s) => s.id === id(4));
+    ed.setSelection([id(1)]);
+    expect(cmd.handleCommandKey(ed, key({ key: "A", code: "KeyA", ctrlKey: true, shiftKey: true }))).toBe(true);
+    expect([...ed.selection]).toEqual([id(2)]);
+    expect(ed.selectionOrdered).toBe(false);
+  });
+
+  it("Mod+Alt+A selects the same geo kind only", () => {
+    const ed = mk();
+    ed.store.put([geo(1, "rectangle"), geo(2, "ellipse"), geo(3, "rectangle"), geo(4, "rectangle", { isLocked: true }), sticky(5, "a5", 1000)]);
+    ed.setSelection([id(1)]);
+    expect(cmd.handleCommandKey(ed, key({ key: "å", code: "KeyA", metaKey: true, altKey: true }))).toBe(true);
+    expect([...ed.selection].sort()).toEqual([id(1), id(3)]);
+    ed.setSelection([]);
+    cmd.selectSameType(ed); // nothing selected: no-op
+    expect(ed.selection.size).toBe(0);
+  });
+
+  it("selectSameType: no duplicates; a locked seed names a kind; locked or hidden group members stay out", () => {
+    const ed = mk();
+    ed.store.put([
+      geo(1, "rectangle", { isLocked: true }),
+      geo(2, "rectangle"),
+      geo(3, "rectangle", { meta: { groupId: "g" } }),
+      geo(4, "ellipse", { meta: { groupId: "g" }, isLocked: true }),
+      geo(5, "ellipse", { meta: { groupId: "g" } }),
+      geo(6, "ellipse", { meta: { groupId: "g" } }),
+    ]);
+    ed.setHidden((s) => s.id === id(6));
+    ed.setSelection([id(1), id(2)]);
+    const spy = vi.spyOn(ed, "setSelection");
+    cmd.selectSameType(ed);
+    const arg = [...(spy.mock.calls[0]![0] as Iterable<string>)];
+    expect(new Set(arg).size).toBe(arg.length);
+    expect(arg.sort()).toEqual([id(2), id(3), id(5)]);
+    expect([...ed.selection].sort()).toEqual([id(2), id(3), id(5)]);
+  });
+
+  it("Mod+A still selects all; key \"a\" with code \"KeyQ\" (AZERTY) works", () => {
+    const ed = mk();
+    ed.store.put([sticky(1, "a1"), sticky(2, "a2", 200)]);
+    expect(cmd.handleCommandKey(ed, key({ key: "a", code: "KeyQ", ctrlKey: true }))).toBe(true);
+    expect(ed.selection.size).toBe(2);
+  });
+
+  it("Mod+Alt+Shift+A does nothing", () => {
+    const ed = mk();
+    ed.store.put([sticky(1, "a1"), sticky(2, "a2", 200)]);
+    ed.setSelection([id(1)]);
+    expect(cmd.handleCommandKey(ed, key({ key: "A", code: "KeyA", ctrlKey: true, altKey: true, shiftKey: true }))).toBe(false);
+    expect([...ed.selection]).toEqual([id(1)]);
+  });
+
+  it("selectFrameContents picks direct children, expands groups, skips locked", () => {
+    const ed = mk();
+    const frame: ShapeOf<"frame"> = {
+      id: "shape:frame0001", type: "frame", parentId: "page:main", index: "a0", x: -50, y: -50,
+      rotation: 0, opacity: 1, isLocked: false, meta: {}, props: { w: 2000, h: 500, name: "F" },
+    };
+    const inF = (s: ShapeOf<"sticky">) => ({ ...s, parentId: frame.id });
+    ed.store.put([
+      frame,
+      inF(sticky(1, "a1")),
+      inF({ ...sticky(2, "a2", 200), meta: { groupId: "g" } }),
+      { ...sticky(3, "a3", 3000), meta: { groupId: "g" } }, // outside, same group
+      inF({ ...sticky(4, "a4", 400), isLocked: true }),
+      sticky(5, "a5", 5000),
+    ]);
+    expect(cmd.hasFrameSelected(ed)).toBe(false);
+    ed.setSelection([frame.id]);
+    expect(cmd.hasFrameSelected(ed)).toBe(true);
+    cmd.selectFrameContents(ed);
+    expect([...ed.selection].sort()).toEqual([id(1), id(2), id(3)]);
   });
 });

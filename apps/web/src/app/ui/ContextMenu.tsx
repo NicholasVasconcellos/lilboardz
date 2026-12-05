@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import type { ArrowKind } from "@open-board/schema";
 import { isMac, type ContextMenuRequest, type Editor } from "../engine/editor";
 import * as cmd from "../engine/commands";
+import { isMacSecondaryClick } from "../engine/modifiers";
 import { Icon } from "./icons";
 import { useUi } from "./useEditor";
 
@@ -58,6 +59,7 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
     });
   }
   entries.push(
+    selectMenu(editor),
     {
       label: "Arrange",
       submenu: [
@@ -94,6 +96,20 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
     { label: "Export to CSV (Excel)", run: actions.exportCsv },
   );
   return entries;
+}
+
+/** Selection queries: grow or swap the selection from what is selected. */
+export function selectMenu(editor: Editor): Item {
+  return {
+    label: "Select",
+    submenu: [
+      { label: "Same type", keys: ["mod", "alt", "A"], run: () => cmd.selectSameType(editor) },
+      { label: "Frame contents", disabled: !cmd.hasFrameSelected(editor), run: () => cmd.selectFrameContents(editor) },
+      { label: "Invert", keys: ["mod", "shift", "A"], run: () => cmd.invertSelection(editor) },
+      "sep",
+      { label: "Select all", keys: ["mod", "A"], run: () => editor.selectAll() },
+    ],
+  };
 }
 
 /** Rotate and flip. Frames and locked shapes don't turn. */
@@ -298,9 +314,11 @@ export function ContextMenu({ editor, actions }: { editor: Editor; actions: Cont
   const ui = useUi(editor);
   const wrap = useRef<HTMLDivElement>(null);
   const opener = useRef<"mouse" | "keyboard">("mouse");
+  const openedAt = useRef(0);
 
   useEffect(() => editor.subscribeContextMenu((r) => {
     opener.current = "mouse";
+    openedAt.current = performance.now();
     setReq(r);
   }), [editor]);
 
@@ -312,6 +330,8 @@ export function ContextMenu({ editor, actions }: { editor: Editor; actions: Cont
   useEffect(() => {
     if (!req) return;
     const down = (e: PointerEvent) => {
+      // Some Mac browsers fire contextmenu before the Ctrl+click pointerdown: that click opened us.
+      if (isMacSecondaryClick(e, cmd.isMacNow()) && performance.now() - openedAt.current < 400) return;
       if (wrap.current && !wrap.current.contains(e.target as Node)) setReq(null);
     };
     const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
