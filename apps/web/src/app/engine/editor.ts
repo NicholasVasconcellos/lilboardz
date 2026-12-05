@@ -37,7 +37,6 @@ import { safeLinkHref } from "../../security/links";
 import { cardState } from "@open-board/schema/engage";
 import { NO_ENGAGE, type EngageCardContext } from "./activityCard";
 
-/** DataTransfer type for dragging a shape from the shapes panel onto the board. */
 /** A record without the activity `results` field (copies, pastes, duplicates). */
 export function withoutResults<T extends AnyRecord>(r: T): T {
   if (!("results" in r)) return r;
@@ -45,6 +44,7 @@ export function withoutResults<T extends AnyRecord>(r: T): T {
   return rest as T;
 }
 
+/** DataTransfer type for dragging a shape from the shapes panel onto the board. */
 export const SHAPE_DRAG_TYPE = "application/x-lilboardz-shape";
 
 /** What the emoji / sticker / GIF picker hands to the board. */

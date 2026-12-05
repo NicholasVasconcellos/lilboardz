@@ -369,6 +369,20 @@ export class EngageHost implements EngageHostApi {
   }
 
   endSession() {
+    const link = this.link;
+    const c = this.conn;
+    if (link && !(c && c.isReady && c.engageId === link.engageId && c.engage.session()?.id === link.sessionId)) {
+      // Not hosting this session (yet): join it first so the engage doc records the end and
+      // participants see "ended" (5.4 rule 10), instead of only clearing the board link.
+      void this.ensureHost().then(() => {
+        if (this.session.collab.engage()?.engageId === link.engageId) this.finishEnd();
+      });
+      return;
+    }
+    this.finishEnd();
+  }
+
+  private finishEnd() {
     const c = this.conn;
     if (c && c.engageId === this.link?.engageId) {
       const open = c.engage.activities().filter((a) => a.pub.state === "open").map((a) => a.id);

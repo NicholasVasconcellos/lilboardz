@@ -156,6 +156,26 @@ describe("EngageHost session", () => {
     expect(t.host.engage!.activity(id)!.state).toBe("closed");
   });
 
+  it("endSession from a tab that is not hosting ends the engage session too", async () => {
+    const t = mk();
+    const id = insertActivity(t.editor, "test")!;
+    const peer = new EngageDoc(new Y.Doc(), "peer");
+    peer.startSession("s1", "", { key: "someoneelse", name: "Bob", color: "#1971c2" });
+    peer.open(id, t.card(id).props.def as StoredDef);
+    t.session.collab.setEngage({ engageId: createBoardId(), sessionId: "s1", by: { key: "someoneelse", name: "Bob", color: "#1971c2" }, startedAt: 1 });
+    await flush();
+    t.host.endSession();
+    await flush();
+    const e = t.host.engage!;
+    Y.applyUpdate(e.doc, Y.encodeStateAsUpdate(peer.doc));
+    await flush();
+    // The end reached the engage doc (participants see it), then the link was cleared.
+    expect(e.session()?.endedAt).not.toBeNull();
+    expect(e.activity(id)?.state).toBe("closed");
+    expect(t.session.collab.engage()).toBeNull();
+    expect(t.host.getView()).toMatchObject({ link: null, hosting: false });
+  });
+
   it("hostPresent follows board peers' hosting flag", async () => {
     const t = mk();
     t.session.collab.setEngage({ engageId: createBoardId(), sessionId: "s1", by: { key: "someoneelse", name: "Bob", color: "#1971c2" }, startedAt: 1 });
