@@ -42,8 +42,8 @@ export const ShapeId = z.string().regex(/^shape:[A-Za-z0-9_-]{6,}$/);
 export const BindingId = z.string().regex(/^binding:[A-Za-z0-9_-]{6,}$/);
 export const PageId = z.string().regex(/^page:[A-Za-z0-9_-]{1,}$/);
 
-export { COLORS, Color, HEX_COLOR_RE, isHexColor, type NamedColor, type HexColor, type ColorValue } from "./colors";
-import { Color } from "./colors";
+export { COLORS, ColorValueSchema as Color, HEX_COLOR_RE, isHexColor, type NamedColor, type HexColor, type ColorValue } from "./colors";
+import { ColorValueSchema as Color } from "./colors";
 export const Size = z.enum(["s", "m", "l", "xl"]);
 export const Align = z.enum(["start", "middle", "end"]);
 export const Fill = z.enum(["none", "semi", "solid", "white"]);

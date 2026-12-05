@@ -3,7 +3,7 @@
  * budget over 2 to 10 items; results are the average points per item. Pure; no yjs.
  */
 import { z } from "zod";
-import { ColorNameSchema as Color, type ColorName } from "../colors";
+import { Color, type ColorName } from "../colors";
 import { randomId } from "../ids";
 import { cleanText } from "../text";
 import { MAX_ACTIVITY_TITLE, MAX_RESPONDENTS } from "./constants";

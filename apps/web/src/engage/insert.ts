@@ -24,12 +24,8 @@ export function insertActivity(editor: Editor, kind: string): string | null {
   const k = getKind(kind);
   if (!k) return null;
   const def = k.defaults() as StoredDef;
-  return place(
-    editor,
-    (base): ShapeOf<"activity"> => ({ ...base, type: "activity", props: { w: ACTIVITY_DEFAULT_W, h: ACTIVITY_DEFAULT_H, def } }),
-    ACTIVITY_DEFAULT_W,
-    ACTIVITY_DEFAULT_H,
-  );
+  const { w, h } = k.size ?? { w: ACTIVITY_DEFAULT_W, h: ACTIVITY_DEFAULT_H };
+  return place(editor, (base): ShapeOf<"activity"> => ({ ...base, type: "activity", props: { w, h, def } }), w, h);
 }
 
 export function insertJoinCard(editor: Editor): string | null {

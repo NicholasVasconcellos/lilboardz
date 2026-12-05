@@ -3,6 +3,7 @@
  * Must not import canvas.ts, editor.ts or anything under src/app/.
  * Each plan (02 to 11) adds one import and one entry below.
  */
+import { matrixJoin } from "./matrix/Participant";
 import { openJoin } from "./open/Participant";
 import { rankingJoin } from "./ranking/Participant";
 import { scaleJoin } from "./scale/Participant";
@@ -20,6 +21,7 @@ const KINDS: KindJoinUI[] = [
   wordcloudJoin,
   rankingJoin,
   pointsJoin,
+  matrixJoin,
   scaleJoin,
   pinJoin,
 ];

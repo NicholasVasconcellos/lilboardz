@@ -1,4 +1,5 @@
 /** Card drawers per kind (board canvas and SVG export). Each plan adds one import and one entry. */
+import { matrixCard } from "./matrix/card";
 import { openCard } from "./open/card";
 import { rankingCard } from "./ranking/card";
 import { scaleCard } from "./scale/card";
@@ -16,6 +17,7 @@ const KINDS: KindCanvasUI[] = [
   wordcloudCard,
   rankingCard,
   pointsCard,
+  matrixCard,
   scaleCard,
   pinCard,
 ];
