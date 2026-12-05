@@ -7,6 +7,7 @@ import { BoardStore, bounds, type AnchorInput, type ConnectEnds, type BoardInfo,
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, hasGeoKind, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
+import { MAX_CONNECT_NODES, orderNodes, planConnections, type ExistingLink } from '@open-board/schema';
 import { DEFAULT_THEME_ID, kindKey, anchorDirection, cardinal, defaultNodeOf, elbowLayout, getTheme, resolveNodeDefaults, themeNodeLayer, THEMES, themePatch, type BoardTheme, type DefaultNode, type ThemeDefaults, type Typography } from '@open-board/schema';
 
 export interface ThemeInfo {
@@ -407,12 +408,67 @@ export class BoardApi {
     return elbowLayout(a, b, bend, da, db, { a: da && ea?.box, b: db && eb?.box }).axis;
   }
 
-  /** Bound arrow between two shapes. `ends` picks where each end touches (side, 'auto' or {x,y}); default: facing side midpoints. */
-  connect(fromId: string, toId: string, props: Record<string, unknown> = {}, ends: ConnectEnds = {}): string {
+  /**
+   * Bound arrow between two shapes. `ends` picks where each end touches (side, 'auto' or {x,y}); default: facing side midpoints.
+   * `opts.skipExisting`: when an arrow already links the two (either way), return its id instead of adding another.
+   */
+  connect(fromId: string, toId: string, props: Record<string, unknown> = {}, ends: ConnectEnds = {}, opts: { skipExisting?: boolean } = {}): string {
+    if (opts?.skipExisting) {
+      const found = this.linkBetween(fromId, toId);
+      if (found) return found;
+    }
     this.spend(1);
     const a = this.store.connect(fromId, toId, props, ends ?? {});
     this.changed.add(a.id);
     return a.id;
+  }
+
+  /** Chain shapes with bound arrows: ids[0] -> ids[1] -> …; pairs already linked (either way) are skipped unless skipExisting is false. */
+  connectSequence(ids: string[], opts: { order?: 'given' | 'auto'; skipExisting?: boolean; props?: Record<string, unknown> } = {}):
+    { arrows: string[]; skipped: Array<{ from: string; to: string; existing: string }> } {
+    const o = opts ?? {};
+    const list = this.uniqueIds(ids, 2);
+    if (list.length > MAX_CONNECT_NODES) throw new BoardError('invalid_input', `at most ${MAX_CONNECT_NODES} shapes`);
+    if (o.order !== undefined && o.order !== 'given' && o.order !== 'auto') throw new BoardError('invalid_input', "order must be 'given' or 'auto'");
+    const nodes = list.map((id) => {
+      const s = this.get(id);
+      if (s.type === 'arrow' || s.type === 'draw') throw new BoardError('invalid_input', `${id} is a ${s.type}; arrows attach to shapes`);
+      return { id, box: bounds(s), rotation: s.rotation || 0 };
+    });
+    const ordered = o.order === 'auto' ? orderNodes(nodes) : nodes;
+    const existing = o.skipExisting === false ? [] : this.existingLinks(new Set(list));
+    const plan = planConnections(ordered, existing);
+    // All or nothing: check every limit before the first write.
+    this.assertWritable();
+    this.store.assertRoom(plan.create.length * 3);
+    this.spend(plan.create.length);
+    const arrows = plan.create.map((l) => {
+      const a = this.store.connect(l.from, l.to, o.props ?? {}, { from: l.fromSide, to: l.toSide });
+      this.changed.add(a.id);
+      return a.id;
+    });
+    return { arrows, skipped: plan.skipped };
+  }
+
+  /** Id of an arrow bound to both shapes (either direction), if any. */
+  linkBetween(aId: string, bId: string): string | undefined {
+    this.get(aId); this.get(bId);
+    return this.existingLinks(new Set([String(aId), String(bId)]))[0]?.arrowId;
+  }
+
+  /** Arrows with both ends on shapes in `ids` (two different ones). Uncapped, unlike connections(). */
+  private existingLinks(ids: ReadonlySet<string>): ExistingLink[] {
+    const ends = new Map<string, { start?: string; end?: string }>();
+    for (const b of this.store.bindings()) {
+      const e = ends.get(String(b.fromId)) ?? {};
+      e[b.terminal] = String(b.toId);
+      ends.set(String(b.fromId), e);
+    }
+    const out: ExistingLink[] = [];
+    for (const [arrowId, e] of ends) {
+      if (e.start && e.end && e.start !== e.end && ids.has(e.start) && ids.has(e.end)) out.push({ arrowId, from: e.start, to: e.end });
+    }
+    return out;
   }
 
   /** Move where one end of a connector touches its shape (the app's drag-along-edge). Returns the new anchor. */

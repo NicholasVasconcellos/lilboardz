@@ -19,6 +19,7 @@ import { CbIcon } from "./icons";
 import { IconSection } from "./sections/IconSection";
 import { ArrowSection } from "./sections/ArrowSection";
 import { CommonSection } from "./sections/CommonSection";
+import { ConnectSection } from "./sections/ConnectSection";
 import { ShapeSection } from "./sections/ShapeSection";
 import { TextSection } from "./sections/TextSection";
 
@@ -164,6 +165,8 @@ export function ContextBar({ editor }: { editor: Editor }) {
     sections.push(<IconSection key="icon" editor={editor} sel={sel} tintable={tintable} />);
   }
   if (has("arrow") && sel.types.every((t) => t === "arrow")) sections.push(<ArrowSection key="arrow" editor={editor} sel={sel} />);
+  // Not gated by has(): connecting and grouping are allowed on locked shapes.
+  if (editor.selection.size >= 2) sections.push(<ConnectSection key="connect" editor={editor} sel={sel} />);
   sections.push(<CommonSection key="common" editor={editor} sel={sel} />);
 
   return (

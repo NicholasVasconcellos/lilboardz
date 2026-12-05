@@ -37,7 +37,8 @@ declare const board: {
   create(s:Input|Input[]): string[];      // new ids
   update(p:{id:string,x?,y?,parentId?,rotation?,isLocked?,props?:object,meta?:object,order?:'front'|'back'}|Array<...>): string[];
   remove(ids:string|string[]): string[];  // also removes frame contents
-  connect(fromId:string,toId:string,props?:object,ends?:{from?:Side,to?:Side}): string; // bound arrow; ends fixed at side midpoints (default 'auto' = side facing the other shape)
+  connect(fromId:string,toId:string,props?:object,ends?:{from?:Side,to?:Side},o?:{skipExisting?:boolean}): string; // bound arrow; ends fixed at side midpoints (default 'auto' = side facing the other shape); skipExisting returns an arrow already linking the two
+  connectSequence(ids:string[],o?:{order?:'given'|'auto',skipExisting?:boolean,props?:object}): {arrows:string[],skipped:{from:string,to:string,existing:string}[]}; // chain a->b->c; 'auto' = reading order; already-linked pairs skipped
   setConnectionAnchor(arrowId:string,terminal:'start'|'end',anchor:Side): {x,y}; // slide one end along its shape's edge
   shapeKinds(q?:{query?:string,category?:'basic'|'flowchart'|'bpmn'}): {id,label,categories,w,h}[];
   stickies(texts:string[],o?:{x?,y?,cols?,gap?,color?:Color,parentId?}): string[];
