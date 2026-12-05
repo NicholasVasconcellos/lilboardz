@@ -108,6 +108,37 @@ body {
 .ob-toolbar-wrap > .ob-island { position: static; pointer-events: auto; }
 .ob-toolbar { overflow-x: auto; scrollbar-width: none; }
 
+/* Customizing the toolbar: wiggle, drag along the bar, hide into the tray */
+.ob-tb-item { position: relative; display: inline-flex; flex: none; border-radius: 9px; }
+.ob-toolbar.is-editing { overflow: visible; }
+.ob-toolbar.is-editing .ob-tb-item, .ob-tb-tray .ob-tb-item {
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+  transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 0.18s;
+}
+.ob-toolbar.is-editing .ob-tb-item > .ob-btn { animation: ob-wiggle 0.3s ease-in-out infinite alternate; cursor: inherit; }
+.ob-toolbar.is-editing .ob-tb-item:nth-child(2n) > .ob-btn { animation-duration: 0.34s; animation-delay: -0.17s; }
+.ob-tb-item.is-dragging { z-index: var(--ob-z-raised); cursor: grabbing; transition: opacity 0.18s; scale: 1.12; }
+.ob-tb-item.is-dragging > .ob-btn {
+  animation: none !important; background: var(--ob-panel); box-shadow: 0 10px 24px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.12);
+}
+.ob-tb-item.is-leaving { opacity: 0.55; }
+.ob-tb-x {
+  position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 50%; background: var(--ob-ink); color: var(--ob-bg); cursor: pointer;
+  animation: ob-pop 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.ob-tb-item.is-dragging .ob-tb-x { display: none; }
+.ob-tb-tray { max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: center; animation: ob-tray-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.ob-tb-hint { padding: 0 10px; font-size: 13px; color: var(--ob-muted, inherit); opacity: 0.75; white-space: nowrap; }
+.ob-tb-done { color: var(--ob-accent); }
+.ob-tb-menu-anchor { position: absolute; bottom: calc(100% + 8px); pointer-events: auto; }
+.ob-tb-menu-anchor > .ob-menu { position: relative; top: auto; left: auto; width: 220px; transform: translateX(-50%); }
+.ob-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@keyframes ob-wiggle { from { transform: rotate(-1.8deg); } to { transform: rotate(1.8deg); } }
+@keyframes ob-pop { from { transform: scale(0); } }
+@keyframes ob-tray-in { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
+
 /* Style bar */
 .ob-stylebar {
   top: calc(max(12px, env(safe-area-inset-top)) + 60px); left: 50%; transform: translateX(-50%);

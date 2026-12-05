@@ -1,7 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { flushSync } from "react-dom";
 import type { Editor, GeoKind, ToolId } from "../engine/editor";
+import {
+  DEFAULT_LAYOUT, LOCKED, hiddenItems, hideItem, isDefault, moveItem, setToolbarEditing, showItem, toolbarLayout,
+  useToolbarEditing, useToolbarLayout, visibleItems, type ToolbarItemId, type ToolbarLayout,
+} from "../prefs/toolbarLayout";
 import { EmojiPicker } from "./EmojiPicker";
 import { Icon } from "./icons";
+import { MenuList, useDismiss } from "./MenuList";
+import { flip, slideFor, targetIndex } from "./toolbarDrag";
 import { ShapeIcon } from "./ShapeIcon";
 import { MoreShapesButton, toggleShapesPanel, useShapesPanelOpen } from "./ShapesPanel";
 import { useUi } from "./useEditor";
@@ -34,16 +41,60 @@ export function keepCanvasFocus(e: { preventDefault(): void; target: EventTarget
   e.preventDefault();
 }
 
+const LABELS: Record<ToolbarItemId, string> = {
+  ...(Object.fromEntries(TOOLS.map((t) => [t.id, t.label])) as Record<ToolId, string>),
+  emoji: "Emoji, stickers & GIFs",
+  shapes: "Shapes and icons",
+} as Record<ToolbarItemId, string>;
+const TOOL_BY_ID = new Map(TOOLS.map((t) => [t.id as string, t]));
+const isTool = (id: ToolbarItemId): id is ToolbarItemId & ToolId => TOOL_BY_ID.has(id);
+
+interface Drag {
+  id: ToolbarItemId;
+  source: "bar" | "tray";
+  el: HTMLElement;
+  pointerId: number;
+  x0: number;
+  y0: number;
+  started: boolean;
+  /** Bar items at rest, in order (the dragged one included when it comes from the bar). */
+  items: HTMLElement[];
+  from: number | null;
+  to: number | null;
+  mids: number[];
+  w: number;
+  rect: DOMRect;
+  barTop: number;
+  raf: number;
+  x: number;
+  y: number;
+}
+
+/** Vertical follow: damped near the bar (floaty, stays on the bar), 1:1 once clearly lifted. */
+const liftY = (dy: number) => (Math.abs(dy) < 30 ? dy * 0.4 : Math.sign(dy) * (12 + Math.abs(dy) - 30));
+
 export function Toolbar({ editor }: { editor: Editor }) {
   const shapesOpen = useShapesPanelOpen();
   const ui = useUi(editor);
+  const layout = useToolbarLayout();
+  const editing = useToolbarEditing();
   const [picker, setPicker] = useState(false);
+  const [menu, setMenu] = useState<{ id: ToolbarItemId; x: number } | null>(null);
+  const [said, say] = useState("");
   const wrapRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const pickerBtn = useRef<HTMLButtonElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const justDragged = useRef(false);
+  const visible = visibleItems(layout);
+  const hidden = hiddenItems(layout);
   const closePicker = (refocus = true) => {
     setPicker(false);
     if (refocus) pickerBtn.current?.focus();
   };
+  const closeMenu = useCallback(() => setMenu(null), []);
+  useDismiss(!!menu, menuRef, closeMenu);
   // Click anywhere outside closes the picker.
   useEffect(() => {
     if (!picker) return;
@@ -53,11 +104,206 @@ export function Toolbar({ editor }: { editor: Editor }) {
     document.addEventListener("pointerdown", on, true);
     return () => document.removeEventListener("pointerdown", on, true);
   }, [picker]);
+  // Edit mode: Escape or a click outside the toolbar ends it.
+  useEffect(() => {
+    if (!editing) return;
+    setPicker(false);
+    setMenu(null);
+    const down = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setToolbarEditing(false);
+    };
+    const key = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setToolbarEditing(false);
+    };
+    document.addEventListener("pointerdown", down, true);
+    window.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("keydown", key);
+    };
+  }, [editing]);
+  useEffect(() => () => setToolbarEditing(false), []);
+
+  /** Change the layout with a FLIP glide from where items are drawn now. */
+  const commit = (f: (l: ToolbarLayout) => ToolbarLayout, lifted?: string) =>
+    flip(wrapRef.current, () => flushSync(() => toolbarLayout.update(f)), lifted);
+
+  const hide = (id: ToolbarItemId) => {
+    commit((l) => hideItem(l, id), id);
+    say(`${LABELS[id]} hidden`);
+  };
+
+  // ---- drag ----
+  const onPointerDown = (e: ReactPointerEvent<HTMLElement>, id: ToolbarItemId, source: Drag["source"]) => {
+    if (!editing || e.button !== 0 || drag.current) return;
+    if ((e.target as HTMLElement).closest(".ob-tb-x")) return;
+    const el = e.currentTarget;
+    // Pointer capture waits until the drag starts, so a plain tap still clicks the button.
+    drag.current = {
+      id, source, el, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, started: false,
+      items: [], from: null, to: null, mids: [], w: 0, rect: el.getBoundingClientRect(), barTop: 0, raf: 0,
+    };
+    // Window listeners: the pointer may leave the item before the drag starts.
+    const move = (ev: PointerEvent) => onPointerMove(ev);
+    const end = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      finish(ev, ev.type === "pointercancel");
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  };
+
+  const start = (d: Drag) => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const items = [...bar.querySelectorAll<HTMLElement>(":scope > [data-tb-id]")];
+    d.items = items;
+    d.from = d.source === "bar" ? items.indexOf(d.el) : null;
+    d.to = d.from;
+    d.rect = d.el.getBoundingClientRect();
+    d.mids = items.filter((el) => el !== d.el).map((el) => {
+      const r = el.getBoundingClientRect();
+      return r.left + r.width / 2;
+    });
+    d.w = (items[0]?.getBoundingClientRect().width ?? d.rect.width) + 2;
+    d.barTop = bar.getBoundingClientRect().top;
+    d.el.setPointerCapture?.(d.pointerId);
+    d.el.classList.add("is-dragging");
+    d.started = true;
+  };
+
+  const paint = (d: Drag) => {
+    d.raf = 0;
+    const dx = d.x - d.x0;
+    const dy = d.y - d.y0;
+    d.el.style.transform = `translate(${dx}px, ${d.source === "bar" ? liftY(dy) : dy}px)`;
+    let to: number | null;
+    if (d.source === "bar") {
+      const leaving = d.y < d.barTop - 8 && !LOCKED.has(d.id);
+      d.el.classList.toggle("is-leaving", leaving);
+      to = leaving ? null : targetIndex(d.rect.left + d.rect.width / 2 + dx, d.mids);
+    } else {
+      to = d.y > d.barTop - 12 ? targetIndex(d.rect.left + d.rect.width / 2 + dx, d.mids) : null;
+    }
+    if (to === d.to) return;
+    d.to = to;
+    d.items.forEach((el, k) => {
+      if (el === d.el) return;
+      const s = slideFor(k, d.from, to);
+      el.style.transform = s ? `translateX(${s * d.w}px)` : "";
+    });
+  };
+
+  type PointerLike = Pick<PointerEvent, "pointerId" | "clientX" | "clientY">;
+  const onPointerMove = (e: PointerLike) => {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.pointerId) return;
+    d.x = e.clientX;
+    d.y = e.clientY;
+    if (!d.started) {
+      if (Math.hypot(d.x - d.x0, d.y - d.y0) < 5) return;
+      start(d);
+    }
+    if (!d.raf) d.raf = requestAnimationFrame(() => paint(d));
+  };
+
+  const finish = (e: PointerLike, cancel: boolean) => {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.pointerId) return;
+    drag.current = null;
+    if (d.raf) cancelAnimationFrame(d.raf);
+    if (!d.started) return;
+    justDragged.current = true;
+    setTimeout(() => (justDragged.current = false), 0);
+    if (!cancel) paint(d);
+    const to = cancel ? (d.source === "bar" ? d.from : null) : d.to;
+    if (d.source === "bar" && to === null) return hide(d.id);
+    if (to === null) return commit((l) => l, d.id); // glide back to the tray / its slot
+    commit((l) => moveItem(l, d.id, to), d.id);
+    say(`${LABELS[d.id]} ${d.source === "tray" ? "added at" : "moved to"} position ${to + 1}`);
+  };
+
+  const dragProps = (id: ToolbarItemId, source: Drag["source"]) =>
+    editing
+      ? {
+          onPointerDown: (e: ReactPointerEvent<HTMLElement>) => onPointerDown(e, id, source),
+        }
+      : {};
+
+  // ---- keyboard (edit mode) ----
+  const focusItem = (id: ToolbarItemId | undefined) =>
+    id && requestAnimationFrame(() => wrapRef.current?.querySelector<HTMLElement>(`[data-tb-id="${id}"] > .ob-btn`)?.focus());
+  const onItemKey = (e: KeyboardEvent, id: ToolbarItemId) => {
+    if (!editing) return;
+    const i = visible.indexOf(id);
+    const dir = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+    if (dir && (e.altKey || e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      const to = Math.max(0, Math.min(visible.length - 1, i + dir));
+      if (to === i) return;
+      commit((l) => moveItem(l, id, to), id);
+      focusItem(id);
+      say(`${LABELS[id]} moved to position ${to + 1} of ${visible.length}`);
+    } else if ((e.key === "Delete" || e.key === "Backspace") && !LOCKED.has(id)) {
+      e.preventDefault();
+      e.stopPropagation();
+      hide(id);
+      focusItem(visible[i + 1] ?? visible[i - 1]);
+    }
+  };
+
+  const icon = (id: ToolbarItemId) =>
+    id === "geo" ? <ShapeIcon geo={ui.styles.geo} /> : <Icon name={id === "emoji" ? "cat-people" : id === "shapes" ? "shapes" : TOOL_BY_ID.get(id)!.icon} />;
+
+  const barButton = (id: ToolbarItemId) => {
+    const label = LABELS[id];
+    if (isTool(id)) {
+      const t = TOOL_BY_ID.get(id)!;
+      return (
+        <button
+          className="ob-btn"
+          aria-pressed={ui.tool === id}
+          title={editing ? label : `${label} · ${t.key}`}
+          aria-label={label}
+          onClick={() => !editing && editor.setTool(id, id === "geo" ? ui.styles.geo : undefined)}
+        >
+          {icon(id)}
+        </button>
+      );
+    }
+    if (id === "emoji") {
+      return (
+        <button
+          ref={pickerBtn}
+          className="ob-btn"
+          aria-pressed={picker}
+          aria-haspopup="dialog"
+          aria-expanded={picker}
+          title={label}
+          aria-label="Emoji, stickers and GIFs"
+          onClick={() => !editing && (picker ? closePicker(false) : setPicker(true))}
+        >
+          {icon(id)}
+        </button>
+      );
+    }
+    return (
+      <button className="ob-btn" aria-pressed={shapesOpen} title={editing ? label : `${label} · S`} aria-label={label} onClick={() => !editing && toggleShapesPanel()}>
+        {icon(id)}
+      </button>
+    );
+  };
+
   return (
     // Mouse clicks don't move focus off the canvas, so single-key shortcuts
     // keep working; keyboard users still tab into the buttons.
     <div className="ob-toolbar-wrap" ref={wrapRef} onMouseDown={keepCanvasFocus}>
-      {picker && (
+      {picker && !editing && (
         <EmojiPicker
           onClose={() => closePicker()}
           onPick={(item, { keepOpen }) => {
@@ -69,7 +315,52 @@ export function Toolbar({ editor }: { editor: Editor }) {
           }}
         />
       )}
-      {ui.tool === "geo" && (
+      {menu && (
+        <div className="ob-tb-menu-anchor" ref={menuRef} style={{ left: menu.x }}>
+          <MenuList
+            label="Toolbar item"
+            className="ob-tb-menu"
+            autoFocus
+            onClose={closeMenu}
+            items={[
+              { kind: "action", label: "Hide from toolbar", icon: "eyeoff", disabled: LOCKED.has(menu.id), onSelect: () => hide(menu.id) },
+              { kind: "action", label: "Customize toolbar…", icon: "dots", onSelect: () => setToolbarEditing(true) },
+            ]}
+          />
+        </div>
+      )}
+      {editing && (
+        <div className="ob-island ob-tb-tray" role="toolbar" aria-label="Hidden tools">
+          {hidden.length ? (
+            hidden.map((id) => (
+              <div key={id} className="ob-tb-item" data-tb-id={id} {...dragProps(id, "tray")}>
+                <button
+                  className="ob-btn"
+                  title={`Add ${LABELS[id]}`}
+                  aria-label={`Add ${LABELS[id]} to toolbar`}
+                  onClick={() => {
+                    if (justDragged.current) return;
+                    commit((l) => showItem(l, id), id);
+                    say(`${LABELS[id]} added`);
+                  }}
+                >
+                  {icon(id)}
+                </button>
+              </div>
+            ))
+          ) : (
+            <span className="ob-tb-hint">Drag tools up here to hide them</span>
+          )}
+          <span className="ob-sep" aria-hidden="true" />
+          <button className="ob-btn ob-text-btn" disabled={isDefault(layout)} onClick={() => commit(() => ({ ...DEFAULT_LAYOUT, order: [...DEFAULT_LAYOUT.order] }))}>
+            Reset
+          </button>
+          <button className="ob-btn ob-text-btn ob-tb-done" onClick={() => setToolbarEditing(false)}>
+            Done
+          </button>
+        </div>
+      )}
+      {ui.tool === "geo" && !editing && (
         <div className="ob-island ob-subbar" role="toolbar" aria-label="Shapes">
           {GEOS.map((g) => (
             <button
@@ -86,36 +377,44 @@ export function Toolbar({ editor }: { editor: Editor }) {
           <MoreShapesButton />
         </div>
       )}
-      <div className="ob-island ob-toolbar" role="toolbar" aria-label="Tools">
-        {TOOLS.map((t) => (
-          <button
-            key={t.id}
-            className="ob-btn"
-            aria-pressed={ui.tool === t.id}
-            title={`${t.label} · ${t.key}`}
-            aria-label={t.label}
-            onClick={() => editor.setTool(t.id, t.id === "geo" ? ui.styles.geo : undefined)}
+      <div className={`ob-island ob-toolbar${editing ? " is-editing" : ""}`} ref={barRef} role="toolbar" aria-label="Tools">
+        {visible.map((id) => (
+          <div
+            key={id}
+            className="ob-tb-item"
+            data-tb-id={id}
+            {...dragProps(id, "bar")}
+            onKeyDown={(e) => onItemKey(e, id)}
+            onContextMenu={(e) => {
+              if (editing) return e.preventDefault();
+              e.preventDefault();
+              const r = e.currentTarget.getBoundingClientRect();
+              const w = wrapRef.current!.getBoundingClientRect();
+              setMenu({ id, x: r.left + r.width / 2 - w.left });
+            }}
           >
-            {t.id === "geo" ? <ShapeIcon geo={ui.styles.geo} /> : <Icon name={t.icon} />}
-          </button>
+            {barButton(id)}
+            {editing && !LOCKED.has(id) && (
+              <button className="ob-tb-x" tabIndex={-1} aria-label={`Hide ${LABELS[id]}`} title="Hide" onClick={() => hide(id)}>
+                <Icon name="close" size={10} />
+              </button>
+            )}
+          </div>
         ))}
-        <button
-          ref={pickerBtn}
-          className="ob-btn"
-          aria-pressed={picker}
-          aria-haspopup="dialog"
-          aria-expanded={picker}
-          title="Emoji, stickers & GIFs"
-          aria-label="Emoji, stickers and GIFs"
-          onClick={() => (picker ? closePicker(false) : setPicker(true))}
-        >
-          <Icon name="cat-people" />
-        </button>
         <span className="ob-sep" aria-hidden="true" />
-        <button className="ob-btn" aria-pressed={shapesOpen} title="Shapes and icons · S" aria-label="Shapes and icons" onClick={toggleShapesPanel}>
-          <Icon name="shapes" />
+        <button
+          className="ob-btn"
+          aria-pressed={editing}
+          title={editing ? "Done customizing" : "Customize toolbar"}
+          aria-label="Customize toolbar"
+          onClick={() => setToolbarEditing(!editing)}
+        >
+          <Icon name="dots" />
         </button>
       </div>
+      <span className="ob-sr-only" aria-live="polite">
+        {said}
+      </span>
     </div>
   );
 }
