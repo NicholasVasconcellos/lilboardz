@@ -77,6 +77,13 @@ export class CommentsStore {
     this.put(threadId, { ...t, resolved });
   }
 
+  /** Move a thread's pin. Only its author may (`authorId`); others get `forbidden`. */
+  move(threadId: string, authorId: string, pos: Pick<CommentThread, 'x' | 'y' | 'anchor'>) {
+    const { comments: _c, ...t } = this.thread(threadId);
+    if (t.author.id !== authorId) throw new BoardError('forbidden', 'only the author can move this comment');
+    this.put(threadId, { ...t, x: pos.x, y: pos.y, anchor: pos.anchor });
+  }
+
   /** Delete a thread (with replies) or one reply. Deleting a thread's first comment deletes the thread. Returns deleted keys. */
   delete(id: string): string[] {
     if (id.startsWith('thread:')) {
