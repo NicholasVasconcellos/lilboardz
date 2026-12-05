@@ -708,6 +708,16 @@ body {
 .ob-ds-pair > span { font-size: 12px; color: var(--ob-muted); }
 .ob-ds .ob-cb-seg button:disabled, .ob-ds .ob-pill:disabled { opacity: 0.5; cursor: default; }
 .ob-dialog h2 { margin: 0; font-size: 18px; }
+/* First-visit intro */
+.ob-intro { width: min(400px, calc(100vw - 32px)); gap: 6px; padding: 22px 24px; animation: ob-intro-in 180ms ease-out; }
+.ob-intro p { margin: 0 0 8px; color: var(--ob-muted); line-height: 1.45; }
+.ob-intro a { color: var(--ob-accent, inherit); }
+.ob-intro-actions { display: flex; justify-content: flex-end; margin-top: 4px; }
+.ob-intro-scrim { animation: ob-intro-fade 180ms ease-out; }
+@keyframes ob-intro-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes ob-intro-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ob-intro, .ob-intro-scrim { animation: none; } }
+.ob-reduce-motion .ob-intro, .ob-reduce-motion .ob-intro-scrim { animation: none; }
 .ob-kb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
 .ob-kb-grid h3 { margin: 0 0 6px; font-size: 13px; color: var(--ob-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .ob-kb-grid dl { margin: 0; }
