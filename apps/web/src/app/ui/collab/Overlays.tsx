@@ -1,5 +1,5 @@
 /** Session overlays: timer, voting and poll chips, private-mode banner, presentation bars, reactions. */
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CELEBRATE, type Reaction } from "@open-board/schema/collab";
 import type { Editor } from "../../engine/editor";
 import type { BoardSession } from "../../../sync/session";
@@ -7,13 +7,24 @@ import { Icon } from "../icons";
 import { useUi } from "../useEditor";
 import { chime, useSession } from "./useSession";
 import { PollCountdown, RecClock, TimerReadout, PRESENT_KEYS } from "./CollabBar";
-import { shapeLabel } from "./labels";
+import { reactionName, shapeLabel } from "./labels";
 import { beginRecording } from "./RecordingBar";
 import { recordingSupported, type ScreenRecorder } from "./recorder";
 import { canvasPng, captureFileName, readSound, writeSound } from "./capture";
 import { downloadBlob } from "../../engine/file";
+import type { EngageHostApi } from "../../../engage/hostTypes";
+import { useEngage, useEngageUi, type EngageCtx } from "../engage/useEngage";
+import { ActivityOverlay } from "../engage/ActivityOverlay";
+import { ActivityEditor } from "../engage/ActivityEditor";
+import { JoinFullscreen } from "../engage/JoinFullscreen";
+import { SidePanel } from "./CollabBar";
+import { parseDef } from "@open-board/schema/engage";
+import { editorKinds } from "../../../engage/kinds/editor";
 
-export function SessionOverlays({ editor, session, recorder }: { editor: Editor; session: BoardSession; recorder: ScreenRecorder }) {
+/** "Answer here" panel: its own chunk (join page components). */
+const ParticipantPanel = lazy(() => import("../engage/ParticipantPanel"));
+
+export function SessionOverlays({ editor, session, recorder, engage }: { editor: Editor; session: BoardSession; recorder: ScreenRecorder; engage?: EngageCtx | null }) {
   const view = useSession(session);
   usePresentShortcut(session, editor);
   useTimerAlarm(session, editor);
@@ -54,8 +65,11 @@ export function SessionOverlays({ editor, session, recorder }: { editor: Editor;
         )}
         {view.presentation && !view.presenting && <ViewerChip session={session} />}
       </div>
-      {view.presenting && <PresenterBar session={session} editor={editor} recorder={recorder} />}
-      <ReactionsLayer session={session} />
+      {view.presenting && (
+        <PresenterBar session={session} editor={editor} recorder={recorder} onJoin={engage ? () => engage.ui.set({ join: true }) : undefined} engage={engage?.host} />
+      )}
+      {engage && <EngageLayer editor={editor} session={session} engage={engage} />}
+      <ReactionsLayer session={session} engage={engage?.host} />
     </>
   );
 }
@@ -140,7 +154,12 @@ function ViewerChip({ session }: { session: BoardSession }) {
   );
 }
 
-export function PresenterBar({ session, editor, recorder }: { session: BoardSession; editor: Editor; recorder: ScreenRecorder }) {
+export function PresenterBar({ session, editor, recorder, onJoin, engage }: {
+  session: BoardSession; editor: Editor; recorder: ScreenRecorder;
+  /** Opens the full-screen join view (shown while an engage session link exists). */
+  onJoin?: () => void;
+  engage?: EngageHostApi;
+}) {
   useSession(session);
   const slides = session.slides();
   const i = session.slideIndex();
@@ -175,11 +194,109 @@ export function PresenterBar({ session, editor, recorder }: { session: BoardSess
         </button>
       )}
       <CaptureControls editor={editor} recorder={recorder} />
+      {onJoin && engage && <JoinButton host={engage} onJoin={onJoin} />}
       <span className="ob-sep" />
       <button className="ob-pill ob-pill-sm" onClick={() => session.stopPresenting()} title={`Stop presenting · ${PRESENT_KEYS} or Esc`}>
         Stop presenting
       </button>
     </div>
+  );
+}
+
+/** "Join" in the presenter bar: opens the full-screen join view while a session link exists. */
+function JoinButton({ host, onJoin }: { host: EngageHostApi; onJoin: () => void }) {
+  const view = useEngage(host);
+  if (!view.link) return null;
+  return (
+    <button className="ob-pill ob-pill-sm ob-engage-join-btn" title="Show the join screen" onClick={onJoin}>Join</button>
+  );
+}
+
+/** Engage overlays: card controls, the activity editor, the full-screen join view, "Answer here". */
+function EngageLayer({ editor, session, engage }: { editor: Editor; session: BoardSession; engage: EngageCtx }) {
+  const { host, ui } = engage;
+  const view = useEngage(host);
+  const st = useEngageUi(ui);
+  const panel = useSession(session).panel;
+  // A session side panel takes the same spot: opening one closes the editor and the answer panel.
+  useEffect(() => {
+    if (panel) ui.set({ editing: null, answering: false, managing: null });
+  }, [panel, ui]);
+  const openEditor = useCallback(
+    (id: string) => {
+      session.setPanel(null);
+      ui.set({ editing: id, answering: false, managing: null });
+    },
+    [session, ui],
+  );
+  // Double click: draft or closed card opens the editor; open card explains why not (3.2).
+  useEffect(
+    () =>
+      editor.subscribeActivityEdit((id) => openEditor(id)),
+    [editor, openEditor],
+  );
+  const closeEditor = useCallback(() => ui.set({ editing: null }), [ui]);
+  const closeAnswer = useCallback(() => ui.set({ answering: false }), [ui]);
+  const closeJoin = useCallback(() => ui.set({ join: false }), [ui]);
+  const me = session.me();
+  return (
+    <>
+      <ActivityOverlay
+        editor={editor}
+        host={host}
+        meKey={session.key}
+        onEdit={openEditor}
+        onAnswer={() => {
+          session.setPanel(null);
+          ui.set({ answering: true, editing: null, managing: null });
+        }}
+        onSessionStarted={() => session.setPanel("engage")}
+        onManage={(id) => {
+          session.setPanel(null);
+          ui.set({ managing: id, editing: null, answering: false });
+        }}
+      />
+      {st.managing && <ManagePanel editor={editor} host={host} id={st.managing} meKey={session.key} me={me} onClose={() => ui.set({ managing: null })} />}
+      {st.editing && (
+        <SidePanel title="Edit activity" onClose={closeEditor} wide>
+          <ActivityEditor editor={editor} host={host} id={st.editing} onClose={closeEditor} />
+        </SidePanel>
+      )}
+      {st.answering && view.link && (
+        <Suspense fallback={null}>
+          <ParticipantPanel engageId={view.link.engageId} userName={me.name} userColor={me.color} onClose={closeAnswer} />
+        </Suspense>
+      )}
+      {st.join && <JoinFullscreen host={host} toast={(m) => editor.toast(m)} onClose={closeJoin} />}
+    </>
+  );
+}
+
+/** A kind's manage side panel (Q&A "Questions") for one activity card. */
+function ManagePanel({ editor, host, id, meKey, me, onClose }: { editor: Editor; host: EngageHostApi; id: string; meKey: string; me: { name: string; color: string }; onClose(): void }) {
+  const shape = useSyncExternalStore(
+    (l) => editor.store.subscribe(l),
+    () => editor.store.getShape(id),
+  );
+  const def = shape?.type === "activity" ? parseDef(shape.props.def) : null;
+  const ui = def ? editorKinds.get(def.kind) : undefined;
+  if (!shape || !def || !ui?.Manage) return null;
+  const Manage = ui.Manage;
+  return (
+    <SidePanel title={ui.manageLabel ?? "Manage"} onClose={onClose} wide>
+      <Manage
+        host={host}
+        id={id}
+        def={def}
+        meKey={meKey}
+        me={me}
+        toast={(m) => editor.toast(m)}
+        setDef={(next) => {
+          if (shape.isLocked) return;
+          editor.store.update(id, { props: { def: { ...next, kind: def.kind } } });
+        }}
+      />
+    </SidePanel>
   );
 }
 
@@ -307,7 +424,7 @@ interface Confetti {
 const CONFETTI_COLORS = ["#e03131", "#f08c00", "#fcc419", "#2f9e44", "#1971c2", "#9c36b5", "#e64980"];
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
-function ReactionsLayer({ session }: { session: BoardSession }) {
+function ReactionsLayer({ session, engage }: { session: BoardSession; engage?: EngageHostApi }) {
   const [floaters, setFloaters] = useState<Floater[]>([]);
   const [confetti, setConfetti] = useState<Confetti[]>([]);
   const timers = useRef(new Set<number>());
@@ -321,10 +438,11 @@ function ReactionsLayer({ session }: { session: BoardSession }) {
       }, ms);
       live.add(id);
     };
-    const off = session.onReaction((r: Reaction) => {
+    // Audience (engage) reactions are anonymous: emoji only, no name.
+    const show = (r: Reaction, named = true) => {
       // Reactions older than a few seconds (a late sync) aren't news.
       if (Math.abs(Date.now() - r.at) > 15_000) return;
-      const f: Floater = { id: r.id, emoji: r.emoji, name: r.by.name, x: rand(8, 88) };
+      const f: Floater = { id: r.id, emoji: r.emoji, name: reactionName(r, named), x: rand(8, 88) };
       setFloaters((l) => [...l.slice(-24), f]);
       later(() => setFloaters((l) => l.filter((x) => x.id !== f.id)), 3200);
       if (r.emoji === CELEBRATE) {
@@ -338,19 +456,21 @@ function ReactionsLayer({ session }: { session: BoardSession }) {
         setConfetti((l) => [...l.slice(-2), c]);
         later(() => setConfetti((l) => l.filter((x) => x.id !== c.id)), 3400);
       }
-    });
+    };
+    // Board reactions, plus audience reactions from the engage session (host tabs).
+    const offs = [session.onReaction((r) => show(r)), ...(engage ? [engage.onReaction((r) => show(r, false))] : [])];
     return () => {
-      off();
+      offs.forEach((o) => o());
       live.forEach(clearTimeout);
       live.clear();
     };
-  }, [session]);
+  }, [session, engage]);
   return (
     <div className="ob-reaction-layer" aria-hidden="true">
       {floaters.map((f) => (
         <div key={f.id} className="ob-floater" style={{ left: `${f.x}%` }}>
           <span className="ob-floater-emoji">{f.emoji}</span>
-          <span className="ob-floater-name">{f.name}</span>
+          {f.name && <span className="ob-floater-name">{f.name}</span>}
         </div>
       ))}
       {confetti.map((c) =>

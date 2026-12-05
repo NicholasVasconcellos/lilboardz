@@ -6,6 +6,8 @@
 import { z } from 'zod';
 import * as S from '@open-board/schema';
 import * as Shapes from '@open-board/shapes';
+import { cleanText } from '@open-board/schema';
+import { MAX_DEF_BYTES, getKind, isStorableDef } from '@open-board/schema/engage';
 
 export const RECORDS_KEY = S.ROOT_MAP;
 export const META_KEY = S.META_MAP;
@@ -54,7 +56,7 @@ export const MAX_SHAPES_PER_BOARD = S.MAX_RECORDS;
 export const MAX_TOTAL_POINTS = S.MAX_TOTAL_POINTS;
 export const MAX_DOC_BYTES = 20 * 1024 * 1024;
 
-export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame', 'emoji', 'gif', 'icon'] as const satisfies readonly S.ShapeType[];
+export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame', 'emoji', 'gif', 'icon', 'activity', 'joincard'] as const satisfies readonly S.ShapeType[];
 export type ShapeType = (typeof SHAPE_TYPES)[number];
 export const ShapeTypeEnum = z.enum(SHAPE_TYPES);
 export type ShapeRecord = S.ShapeRecord;
@@ -73,11 +75,14 @@ const DEFAULTS: Record<ShapeType, Record<string, unknown>> = {
   emoji: { w: 96, h: 96, sticker: false },
   gif: { w: 240, h: 180, provider: 'giphy', alt: '' },
   icon: { w: 64, h: 64, name: 'Icon', color: 'black' },
+  // Audience activity card: props.def is the activity definition (see create_activity).
+  activity: { w: S.ACTIVITY_DEFAULT_W, h: S.ACTIVITY_DEFAULT_H },
+  joincard: { w: S.JOINCARD_DEFAULT_W, h: S.JOINCARD_DEFAULT_H, hideQr: false },
 };
 
 const PROPS: Record<ShapeType, z.ZodObject<z.ZodRawShape>> = {
   sticky: S.StickyProps, text: S.TextProps, geo: S.GeoProps, arrow: S.ArrowProps, draw: S.DrawProps, frame: S.FrameProps, emoji: S.EmojiProps, gif: S.GifProps,
-  icon: S.IconProps,
+  icon: S.IconProps, activity: S.ActivityProps, joincard: S.JoinCardProps,
 };
 
 /** Icons: models may pass any SVG; it is cleaned with the app's sanitizer before validation. */
@@ -116,9 +121,48 @@ function normalizeDraw(props: Record<string, unknown>) {
   if (Array.isArray(props.points)) props.points = props.points.map((p) => (Array.isArray(p) && p.length === 2 ? [p[0], p[1], 0.5] : p));
 }
 
+/** Strip control and bidi characters from every string in a def (keys and nesting kept). */
+export function cleanDefStrings(v: unknown, depth = 0): unknown {
+  if (depth > 20) throw new z.ZodError([{ code: 'custom', path: ['def'], message: 'definition is nested too deeply', input: '' }]);
+  if (typeof v === 'string') return cleanText(v, MAX_DEF_BYTES);
+  if (Array.isArray(v)) return v.map((x) => cleanDefStrings(x, depth + 1));
+  if (isPlainObject(v)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) if (!RESERVED.has(k)) out[k] = cleanDefStrings(x, depth + 1);
+    return out;
+  }
+  return v;
+}
+
+/**
+ * An activity definition from a model: strings cleaned, then parsed by its kind (defaults applied).
+ * Kinds with `input`/`fromInput` accept plain texts and generate stable item ids.
+ * Unknown kinds are refused here (the board keeps unknown kinds other clients wrote, but MCP never makes one).
+ */
+export function parseActivityDef(input: unknown): S.StoredDef {
+  const raw = cleanDefStrings(input);
+  if (!isPlainObject(raw)) throw new z.ZodError([{ code: 'custom', path: ['def'], message: 'def must be an object', input: '' }]);
+  const kind = getKind(raw.kind);
+  if (!kind) throw new z.ZodError([{ code: 'custom', path: ['def', 'kind'], message: `unknown activity kind "${String(raw.kind)}"`, input: raw.kind }]);
+  let def: unknown;
+  if (kind.input && kind.fromInput) {
+    // The tool advertises the kind's plain input; a full def (with item ids) is accepted too.
+    const r = kind.input.safeParse(raw);
+    if (r.success) def = kind.def.parse(kind.fromInput(r.data));
+    else {
+      const d = kind.def.safeParse(raw);
+      if (!d.success) throw r.error;
+      def = d.data;
+    }
+  } else def = kind.def.parse(raw);
+  if (!isStorableDef(def)) throw new z.ZodError([{ code: 'custom', path: ['def'], message: `definition is too large (max ${MAX_DEF_BYTES} characters of JSON)`, input: '' }]);
+  return def as S.StoredDef;
+}
+
 export function parseProps(type: ShapeType, input: unknown): Record<string, unknown> {
   const given = isPlainObject(input) ? input : {};
   const raw = { ...DEFAULTS[type], ...given };
+  if (type === 'activity') raw.def = parseActivityDef(raw.def);
   // Each geo kind has its own natural size (circle 140x140, terminator 180x80, ...).
   if (type === 'geo' && typeof given.geo === 'string' && Shapes.hasShape(given.geo)) {
     const size = Shapes.getShapeDef(given.geo).size;
@@ -143,6 +187,7 @@ export function parsePartialProps(type: ShapeType, input: unknown): Record<strin
   for (const k of clears) delete raw[k];
   if (type === 'draw') normalizeDraw(raw);
   if (type === 'icon') cleanIconSvg(raw);
+  if (type === 'activity' && raw.def !== undefined) raw.def = parseActivityDef(raw.def);
   const out = schema.parse(raw) as Record<string, unknown>;
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   tighten(type, out);

@@ -4,12 +4,14 @@ import { getShapeDef, hasShape } from "@open-board/shapes";
  * spatial index and rendering. React chrome talks to it through
  * `getUi()/subscribeUi()` (discrete state) and never re-renders per frame.
  */
+import { onCardFrame } from "../../engage/kinds/frame";
 import {
   createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape, parseRecord, sanitizeSvg,
   BUILTIN_STYLE_DEFAULTS, STYLE_DEFAULT_KEYS, STYLE_TYPES, defaultGeoSize, mergeStyleDefaults, parseStyleDefaults, resolveStyleDefaults,
   type ResolvedStyleDefaults, type StyleDefaults, type StyleType,
   type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
+import { attachPinMedia } from "../../engage/kinds/pin/boardImages";
 import { onIconLoaded } from "./iconImages";
 import type { BoardStore, RecordPatch, StoreChange, UndoStep } from "../store";
 import {
@@ -21,6 +23,7 @@ import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, distToSegment, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, surfaceOutline, type RenderEnv } from "./render";
 import { beginMediaFrame, endMediaFrame, onMediaReady } from "./media";
+import { onRankAnimTick } from "../../engage/kinds/ranking/rankAnim";
 import { computeGeom, hitShape, keepsAspect, shapeTouchesBox, type ShapeGeom } from "./shapes";
 import { SpatialIndex } from "./spatial";
 import { canTurn, flipPatches, pivotOf, rotatePatches, setRotationPatches, toDegrees, type FlipAxis, type Turnable } from "./transform";
@@ -39,6 +42,16 @@ import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
 import { expandGroups, handleCommandKey } from "./commands";
 import type { Peer } from "../../sync/presence";
 import { safeLinkHref } from "../../security/links";
+import { cardState } from "@open-board/schema/engage";
+import { drawActivityHover, NO_ENGAGE, type EngageCardContext } from "./activityCard";
+import { canvasKinds } from "../../engage/kinds/canvas";
+
+/** A record without the activity `results` field (copies, pastes, duplicates). */
+export function withoutResults<T extends AnyRecord>(r: T): T {
+  if (!("results" in r)) return r;
+  const { results: _drop, ...rest } = r as T & { results?: unknown };
+  return rest as T;
+}
 
 /** DataTransfer type for dragging a shape from the shapes panel onto the board. */
 export const SHAPE_DRAG_TYPE = "application/x-lilboardz-shape";
@@ -314,6 +327,8 @@ export class Editor {
       this.emitUi();
     }));
     this.disposers.push(onMediaReady(() => this.requestRender()));
+    this.disposers.push(onCardFrame(() => this.requestRender()));
+    this.disposers.push(onRankAnimTick(() => this.requestRender()));
     // Theme webfonts (Paper) change text metrics once loaded: re-measure and redraw.
     this.disposers.push(onFontsChanged(() => {
       invalidateTextMetrics();
@@ -335,6 +350,7 @@ export class Editor {
       um.off("stack-item-popped", onStack);
     });
     this.disposers.push(onIconLoaded(() => this.requestRender()));
+    this.disposers.push(attachPinMedia({ doc: store.doc, render: () => this.requestRender(), editor: this }));
     this.attachInput();
     this.attachShapeDrop();
     let grid = this.prefs.get().grid;
@@ -1446,7 +1462,40 @@ export class Editor {
   }
 
   renderEnv(zoom = this.camera.z): RenderEnv {
-    return { zoom, geom: this.geom, editingId: this.textEditor.editingId, faded: this.faded, animate: true };
+    return { zoom, geom: this.geom, editingId: this.textEditor.editingId, faded: this.faded, animate: true, engage: this.engageCard };
+  }
+
+  // ===================================================================
+  // Engage cards (activity, join card)
+  // ===================================================================
+  /** Live engage session info the cards draw with. Set by EngageHost; never stored on cards. */
+  engageCard: EngageCardContext = NO_ENGAGE;
+  /** Screen point under the mouse while it is over an activity card with hover detail (page point is derived at draw time, so pan and zoom stay right). */
+  cardPointer: Vec | null = null;
+  setEngageCard(c: EngageCardContext) {
+    const cur = this.engageCard;
+    if (cur.liveSessionId === c.liveSessionId && cur.joinUrl === c.joinUrl && cur.participants === c.participants) return;
+    this.engageCard = c;
+    if (this.store.shapes().some((s) => s.type === "activity" || s.type === "joincard")) this.requestRender();
+  }
+  private activityEditListeners = new Set<(id: string) => void>();
+  /** Double click on a draft or closed activity card asks the app to open its editor. */
+  subscribeActivityEdit(l: (id: string) => void) {
+    this.activityEditListeners.add(l);
+    return () => {
+      this.activityEditListeners.delete(l);
+    };
+  }
+  /** Open the editor for an activity card, or toast when it is live. */
+  editActivity(id: string): boolean {
+    const s = this.store.getShape(id);
+    if (s?.type !== "activity") return false;
+    if (cardState(s.results ?? null, this.engageCard.liveSessionId) === "open") {
+      this.toast("Stop the activity to edit it.");
+      return false;
+    }
+    for (const l of this.activityEditListeners) l(id);
+    return true;
   }
 
   private renderScene() {
@@ -1484,6 +1533,25 @@ export class Editor {
     }
   }
 
+  /** Hover detail of the activity card under the mouse, drawn in page space on the overlay. */
+  private renderCardHover(ctx: CanvasRenderingContext2D) {
+    const pt = this.cardPointer;
+    const s = this.hoverId && pt && !this.interaction && this.tool === "select" ? this.store.getShape(this.hoverId) : null;
+    if (!s || s.type !== "activity") return;
+    // Pan or zoom may have moved the card away from a resting mouse.
+    const page = this.screenToPage(pt!);
+    if (this.getShapeAt(page)?.id !== s.id) return;
+    const z = this.camera.z;
+    const o = this.pageToScreen({ x: 0, y: 0 });
+    ctx.save();
+    try {
+      ctx.setTransform(this.dpr * z, 0, 0, this.dpr * z, this.dpr * o.x, this.dpr * o.y);
+      drawActivityHover(ctx, s, { zoom: z, engage: this.engageCard }, page);
+    } finally {
+      ctx.restore();
+    }
+  }
+
   private renderOverlay() {
     const ctx = this.overlayCtx;
     const { dpr } = this;
@@ -1503,6 +1571,7 @@ export class Editor {
       if (closed) ctx.closePath();
     };
     this.renderPlacePreview(ctx);
+    this.renderCardHover(ctx);
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = ACCENT;
     // Hover and binding hints
@@ -2333,9 +2402,10 @@ export class Editor {
     const keys = this.indexAbove(sorted.length);
     const out: AnyRecord[] = sorted.map((s, i) => {
       const parent = idMap.get(s.parentId);
-      return {
+      // Copies of activity cards start as drafts: their results stay with the original.
+      return withoutResults({
         ...s, id: idMap.get(s.id)!, parentId: parent ?? DEFAULT_PAGE_ID, index: keys[i]!, x: s.x + dx, y: s.y + dy, meta: regroup(s.meta),
-      } as ShapeRecord;
+      } as ShapeRecord);
     });
     for (const b of bindings) {
       const from = idMap.get(b.fromId);
@@ -2435,7 +2505,13 @@ export class Editor {
     on(el, "pointermove", this.onPointerMove);
     on(el, "pointerup", this.onPointerUp);
     on(el, "pointercancel", this.onPointerCancel);
-    on(el, "pointerleave", () => this.setPlaceAt(null));
+    on(el, "pointerleave", () => {
+      this.setPlaceAt(null);
+      if (this.cardPointer) {
+        this.cardPointer = null;
+        this.requestRender(false);
+      }
+    });
     on(el, "contextmenu", this.onContextMenu);
     on(this.container, "wheel", this.onWheel, { passive: false });
     on(this.container, "gesturestart", this.onGesture, { passive: false } as AddEventListenerOptions);
@@ -2546,6 +2622,13 @@ export class Editor {
         this.hoverId = shown;
         this.requestRender(false);
       }
+      // Activity cards may show detail under the pointer (overlay only).
+      const hs = shown ? this.store.getShape(shown) : undefined;
+      const onCard = hs?.type === "activity" && canvasKinds.get((hs.props.def as { kind?: unknown }).kind)?.drawHover ? info.screen : null;
+      if (onCard || this.cardPointer) {
+        this.cardPointer = onCard;
+        this.requestRender(false);
+      }
       // On a selected elbow's segment: the cursor shows it can be shifted.
       const seg = handle ? null : this.elbowSegmentAt(info.page);
       this.updateCursor(handle ?? (seg ? `seg:${seg.seg}` : null));
@@ -2593,6 +2676,9 @@ export class Editor {
       if (hit.type === "sticky" || hit.type === "text" || hit.type === "geo" || hit.type === "frame" || hit.type === "arrow") {
         this.setSelection([hit.id]);
         this.textEditor.start(hit.id, true);
+      } else if (hit.type === "activity") {
+        this.setSelection([hit.id]);
+        this.editActivity(hit.id);
       }
       return;
     }

@@ -15,6 +15,12 @@ import {
   parseBoardIcon, parseBoardName, parseStyleDefaults, type AnyRecord, type StyleDefaults, type BoardIcon, type BindingRecord, type ShapeRecord,
 } from "@open-board/schema";
 
+import { BRIDGE_ORIGIN, writeResults } from "@open-board/schema/engage";
+import { StoredSnapshot, type ActivitySnapshot } from "@open-board/schema";
+
+/** Origin of engage bridge writes (activity `results`). Not tracked by the undo manager. */
+export { BRIDGE_ORIGIN };
+
 export const LOCAL_ORIGIN = Symbol("open-board-local");
 export const INIT_ORIGIN = Symbol("open-board-init");
 
@@ -397,6 +403,18 @@ export class BoardStore {
       ymap.set(k, v);
     }
     for (const k of ymap.keys()) if (!(k in rec)) ymap.delete(k);
+  }
+
+  /**
+   * Write an activity card's results snapshot (or null) with BRIDGE_ORIGIN: outside
+   * undo, its own key on the record map (so it never races `props`). No write when
+   * equal. False when the record is not a cached activity or the snapshot is invalid.
+   */
+  setResults(id: string, snap: ActivitySnapshot | null): boolean {
+    const cur = this.cache.get(id);
+    if (!cur || !("type" in cur) || cur.type !== "activity") return false;
+    if (snap !== null && !StoredSnapshot.safeParse(snap).success) return false;
+    return writeResults(this.doc, id, snap, BRIDGE_ORIGIN);
   }
 
   // ---------- undo ----------

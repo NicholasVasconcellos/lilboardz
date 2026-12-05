@@ -12,6 +12,7 @@ import type { LiveSync } from "../../sync/live";
 import type { BoardSession } from "../../sync/session";
 import type { ScreenRecorder } from "./collab/recorder";
 import { CollabBar } from "./collab/CollabBar";
+import type { EngageCtx } from "./engage/useEngage";
 import { MenuList, useDismiss, type MenuItem } from "./MenuList";
 import { prefs, type InputMode, type Prefs } from "../prefs/prefs";
 
@@ -374,9 +375,9 @@ export interface SidebarControl {
   toggle(): void;
 }
 
-export function TopBar({ editor, actions, live, boardId, sidebar, session, recorder }: {
+export function TopBar({ editor, actions, live, boardId, sidebar, session, recorder, engage }: {
   editor: Editor; actions: MenuActions; live: LiveSync; boardId: string; sidebar: SidebarControl;
-  session: BoardSession; recorder: ScreenRecorder;
+  session: BoardSession; recorder: ScreenRecorder; engage?: EngageCtx | null;
 }) {
   const ui = useUi(editor);
   return (
@@ -390,7 +391,7 @@ export function TopBar({ editor, actions, live, boardId, sidebar, session, recor
         <ExportButton editor={editor} actions={actions} />
         <ThemePicker editor={editor} />
       </div>
-      <CollabBar editor={editor} live={live} session={session} recorder={recorder} />
+      <CollabBar editor={editor} live={live} session={session} recorder={recorder} engage={engage} />
       <div className="ob-island ob-zoombar">
         <button className="ob-btn" title={`Undo · ${mod}Z`} aria-label="Undo" disabled={!ui.canUndo} onClick={() => editor.undo()}>
           <Icon name="undo" />

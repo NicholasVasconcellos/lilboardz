@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit -p . && vite build",
+    "build": "tsc --noEmit -p . && vite build && node scripts/check-join-bundle.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --passWithNoTests",
@@ -16,6 +16,7 @@
     "@open-board/schema": "0.1.0",
     "@open-board/shapes": "0.1.0",
     "fflate": "^0.8.3",
+    "lean-qr": "^2.7.4",
     "perfect-freehand": "^1.2.3",
     "rbush": "^4.0.1",
     "react": "^19.2.0",

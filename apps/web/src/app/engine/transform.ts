@@ -39,7 +39,7 @@ export interface Turnable {
 
 /** Shapes rotate/flip can change: not frames, not locked. */
 export function canTurn(s: ShapeRecord): boolean {
-  return !s.isLocked && s.type !== "frame";
+  return !s.isLocked && s.type !== "frame" && s.type !== "activity" && s.type !== "joincard";
 }
 
 /** Center of the shapes' combined (turned) boxes; one shape turns around its own center. */

@@ -119,3 +119,20 @@ describe("PresenterBar capture controls", () => {
     expect(btn("Take screenshot")).not.toBeNull();
   });
 });
+
+describe("PresenterBar Join button", () => {
+  it("shows Join while an engage session link exists and opens the join view", async () => {
+    const { fakeHost, liveView, emptyView } = await import("../engage/fakeHost");
+    setSupported(false);
+    const onJoin = vi.fn();
+    const eh = fakeHost(emptyView());
+    act(() =>
+      root.render(<PresenterBar session={fakeSession()} editor={fakeEditor(null)} recorder={fakeRecorder() as unknown as ScreenRecorder} onJoin={onJoin} engage={eh} />),
+    );
+    const join = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Join");
+    expect(join()).toBeUndefined();
+    act(() => eh.setView(liveView()));
+    act(() => join()!.click());
+    expect(onJoin).toHaveBeenCalledTimes(1);
+  });
+});

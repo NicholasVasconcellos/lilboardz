@@ -157,14 +157,19 @@ export function ContextBar({ editor }: { editor: Editor }) {
   if (!sel || ui.tool !== "select") return null;
   const has = (...t: string[]) => !sel.locked && sel.types.some((x) => t.includes(x));
   const sections: ReactNode[] = [];
-  if (has("geo", "sticky", "text")) sections.push(<ShapeSection key="shape" editor={editor} sel={sel} />);
-  if (has("geo", "sticky", "text")) sections.push(<TextSection key="text" editor={editor} sel={sel} />);
-  if (has("icon") && sel.types.every((t) => t === "icon")) {
-    const tintable = editor.selectedShapes().some((s) => s.type === "icon" && /currentColor/i.test(s.props.svg));
-    sections.push(<IconSection key="icon" editor={editor} sel={sel} tintable={tintable} />);
+  // Engage cards (activity, join card) get only the common section (lock, order, delete).
+  const engageOnly = sel.types.every((t) => t === "activity" || t === "joincard");
+  if (engageOnly) sections.push(<CommonSection key="common" editor={editor} sel={sel} />);
+  else {
+    if (has("geo", "sticky", "text")) sections.push(<ShapeSection key="shape" editor={editor} sel={sel} />);
+    if (has("geo", "sticky", "text")) sections.push(<TextSection key="text" editor={editor} sel={sel} />);
+    if (has("icon") && sel.types.every((t) => t === "icon")) {
+      const tintable = editor.selectedShapes().some((s) => s.type === "icon" && /currentColor/i.test(s.props.svg));
+      sections.push(<IconSection key="icon" editor={editor} sel={sel} tintable={tintable} />);
+    }
+    if (has("arrow") && sel.types.every((t) => t === "arrow")) sections.push(<ArrowSection key="arrow" editor={editor} sel={sel} />);
+    sections.push(<CommonSection key="common" editor={editor} sel={sel} />);
   }
-  if (has("arrow") && sel.types.every((t) => t === "arrow")) sections.push(<ArrowSection key="arrow" editor={editor} sel={sel} />);
-  sections.push(<CommonSection key="common" editor={editor} sel={sel} />);
 
   return (
     <PopoverContext.Provider value={{ open, setOpen }}>

@@ -8,7 +8,7 @@ const BPMN = ids('bpmn').split(',').filter((id) => !FLOWCHART.split(',').include
 
 export const BOARD_API_DTS = `// Global \`board\` (sync; await optional). World px; x,y = top-left. One page; frames hold shapes.
 type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'light-green'|'grey'|'black'|'white'|\`#\${string}\`; // palette names follow the theme; '#rrggbb' = fixed custom color
-type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'emoji'|'gif'|'icon';
+type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'emoji'|'gif'|'icon'|'activity'|'joincard';
 type Box={x:number,y:number,w:number,h:number};
 type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,emoji?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true,groupId?:string,link?:string,comments?:number,rotation?:number/*deg*/,flipX?:true,flipY?:true};
 type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?:number/*radians*/,isLocked?:boolean,props?:object,meta?:object};
@@ -27,7 +27,24 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 //  draw   {points:[x,y][],color,size,isHighlighter}
 //  emoji  {emoji:'🎉' (one emoji, skin tones/ZWJ ok),sticker:boolean=false /*white die-cut look*/,w=96,h=96}
 //  gif    {gifId:'<GIPHY media id>',alt,w=240,h=180,provider:'giphy'} // id only, never a URL
+//  activity {def:ActivityDef,w=480,h=360} — audience activity card; prefer board.createActivity (def is checked by its kind)
+//  joincard {w=360,h=420,hideQr=false} — shows people how to join the live audience session
 //  icon   {svg:'<svg viewBox=...>…</svg>' (cleaned; currentColor follows color),name,color,fill?:'none'|'semi'|'solid'|'white'(background box, default none),fillColor?:Color(default white),strokeColor?:Color(box outline),w=64,h=64} — for pack shapes use the add_pack_shapes tool
+type ActivityDef={kind:string,title:string,anonymous?:boolean/*default true*/,hideResults?:boolean,presenterCanAnswer?:boolean,...}; // kinds and examples: create_activity tool
+type WordCloudDef={kind:'wordcloud',title:string,maxPerPerson?:number/*1-10, default 3*/,maxWords?:number/*10-100 shown, default 50*/,hidden?:string[]/*word keys*/,merges?:{from:string,into:string}[]}; // response {words:string[]} (<= maxPerPerson, up to 30 chars each)
+type WordCloudOp={op:'hide'|'unhide'|'unmerge',words:string[]}|{op:'merge',from:string[],into:string}; // words are matched case-insensitively
+// kind 'choice' (Multiple choice): {kind:'choice',title,options:{text:string}[] /*2-12, text<=80*/,maxVotes?:number/*1-20 picks per person, default 1*/,showAs?:'count'|'percent',chart?:'bars'|'donut' /*donut only with maxVotes 1*/}; response {picks:number[]} (0-based, distinct, <= maxVotes); results {respondents,votes,counts:number[],percents:number[]}
+// ranking: {kind:'ranking',title,items:string[]/*2-10 unique texts; ids are generated*/,allowPartial?:boolean/*default false*/,shuffle?:boolean/*default true*/}; results {voters,rows:{id,sum2/*2x position sum: avg = sum2/(2*voters)*/,ranked,dist,rank}[]} best first; prefer activityResults(id).rows[].text 'N. item (avg x.x)'
+//  points (100 points): {kind:'points',title,items:(string|{text,color?})[]/*2..10*/,total?:number/*10..1000, default 100*/,step?:1|5|10|25|50|100/*default 10*/,mustSpendAll?:boolean}; results {respondents,total,unspentAvg,items:{id,sum,avg,givers}[]} in def order
+// matrix (2x2): {kind:'matrix',title,items:(string|{text,color?})[] /*1-10*/,preset?:'prioritization'|'urgent-important'|'risk'|'alignment'|'investment'|'custom',xAxis?:{name,low?,high?},yAxis?:{name,low?,high?},quadrants?:{topLeft?,topRight?,bottomLeft?,bottomRight?},showSpread?:boolean,requireAll?:boolean}; results: items[{id,n,x,y,sx,sy}] on 0-100, y up
+// open-ended: {kind:'open',title,maxPerPerson?:1..10 /*3*/,layout?:'grid'|'flow',sort?:'newest'|'top',likes?:boolean,color?:Color /*yellow*/}
+type OpenResults={total:number,hidden:number,respondents:number,more:number,masked?:true,answers:{id:string,text:string,at:number,likes:number,name?:string,hidden?:true}[]};
+//  scale: {kind:'scale',title,statements:string[] /*1-6; one '' = single rating*/,preset?:'agree'|'ten'|'faces'|'stars',steps?:2..10,style?:'numbers'|'stars'|'faces' /*faces: 2..5*/,minLabel?,maxLabel?}; results per statement: counts, n, skipped, avg, median
+// qa (Q&A) def: {kind:'qa',title,moderation?:false,upvotes?:true,sort?:'top'|'recent',maxPerPerson?:5/*1-10*/,maxLength?:200/*50-300*/}; results {counts:{total,pending,live,answered,hidden,people,votes},current,live[],answered[]} (rows {id,text,votes,at,name?,answeredAt?}). Asking, voting and moderating need the engage tools.
+// pin (Pin on image): {kind:'pin',title,maxPins?:1..10,display?:'dots'|'heatmap',correct?:{shape:'rect'|'ellipse',x,y,w,h}[] /*fractions 0..1, max 4*/,imageBase64?:string /*JPEG|PNG|WebP <=150kB, <=1280px*/,imageMediaId?:string,imageFromShapeIds?:string[] /*a tab captures*/,imageAlt?:string}
+// quiz: {kind:'quiz',title,options:(string|{text:string})[] /*2-6*/,correct:number[] /*0-based, distinct, at least one*/,timeLimitSec?:5..120|null /*default 30*/,speedBonus?:boolean /*default true*/,reveal?:'manual'|'auto'} (never anonymous); results {answered,counts:number[],revealed,correctCount,scores:{name,option,correct,ms,points/*<=1000*/}[] /*empty until revealed*/,endsAt,closedAt}
+// leaderboard: {kind:'leaderboard',title?} (sums the revealed quizzes of the session; nothing to answer); results {quizzes,players,rows:{rank,name,points,correct,ms}[]}
+type Activity={id:string,kind:string,title:string,state:'draft'|'open'|'closed',hidden:boolean,revision:number,respondents:number};
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {
   summary(): {name:string,icon:string,shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
@@ -72,6 +89,14 @@ declare const board: {
   theme(): string;                        // current theme id
   setTheme(id:string,o?:{applyToAll?:boolean,colors?:boolean,sizes?:boolean/*reset fontSize to auto-fit*/}): {theme:string,restyled:string[]};
   applyTheme(o?:{ids?:string[],colors?:boolean/*also reset colors*/,sizes?:boolean/*reset fontSize to auto-fit*/}): string[]; // restyle to theme defaults (text drops own font)
+  // Audience activities (cards). Starting, answering and live results need the engage tools (engage_session, activity, respond_activity, get_activity_results); scripts see the card's last stored results.
+  activities(): (Activity&Box)[];
+  activity(id:string): Activity;
+  activityResults(id:string): {activity:Activity,def:object,results:object|null,rows:{text:string,value?:number}[]};
+  createActivity(def:ActivityDef,o?:{x?,y?,w?,h?,parentId?:string/*frame*/}): string; // draft card id
+  exportActivity(id:string): {frameId:string,stickies:number}; // results as a frame of stickies right of the card
+  activityKindOp(id:string,payload:WordCloudOp|{op:string,[k:string]:unknown}): ActivityDef; // edits the def (undoable); kinds with def ops only
+  updatePin(id:string,patch:{display?:'dots'|'heatmap',revealCorrect?:boolean}): ActivityDef; // pin on image card: card view and showing the correct area (undoable; a live session republishes it)
   // Board default styles for new shapes (below props you pass, above the theme). Types: sticky|geo|text|arrow|draw.
   defaultStyles(): {board:object,theme:object,effective:object};
   setDefaultStyles(s:{sticky?:{color,size,align,w,h,font,fontSize,textColor},geo?:{geo,color,fill,fillColor,dash,strokeWidth,size,align,w,h,font,fontSize,textColor},text?:{color,size,align,font,fontSize},arrow?:{color,dash,size,kind,arrowheadStart,arrowheadEnd},draw?:{color,size}}|null): {board:object,effective:object}; // partial merge; key:null clears, type:null clears the type, null clears all

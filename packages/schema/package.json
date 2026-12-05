@@ -7,18 +7,27 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./collab": "./src/collab.ts"
+    "./collab": "./src/collab.ts",
+    "./engage": "./src/engage/index.ts",
+    "./engage/testkind": "./src/engage/testkind.ts",
+    "./engage/testing": "./src/engage/testing.ts",
+    "./themes/classic": "./src/themes/classic.ts",
+    "./themes/dark": "./src/themes/dark.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run"
   },
   "dependencies": {
-    "zod": "^4.1.0",
-    "yjs": "^13.6.27"
+    "lib0": "^0.2.120",
+    "yjs": "^13.6.27",
+    "zod": "^4.1.0"
   },
   "devDependencies": {
     "typescript": "^5.9.0",
     "vitest": "^4.1.12"
-  }
+  },
+  "sideEffects": [
+    "./src/engage/kinds.ts"
+  ]
 }

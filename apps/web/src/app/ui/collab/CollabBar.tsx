@@ -16,13 +16,15 @@ import { fmtClock, fmtLeft, focusChipExpand, useDismiss, useSession } from "./us
 import { beginRecording } from "./RecordingBar";
 import { recordingSupported, type ScreenRecorder } from "./recorder";
 import { shapeLabel } from "./labels";
+import { EngagePanel } from "../engage/EngagePanel";
+import type { EngageCtx } from "../engage/useEngage";
 
 const alt = isMac ? "⌥" : "Alt+";
 const mod = isMac ? "⌘" : "Ctrl+";
 export const PRESENT_KEYS = `${mod}${alt}P`;
 
-export function CollabBar(props: { editor: Editor; live: LiveSync; session: BoardSession; recorder: ScreenRecorder }) {
-  const { editor, live, session, recorder } = props;
+export function CollabBar(props: { editor: Editor; live: LiveSync; session: BoardSession; recorder: ScreenRecorder; engage?: EngageCtx | null }) {
+  const { editor, live, session, recorder, engage } = props;
   // The open panel lives in the session (local to this device) so the chips can open it too.
   const view = useSession(session);
   const panel = view.panel;
@@ -42,7 +44,8 @@ export function CollabBar(props: { editor: Editor; live: LiveSync; session: Boar
       <div className="ob-island ob-topright">
         <CollabMenu
           session={session}
-          active={panel === "timer" || panel === "vote" || panel === "poll" || panel === "private" || panel === "note"}
+          active={panel === "timer" || panel === "vote" || panel === "poll" || panel === "private" || panel === "note" || panel === "engage"}
+          engage={!!engage}
           onPick={toggle}
         />
         <button
@@ -78,6 +81,11 @@ export function CollabBar(props: { editor: Editor; live: LiveSync; session: Boar
       {panel === "poll" && <PollPanel session={session} editor={editor} onClose={close} onMinimize={minPoll} />}
       {panel === "private" && <PrivatePanel session={session} onClose={close} />}
       {panel === "note" && <NotePanel session={session} onClose={close} />}
+      {panel === "engage" && engage && (
+        <SidePanel title="Engage" onClose={close} wide>
+          <EngagePanel host={engage.host} editor={editor} onShowJoin={() => engage.ui.set({ join: true })} />
+        </SidePanel>
+      )}
     </>
   );
 }
@@ -86,7 +94,7 @@ export function CollabBar(props: { editor: Editor; live: LiveSync; session: Boar
 // Collaboration tools menu
 // ---------------------------------------------------------------------------
 
-function CollabMenu({ session, active, onPick }: { session: BoardSession; active: boolean; onPick: (p: Exclude<Panel, null>) => void }) {
+function CollabMenu({ session, active, engage, onPick }: { session: BoardSession; active: boolean; engage: boolean; onPick: (p: Exclude<Panel, null>) => void }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const ref = useDismiss(open, close);
@@ -104,7 +112,7 @@ function CollabMenu({ session, active, onPick }: { session: BoardSession; active
         aria-expanded={open}
         aria-pressed={active}
         aria-label="Collaboration tools"
-        title="Collaboration tools: reactions, timer, voting, poll, private mode, note"
+        title="Collaboration tools: reactions, timer, voting, poll, private mode, note, engage"
         onClick={() => setOpen(!open)}
       >
         <Icon name="collab" />
@@ -134,6 +142,11 @@ function CollabMenu({ session, active, onPick }: { session: BoardSession; active
           <button role="menuitem" onClick={pick("note")}>
             <Icon name="note" size={20} /> Note
           </button>
+          {engage && (
+            <button role="menuitem" onClick={pick("engage")}>
+              <Icon name="share" size={20} /> Engage
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -144,7 +157,7 @@ function CollabMenu({ session, active, onPick }: { session: BoardSession; active
  * Session side panel. With `onMinimize` (the feature is live and has a chip), the header
  * shows a minimize button instead of close, and Esc minimizes.
  */
-function SidePanel(props: { title: string; onClose: () => void; onMinimize?: () => void; children: React.ReactNode; wide?: boolean }) {
+export function SidePanel(props: { title: string; onClose: () => void; onMinimize?: () => void; children: React.ReactNode; wide?: boolean }) {
   const { title, onClose, onMinimize, children, wide } = props;
   const ref = useRef<HTMLDivElement>(null);
   const dismiss = onMinimize ?? onClose;
@@ -445,7 +458,7 @@ function PollForm({ session, editor }: { session: BoardSession; editor: Editor }
         />
       </div>
       <button className="ob-pill ob-pill-primary" type="submit" disabled={!ready}>Start poll</button>
-      <p className="ob-pop-help">Everyone on the board picks one option. The poll ends by itself; results stay until cleared.</p>
+      <p className="ob-pop-help">Everyone on the board picks one option. The poll ends by itself; results stay until cleared. For an audience on phones, add a Multiple choice activity instead.</p>
     </form>
   );
 }

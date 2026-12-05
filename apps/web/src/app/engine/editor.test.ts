@@ -1,5 +1,7 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { ShapeOf } from "@open-board/schema";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { parseRecord, registerKind, type ShapeOf } from "@open-board/schema";
+import { testKind } from "@open-board/schema/engage/testkind";
+import { insertActivity, insertJoinCard } from "../../engage/insert";
 import { BoardStore } from "../store";
 import { Editor, INDEX_SOFT_MAX, type PointerInfo } from "./editor";
 import { getTheme } from "@open-board/schema";
@@ -444,6 +446,71 @@ describe("placement preview", () => {
     ed.setTool("arrow");
     ed.placeAt = at;
     expect(ed.placePreview()).toBeNull();
+  });
+});
+
+describe("engage cards", () => {
+  const offs: Array<() => void> = [];
+  beforeAll(() => offs.push(registerKind(testKind)));
+  afterAll(() => offs.forEach((f) => f()));
+  const snap = { session: "sess1", rev: 0, state: "open" as const, hidden: false, respondents: 2, data: { counts: [1, 1, 0] } };
+
+  it("insertActivity creates a valid card with the kind's defaults inside the frame under the view center", () => {
+    const ed = mk();
+    const c = ed.viewCenter();
+    ed.store.put([{
+      id: "shape:frame001", type: "frame", parentId: "page:main", index: "a0", x: c.x - 1000, y: c.y - 1000, rotation: 0, opacity: 1,
+      isLocked: false, meta: {}, props: { w: 2000, h: 2000, name: "Slide" },
+    }]);
+    const id = insertActivity(ed, "test")!;
+    const s = ed.store.getShape(id)!;
+    expect(s.type).toBe("activity");
+    expect(parseRecord(s)).not.toBeNull();
+    expect(s.parentId).toBe("shape:frame001");
+    expect(s.props).toMatchObject({ w: 480, h: 360, def: testKind.defaults() });
+    expect(s.x + 240).toBeCloseTo(c.x, 0);
+    expect([...ed.selection]).toEqual([id]);
+    expect(insertActivity(ed, "nosuchkind")).toBeNull();
+  });
+
+  it("insertJoinCard creates a 360 x 420 join card", () => {
+    const ed = mk();
+    const id = insertJoinCard(ed)!;
+    expect(ed.store.getShape(id)).toMatchObject({ type: "joincard", props: { w: 360, h: 420, hideQr: false } });
+  });
+
+  it("duplicate and paste drop results", () => {
+    const ed = mk();
+    const id = insertActivity(ed, "test")!;
+    expect(ed.store.setResults(id, snap)).toBe(true);
+    expect((ed.store.getShape(id) as { results?: unknown }).results).toEqual(snap);
+    ed.setSelection([id]);
+    ed.duplicate();
+    const [copy] = ed.selectedShapes();
+    expect(copy!.id).not.toBe(id);
+    expect("results" in copy!).toBe(false);
+    ed.pasteRecords(ed.collectRecords([id]));
+    expect(ed.selectedShapes().every((s) => !("results" in s))).toBe(true);
+    // The original keeps its results.
+    expect((ed.store.getShape(id) as { results?: unknown }).results).toEqual(snap);
+  });
+
+  it("double click: editor request on a draft, toast on a live card", async () => {
+    const ed = mk();
+    const id = insertActivity(ed, "test")!;
+    const s = ed.store.getShape(id)!;
+    const asked: string[] = [];
+    ed.subscribeActivityEdit((x) => asked.push(x));
+    expect(ed.editActivity(id)).toBe(true);
+    expect(asked).toEqual([id]);
+    ed.store.setResults(id, snap);
+    ed.setEngageCard({ liveSessionId: "sess1", joinUrl: null, participants: null });
+    expect(ed.editActivity(id)).toBe(false);
+    await Promise.resolve();
+    expect(ed.getUi().toast).toBe("Stop the activity to edit it.");
+    // From another (ended) session the card is closed: editable.
+    ed.setEngageCard({ liveSessionId: null, joinUrl: null, participants: null });
+    expect(ed.editActivity(s.id)).toBe(true);
   });
 });
 

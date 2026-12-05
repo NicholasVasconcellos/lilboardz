@@ -40,15 +40,36 @@ const securityMeta = {
   ],
 };
 
+/**
+ * Writes dist/.vite/chunk-modules.json (chunk file -> source modules), next to the manifest.
+ * scripts/check-join-bundle.mjs uses it to prove the join page never ships the canvas engine.
+ */
+const chunkModules = {
+  name: "chunk-modules",
+  apply: "build" as const,
+  generateBundle(this: { emitFile(f: { type: "asset"; fileName: string; source: string }): void }, _o: unknown, bundle: Record<string, { type: string; moduleIds?: string[] }>) {
+    const out: Record<string, string[]> = {};
+    for (const [file, chunk] of Object.entries(bundle)) {
+      if (chunk.type !== "chunk") continue;
+      out[file] = (chunk.moduleIds ?? []).map((id) => id.replace(/\\/g, "/").replace(__dirname.replace(/\\/g, "/") + "/", ""));
+    }
+    this.emitFile({ type: "asset", fileName: ".vite/chunk-modules.json", source: JSON.stringify(out, null, 1) });
+  },
+};
+
 // BASE_PATH defaults to "/" (lilboardz.com custom domain and self-host).
 export default defineConfig({
   base: process.env.BASE_PATH ?? "/",
-  plugins: [react(), securityMeta],
+  plugins: [react(), securityMeta, chunkModules],
   build: {
+    // dist/.vite/manifest.json: read by scripts/check-join-bundle.mjs.
+    manifest: true,
     rollupOptions: {
       input: {
         index: resolve(__dirname, "index.html"),
         app: resolve(__dirname, "app/index.html"),
+        // Audience join page: must not load the canvas bundle (scripts/check-join-bundle.mjs).
+        join: resolve(__dirname, "join/index.html"),
         // Static marketing pages: plain HTML + shared CSS, no JS.
         faq: resolve(__dirname, "faq/index.html"),
         vsExcalidraw: resolve(__dirname, "vs/excalidraw/index.html"),

@@ -170,6 +170,13 @@ export class LiveSync {
     }, wait);
   }
 
+  /** Engage host presence: board peers see "The host is away." when nobody sets it. */
+  setHosting(on: boolean) {
+    const cur = (this.awareness.getLocalState() as PresenceState | null)?.hosting === true;
+    if (cur === on) return;
+    this.setField("hosting", on ? true : undefined);
+  }
+
   setSelection(ids: string[]) {
     const next = ids.slice(0, MAX_SELECTION);
     const cur = (this.awareness.getLocalState() as PresenceState | null)?.selection ?? [];
