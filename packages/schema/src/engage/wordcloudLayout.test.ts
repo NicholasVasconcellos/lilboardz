@@ -78,9 +78,23 @@ describe("layoutCloud", () => {
   });
 
   it("snapshot of one fixture (update with WORDCLOUD_LAYOUT_VERSION)", () => {
-    expect(WORDCLOUD_LAYOUT_VERSION).toBe(1);
+    expect(WORDCLOUD_LAYOUT_VERSION).toBe(2);
     const l = layoutCloud(linear(6), 480, 360, 50);
     expect(l.items.map((i) => [i.key, i.x, i.y, i.w, i.h, i.font, i.color])).toMatchSnapshot();
+  });
+
+  it("a sparse cloud grows to fill the box (10 people, 17 words: small words stay readable)", () => {
+    const counts = [6, 4, 3, 3, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
+    const words = counts.map((c, i) => word(i, c));
+    for (const [w, h] of [[440, 200], [480, 300], [600, 600]] as const) {
+      const l = layoutCloud(words, w, h, 50);
+      expect(l.skipped).toBe(0);
+      const s = Math.min(w / l.vw, h / l.vh);
+      // The smallest word stays readable: at least 12 px on screen at zoom 1.
+      const fonts = l.items.map((i) => i.font);
+      expect(Math.min(...fonts) / Math.max(...fonts)).toBeGreaterThanOrEqual(0.22);
+      expect(Math.min(...fonts) * s).toBeGreaterThanOrEqual(12);
+    }
   });
 
   it("maxWords cuts; vw clamps", () => {

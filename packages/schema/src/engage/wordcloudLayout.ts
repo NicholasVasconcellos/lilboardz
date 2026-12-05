@@ -7,7 +7,7 @@
  * Date, Unicode property regex classes, DOM, text measuring.
  */
 
-export const WORDCLOUD_LAYOUT_VERSION = 1; // bump when any constant or the width table changes
+export const WORDCLOUD_LAYOUT_VERSION = 2; // bump when any constant or the width table changes
 
 export interface CloudWord {
   key: string;
@@ -35,7 +35,11 @@ export interface CloudLayout {
 export const CLOUD_VH = 600;
 export const CLOUD_PAD = 6;
 const STEP = 8;
-const SCALES = [1, 0.8, 0.64, 0.5, 0.4];
+/**
+ * Largest first: a sparse cloud grows to fill the card (v1 started at 1, so a few dozen words
+ * left most of them at the minimum font and only the top words were readable on the board).
+ */
+const SCALES = [2, 1.6, 1.25, 1, 0.8, 0.64, 0.5, 0.4];
 const MAX_FONT = 132;
 const MIN_FONT = 30;
 const COLORS = 8;
@@ -119,7 +123,9 @@ export function layoutCloud(words: readonly CloudWord[], w: number, h: number, m
   const sp = spiral(rings);
   const xStep = (STEP * vw) / vh;
   let last: CloudLayout = { vw, vh, items: [], skipped: list.length };
-  for (const k of SCALES) {
+  for (let si = 0; si < SCALES.length; si++) {
+    const k = SCALES[si]!;
+    const final = si === SCALES.length - 1;
     let maxF = Math.round(MAX_FONT * k);
     const minF = Math.round(MIN_FONT * k);
     while (maxF > minF && estimateWidth(list[0]!.text, maxF) + 2 * CLOUD_PAD > 0.8 * vw) maxF -= 2;
@@ -133,6 +139,7 @@ export function layoutCloud(words: readonly CloudWord[], w: number, h: number, m
       const bh = Math.round(font * 1.15) + 2;
       if (bw > vw || bh > vh) {
         skipped++;
+        if (!final) break; // this scale already failed; only the last one reports a partial layout
         continue;
       }
       const hsh = fnv1a(word.key);
@@ -159,10 +166,13 @@ export function layoutCloud(words: readonly CloudWord[], w: number, h: number, m
         placed = true;
         break;
       }
-      if (!placed) skipped++;
+      if (!placed) {
+        skipped++;
+        if (!final) break;
+      }
     }
-    last = { vw, vh, items, skipped };
-    if (skipped === 0) return last;
+    if (skipped === 0) return { vw, vh, items, skipped };
+    last = { vw, vh, items, skipped: list.length - items.length };
   }
   return last;
 }
