@@ -23,6 +23,8 @@ export interface MenuActions {
   exportPng(): void;
   exportSvg(): void;
   showShortcuts(): void;
+  /** Opens the text command bar ("/"). */
+  showCommandBar(): void;
 }
 
 const LEGAL = (path: string) => `${REPO_URL}/blob/main/${path}`;
@@ -260,6 +262,8 @@ export function mainMenuItems(o: {
       kind: "sub", label: "Edit", icon: "pencil", items: [
         { kind: "action", label: "Undo", icon: "undo", kbd: kbd("edit.undo"), disabled: !o.canUndo, onSelect: () => editor.undo() },
         { kind: "action", label: "Redo", icon: "redo", kbd: kbd("edit.redo"), disabled: !o.canRedo, onSelect: () => editor.redo() },
+        { kind: "sep" },
+        { kind: "action", label: "Insert from command…", icon: "plus", kbd: kbd("create.command"), onSelect: actions.showCommandBar },
         { kind: "sep" },
         { kind: "action", label: "Select all", icon: "select", kbd: kbd("edit.selectAll"), onSelect: () => editor.selectAll() },
         { kind: "action", label: "Duplicate", icon: "duplicate", kbd: kbd("edit.duplicate"), disabled: !sel, onSelect: () => editor.duplicate() },

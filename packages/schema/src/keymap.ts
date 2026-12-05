@@ -25,8 +25,8 @@ export type KeyScope =
 
 export const KEY_GROUPS = [
   "Tools", "Select & edit", "Arrange", "Text", "View", "File", "Collaborate",
-  "Mouse & trackpad", "Touch", "Menus & panels",
-] as const; // other plans append: "Fast build" (08), "Text commands" (09)
+  "Mouse & trackpad", "Touch", "Menus & panels", "Text commands",
+] as const; // other plans append: "Fast build" (08)
 export type KeyGroup = (typeof KEY_GROUPS)[number];
 
 /**
@@ -239,7 +239,10 @@ const R3_AUTO_ALIGN = [] as const satisfies readonly KeyBinding[]; // plan 05
 const R3_GIF = [] as const satisfies readonly KeyBinding[]; // plan 06
 const R3_FLOW = [] as const satisfies readonly KeyBinding[]; // plan 07
 const R3_FAST_BUILD = [] as const satisfies readonly KeyBinding[]; // plan 08
-const R3_TEXT_COMMANDS = [] as const satisfies readonly KeyBinding[]; // plan 09
+const R3_TEXT_COMMANDS = [
+  // Shift is ignored for "/" and "#" ("#" is Shift+3 on US layouts, "/" Shift+7 on German): matched by typed character.
+  { id: "create.command", label: "Insert from a text command", group: "Text commands", scope: "board", keys: ["/", "#"], match: "key", host: "ui", repeat: false, tags: ["slash", "hash", "template", "swimlane", "kanban", "table", "flow"], mcpTool: "run_board_command" },
+] as const satisfies readonly KeyBinding[]; // plan 09
 const R3_ARROW_ADD = [] as const satisfies readonly KeyBinding[]; // plan 10
 const R3_TUTORIAL = [] as const satisfies readonly KeyBinding[]; // plan 11
 

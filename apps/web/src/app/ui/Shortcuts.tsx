@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { KEY_GROUPS, listShortcuts, type ShortcutRow } from "@open-board/schema/keymap";
+import { describeCommands } from "@open-board/schema/commands";
 import { platform } from "../engine/platform";
 
 function groups(): Array<[string, ShortcutRow[]]> {
@@ -40,6 +41,12 @@ export function ShortcutsDialog({ onClose }: { onClose(): void }) {
                   <div key={r.id}>
                     <dt><kbd>{r.keys.length ? r.keys.join(" or ") : r.gesture}</kbd></dt>
                     <dd>{r.label}{r.when ? ` (${r.when})` : ""}</dd>
+                  </div>
+                ))}
+                {title === "Text commands" && describeCommands().map((c) => (
+                  <div key={`cmd-${c.name}`}>
+                    <dt><kbd>{c.usage}</kbd></dt>
+                    <dd>{c.summary}</dd>
                   </div>
                 ))}
               </dl>

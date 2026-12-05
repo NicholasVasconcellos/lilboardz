@@ -31,6 +31,7 @@ import { SessionOverlays } from "./collab/Overlays";
 import { captureFileName } from "./collab/capture";
 import { Minimap } from "./Minimap";
 import { ShortcutsDialog } from "./Shortcuts";
+import { CommandBarHost, OPEN_COMMAND_BAR } from "./commandbar/CommandBarHost";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
@@ -206,6 +207,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         location.hash = id;
       },
       showShortcuts: () => setShortcuts(true),
+      showCommandBar: () => window.dispatchEvent(new Event(OPEN_COMMAND_BAR)),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
         const json = serializeBoard(store.getName(), visibleRecords());
@@ -305,6 +307,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <Toast editor={editor} />
           {p.minimap && <Minimap editor={editor} />}
           {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
+          <CommandBarHost editor={editor} />
         </>
       )}
       <input
