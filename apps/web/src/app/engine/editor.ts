@@ -1751,10 +1751,10 @@ export class Editor {
       parentId: s.parentId,
       props: { w: STICKY_SIZE, h: STICKY_SIZE, color: this.styles.stickyColor, size: "m", align: "middle", text: url },
     };
-    // One transaction = one undo step.
+    // One transaction = one undo step. Delete first so a board at MAX_RECORDS still has room for the note.
     this.store.transact(() => {
-      this.store.put([note]);
       this.deleteShapes([id]);
+      this.store.put([note]);
     });
     if (this.store.getShape(note.id)) this.setSelection([note.id]);
   }
