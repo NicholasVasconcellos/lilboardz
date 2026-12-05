@@ -28,7 +28,7 @@ import {
   MOD_SEGMENT,
   RESPONSES_MAP,
 } from "./constants";
-import { getKind, isBackground, isStorableDef, parseDef, type AggregateCtx, type ActivityKind } from "./registry";
+import { getKind, isBackground, isStorableDef, parseDef, publicDef, type AggregateCtx, type ActivityKind } from "./registry";
 import {
   EngageSession,
   PublishedActivity,
@@ -214,11 +214,13 @@ export class EngageDoc {
     if (!pub || pub.hideResults === hidden) return;
     this.tx(() => this.activitiesMap.set(id, { ...pub, hideResults: hidden }));
   }
-  /** Kinds with `toPublic`: publish the full def and mark revealed (or hide it again). */
-  setRevealed(id: string, revealed: boolean, def: StoredDef) {
+  /** Kinds with `toPublic`: publish the board def as revealed (full, or `toPublicRevealed`) or redacted again. */
+  setRevealed(id: string, revealed: boolean, boardDef: StoredDef) {
     const pub = this.activity(id);
     if (!pub) return;
-    if (!isStorableDef(def)) throw new Error("invalid activity definition");
+    if (!isStorableDef(boardDef)) throw new Error("invalid activity definition");
+    const parsed = parseDef(boardDef);
+    const def = parsed ? (publicDef(parsed, revealed) as StoredDef) : boardDef;
     if (pub.revealed === revealed && jsonEq(pub.def, def)) return;
     this.tx(() => this.activitiesMap.set(id, { ...pub, revealed, def }));
   }

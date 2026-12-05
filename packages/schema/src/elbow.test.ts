@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ELBOW_STUB, anchorDirection, cardinal, elbowLayout, type Pt } from "./elbow";
+import {
+  ELBOW_STUB, anchorDirection, beginSegmentDrag, cardinal, elbowLayout, laneIsX, lanesFromPage, lanesFromRoute, lanesToPage,
+  manualRouteFits, mapLanes, routeFromLanes, type Pt,
+} from "./elbow";
 
 const R = { x: 1, y: 0 }, L = { x: -1, y: 0 }, U = { x: 0, y: -1 }, D = { x: 0, y: 1 };
 
@@ -143,5 +146,76 @@ describe("anchorDirection", () => {
     expect(anchorDirection({ x: 1, y: 0.5 }, Math.PI / 2)).toEqual(D);
     // Measured in px: near the top edge of a wide box is "up", though x is further from the centre.
     expect(anchorDirection({ x: 0.9, y: 0.1 }, 0, 400, 60)).toEqual(U);
+  });
+});
+
+describe("manual routes", () => {
+  const a = { x: 0, y: 0 }, b = { x: 200, y: 100 };
+
+  it("round-trips every automatic layout", () => {
+    const dirs = [R, L, U, D];
+    for (const da of dirs) for (const db of dirs) for (const end of [b, { x: -150, y: 60 }, { x: 30, y: -220 }]) {
+      const route = elbowLayout(a, end, 0, da, db).route;
+      const m = lanesFromRoute(route);
+      expect(m).not.toBeNull();
+      expect(routeFromLanes(a, end, m!)).toEqual(route);
+    }
+  });
+
+  it("dragging an inner segment moves only its lane; neighbours stretch", () => {
+    const route = elbowLayout(a, b, 0, R, L).route; // Z with a vertical middle at x=100
+    const d = beginSegmentDrag(route, 1)!;
+    expect(d.lane).toBe(0);
+    expect(laneIsX(d.route.axis, d.lane)).toBe(true);
+    const lanes = [...d.route.lanes];
+    lanes[d.lane] = 140;
+    const r = routeFromLanes(a, b, { axis: d.route.axis, lanes });
+    expect(r).toEqual([a, { x: 140, y: 0 }, { x: 140, y: 100 }, b]);
+    // Ends move (shapes moved): the lane stays, first/last segments stretch.
+    expect(routeFromLanes({ x: 0, y: 40 }, { x: 260, y: 100 }, { axis: d.route.axis, lanes })[1]).toEqual({ x: 140, y: 40 });
+  });
+
+  it("dragging the first or last segment adds a jog at that end", () => {
+    const route = elbowLayout(a, b, 0, R, L).route;
+    const first = beginSegmentDrag(route, 0)!;
+    const l1 = [...first.route.lanes];
+    l1[first.lane] = -30;
+    const r1 = routeFromLanes(a, b, { axis: first.route.axis, lanes: l1 });
+    expect(r1[0]).toEqual(a);
+    expect(r1[1]).toEqual({ x: ELBOW_STUB, y: 0 }); // still leaves a to the right
+    expect(r1[2]).toEqual({ x: ELBOW_STUB, y: -30 });
+    check(r1, R, L);
+    const last = beginSegmentDrag(route, 2)!;
+    const l2 = [...last.route.lanes];
+    l2[last.lane] = 150;
+    const r2 = routeFromLanes(a, b, { axis: last.route.axis, lanes: l2 });
+    expect(r2[r2.length - 1]).toEqual(b);
+    expect(r2[r2.length - 2]).toEqual({ x: 200 - ELBOW_STUB, y: 100 });
+    check(r2, R, L);
+  });
+
+  it("a single straight run gets a jog at both ends", () => {
+    const d = beginSegmentDrag([{ x: 0, y: 0 }, { x: 200, y: 0 }], 0)!;
+    const lanes = [...d.route.lanes];
+    lanes[d.lane] = 50;
+    const r = routeFromLanes({ x: 0, y: 0 }, { x: 200, y: 0 }, { axis: d.route.axis, lanes });
+    check(r, R, L);
+    expect(r.some((p) => p.y === 50)).toBe(true);
+  });
+
+  it("only applies while the ends still leave/enter on matching axes", () => {
+    const m = lanesFromRoute(elbowLayout(a, b, 0, R, L).route)!;
+    expect(manualRouteFits(m, R, L)).toBe(true);
+    expect(manualRouteFits(m, U, L)).toBe(false);
+    expect(manualRouteFits(m, R, D)).toBe(false);
+    expect(manualRouteFits(m)).toBe(true);
+  });
+
+  it("converts lanes between page and arrow-relative coordinates", () => {
+    const m = { axis: "x" as const, lanes: [100, 50, 120] };
+    const rel = lanesFromPage(m, { x: 10, y: 20 });
+    expect(rel.lanes).toEqual([90, 30, 110]);
+    expect(lanesToPage(rel, { x: 10, y: 20 })).toEqual(m);
+    expect(mapLanes(m, (x) => -x, (y) => y * 2).lanes).toEqual([-100, 100, -120]);
   });
 });

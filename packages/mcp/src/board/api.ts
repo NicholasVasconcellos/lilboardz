@@ -7,7 +7,14 @@ import { BoardStore, bounds, type AnchorInput, type ConnectEnds, type BoardInfo,
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
-import { DEFAULT_THEME_ID, anchorDirection, cardinal, elbowLayout, getTheme, THEMES, themePatch, type BoardTheme, type ThemeDefaults, type Typography } from '@open-board/schema';
+import {
+  DEFAULT_THEME_ID, anchorDirection, applyStyleDefaults, beginSegmentDrag, cardinal, elbowLayout, getTheme, lanesFromPage, lanesToPage, manualRouteFits, mapLanes,
+  MAX_ROUTE_LANES, mergeStyleDefaults, patchStyleDefaults, resolveStyleDefaults, routeFromLanes, themeStyleDefaults, THEMES, themePatch,
+  type BoardTheme, type ManualRoute, type ResolvedStyleDefaults, type StyleDefaults, type ThemeDefaults, type Typography,
+} from '@open-board/schema';
+import * as Shapes from '@open-board/shapes';
+import { resetAspectBox } from '@open-board/shapes';
+import { z } from 'zod';
 
 export interface ThemeInfo {
   id: string; name: string; description: string; mode: string; current: boolean; defaults: ThemeDefaults;
@@ -18,23 +25,14 @@ export interface ThemeInfo {
 /** Public theme summary (no render tokens). */
 export const themeInfo = (t: BoardTheme) => ({ id: t.id, name: t.name, description: t.description, mode: t.mode, defaults: t.defaults, fonts: t.fonts, typography: t.typography });
 
-/** Fill props the caller left out with the theme's defaults for that type. */
-function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
-  const def = (d as unknown as Record<string, Record<string, unknown> | undefined>)[i.type];
-  if (!def) return i;
-  const props = { ...(i.props ?? {}) } as Record<string, unknown>;
-  for (const [k, v] of Object.entries(def)) {
-    if (v === undefined || k in props) continue;
-    // Text without a font follows the theme's typography (and restyles on theme change).
-    if (k === 'font') continue;
-    if (k === 'fillColor' && 'color' in props) continue;
-    props[k] = v;
-  }
-  return { ...i, props };
+/** Fill props the caller left out with the board's default styles for that type. */
+function withDefaults(i: ShapeInput, d: StyleDefaults): ShapeInput {
+  return { ...i, props: applyStyleDefaults(i.type, (i.props ?? {}) as Record<string, unknown>, d) };
 }
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
 import { CollabDoc } from '@open-board/schema/collab';
+import { boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, PinInput } from '@open-board/schema/engage';
 import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
 
 /** An activity card as the model sees it (plan 01, 6.1). */
@@ -99,6 +97,9 @@ const NEXT_GAP = 80;
 const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 /** Marker in `changed` for a board name/icon change (not a record id). */
 export const BOARD_META_ID = 'board:meta';
+
+/** The picture fields of a pin def (MCP input), checked for script callers. */
+const PIN_PICTURE_FIELDS = PinInput.pick({ imageBase64: true, imageMediaId: true, imageFromShapeIds: true, imageAlt: true });
 
 export class BoardApi {
   writes = 0;
@@ -288,9 +289,9 @@ export class BoardApi {
   create(input: ShapeInput | ShapeInput[]): string[] {
     const list = Array.isArray(input) ? input : [input];
     this.spend(list.length);
-    const theme = this.themedDefaults();
+    const d = this.newShapeDefaults();
     return list.map((i) => {
-      const s = this.store.create(theme ? withThemeDefaults(i, theme) : i);
+      const s = this.store.create(withDefaults(i, d));
       this.changed.add(s.id);
       return s.id;
     });
@@ -350,6 +351,8 @@ export class BoardApi {
    * right of the board's content. Returns the card id.
    */
   createActivity(def: unknown, o: { x?: number; y?: number; w?: number; h?: number; parentId?: string } = {}): string {
+    this.assertWritable();
+    if (def && typeof def === 'object' && (def as { kind?: unknown }).kind === 'pin') def = this.pinPicture(def as PinInput);
     let { x, y } = o;
     if (x === undefined || y === undefined) {
       const parent = o.parentId ? this.get(o.parentId) : undefined;
@@ -362,6 +365,71 @@ export class BoardApi {
     if (o.w !== undefined || size) props.w = o.w ?? size!.w;
     if (o.h !== undefined || size) props.h = o.h ?? size!.h;
     return this.create({ type: 'activity', x, y, parentId: o.parentId, props })[0]!;
+  }
+
+  /**
+   * Pin on image (plan 11, 8): resolve one picture source of the MCP input into def.image (bytes go to
+   * the board's media map, never into props) or def.source (shapes a browser tab captures).
+   */
+  private pinPicture(input: PinInput): Record<string, unknown> {
+    const { imageBase64, imageMediaId, imageFromShapeIds, imageAlt, ...rest } = input;
+    // Script callers skip the tool's input schema: check the picture fields here.
+    const fields = PIN_PICTURE_FIELDS.safeParse({ imageBase64, imageMediaId, imageFromShapeIds, imageAlt });
+    if (!fields.success) {
+      const issue = fields.error.issues[0]!;
+      throw new BoardError('invalid_input', `${issue.path.join('.') || 'def'}: ${issue.message}`);
+    }
+    const given = [imageBase64, imageMediaId, imageFromShapeIds].filter((v) => v !== undefined).length;
+    if (given > 1) throw new BoardError('invalid_input', 'pass at most one of imageBase64, imageMediaId, imageFromShapeIds');
+    const alt = cleanText(imageAlt ?? '', 300);
+    const out: Record<string, unknown> = { ...rest };
+    if (imageAlt !== undefined && (given === 0 || imageFromShapeIds !== undefined)) {
+      const image = rest.image;
+      if (given === 0 && image && typeof image === 'object') out.image = { ...image, alt };
+      else {
+        throw new BoardError('invalid_input', 'imageAlt needs a picture: pass imageBase64 or imageMediaId with it (a captured picture takes its frame\'s name; change the description in the app)');
+      }
+    }
+    if (imageBase64 !== undefined) {
+      let bytes: Uint8Array;
+      try {
+        const clean = imageBase64.replace(/^data:image\/[a-z]+;base64,/, '').replace(/\s+/g, '');
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) throw new Error('bad base64');
+        bytes = new Uint8Array(Buffer.from(clean, 'base64'));
+      } catch {
+        throw new BoardError('invalid_input', 'imageBase64 is not valid base64');
+      }
+      const ref = putBoardMedia(this.store.doc, bytes, this.store.origin);
+      if (typeof ref === 'string') throw new BoardError('invalid_input', `${ref}; or pass imageFromShapeIds`);
+      out.image = { ...ref, alt };
+      out.source = { type: 'upload' };
+    } else if (imageMediaId !== undefined) {
+      const bytes = boardMedia(this.store.doc).get(imageMediaId);
+      const ref = bytes instanceof Uint8Array ? refFor(bytes) : null;
+      if (!ref || typeof ref === 'string' || ref.id !== imageMediaId || !mediaBytes(boardMedia(this.store.doc), ref)) {
+        throw new BoardError('not_found', `no picture ${imageMediaId} on this board`);
+      }
+      out.image = { ...ref, alt };
+      out.source = { type: 'upload' };
+    } else if (imageFromShapeIds !== undefined) {
+      for (const id of imageFromShapeIds) this.get(id);
+      out.image = null;
+      out.source = { type: 'shapes', ids: imageFromShapeIds };
+    }
+    return out;
+  }
+
+  /** Change display or reveal fields of a pin card's def (undoable). */
+  updatePin(id: string, patch: { display?: 'dots' | 'heatmap'; revealCorrect?: boolean }): Record<string, unknown> {
+    const s = this.activityCard(id);
+    const raw = (s.props as { def: Record<string, unknown> }).def;
+    if (raw.kind !== 'pin') throw new BoardError('invalid_input', 'this action is for pin on image activities only');
+    const cur = PinDef.safeParse(raw);
+    if (!cur.success) throw new BoardError('invalid_input', 'this card\'s definition is not valid; edit it first');
+    if (patch.revealCorrect && cur.data.correct.length === 0) throw new BoardError('invalid_input', 'this activity has no correct area');
+    const next = { ...cur.data, ...patch };
+    this.update({ id, props: { def: next } });
+    return next;
   }
 
   /**
@@ -452,10 +520,47 @@ export class BoardApi {
     return patches.length ? this.update(patches) : [];
   }
 
-  /** Theme defaults for new shapes, or null on the default theme (keeps classic creation unchanged). */
-  private themedDefaults(): ThemeDefaults | null {
+  /**
+   * Defaults for new shapes: the theme's (skipped on the default theme, so classic creation stays
+   * as it was) under the board's own default styles (on every theme).
+   */
+  private newShapeDefaults(): StyleDefaults {
     const id = this.store.themeId();
-    return id === DEFAULT_THEME_ID ? null : getTheme(id).defaults;
+    return mergeStyleDefaults(id === DEFAULT_THEME_ID ? null : themeStyleDefaults(getTheme(id)), this.store.styleDefaults());
+  }
+
+  // ---------------- default styles ----------------
+
+  /** The board's default styles for new shapes, the theme's under them, and the merged result. */
+  defaultStyles(): { board: StyleDefaults; theme: StyleDefaults; effective: ResolvedStyleDefaults } {
+    const theme = getTheme(this.store.themeId());
+    const board = this.store.styleDefaults();
+    return { board, theme: themeStyleDefaults(theme), effective: resolveStyleDefaults(theme, board) };
+  }
+
+  /**
+   * Partial update of the board's default styles: a value sets a key, null clears a key,
+   * a null type clears that type, null clears everything.
+   */
+  setDefaultStyles(styles: unknown): { board: StyleDefaults; effective: ResolvedStyleDefaults } {
+    this.spend(1);
+    let next: StyleDefaults;
+    try {
+      next = patchStyleDefaults(this.store.styleDefaults(), styles ?? null);
+    } catch (e) {
+      if (e instanceof z.ZodError || (e as Error | undefined)?.name === 'ZodError') {
+        throw new BoardError('invalid_input', (e as z.ZodError).issues.map((x) => `${x.path.join('.') || 'styles'}: ${x.message}`).join('; '));
+      }
+      throw e;
+    }
+    // Pack shapes may not be loaded here; plain ids must be real built-ins (catches typos).
+    const kind = next.geo?.geo;
+    if (kind && !kind.includes('/') && !Shapes.hasShape(kind)) {
+      throw new BoardError('invalid_input', `unknown shape kind "${kind}"; see list_shape_kinds`);
+    }
+    if (this.store.setStyleDefaults(next)) this.changed.add(BOARD_META_ID);
+    const { board, effective } = this.defaultStyles();
+    return { board, effective };
   }
 
   update(patch: ShapePatch | ShapePatch[]): string[] {
@@ -484,6 +589,15 @@ export class BoardApi {
    * their side; legacy ends approximate the side facing the other end.
    */
   private elbowAxis(arrow: ShapeRecord, a0: Pt, b0: Pt, bend: number): 'x' | 'y' {
+    const g = this.elbowEnds(arrow, a0, b0);
+    return elbowLayout(g.a, g.b, bend, g.da, g.db, g.boxes).axis;
+  }
+
+  /**
+   * An arrow's ends as the app routes them: bound ends at their anchor (box
+   * point), with the side's outward direction and the shape's box.
+   */
+  private elbowEnds(arrow: ShapeRecord, a0: Pt, b0: Pt) {
     const bs = this.store.bindings().filter((x) => x.fromId === arrow.id);
     const end = (terminal: 'start' | 'end') => {
       const bd = bs.find((x) => x.terminal === terminal);
@@ -507,13 +621,49 @@ export class BoardApi {
       return cardinal({ x: (other.x - e.c.x) / Math.max(e.box.w, 1), y: (other.y - e.c.y) / Math.max(e.box.h, 1) });
     };
     const da = dirOf(ea, b), db = dirOf(eb, a);
-    return elbowLayout(a, b, bend, da, db, { a: da && ea?.box, b: db && eb?.box }).axis;
+    return { a, b, da, db, boxes: { a: da && ea?.box, b: db && eb?.box } };
+  }
+
+  /** Page points an elbow connector is drawn through (its hand-edited route, else the automatic one). */
+  connectorRoute(arrowId: string): Pt[] {
+    const s = this.get(String(arrowId));
+    if (s.type !== 'arrow') throw new BoardError('invalid_input', `${s.id} is not an arrow`);
+    const p = s.props as { kind?: string; bend?: number; route?: ManualRoute };
+    const [a0, b0] = arrowEnds(s);
+    const g = this.elbowEnds(s, a0, b0);
+    if (p.kind !== 'elbow') return [g.a, g.b];
+    if (p.route && manualRouteFits(p.route, g.da, g.db)) return routeFromLanes(g.a, g.b, lanesToPage(p.route, { x: s.x, y: s.y }));
+    return elbowLayout(g.a, g.b, Number(p.bend ?? 0), g.da, g.db, g.boxes).route;
+  }
+
+  /**
+   * Shift segment `segment` (0 = the one leaving the start) of an elbow connector
+   * sideways to `to`: the new x of a vertical segment, or y of a horizontal one.
+   * Neighbours stretch, the ends stay attached; the first/last segment gets a
+   * short jog at its end (the app's segment drag). Returns the new route.
+   */
+  moveConnectorSegment(arrowId: string, segment: number, to: number): Pt[] {
+    const s = this.get(String(arrowId));
+    if (s.type !== 'arrow' || (s.props as { kind?: string }).kind !== 'elbow') throw new BoardError('invalid_input', `${s.id} is not an elbow connector (kind: 'elbow')`);
+    if (s.isLocked) throw new BoardError('locked', `${s.id} is locked; unlock it first with isLocked:false`);
+    const route = this.connectorRoute(s.id);
+    if (!Number.isInteger(segment) || segment < 0 || segment > route.length - 2) {
+      throw new BoardError('invalid_input', `segment must be 0..${route.length - 2}`);
+    }
+    if (typeof to !== 'number' || !Number.isFinite(to) || Math.abs(to) > WORLD_LIMIT) throw new BoardError('invalid_input', 'to must be a finite coordinate');
+    const drag = beginSegmentDrag(route, segment);
+    if (!drag) throw new BoardError('invalid_input', 'this connector has no straight segments to move');
+    if (drag.route.lanes.length > MAX_ROUTE_LANES) throw new BoardError('limit_exceeded', `a route has at most ${MAX_ROUTE_LANES} inner segments`);
+    const lanes = [...drag.route.lanes];
+    lanes[drag.lane] = to;
+    this.update({ id: s.id, props: { route: lanesFromPage({ axis: drag.route.axis, lanes }, { x: s.x, y: s.y }) } });
+    return this.connectorRoute(s.id);
   }
 
   /** Bound arrow between two shapes. `ends` picks where each end touches (side, 'auto' or {x,y}); default: facing side midpoints. */
   connect(fromId: string, toId: string, props: Record<string, unknown> = {}, ends: ConnectEnds = {}): string {
     this.spend(1);
-    const a = this.store.connect(fromId, toId, props, ends ?? {});
+    const a = this.store.connect(fromId, toId, applyStyleDefaults('arrow', props ?? {}, this.newShapeDefaults()), ends ?? {});
     this.changed.add(a.id);
     return a.id;
   }
@@ -522,6 +672,9 @@ export class BoardApi {
   setConnectionAnchor(arrowId: string, terminal: 'start' | 'end', anchor: AnchorInput): { x: number; y: number } {
     this.spend(1);
     const r = this.store.setConnectionAnchor(String(arrowId), terminal, anchor);
+    // A moved end re-routes automatically, like the app.
+    const a = this.store.get(String(arrowId));
+    if (a && (a.props as { route?: unknown }).route) this.store.update({ id: a.id, props: { route: null } });
     this.changed.add(String(arrowId));
     return r;
   }
@@ -540,6 +693,21 @@ export class BoardApi {
       const p = a.props as Record<string, unknown>;
       return { id: a.id, props: { arrowheadStart: p.arrowheadEnd, arrowheadEnd: p.arrowheadStart } };
     }));
+  }
+
+  /**
+   * Restore shapes' natural aspect ratio (the ratio they get when placed with a click; the app's
+   * "Reset aspect ratio"). Keeps each center and longer side. Skips locked shapes, shapes without a
+   * fixed ratio (text, arrows, drawings, frames, GIFs) and ones already at it. Returns changed ids.
+   */
+  resetAspect(ids: string | string[]): string[] {
+    const list = (Array.isArray(ids) ? ids : [ids]).map(String);
+    const patches: ShapePatch[] = [];
+    for (const s of list.map((id) => this.get(id))) {
+      const b = s.isLocked ? null : resetAspectBox(s);
+      if (b) patches.push({ id: s.id, x: b.x, y: b.y, props: { w: b.w, h: b.h } } as ShapePatch);
+    }
+    return patches.length ? this.update(patches) : [];
   }
 
   /**
@@ -571,11 +739,12 @@ export class BoardApi {
   stickies(texts: string[], opts: { x?: number; y?: number; cols?: number; gap?: number; color?: string; parentId?: string } = {}): string[] {
     if (!Array.isArray(texts)) throw new BoardError('invalid_input', 'texts must be an array of strings');
     const cols = Math.max(1, Math.min(50, opts.cols ?? Math.ceil(Math.sqrt(texts.length))));
-    const gap = opts.gap ?? 20, size = 200;
+    const d = this.newShapeDefaults().sticky;
+    const gap = opts.gap ?? 20, w = d?.w ?? 200, h = d?.h ?? 200;
     return this.create(texts.map((t, i) => ({
       type: 'sticky' as const,
-      x: (opts.x ?? 0) + (i % cols) * (size + gap),
-      y: (opts.y ?? 0) + Math.floor(i / cols) * (size + gap),
+      x: (opts.x ?? 0) + (i % cols) * (w + gap),
+      y: (opts.y ?? 0) + Math.floor(i / cols) * (h + gap),
       parentId: opts.parentId,
       props: { text: String(t), ...(opts.color ? { color: opts.color } : {}) },
     })));
@@ -687,7 +856,10 @@ export class BoardApi {
     return this.update(items.map((s): ShapePatch => {
       if (s.type === 'arrow') {
         const [a, b] = arrowEnds(s);
-        return arrowPatch(s.id, rot(a, pivot, t), rot(b, pivot, t));
+        const patch = arrowPatch(s.id, rot(a, pivot, t), rot(b, pivot, t));
+        // A hand-edited elbow route doesn't survive a turn: back to automatic.
+        if ((s.props as { route?: unknown }).route) patch.props!.route = null;
+        return patch;
       }
       const c = mid(bounds(s));
       const nc = rot(c, pivot, t);
@@ -721,6 +893,11 @@ export class BoardApi {
         const bend = Number(p.bend ?? 0), dx = b.x - a.x, dy = b.y - a.y;
         if (p.kind === 'curved') patch.props!.bend = -(bend !== 0 ? bend : Math.hypot(dx, dy) * 0.25);
         else if (p.kind === 'elbow' && (this.elbowAxis(s, a, b, bend) === 'x') === h) patch.props!.bend = -bend;
+        if (p.route) {
+          // Mirror a hand-edited route's lanes (page space), relative to the new origin.
+          const abs = lanesToPage(p.route as ManualRoute, { x: s.x, y: s.y });
+          patch.props!.route = lanesFromPage(mapLanes(abs, (x) => mirror({ x, y: 0 }).x, (y) => mirror({ x: 0, y }).y), mirror(a));
+        }
         return patch;
       }
       flipped.add(s.id);

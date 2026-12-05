@@ -11,11 +11,11 @@ import type { Box } from "./camera";
 import type { Editor } from "./editor";
 import { boxCenter, rotateAround } from "./geom";
 import { geoLayout, geoTextBox, stickyLayout, textPaint } from "./render";
-import { PLAIN, textStyleOf, type TextStyle } from "./textStyle";
-import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD } from "./shapes";
+import { FRAME_TITLE, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
+import { frameLabelBox, frameLabelPx, textLayoutFor, TEXT_PAD } from "./shapes";
 import { layoutText } from "./text";
 import { mapOffset, MAX_SEEN, merge3, pickBase } from "./textMerge";
-import { FONT_SIZE, FRAME_LABEL, INK, PALETTE, STICKY_PADDING, STICKY_SIZE } from "./theme";
+import { FONT_SIZE, FRAME_LABEL, INK, PALETTE, swatch, STICKY_PADDING, STICKY_SIZE } from "./theme";
 
 const MAX_TEXT = 20_000;
 /** Recorded `props` items per edit (exact merge bases). */
@@ -315,7 +315,7 @@ export class TextEditor {
       case "frame": {
         const lb = frameLabelBox(s, z);
         const box = { x: lb.x, y: lb.y, w: Math.max(lb.w, 220 / z), h: lb.h };
-        return { box, rotBox: box, rotation: 0, font: FRAME_LABEL_PX / z, align: "left", color: FRAME_LABEL, vpad: 0, wrap: false };
+        return { box, rotBox: box, rotation: 0, font: frameLabelPx(z), align: "left", color: FRAME_LABEL, vpad: 0, wrap: false, st: FRAME_TITLE };
       }
       case "arrow": {
         const m = polylineMid(g.path ?? g.outline);
@@ -323,7 +323,7 @@ export class TextEditor {
         const l = layoutText(s.props.text || " ", fs, 240, PLAIN);
         const w = 240;
         const box = { x: m.x - w / 2, y: m.y - l.height / 2, w, h: Math.max(l.height, l.lineHeight) };
-        return { box, rotBox: box, rotation: 0, font: fs, align: "center", color: PALETTE[s.props.color].solid, vpad: 0, wrap: true };
+        return { box, rotBox: box, rotation: 0, font: fs, align: "center", color: swatch(s.props.color).solid, vpad: 0, wrap: true };
       }
       default: {
         const box = { x: s.x, y: s.y, w: STICKY_SIZE, h: STICKY_SIZE };

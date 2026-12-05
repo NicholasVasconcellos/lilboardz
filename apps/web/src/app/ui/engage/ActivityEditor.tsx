@@ -13,6 +13,8 @@ import type { UndoStep } from "../../store";
 import type { EngageHostApi } from "../../../engage/hostTypes";
 import { editorKinds } from "../../../engage/kinds/editor";
 import { useEngage } from "./useEngage";
+import { ConfirmDialog, type ConfirmRequest } from "./Confirm";
+import type { KindEditorCtx } from "../../../engage/kinds/types";
 
 export interface ActivityEditorProps {
   editor: Editor;
@@ -39,6 +41,7 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
   const a = view.activities.find((x) => x.id === id);
   const step = useRef<UndoStep | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
 
   if (!shape) {
     return (
@@ -69,6 +72,13 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
 
   const title = draft ?? String(def.title ?? "");
   const cleaned = cleanText(title, MAX_ACTIVITY_TITLE);
+  const kindCtx: KindEditorCtx = {
+    cardId: id,
+    state: a?.state ?? "draft",
+    respondents: a?.respondents ?? 0,
+    reset: () => host.reset(id),
+    confirm: (message, label, onConfirm) => setConfirm({ message, confirm: label, danger: true, onConfirm }),
+  };
   const flag = (k: "anonymous" | "hideResults" | "presenterCanAnswer", dflt: boolean) => (def[k] === undefined ? dflt : def[k] === true);
 
   return (
@@ -110,6 +120,7 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
                 def={parseDef(def) ?? def}
                 activityId={id}
                 host={host}
+                ctx={kindCtx}
                 locked={!!a && (a.state === "open" || a.respondents > 0)}
                 results={parseResults(def, readSnapshot((shape as { results?: unknown }).results)?.data)}
                 onChange={(next: StoredDef) => write({ ...next, kind: def.kind }, true)}
@@ -141,6 +152,7 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
         </>
       )}
       <button className="ob-pill ob-pill-primary" onClick={onClose}>Done</button>
+      {confirm && <ConfirmDialog req={confirm} onClose={() => setConfirm(null)} />}
     </div>
   );
 }

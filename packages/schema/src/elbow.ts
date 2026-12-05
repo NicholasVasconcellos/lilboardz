@@ -160,3 +160,139 @@ function horizontalStart(a: Pt, b: Pt, bend: number, s: number, db: Pt | undefin
   const mx = outA(px + bend);
   return { route: [a, P(mx, a.y), P(mx, qy), P(b.x, qy), b], seg: 1, axis: "x" };
 }
+
+// ---------- manual routes (dragged segments) ----------
+
+/**
+ * A hand-edited elbow route. `axis` is the direction of the first segment out
+ * of the start ("x" = horizontal). `lanes` hold the fixed coordinate of each
+ * inner segment in order (segment 1, 2, ...): an x for a vertical segment, a y
+ * for a horizontal one. The first and last segments stretch to the ends, so
+ * the lanes stay put while bound shapes move.
+ */
+export interface ManualRoute {
+  axis: "x" | "y";
+  lanes: number[];
+}
+
+/** Most inner segments a manual route may hold. */
+export const MAX_ROUTE_LANES = 32;
+
+const other = (a: "x" | "y"): "x" | "y" => (a === "x" ? "y" : "x");
+
+/** True if lane `j` (segment j+1) is a vertical segment, i.e. the lane is an x coordinate. */
+export function laneIsX(axis: "x" | "y", j: number): boolean {
+  const moving = (j + 1) % 2 === 0 ? axis : other(axis);
+  return moving === "y";
+}
+
+/** Points of a manual route from `a` to `b`. */
+export function routeFromLanes(a: Pt, b: Pt, r: ManualRoute): Pt[] {
+  const pts: Pt[] = [a];
+  let prev = a;
+  let moving = r.axis;
+  for (const lane of r.lanes) {
+    prev = moving === "x" ? P(lane, prev.y) : P(prev.x, lane);
+    pts.push(prev);
+    moving = other(moving);
+  }
+  pts.push(moving === "x" ? P(b.x, prev.y) : P(prev.x, b.y));
+  pts.push(b);
+  return pts;
+}
+
+/** Axis of the last segment of a manual route ("x" = horizontal). */
+export function lastAxis(r: ManualRoute): "x" | "y" {
+  // Segments: lanes + 2; segment k runs along `axis` when k is even.
+  return (r.lanes.length + 1) % 2 === 0 ? r.axis : other(r.axis);
+}
+
+const segAxis = (p: Pt, q: Pt): "x" | "y" | null => {
+  const dx = Math.abs(q.x - p.x), dy = Math.abs(q.y - p.y);
+  if (dx < 1e-9 && dy < 1e-9) return null;
+  return dy < 1e-9 ? "x" : dx < 1e-9 ? "y" : null;
+};
+
+/** Encode an orthogonal route (as `elbowLayout` makes) as a manual route; null if it isn't one. */
+export function lanesFromRoute(route: readonly Pt[]): ManualRoute | null {
+  const n = route.length;
+  if (n < 2) return null;
+  // First segment's axis; a zero-length first segment takes the opposite of the next one.
+  let axis = segAxis(route[0]!, route[1]!);
+  if (!axis && n > 2) {
+    const next = segAxis(route[1]!, route[2]!);
+    axis = next ? other(next) : null;
+  }
+  if (!axis) axis = Math.abs(route[n - 1]!.x - route[0]!.x) >= Math.abs(route[n - 1]!.y - route[0]!.y) ? "x" : "y";
+  if (n === 2) return { axis, lanes: [] };
+  const lanes: number[] = [];
+  for (let k = 1; k <= n - 3; k++) {
+    const p = route[k]!;
+    lanes.push(laneIsX(axis, k - 1) ? p.x : p.y);
+  }
+  const r = { axis, lanes };
+  // Must reproduce the route exactly (axis-aligned throughout).
+  const back = routeFromLanes(route[0]!, route[n - 1]!, r);
+  if (back.length !== n || back.some((p, i) => Math.abs(p.x - route[i]!.x) > 1e-6 || Math.abs(p.y - route[i]!.y) > 1e-6)) return null;
+  return r;
+}
+
+/**
+ * Start dragging segment `k` of `route`: the manual route to edit and which
+ * lane follows the pointer (set `lanes[lane]` to the pointer's x if
+ * `laneIsX(axis, lane)`, else its y). Dragging the first or last segment
+ * adds a short jog so that end stays where it is attached.
+ */
+export function beginSegmentDrag(route: readonly Pt[], k: number, stub = ELBOW_STUB): { route: ManualRoute; lane: number } | null {
+  const base = lanesFromRoute(route);
+  const n = route.length;
+  if (!base || k < 0 || k > n - 2) return null;
+  const a = route[0]!, b = route[n - 1]!;
+  const sign = (v: number) => (v < 0 ? -1 : 1);
+  if (n === 2) {
+    // A single straight run: jog out of both ends around the dragged middle.
+    const x = base.axis === "x";
+    const s = sign(x ? b.x - a.x : b.y - a.y);
+    const lanes = x ? [a.x + s * stub, a.y, b.x - s * stub] : [a.y + s * stub, a.x, b.y - s * stub];
+    return { route: { axis: base.axis, lanes }, lane: 1 };
+  }
+  if (k >= 1 && k <= n - 3) return { route: base, lane: k - 1 };
+  if (k === 0) {
+    const p1 = route[1]!;
+    const x = base.axis === "x";
+    const s = sign(x ? p1.x - a.x : p1.y - a.y);
+    const jog = x ? a.x + s * stub : a.y + s * stub;
+    const cur = x ? a.y : a.x;
+    return { route: { axis: base.axis, lanes: [jog, cur, ...base.lanes] }, lane: 1 };
+  }
+  // Last segment.
+  const p = route[n - 2]!;
+  const x = lastAxis(base) === "x";
+  const s = sign(x ? b.x - p.x : b.y - p.y);
+  const cur = x ? b.y : b.x;
+  const jog = x ? b.x - s * stub : b.y - s * stub;
+  return { route: { axis: base.axis, lanes: [...base.lanes, cur, jog] }, lane: base.lanes.length };
+}
+
+/**
+ * A stored manual route only applies while it still fits the ends: its first
+ * segment leaves along `da`'s axis and its last enters along `db`'s.
+ */
+export function manualRouteFits(r: ManualRoute, da?: Pt, db?: Pt): boolean {
+  if (da && (da.x !== 0 ? "x" : "y") !== r.axis) return false;
+  if (db && (db.x !== 0 ? "x" : "y") !== lastAxis(r)) return false;
+  return true;
+}
+
+/** Stored (origin-relative) lanes to page coordinates, and back. */
+export function lanesToPage(r: ManualRoute, origin: Pt): ManualRoute {
+  return { axis: r.axis, lanes: r.lanes.map((v, j) => v + (laneIsX(r.axis, j) ? origin.x : origin.y)) };
+}
+export function lanesFromPage(r: ManualRoute, origin: Pt): ManualRoute {
+  return { axis: r.axis, lanes: r.lanes.map((v, j) => v - (laneIsX(r.axis, j) ? origin.x : origin.y)) };
+}
+
+/** Map a page-space manual route through a per-axis transform (scale, mirror). */
+export function mapLanes(r: ManualRoute, fx: (x: number) => number, fy: (y: number) => number): ManualRoute {
+  return { axis: r.axis, lanes: r.lanes.map((v, j) => (laneIsX(r.axis, j) ? fx(v) : fy(v))) };
+}

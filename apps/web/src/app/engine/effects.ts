@@ -140,6 +140,9 @@ export function drawGrid(
     const t = 1 / dpr;
     for (let x = ox; x < w; x += s) ctx.rect(snap(x), 0, t, h);
     for (let y = oy; y < h; y += s) ctx.rect(0, snap(y), w, t);
+  } else if (grid.kind === "ruled") {
+    const t = Math.max(1, Math.round(dpr)) / dpr;
+    for (let y = oy; y < h; y += s) ctx.rect(0, snap(y), w, t);
   } else {
     const size = Math.max(1, Math.round(Math.min(1.6, Math.max(1, cam.z * 1.2)) * dpr)) / dpr;
     for (let x = ox; x < w; x += s) {
@@ -148,6 +151,11 @@ export function drawGrid(
     }
   }
   ctx.fill();
+  if (grid.margin && grid.margin.x < w) {
+    // Screen-fixed margin line (stays in view while panning, like a notebook's).
+    ctx.fillStyle = grid.margin.color;
+    ctx.fillRect(snap(grid.margin.x), 0, Math.max(1.5, 2 / dpr), h);
+  }
 }
 
 // ---------- surfaces ----------
@@ -193,10 +201,65 @@ export function boxRing(b: Box, radius: number): Vec[] {
   return pts;
 }
 
+/** The jittered points a wobbly outline is drawn through (same seed, same points). */
+function jitter(points: Vec[], amount: number, seed: string): Vec[] {
+  const rnd = seeded(seed);
+  return points.map((v) => ({ x: v.x + (rnd() * 2 - 1) * amount, y: v.y + (rnd() * 2 - 1) * amount }));
+}
+
+/**
+ * The outline `wobblePath` draws, as a closed polygon (each curve sampled
+ * `steps` times). Arrows attach to this so they touch the drawn edge.
+ */
+export function wobbleRing(points: Vec[], amount: number, seed: string, smooth = true, steps = 6): Vec[] {
+  const p = jitter(points, amount, seed);
+  const n = p.length;
+  if (n < 3 || !smooth) return p;
+  const mid = (a: Vec, b: Vec) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const out: Vec[] = [];
+  let s = mid(p[n - 1]!, p[0]!);
+  for (let i = 0; i < n; i++) {
+    const c = p[i]!;
+    const e = mid(c, p[(i + 1) % n]!);
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps;
+      const u = 1 - t;
+      out.push({ x: u * u * s.x + 2 * u * t * c.x + t * t * e.x, y: u * u * s.y + 2 * u * t * c.y + t * t * e.y });
+    }
+    s = e;
+  }
+  return out;
+}
+
+/** Rounded-rectangle outline as a polygon (`steps` points per corner). */
+export function roundedRectRing(b: Box, radius: number, steps = 6): Vec[] {
+  const r = Math.min(radius, b.w / 2, b.h / 2);
+  const corners: Array<[number, number, number]> = [
+    [b.x + b.w - r, b.y + r, -Math.PI / 2],
+    [b.x + b.w - r, b.y + b.h - r, 0],
+    [b.x + r, b.y + b.h - r, Math.PI / 2],
+    [b.x + r, b.y + r, Math.PI],
+  ];
+  const out: Vec[] = [];
+  for (const [cx, cy, a0] of corners) {
+    for (let k = 0; k <= steps; k++) {
+      const a = a0 + (k / steps) * (Math.PI / 2);
+      out.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+  }
+  return out;
+}
+
+/** The outline `rectSurfacePath` draws, or null when it is the plain box. */
+export function rectSurfaceRing(b: Box, tok: SurfaceToken, seed: string): Vec[] | null {
+  if (tok.wobble) return wobbleRing(boxRing(b, Math.max(tok.radius ?? 0, 12)), tok.wobble, seed);
+  if (tok.radius) return roundedRectRing(b, tok.radius);
+  return null;
+}
+
 /** Closed smooth curve through jittered points. */
 export function wobblePath(points: Vec[], amount: number, seed: string, smooth = true): Path2D {
-  const rnd = seeded(seed);
-  const p = points.map((v) => ({ x: v.x + (rnd() * 2 - 1) * amount, y: v.y + (rnd() * 2 - 1) * amount }));
+  const p = jitter(points, amount, seed);
   const path = new Path2D();
   const n = p.length;
   if (n < 3) return path;

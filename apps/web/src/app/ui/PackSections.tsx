@@ -37,6 +37,7 @@ export function PackSections({ editor, query }: { editor: Editor; query: string 
   const packs = usePacks();
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [searching, setSearching] = useState(false);
+  const active = useSyncExternalStore(editor.subscribeUi, () => editor.panelPick);
 
   useEffect(() => {
     void library.load();
@@ -53,6 +54,13 @@ export function PackSections({ editor, query }: { editor: Editor; query: string 
     return () => { live = false; clearTimeout(t); };
   }, [query, packs]);
 
+  // Click arms placement (ghost follows the cursor, board click places), like geo tiles.
+  const pick = (pack: string, shape: PackShape) => {
+    editor.armIcon(shape, pack);
+    editor.setPanelPick(packPickKey(pack, shape));
+    editor.overlayCanvas.focus();
+  };
+  // Double-click / Ctrl+Enter: add at the view centre right away.
   const place = (pack: string, shape: PackShape) => {
     editor.insertIcon(shape, pack);
     editor.overlayCanvas.focus();
@@ -62,19 +70,21 @@ export function PackSections({ editor, query }: { editor: Editor; query: string 
     return (
       <section className="ob-pack">
         <p className="ob-shapes-count">{searching || !hits ? "Searching icon packs…" : hits.length ? `${hits.length}${hits.length >= 120 ? "+" : ""} icons` : "No icons found"}</p>
-        {hits && <Grid items={hits.map((h) => ({ pack: h.pack.id, shape: h.shape, hint: h.pack.name }))} onPick={place} />}
+        {hits && <Grid items={hits.map((h) => ({ pack: h.pack.id, shape: h.shape, hint: h.pack.name }))} onPick={pick} onPlace={place} active={active} />}
       </section>
     );
   }
   return (
     <>
       {library.error && <p className="ob-pop-help">{library.error}</p>}
-      {packs.map((p) => <PackSection key={p.id} pack={p} onPick={place} />)}
+      {packs.map((p) => <PackSection key={p.id} pack={p} onPick={pick} onPlace={place} active={active} />)}
     </>
   );
 }
 
-function PackSection({ pack, onPick }: { pack: PackInfo; onPick: (pack: string, s: PackShape) => void }) {
+type PickFn = (pack: string, s: PackShape) => void;
+
+function PackSection({ pack, onPick, onPlace, active }: { pack: PackInfo; onPick: PickFn; onPlace: PickFn; active: string | null }) {
   const [collapsed, setCollapsed] = useState(false);
   const [all, setAll] = useState<PackShape[] | null>(null);
   const [shown, setShown] = useState(PAGE);
@@ -108,7 +118,7 @@ function PackSection({ pack, onPick }: { pack: PackInfo; onPick: (pack: string, 
       </div>
       {!collapsed && (
         <>
-          <Grid items={shapes.slice(0, shown).map((s) => ({ pack: pack.id, shape: s }))} onPick={onPick} />
+          <Grid items={shapes.slice(0, shown).map((s) => ({ pack: pack.id, shape: s }))} onPick={onPick} onPlace={onPlace} active={active} />
           {all === null && more > 0 && (
             <button className="ob-shapes-more" onClick={() => void expand()} disabled={loading}>
               {loading ? "Loading…" : `+${more.toLocaleString()} shapes`}
@@ -125,7 +135,16 @@ function PackSection({ pack, onPick }: { pack: PackInfo; onPick: (pack: string, 
   );
 }
 
-function Grid({ items, onPick }: { items: Array<{ pack: string; shape: PackShape; hint?: string }>; onPick: (pack: string, s: PackShape) => void }) {
+/** Shapes panel key of a pack tile (see `Editor.panelPick`). */
+const packPickKey = (pack: string, shape: PackShape) => `pack:${pack}/${shape.id}`;
+
+function Grid({ items, onPick, onPlace, active }: {
+  items: Array<{ pack: string; shape: PackShape; hint?: string }>;
+  onPick: (pack: string, s: PackShape) => void;
+  onPlace: (pack: string, s: PackShape) => void;
+  /** Panel pick key of the armed tile, if any. */
+  active: string | null;
+}) {
   return (
     <div className="ob-shape-grid">
       {items.map(({ pack, shape, hint }) => (
@@ -141,7 +160,12 @@ function Grid({ items, onPick }: { items: Array<{ pack: string; shape: PackShape
             e.dataTransfer.effectAllowed = "copy";
           }}
           onDragEnd={() => { draggingPackShape = null; }}
+          aria-pressed={active === packPickKey(pack, shape)}
           onClick={() => onPick(pack, shape)}
+          onDoubleClick={() => onPlace(pack, shape)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) onPlace(pack, shape);
+          }}
         >
           <ShapeThumb shape={shape} />
         </button>

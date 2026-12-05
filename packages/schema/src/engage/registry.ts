@@ -109,12 +109,16 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   defaults(): D;
   aggregate(def: D, responses: ResponseEntry<R>[], ctx: AggregateCtx): S; // pure
   exportRows(def: D, results: S): ExportRow[]; // pure
+  /** Default card size in page px (else ACTIVITY_DEFAULT_W x ACTIVITY_DEFAULT_H). */
+  size?: { w: number; h: number };
   /** Small valid examples; used by the MCP tool description and by the contract tests. */
   examples: { def: D; responses: R[] };
 
   // ---- optional hooks (00, 5.4). 01 declares and calls them; the plan that needs one implements it. ----
   /** Redact before publishing (quiz answers, pin correct area). Published until `revealed`. */
   toPublic?(def: D): D;
+  /** The def published once revealed (default: the full def). For fields that stay private (pin `source`). */
+  toPublicRevealed?(def: D): D;
   /** Kind-specific facilitator ops. MCP: `activity` action `kind_op`. */
   kindAction?: KindAction<D, any>;
   /**
@@ -147,8 +151,6 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   background?(def: D): boolean;
   /** First key segments this kind writes besides participant keys (for example "stamp", "up"). */
   reservedKeys?: readonly string[];
-  /** New card size, when not ACTIVITY_DEFAULT_W x ACTIVITY_DEFAULT_H. */
-  size?: { w: number; h: number };
   /**
    * Closed snapshots are recomputed instead of frozen (moderation and Hide/Show after Stop).
    * The kind's aggregate must drop late answers itself (using ctx.closedAt).
@@ -259,10 +261,12 @@ export function parseResults(def: unknown, data: unknown): unknown | null {
   return r.success ? r.data : null;
 }
 
-/** The def to publish for a board def: redacted by `toPublic` until revealed. */
+/** The def to publish for a board def: redacted by `toPublic` until revealed (then by `toPublicRevealed`, if any). */
 export function publicDef(def: AnyDef, revealed: boolean): AnyDef {
   const k = getKind(def.kind);
-  return k?.toPublic && !revealed ? (k.toPublic(def) as AnyDef) : def;
+  if (!k?.toPublic) return def;
+  if (!revealed) return k.toPublic(def) as AnyDef;
+  return k.toPublicRevealed ? (k.toPublicRevealed(def) as AnyDef) : def;
 }
 
 /** Whether an activity runs in the background (00, 5.5). */

@@ -181,3 +181,34 @@ export function kindContract(kind: ActivityKind): void {
     });
   });
 }
+
+// ---------------------------------------------------------------------------
+// Picture fixtures (pin on image): valid headers, padded to `size` bytes. Never decoded by tests.
+// ---------------------------------------------------------------------------
+
+function pad(head: number[], size: number, seed: number): Uint8Array {
+  const b = new Uint8Array(Math.max(size, head.length));
+  b.set(head);
+  for (let i = head.length; i < b.length; i++) b[i] = (i * 31 + seed) & 0xff;
+  return b;
+}
+/** A PNG header (signature + IHDR) for w x h. */
+export function fakePng(w = 640, h = 480, size = 2000, seed = 1): Uint8Array {
+  const be = (v: number) => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+  return pad([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, ...be(w), ...be(h), 8, 2, 0, 0, 0], size, seed);
+}
+/** A JPEG with an APP0 segment and a SOF marker (`sof` 0xc0 baseline, 0xc2 progressive). */
+export function fakeJpeg(w = 640, h = 480, size = 2000, sof = 0xc0, seed = 2): Uint8Array {
+  return pad([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, sof, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3], size, seed);
+}
+/** A WebP with a VP8 / VP8L / VP8X header. */
+export function fakeWebp(w = 640, h = 480, chunk: "VP8 " | "VP8L" | "VP8X" = "VP8 ", size = 2000, seed = 3): Uint8Array {
+  const s = (t: string) => [...t].map((c) => c.charCodeAt(0));
+  const head = [...s("RIFF"), 0, 0, 0, 0, ...s("WEBP"), ...s(chunk), 0, 0, 0, 0];
+  if (chunk === "VP8 ") head.push(0, 0, 0, 0x9d, 0x01, 0x2a, w & 255, (w >> 8) & 0x3f, h & 255, (h >> 8) & 0x3f);
+  else if (chunk === "VP8L") {
+    const bits = ((w - 1) & 0x3fff) | (((h - 1) & 0x3fff) << 14);
+    head.push(0x2f, bits & 255, (bits >>> 8) & 255, (bits >>> 16) & 255, (bits >>> 24) & 255, 0, 0, 0, 0, 0);
+  } else head.push(0, 0, 0, 0, (w - 1) & 255, ((w - 1) >> 8) & 255, ((w - 1) >> 16) & 255, (h - 1) & 255, ((h - 1) >> 8) & 255, ((h - 1) >> 16) & 255);
+  return pad(head, size, seed);
+}

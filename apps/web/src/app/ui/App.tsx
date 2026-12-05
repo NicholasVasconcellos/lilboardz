@@ -6,7 +6,8 @@ import { Editor } from "../engine/editor";
 import { exportPng, exportSvg } from "../engine/export";
 import { focusItem, readItemParam, toCsv } from "../engine/commands";
 import { ContextMenu, type ContextActions } from "./ContextMenu";
-import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, safeFileName, serializeBoard } from "../engine/file";
+import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, referencedPictures, safeFileName, serializeBoard } from "../engine/file";
+import { boardMedia } from "@open-board/schema/engage";
 import { StyleBar } from "./StyleBar";
 import { ContextBar } from "./contextbar/ContextBar";
 import { Toolbar } from "./Toolbar";
@@ -33,8 +34,10 @@ import { SessionOverlays } from "./collab/Overlays";
 import { captureFileName } from "./collab/capture";
 import { Minimap } from "./Minimap";
 import { ShortcutsDialog } from "./Shortcuts";
+import { DefaultStylesDialog } from "./DefaultStylesDialog";
+import { IntroDialog } from "./IntroDialog";
 import { usePrefs } from "./TopBar";
-import type { BoardIcon } from "@open-board/schema";
+import type { BoardIcon, StyleDefaults } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
 import { setRankAnimEnabled } from "../../engage/kinds/ranking/rankAnim";
 import { getDefaultThemeId, markFreshBoard, takeFreshBoard } from "./themePrefs";
@@ -52,7 +55,7 @@ export function readBoardId(): string {
 }
 
 /** Records waiting to be loaded into a freshly created board (Open file). */
-let pendingImport: { boardId: string; name: string; icon?: BoardIcon | ""; records: AnyRecord[]; theme?: string; overLimit: number } | null = null;
+let pendingImport: { boardId: string; name: string; icon?: BoardIcon | ""; records: AnyRecord[]; theme?: string; styleDefaults?: StyleDefaults; overLimit: number; media?: Map<string, Uint8Array> } | null = null;
 
 export function App() {
   const [boardId, setBoardId] = useState(readBoardId);
@@ -138,9 +141,12 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         if (disposed) return;
         store.transact(() => {
           store.put(pending.records);
+          // Pin pictures live outside the records (plan 11).
+          if (pending.media?.size) for (const [id, b] of pending.media) boardMedia(store.doc).set(id, b);
           if (pending.name) store.setName(pending.name);
           if (pending.icon) store.setIcon(pending.icon);
           if (pending.theme) store.setThemeId(pending.theme);
+          if (pending.styleDefaults) store.setStyleDefaults(pending.styleDefaults);
         });
         store.undoManager.clear();
         ed.zoomToFit();
@@ -178,7 +184,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       const parsed = parseBoardFile(await file.text());
       const id = createBoardId();
       markFreshBoard(id);
-      pendingImport = { boardId: id, name: parsed.name, records: parsed.records, overLimit: parsed.overLimit };
+      pendingImport = { boardId: id, name: parsed.name, records: parsed.records, overLimit: parsed.overLimit, media: parsed.media };
       location.hash = id;
     } catch (err) {
       editor.toast(err instanceof Error ? err.message : "Can't open this file.");
@@ -186,6 +192,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   }, [editor]);
 
   const [shortcuts, setShortcuts] = useState(false);
+
+  const [defaultStyles, setDefaultStyles] = useState(false);
   const p = usePrefs();
 
   const actions = useMemo<MenuActions | null>(() => {
@@ -207,13 +215,16 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       duplicateBoard: () => {
         const id = createBoardId();
         const records = visibleRecords();
-        pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0, theme: store.getThemeId() };
+        const media = referencedPictures(records, (m) => boardMedia(store.doc).get(m));
+        pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0, theme: store.getThemeId(), styleDefaults: store.getStyleDefaults(), media };
         location.hash = id;
       },
       showShortcuts: () => setShortcuts(true),
+      showDefaultStyles: () => setDefaultStyles(true),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
-        const json = serializeBoard(store.getName(), visibleRecords());
+        const records = visibleRecords();
+        const json = serializeBoard(store.getName(), records, referencedPictures(records, (m) => boardMedia(store.doc).get(m)));
         downloadBlob(new Blob([json], { type: "application/json" }), `${baseName()}${FILE_EXT}`);
       },
       exportPng: async () => {
@@ -332,7 +343,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <FollowBanner live={live} />
           <StyleBar editor={editor} />
           <ContextBar editor={editor} />
-          <Toolbar editor={editor} />
+          <Toolbar editor={editor} recorder={session.rec} />
           <ShapesPanel editor={editor} />
           <CommentsLayer editor={editor} live={live} comments={comments} />
           <EmptyState editor={editor} onOpen={actions.openFile} />
@@ -340,6 +351,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <Toast editor={editor} />
           {p.minimap && <Minimap editor={editor} />}
           {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
+          {defaultStyles && <DefaultStylesDialog editor={editor} onClose={() => setDefaultStyles(false)} />}
+          <IntroDialog />
         </>
       )}
       <input

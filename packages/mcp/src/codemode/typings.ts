@@ -7,7 +7,7 @@ const FLOWCHART = ids('flowchart').split(',').filter((id) => !ids('basic').split
 const BPMN = ids('bpmn').split(',').filter((id) => !FLOWCHART.split(',').includes(id) && !BASIC.split(',').includes(id)).join(',');
 
 export const BOARD_API_DTS = `// Global \`board\` (sync; await optional). World px; x,y = top-left. One page; frames hold shapes.
-type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'light-green'|'grey'|'black'|'white';
+type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'light-green'|'grey'|'black'|'white'|\`#\${string}\`; // palette names follow the theme; '#rrggbb' = fixed custom color
 type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'emoji'|'gif'|'icon'|'activity'|'joincard';
 type Box={x:number,y:number,w:number,h:number};
 type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,emoji?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true,groupId?:string,link?:string,comments?:number,rotation?:number/*deg*/,flipX?:true,flipY?:true};
@@ -15,7 +15,7 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 // props (all optional; size:'s'|'m'|'l'|'xl'; align:'start'|'middle'|'end'):
 //  sticky {text,color='yellow'(paper),size,align,w=200,h=200,...TextStyle}
 //  text   {text,color,size,align,w,autoSize,...TextStyle}
-//  geo    {geo:GeoKind,text,color(border),fill:'none'|'semi'|'solid'|'white',fillColor?:Color,strokeWidth?:0-40(0=no border),dash:'solid'|'dashed'|'dotted',size,align,w,h(default: the kind's natural size),flipX?,flipY?:boolean(mirrored),...TextStyle}
+//  geo    {geo:GeoKind,text,color(border),fill:'none'|'semi'|'solid'|'white',fillColor?:Color,strokeWidth?:0-40(0=no border),dash:'solid'|'dashed'|'dotted'|'dashdot',size,align,w,h(default: the kind's natural size),flipX?,flipY?:boolean(mirrored),...TextStyle}
 //  TextStyle (optional, whole shape; omit font = theme font, omit fontSize = auto-fit to the sticky/shape, null clears): {font:'sans'|'serif'|'mono'|'hand',fontSize:4-400,bold,italic,underline,strike:boolean,textColor:Color,highlight:Color,link:'https://…'|'mailto:…'}
 // GeoKind: basic ${BASIC}
 //   flowchart ${FLOWCHART}
@@ -36,10 +36,12 @@ type WordCloudOp={op:'hide'|'unhide'|'unmerge',words:string[]}|{op:'merge',from:
 // kind 'choice' (Multiple choice): {kind:'choice',title,options:{text:string}[] /*2-12, text<=80*/,maxVotes?:number/*1-20 picks per person, default 1*/,showAs?:'count'|'percent',chart?:'bars'|'donut' /*donut only with maxVotes 1*/}; response {picks:number[]} (0-based, distinct, <= maxVotes); results {respondents,votes,counts:number[],percents:number[]}
 // ranking: {kind:'ranking',title,items:string[]/*2-10 unique texts; ids are generated*/,allowPartial?:boolean/*default false*/,shuffle?:boolean/*default true*/}; results {voters,rows:{id,sum2/*2x position sum: avg = sum2/(2*voters)*/,ranked,dist,rank}[]} best first; prefer activityResults(id).rows[].text 'N. item (avg x.x)'
 //  points (100 points): {kind:'points',title,items:(string|{text,color?})[]/*2..10*/,total?:number/*10..1000, default 100*/,step?:1|5|10|25|50|100/*default 10*/,mustSpendAll?:boolean}; results {respondents,total,unspentAvg,items:{id,sum,avg,givers}[]} in def order
+// matrix (2x2): {kind:'matrix',title,items:(string|{text,color?})[] /*1-10*/,preset?:'prioritization'|'urgent-important'|'risk'|'alignment'|'investment'|'custom',xAxis?:{name,low?,high?},yAxis?:{name,low?,high?},quadrants?:{topLeft?,topRight?,bottomLeft?,bottomRight?},showSpread?:boolean,requireAll?:boolean}; results: items[{id,n,x,y,sx,sy}] on 0-100, y up
 // open-ended: {kind:'open',title,maxPerPerson?:1..10 /*3*/,layout?:'grid'|'flow',sort?:'newest'|'top',likes?:boolean,color?:Color /*yellow*/}
 type OpenResults={total:number,hidden:number,respondents:number,more:number,masked?:true,answers:{id:string,text:string,at:number,likes:number,name?:string,hidden?:true}[]};
 //  scale: {kind:'scale',title,statements:string[] /*1-6; one '' = single rating*/,preset?:'agree'|'ten'|'faces'|'stars',steps?:2..10,style?:'numbers'|'stars'|'faces' /*faces: 2..5*/,minLabel?,maxLabel?}; results per statement: counts, n, skipped, avg, median
 // qa (Q&A) def: {kind:'qa',title,moderation?:false,upvotes?:true,sort?:'top'|'recent',maxPerPerson?:5/*1-10*/,maxLength?:200/*50-300*/}; results {counts:{total,pending,live,answered,hidden,people,votes},current,live[],answered[]} (rows {id,text,votes,at,name?,answeredAt?}). Asking, voting and moderating need the engage tools.
+// pin (Pin on image): {kind:'pin',title,maxPins?:1..10,display?:'dots'|'heatmap',correct?:{shape:'rect'|'ellipse',x,y,w,h}[] /*fractions 0..1, max 4*/,imageBase64?:string /*JPEG|PNG|WebP <=150kB, <=1280px*/,imageMediaId?:string,imageFromShapeIds?:string[] /*a tab captures*/,imageAlt?:string}
 type Activity={id:string,kind:string,title:string,state:'draft'|'open'|'closed',hidden:boolean,revision:number,respondents:number};
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {
@@ -52,10 +54,13 @@ declare const board: {
   remove(ids:string|string[]): string[];  // also removes frame contents
   connect(fromId:string,toId:string,props?:object,ends?:{from?:Side,to?:Side}): string; // bound arrow; ends fixed at side midpoints (default 'auto' = side facing the other shape)
   setConnectionAnchor(arrowId:string,terminal:'start'|'end',anchor:Side): {x,y}; // slide one end along its shape's edge
+  connectorRoute(arrowId:string): {x,y}[]; // points an elbow connector is drawn through; segment k = route[k]->route[k+1]
+  moveConnectorSegment(arrowId:string,segment:number,to:number): {x,y}[]; // shift one elbow segment to x (vertical) / y (horizontal); ends stay attached
   shapeKinds(q?:{query?:string,category?:'basic'|'flowchart'|'bpmn'}): {id,label,categories,w,h}[];
   stickies(texts:string[],o?:{x?,y?,cols?,gap?,color?:Color,parentId?}): string[];
   arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // tidy grid
   reverse(arrowIds:string|string[]): string[];            // swap arrowheads
+  resetAspect(ids:string|string[]): string[];             // undo stretch: natural w:h, same center + longer side; returns changed ids
   next(fromId:string,dir:'top'|'right'|'bottom'|'left',o?:{text?,props?,arrow?:object}): {id,arrow}; // copy beside + bound arrow
   group(ids:string[]): string;            // >=2 shapes; returns groupId (selected/moved together in the app)
   ungroup(ids:string[]): string[];
@@ -89,6 +94,9 @@ declare const board: {
   createActivity(def:ActivityDef,o?:{x?,y?,w?,h?,parentId?:string/*frame*/}): string; // draft card id
   exportActivity(id:string): {frameId:string,stickies:number}; // results as a frame of stickies right of the card
   activityKindOp(id:string,payload:WordCloudOp|{op:string,[k:string]:unknown}): ActivityDef; // edits the def (undoable); kinds with def ops only
+  // Board default styles for new shapes (below props you pass, above the theme). Types: sticky|geo|text|arrow|draw.
+  defaultStyles(): {board:object,theme:object,effective:object};
+  setDefaultStyles(s:{sticky?:{color,size,align,w,h,font,fontSize,textColor},geo?:{geo,color,fill,fillColor,dash,strokeWidth,size,align,w,h,font,fontSize,textColor},text?:{color,size,align,font,fontSize},arrow?:{color,dash,size,kind,arrowheadStart,arrowheadEnd},draw?:{color,size}}|null): {board:object,effective:object}; // partial merge; key:null clears, type:null clears the type, null clears all
 };
 // console.log output and the return value (JSON) come back to you.
 // All writes save together only if the script finishes without throwing and without hitting a limit.`;
