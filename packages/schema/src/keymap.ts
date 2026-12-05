@@ -29,10 +29,15 @@ export const KEY_GROUPS = [
 ] as const; // other plans append: "Fast build" (08), "Text commands" (09)
 export type KeyGroup = (typeof KEY_GROUPS)[number];
 
-/** Modifier each pointer gesture reads. tools.ts indexes PointerInfo with these. */
+/**
+ * Modifier each pointer gesture reads. tools.ts indexes PointerInfo with these.
+ * "mod" = Ctrl or Cmd; "toggle" = the platform key (Cmd on Mac, Ctrl elsewhere; Mac Ctrl-click stays right-click).
+ */
 export const POINTER_MODS = {
   addToSelection: "shift", // tools.ts select click and marquee
-  selectNotOpenLink: "shift", // tools.ts link badge
+  toggleSelect: "toggle", // tools.ts select click and marquee (plan 02)
+  deepSelect: "alt", // tools.ts click picks one shape inside its group (plan 02)
+  marqueeSubtract: "alt", // tools.ts marquee removes boxed shapes (plan 02)
   axisLock: "shift", // tools.ts translate
   noSnap: "mod", // tools.ts translate
   keepAspect: "shift", // tools.ts resize
@@ -40,7 +45,8 @@ export const POINTER_MODS = {
   straightLine: "shift", // tools.ts draw
   fineRotate: "shift", // tools.ts rotate
   noBind: "mod", // tools.ts arrow create / handle drag
-} as const satisfies Record<string, "shift" | "alt" | "mod">;
+} as const satisfies Record<string, PointerModKey>;
+export type PointerModKey = "shift" | "alt" | "mod" | "toggle";
 export type PointerMod = keyof typeof POINTER_MODS;
 
 export interface KeyBinding {
@@ -189,9 +195,12 @@ const POINTER = [
   { id: "pointer.panMiddle", label: "Pan", group: "Mouse & trackpad", scope: "board", gesture: "middle-drag", dispatch: false, tags: ["move board"] },
   { id: "pointer.editDblClick", label: "Edit text", group: "Mouse & trackpad", scope: "board", gesture: "double-click a shape", dispatch: false },
   { id: "pointer.newStickyDblClick", label: "New sticky note", group: "Mouse & trackpad", scope: "board", gesture: "double-click empty board", dispatch: false },
-  { id: "pointer.contextMenu", label: "Context menu", group: "Mouse & trackpad", scope: "board", gesture: "right-click", dispatch: false },
+  { id: "pointer.contextMenu", label: "Context menu", group: "Mouse & trackpad", scope: "board", gesture: "right-click (Mac: also Ctrl-click)", dispatch: false },
   { id: "pointer.addToSelection", label: "Add to or remove from selection", group: "Mouse & trackpad", scope: "board", gesture: "click or drag", pointerMod: "addToSelection", dispatch: false, tags: ["multi-select", "marquee"] },
-  { id: "pointer.selectNotOpenLink", label: "Select a link without opening it", group: "Mouse & trackpad", scope: "board", gesture: "click", pointerMod: "selectNotOpenLink", dispatch: false },
+  { id: "pointer.toggleSelect", label: "Add to or remove from selection", group: "Mouse & trackpad", scope: "board", gesture: "click or drag", pointerMod: "toggleSelect", dispatch: false, tags: ["multi-select", "marquee", "ctrl-click", "cmd-click"] },
+  { id: "pointer.deepSelect", label: "Select one shape inside a group", group: "Mouse & trackpad", scope: "board", gesture: "click", pointerMod: "deepSelect", dispatch: false, tags: ["group member"] },
+  { id: "pointer.marqueeSubtract", label: "Remove boxed shapes from selection", group: "Mouse & trackpad", scope: "board", gesture: "drag on empty board", pointerMod: "marqueeSubtract", dispatch: false, tags: ["marquee", "deselect"] },
+  { id: "pointer.selectNotOpenLink", label: "Select a link without opening it", group: "Mouse & trackpad", scope: "board", gesture: "click", pointerMod: "addToSelection", dispatch: false },
   { id: "pointer.axisLock", label: "Move in a straight line", group: "Mouse & trackpad", scope: "board", gesture: "drag", pointerMod: "axisLock", dispatch: false, tags: ["axis", "constrain"] },
   { id: "pointer.noSnap", label: "Move without snapping", group: "Mouse & trackpad", scope: "board", gesture: "drag", pointerMod: "noSnap", dispatch: false, tags: ["snap", "guides"] },
   { id: "pointer.keepAspect", label: "Resize keeping proportions", group: "Mouse & trackpad", scope: "board", gesture: "drag a corner", pointerMod: "keepAspect", dispatch: false, tags: ["aspect ratio"] },
@@ -218,7 +227,10 @@ const LOCAL = [
 ] as const satisfies readonly KeyBinding[];
 
 // ---- R3 sections: owner plans fill these. Keep them in plan order. ----
-const R3_MULTI_SELECT = [] as const satisfies readonly KeyBinding[]; // plan 02
+const R3_MULTI_SELECT = [
+  { id: "select.invert", label: "Invert selection", group: "Select & edit", scope: "board", keys: ["mod+shift+a"], tags: ["reverse", "select others"] },
+  { id: "select.sameType", label: "Select same type", group: "Select & edit", scope: "board", keys: ["mod+alt+a"], when: "with a selection", tags: ["similar", "kind"], mcpTool: "find_shapes" },
+] as const satisfies readonly KeyBinding[]; // plan 02
 const R3_CONNECT = [] as const satisfies readonly KeyBinding[]; // plan 03
 const R3_THEME = [] as const satisfies readonly KeyBinding[]; // plan 04
 const R3_AUTO_ALIGN = [] as const satisfies readonly KeyBinding[]; // plan 05
@@ -381,7 +393,8 @@ export function formatGesture(b: KeyBinding, p: KeyPlatform): string {
     g = m[2]!;
   }
   if (b.pointerMod) {
-    const mod = POINTER_MODS[b.pointerMod];
+    const pm: PointerModKey = POINTER_MODS[b.pointerMod];
+    const mod: Mod = pm === "toggle" ? "mod" : pm;
     pre.unshift(p === "mac" ? MAC_MOD[mod] : OTHER_MOD[mod]);
   }
   return [...pre, g].join(" + ");
@@ -607,7 +620,10 @@ function haystack(b: KeyBinding): string {
     }
     if (b.gesture) parts.push(formatGesture(b, p));
   }
-  if (b.pointerMod) parts.push(MOD_WORDS[POINTER_MODS[b.pointerMod]]);
+  if (b.pointerMod) {
+    const pm: PointerModKey = POINTER_MODS[b.pointerMod];
+    parts.push(MOD_WORDS[pm === "toggle" ? "mod" : pm]);
+  }
   return parts.join(" ").toLowerCase();
 }
 

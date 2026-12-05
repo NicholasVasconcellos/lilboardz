@@ -74,6 +74,10 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "edit.pasteStyle": () => cmd.pasteStyle(editor),
     "edit.copyLink": withSel(() => void cmd.copyLink(editor)),
 
+    // ---- Multi-select (plan 02) ----
+    "select.invert": () => cmd.invertSelection(editor),
+    "select.sameType": () => cmd.selectSameType(editor),
+
     // ---- Arrange ----
     "arrange.front": () => editor.bringToFront(),
     "arrange.back": () => editor.sendToBack(),

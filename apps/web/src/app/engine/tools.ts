@@ -5,7 +5,7 @@ import { DEFAULT_PAGE_ID, type ShapeOf, type ShapeRecord } from "@open-board/sch
 import { POINTER_MODS } from "@open-board/schema/keymap";
 import type { RecordPatch, UndoStep } from "../store";
 import type { Box, Vec } from "./camera";
-import type { Editor, HandleId, Interaction, PointerInfo } from "./editor";
+import type { Editor, HandleId, Interaction, PointerInfo, SelectionSnapshot } from "./editor";
 import { bendFromDrag, midpointAnchorNear, slideAnchor } from "./arrows";
 import { boundsOfPoints, boxCenter, dist, distToPolyline, rotateAround, unionBoxes } from "./geom";
 import { snapBox } from "./snapping";
@@ -566,24 +566,49 @@ export class EraseInteraction implements Interaction {
 }
 
 // ---------------------------------------------------------------------
+export type MarqueeMode = "replace" | "add" | "subtract";
+
+/** Selection a marquee gives: `before` is the selection at pointer down, `hits` the boxed ids. */
+export function marqueeResult(before: readonly string[], hits: readonly string[], mode: MarqueeMode): string[] {
+  if (mode === "replace") return [...hits];
+  if (mode === "add") return [...new Set([...before, ...hits])];
+  const drop = new Set(hits);
+  return before.filter((id) => !drop.has(id));
+}
+
+/** Alt subtracts (and wins); Shift or the platform toggle key adds. */
+export const marqueeMode = (e: PointerInfo): MarqueeMode =>
+  e[POINTER_MODS.marqueeSubtract] ? "subtract" : e[POINTER_MODS.addToSelection] || e[POINTER_MODS.toggleSelect] ? "add" : "replace";
+
 export class MarqueeInteraction implements Interaction {
-  private initial: Set<string>;
-  constructor(private editor: Editor, private start: PointerInfo) {
-    this.initial = start[POINTER_MODS.addToSelection] ? new Set(editor.selection) : new Set();
+  /** Selection right after pointer down, restored on cancel. */
+  private atDown: SelectionSnapshot;
+  /**
+   * @param before selection at pointer down, before a plain click cleared it.
+   * The mode follows the keys on every move, so pressing or releasing one mid-drag applies.
+   */
+  constructor(private editor: Editor, private start: PointerInfo, private before: SelectionSnapshot = editor.selectionSnapshot()) {
+    this.atDown = editor.selectionSnapshot();
   }
   move(e: PointerInfo) {
     const a = this.start.page;
     const b = e.page;
     const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
     this.editor.marquee = box;
-    this.editor.setSelection([...this.initial, ...expandGroups(this.editor, this.editor.shapesInBox(box))]);
+    const hits = expandGroups(this.editor, this.editor.shapesInBox(box));
+    const mode = marqueeMode(e);
+    const result = marqueeResult(this.before.ids, hits, mode);
+    // Add/subtract: ids kept from the pointer-down selection keep their click order and "picked"
+    // status, even after a mid-drag mode switch took them out and put them back. Boxed ids and a
+    // replace result are never picked.
+    this.editor.restoreSelection({ ids: result, picked: mode === "replace" ? [] : this.before.picked });
   }
   up() {
     this.editor.marquee = null;
   }
   cancel() {
     this.editor.marquee = null;
-    this.editor.setSelection(this.initial);
+    this.editor.restoreSelection(this.atDown);
   }
 }
 
@@ -759,36 +784,48 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
     };
     return new PointingInteraction(editor, e, make, () => {});
   }
-  const badge = !e[POINTER_MODS.selectNotOpenLink] ? editor.badgeAt(e.page) : null;
+  // Shift/toggle add or remove; Alt picks one shape inside its group.
+  const add = e[POINTER_MODS.addToSelection] || e[POINTER_MODS.toggleSelect];
+  const deep = e[POINTER_MODS.deepSelect];
+  const before = editor.selectionSnapshot();
+  // A modified click on a link badge is a click on the shape; the link stays closed.
+  const badge = !add && !deep ? editor.badgeAt(e.page) : null;
   if (badge) {
-    editor.setSelection([badge.shape.id]);
+    editor.pick([badge.shape.id], "replace");
     return new PointingInteraction(editor, e, (start) => new TranslateInteraction(editor, start), () => {
       editor.openLink(badge.shape);
     });
   }
   const hit = editor.getShapeAt(e.page);
   if (hit) {
-    // Grouped shapes select together.
-    const unit = expandGroups(editor, [hit.id]);
-    const wasSelected = editor.selection.has(hit.id);
-    if (e[POINTER_MODS.addToSelection]) {
-      if (!wasSelected) editor.setSelection([...editor.selection, ...unit]);
-    } else if (!wasSelected) editor.setSelection(unit);
+    // Grouped shapes select together, unless Alt picks one member.
+    const unit = deep ? [hit.id] : expandGroups(editor, [hit.id]);
+    const wasSelected = unit.every((id) => editor.selection.has(id));
+    if (add) {
+      if (!wasSelected) editor.pick(unit, "add");
+    } else if (deep) {
+      // Alt picks the one shape on down, even inside a selected group, so a drag moves only it.
+      if (editor.selection.size !== 1 || !wasSelected) editor.pick(unit, "replace");
+    } else if (!wasSelected) editor.pick(unit, "replace");
     return new PointingInteraction(
       editor, e,
       (start) => new TranslateInteraction(editor, start),
       () => {
-        if (e[POINTER_MODS.addToSelection] && wasSelected) editor.setSelection([...editor.selection].filter((id) => !unit.includes(id)));
-        else if (!e[POINTER_MODS.addToSelection]) editor.setSelection(unit);
+        if (add && wasSelected) editor.setSelection([...editor.selection].filter((id) => !unit.includes(id)));
+        else if (!add) editor.pick(unit, "replace");
       },
     );
   }
   // Locked shapes: a click selects (to unlock or restyle), but never drags.
   const locked = editor.getShapeAt(e.page, { includeLocked: true });
   if (locked) {
-    editor.setSelection(e[POINTER_MODS.addToSelection] ? [...editor.selection, locked.id] : [locked.id]);
-    return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {});
+    const wasSelected = editor.selection.has(locked.id);
+    editor.pick([locked.id], add ? "add" : "replace");
+    // The marquee starts from the selection after this pick, so an added locked shape stays.
+    return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {
+      if (add && wasSelected) editor.setSelection([...editor.selection].filter((id) => id !== locked.id));
+    });
   }
-  if (!e[POINTER_MODS.addToSelection]) editor.setSelection([]);
-  return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {});
+  if (!add && !deep) editor.setSelection([]);
+  return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start, before), () => {});
 }

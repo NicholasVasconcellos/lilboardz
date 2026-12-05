@@ -36,7 +36,7 @@ const geo = (id: string, x: number, y: number, index = "a0"): ShapeOf<"geo"> => 
   props: { w: 100, h: 50, geo: "triangle", color: "black", fill: "none", dash: "solid", size: "m", align: "middle", text: "" },
 });
 const ptr = (x: number, y: number, shift = false): PointerInfo => ({
-  screen: { x, y }, page: { x, y }, shift, alt: false, mod: false, button: 0,
+  screen: { x, y }, page: { x, y }, shift, alt: false, mod: false, toggle: false, button: 0,
   pointerType: "mouse", pressure: 0.5, coalesced: [],
 });
 const DEG = Math.PI / 180;
