@@ -96,3 +96,8 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 8px 20px -4px rgba(20, 24, 40, 0.5);
 }
 [data-theme="3d"] .ob-cb-badge { box-shadow: 0 1px 3px rgba(50, 60, 180, 0.45); }
+
+/* Nested popups keep the lit gradient over their opaque base (see "Layers" in app.css). */
+[data-theme="3d"] .ob-root .ob-island .ob-island {
+  background-image: linear-gradient(180deg, #ffffff 0%, #f1f3f8 100%);
+}
