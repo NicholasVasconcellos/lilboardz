@@ -170,6 +170,11 @@ function VersionItem({
   onRestore(): void;
 }) {
   const close = () => onMenu(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // The list scrolls: bring a menu opened near the bottom into view.
+  useEffect(() => {
+    if (menuOpen) menuRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [menuOpen]);
   return (
     <div className={`ob-ver-row${nested ? " is-nested" : ""}`}>
       <button className="ob-ver-main" aria-current={selected ? "true" : undefined} onClick={onSelect}>
@@ -186,7 +191,7 @@ function VersionItem({
         </button>
         {menuOpen && (
           <div
-            className="ob-cmt-menu" role="menu" aria-label="Version actions"
+            ref={menuRef} className="ob-cmt-menu" role="menu" aria-label="Version actions"
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 e.stopPropagation();
@@ -421,7 +426,7 @@ export function HistoryMode({ editor, history, onExit }: { editor: Editor; histo
       return;
     }
     let msg = at === undefined ? "Restored the version" : `Restored the version from ${formatDateTime(at)}`;
-    if (!r.savedBefore) msg += ". The board was too big to keep a copy of how it was";
+    if (!r.savedBefore) msg += ". Version history had no room for a copy of how it was";
     if (r.left) msg += `. ${r.left === 1 ? "One item was" : `${r.left} items were`} left out`;
     editor.setSelection([]);
     onExit();

@@ -4,7 +4,7 @@ import { deflateSync } from "fflate";
 import type { Author } from "./collab";
 import { META_MAP, ROOT_MAP, SCHEMA_VERSION, randomId, type AnyRecord } from "./index";
 import {
-  MAX_NAMED_VERSIONS, MAX_UNNAMED_VERSIONS, MAX_VERSION_EDITORS, MAX_VERSIONS_LISTED, VERSION_SKEW_MS, VERSIONS_MAP,
+  MAX_NAMED_VERSIONS, MAX_UNNAMED_VERSIONS, MAX_VERSION_EDITORS, MAX_VERSIONS_LISTED, VERSION_PRUNE_FUTURE_MS, VERSION_SKEW_MS, VERSIONS_MAP,
   VersionError, applyRestore, contentToDoc, createVersion, decodeContent, docContent, encodeContent, listVersions,
   markEditor, pruneVersions, readVersion, renameVersion, restorePlan, type VersionContent, type VersionHeader,
 } from "./versions";
@@ -239,7 +239,8 @@ describe("pruneVersions", () => {
   it("deletes garbage but leaves newer formats alone", () => {
     const doc = new Y.Doc();
     const good = forge(doc, { at: T });
-    const future = forge(doc, { at: T + VERSION_SKEW_MS + 1 });
+    const future = forge(doc, { at: T + VERSION_PRUNE_FUTURE_MS + 1 });
+    const ahead = forge(doc, { at: T + VERSION_SKEW_MS + 1 });
     const bad = forge(doc, { at: T, kind: "x" as "auto" });
     const newer = forge(doc, { at: T, v: 2 as 1 });
     const short = forge(doc, { at: T });
@@ -248,7 +249,16 @@ describe("pruneVersions", () => {
     const noData = forge(doc, { at: T });
     map(doc).delete(`d:${noData}`);
     expect(pruneVersions(doc, null, T)).toEqual([bad, future, noData, "orphan1", short].sort());
-    expect([...map(doc).keys()].sort()).toEqual([`d:${good}`, `d:${newer}`, `h:${good}`, `h:${newer}`].sort());
+    expect([...map(doc).keys()].sort()).toEqual([`d:${ahead}`, `d:${good}`, `d:${newer}`, `h:${ahead}`, `h:${good}`, `h:${newer}`].sort());
+  });
+  it("a peer whose clock is behind keeps versions it sees as from the future", () => {
+    const doc = new Y.Doc();
+    const ids = Array.from({ length: 3 }, (_, i) => forge(doc, { at: T + i }));
+    // Clock 20 minutes slow: the versions are hidden from its list, but not deleted.
+    const slow = T - 20 * 60_000;
+    expect(listVersions(doc, { now: slow })).toEqual([]);
+    expect(pruneVersions(doc, null, slow)).toEqual([]);
+    expect(listVersions(doc, { now: T }).map((h) => h.id).sort()).toEqual([...ids].sort());
   });
   it("keeps the newest 40 named; older named ones count as unnamed", () => {
     const doc = new Y.Doc();
@@ -327,6 +337,15 @@ describe("restore", () => {
     const same = restorePlan(target.records, target.meta, target);
     expect([same.puts.length, same.deletes.length, same.meta]).toEqual([0, 0, null]);
     expect(restorePlan([], { name: "Old", icon: "", theme: "classic" }, target).meta).toEqual({ name: "Old", icon: "" });
+  });
+  it("ignores key order when comparing records", () => {
+    const target = content([sticky("aaaaaa")]);
+    const reordered = target.records.map((r) => {
+      const o = Object.fromEntries(Object.entries(r).reverse()) as Record<string, unknown>;
+      o.props = Object.fromEntries(Object.entries(o.props as object).reverse());
+      return o as unknown as AnyRecord;
+    });
+    expect(restorePlan(reordered, target.meta, target).puts).toEqual([]);
   });
   it("docContent reads records stored without an id field (older MCP writes)", () => {
     const c = content([sticky("aaaaaa")]);

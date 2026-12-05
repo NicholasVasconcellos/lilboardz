@@ -1001,6 +1001,8 @@ body {
 .ob-ver-day h3 { margin: 12px 10px 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ob-muted); }
 .ob-ver-row { position: relative; display: flex; align-items: flex-start; border-radius: 10px; }
 .ob-ver-row:hover { background: var(--ob-hover); }
+/* Rows are positioned: lift an open menu above the rows after it. */
+.ob-ver-row .ob-cmt-menu { z-index: var(--ob-z-raised); }
 .ob-ver-row.is-nested { margin-left: 14px; }
 .ob-ver-main {
   flex: 1; min-width: 0; display: grid; grid-template-columns: 64px 1fr; column-gap: 6px; row-gap: 2px; align-items: baseline;

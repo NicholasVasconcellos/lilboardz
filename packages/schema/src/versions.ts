@@ -37,8 +37,13 @@ export const MAX_UNNAMED_VERSIONS = 30;
 /** Headers `listVersions` returns at most. */
 export const MAX_VERSIONS_LISTED = 100;
 export const MAX_VERSION_EDITORS = 10;
-/** Versions dated further ahead than this are ignored and pruned. */
+/** Versions dated further ahead than this are ignored (not listed, not counted). */
 export const VERSION_SKEW_MS = 5 * 60_000;
+/**
+ * Versions dated further ahead than this are pruned. Much wider than VERSION_SKEW_MS so a peer
+ * whose clock runs slow doesn't delete everyone's newest versions.
+ */
+export const VERSION_PRUNE_FUTURE_MS = 24 * 60 * 60_000;
 export const AUTO_VERSION_INTERVAL_MS = 30 * 60_000;
 export const AUTO_VERSION_HIDDEN_MIN_MS = 5 * 60_000;
 
@@ -374,7 +379,8 @@ export function markEditor(doc: Y.Doc, by: Author, origin?: unknown, now = Date.
 /**
  * Delete garbage and versions over the limits; returns the ids deleted. Deterministic, so
  * peers pruning separately converge:
- *   1. format-1 garbage: invalid or future-dated headers, orphan headers/payloads, size mismatches;
+ *   1. format-1 garbage: invalid headers, dated over VERSION_PRUNE_FUTURE_MS ahead, orphan headers/payloads,
+ *      size mismatches (dated less far ahead: kept but not counted, as clocks differ);
  *   2. adjacent unnamed autosaves with the same hash: the newer goes;
  *   3. the newest MAX_NAMED_VERSIONS named are protected; of the rest, the newest MAX_UNNAMED_VERSIONS stay;
  *   4. while over MAX_VERSIONS_TOTAL_BYTES: oldest unprotected, then oldest protected.
@@ -392,11 +398,14 @@ export function pruneVersions(doc: Y.Doc, origin?: unknown, now = Date.now()): s
       keep.add(id);
       continue;
     }
-    const h = readHeader(map, id, now);
-    if (h) {
-      valid.push(h);
+    // Parse without the date check; then sort by how far ahead the date is.
+    const h = readHeader(map, id, Infinity);
+    if (!h || h.at > now + VERSION_PRUNE_FUTURE_MS) drop.add(id);
+    else {
       keep.add(id);
-    } else drop.add(id);
+      // Slightly future-dated (a peer's clock may be ahead, or ours behind): keep, don't count.
+      if (h.at <= now + VERSION_SKEW_MS) valid.push(h);
+    }
   }
   for (const k of map.keys()) if (k.startsWith(D) && !keep.has(k.slice(D.length))) drop.add(k.slice(D.length));
 
@@ -461,7 +470,7 @@ export function restorePlan(current: Iterable<AnyRecord>, currentMeta: VersionMe
   for (const r of target.records) {
     const c = cur.get(r.id);
     if (!c) added++;
-    if (!c || JSON.stringify(c) !== JSON.stringify(r)) puts.push(r);
+    if (!c || JSON.stringify(canonical(c)) !== JSON.stringify(canonical(r))) puts.push(r);
   }
   const t = target.meta;
   const sameMeta = t.name === currentMeta.name && t.icon === currentMeta.icon && (t.theme ?? "") === (currentMeta.theme ?? "");
