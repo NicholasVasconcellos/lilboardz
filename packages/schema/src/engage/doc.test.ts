@@ -150,6 +150,17 @@ describe("EngageDoc activities", () => {
     e.activitiesMap.delete(A);
     expect(e.activities().map((a) => a.id)).toEqual([B]);
   });
+  it("activities() is fresh inside observers added before the first read (remote change)", () => {
+    const e = setup();
+    const seen: string[][] = [];
+    e.subscribe(() => seen.push(e.activities().map((a) => a.id)));
+    e.open(A, def, 1);
+    const host = new EngageDoc(new Y.Doc(), "h");
+    Y.applyUpdate(host.doc, Y.encodeStateAsUpdate(e.doc));
+    host.open(B, def, 2);
+    Y.applyUpdate(e.doc, Y.encodeStateAsUpdate(host.doc));
+    expect(seen.at(-1)).toEqual([A, B]);
+  });
 });
 
 describe("EngageDoc respond", () => {

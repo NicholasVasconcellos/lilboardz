@@ -59,11 +59,12 @@ export interface SnapshotOpts {
 
 type ActivityList = Array<{ id: string; pub: PublishedActivity }>;
 /**
- * activities() result per activities map, shared by every EngageDoc on the same doc. One
- * observer per map drops it on any change; EngageDoc.tx also drops it, for reads inside a tx.
+ * activities() result per activities map, shared by every EngageDoc on the same doc. Dropped
+ * on `beforeObserverCalls` of any transaction that changed the map (so before any observer,
+ * whatever order observers were added in), and by EngageDoc.tx for reads inside a tx.
  */
 const activitiesCache = new WeakMap<Y.Map<unknown>, ActivityList>();
-const observedMaps = new WeakSet<Y.Map<unknown>>();
+const watchedDocs = new WeakSet<Y.Doc>();
 
 export class EngageDoc {
   readonly session_: Y.Map<unknown>;
@@ -76,6 +77,13 @@ export class EngageDoc {
     this.activitiesMap = doc.getMap(ACTIVITIES_MAP);
     this.responses = doc.getMap(RESPONSES_MAP);
     this.reactions = doc.getArray(REACTIONS_ARRAY);
+    if (!watchedDocs.has(doc)) {
+      watchedDocs.add(doc);
+      const map = this.activitiesMap;
+      doc.on("beforeObserverCalls", (tr: Y.Transaction) => {
+        if (tr.changed.has(map as unknown as Y.AbstractType<Y.YEvent<any>>)) activitiesCache.delete(map);
+      });
+    }
   }
 
   private tx(fn: () => void) {
@@ -167,10 +175,6 @@ export class EngageDoc {
    */
   activities(): ActivityList {
     const map = this.activitiesMap;
-    if (!observedMaps.has(map)) {
-      observedMaps.add(map);
-      map.observe(() => activitiesCache.delete(map));
-    }
     let out = activitiesCache.get(map);
     if (!out) {
       const ids = [...map.keys()].filter(isShapeIdRef).sort(byCodeUnit).slice(0, MAX_ACTIVITY_KEYS_READ);
