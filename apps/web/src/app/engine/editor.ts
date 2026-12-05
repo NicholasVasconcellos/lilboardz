@@ -24,10 +24,12 @@ import { SpatialIndex } from "./spatial";
 import { canTurn, flipPatches, pivotOf, rotatePatches, setRotationPatches, toDegrees, type FlipAxis, type Turnable } from "./transform";
 import type { Guide } from "./snapping";
 import { prefs as defaultPrefs, type PrefsStore } from "../prefs/prefs";
+import { motionOff, onMotionChange } from "../prefs/motion";
+import { drawHover, hoverAlpha, hoverPaint } from "./hover";
 import { WheelDetector, wheelAction } from "../prefs/wheel";
-import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
+import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, geoStrokeDefault, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
 import { beginGlassFrame, drawGrid, paintBackgroundCached, withAlpha } from "./effects";
-import { getTheme, themePatch, type BoardTheme, type ThemePatchOptions } from "@open-board/schema";
+import { defaultNodeOf, getTheme, resolveNodeDefaults, themeNodeLayer, themePatch, type BoardTheme, type DefaultNode, type DefaultNodeType, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
 import * as tools from "./tools";
 import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
@@ -167,6 +169,11 @@ export class Editor {
   readonly spatial = new SpatialIndex();
   selection = new Set<string>();
   hoverId: string | null = null;
+  /** Hover effect state: the shape it is drawn for, when its fade started, whether a fade frame is pending. */
+  private hoverShown: string | null = null;
+  private hoverT0 = 0;
+  private hoverFading = false;
+  private reduceMotion = false;
   bindHintId: string | null = null;
   marquee: Box | null = null;
   guides: Guide[] = [];
@@ -197,6 +204,10 @@ export class Editor {
 
   /** Boards open with the Shape tool on; it returns to Select after one shape. */
   tool: ToolId = "geo";
+  /** True until the user picks a tool: the armed tool then follows the theme's default node. */
+  private toolPristine = true;
+  /** The theme's node type (null = none; callers use their legacy fallback). */
+  private nodeType: DefaultNodeType | null = null;
   styles: Styles = {
     color: "black", stickyColor: "yellow", fill: "white", dash: "solid", size: "m", geo: "rectangle",
     kind: "straight", arrowheadStart: "none", arrowheadEnd: "arrow",
@@ -283,6 +294,11 @@ export class Editor {
     this.disposers.push(onIconLoaded(() => this.requestRender()));
     this.attachInput();
     this.attachShapeDrop();
+    this.reduceMotion = motionOff(this.prefs);
+    this.disposers.push(onMotionChange(() => {
+      this.reduceMotion = motionOff(this.prefs);
+      this.requestRender(false);
+    }, this.prefs));
     let grid = this.prefs.get().grid;
     this.disposers.push(this.prefs.subscribe(() => {
       if (this.prefs.get().grid !== grid) {
@@ -501,6 +517,36 @@ export class Editor {
   private useThemeDefaults(t: BoardTheme) {
     const d = t.defaults;
     this.styles = { ...this.styles, color: d.geo.color, stickyColor: d.sticky.color, fill: d.geo.fill, dash: d.geo.dash, kind: d.arrow.kind };
+    // default-styles: board/device geo.geo layers plug in here (theme < board < device < session).
+    const nd = resolveNodeDefaults(themeNodeLayer(t));
+    this.nodeType = nd.node;
+    const armed = this.tool === "geo" && !this.toolPristine;
+    if (!armed) this.styles.geo = hasShape(nd.geo) ? nd.geo : "rectangle";
+    this.applyNodeTool();
+  }
+
+  /** What a new node is right now: the theme's node type (or `fallback`), with the current shape kind. */
+  defaultNode(fallback: DefaultNodeType = "sticky"): DefaultNode {
+    return defaultNodeOf({ node: this.nodeType, geo: this.styles.geo }, fallback, hasShape);
+  }
+
+  /** Create the default node centred on a page point (selects it, returns to Select). Caller starts text editing. */
+  createDefaultNode(center: Vec, fallback: DefaultNodeType = "sticky"): ShapeOf<"sticky"> | ShapeOf<"geo"> {
+    const n = this.defaultNode(fallback);
+    return n.type === "sticky" ? this.createSticky(center) : this.createGeo(n.geo, center);
+  }
+
+  /** Until the user picks a tool, the armed tool follows the theme's node. */
+  private applyNodeTool() {
+    if (!this.toolPristine || (this.tool !== "geo" && this.tool !== "sticky")) return;
+    const want = this.defaultNode("geo").type;
+    if (this.tool === want) return;
+    this.tool = want; // not setTool: that would end "pristine" and clear selection
+    if (this.ui) {
+      this.updateCursor();
+      this.requestRender(false); // place preview ghost
+      this.emitUi();
+    }
   }
 
   /**
@@ -1146,6 +1192,8 @@ export class Editor {
       if (this.dirtyOverlay) this.renderOverlay();
       this.dirtyScene = false;
       this.dirtyOverlay = false;
+      // After the flags reset: a request from inside renderOverlay would be wiped.
+      if (this.hoverFading) this.requestRender(false);
       for (const l of this.frameListeners) l();
     });
   }
@@ -1218,6 +1266,14 @@ export class Editor {
     }
   }
 
+  /** The shape whose hover effect is drawn now, or null. One place for the skip rules (flow play-through adds its highlight check here). */
+  private hoverTarget(): ShapeRecord | null {
+    const id = this.hoverId;
+    if (!id || this.selection.has(id) || this.isInteracting || this.faded.has(id) || this.textEditor.editingId === id) return null;
+    const s = this.store.getShape(id);
+    return s && !this.isHidden(s) ? s : null;
+  }
+
   private renderOverlay() {
     const ctx = this.overlayCtx;
     const { dpr } = this;
@@ -1237,23 +1293,37 @@ export class Editor {
       if (closed) ctx.closePath();
     };
     this.renderPlacePreview(ctx);
+    // Hover: the theme's ring/glow/shadow along the drawn outline, fading in.
+    const hs = this.hoverTarget();
+    if ((hs?.id ?? null) !== this.hoverShown) {
+      this.hoverShown = hs?.id ?? null;
+      this.hoverT0 = performance.now();
+    }
+    this.hoverFading = false;
+    if (hs && hs.id !== this.bindHintId) {
+      const g = this.geom(hs);
+      const paint = hoverPaint(ACTIVE_THEME, { node: hs.type === "sticky" || hs.type === "geo", zoom: this.camera.z, motionOff: this.reduceMotion });
+      const alpha = hoverAlpha(performance.now(), this.hoverT0, paint.fadeMs);
+      const pts = (g.closed ? this.contactGeom(hs).outline : g.path ?? g.outline).map(toS);
+      drawHover(ctx, pts, g.closed, paint, { alpha, scale: this.camera.z, dpr, w: this.width, h: this.height });
+      this.hoverFading = alpha < 1;
+    }
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = ACCENT;
-    // Hover and binding hints
-    for (const id of [this.hoverId, this.bindHintId]) {
-      if (!id || this.selection.has(id)) continue;
-      const s = this.store.getShape(id);
-      if (!s) continue;
-      const g = this.geom(s);
-      ctx.lineWidth = id === this.bindHintId ? 3 : 1.5;
-      ctx.globalAlpha = id === this.bindHintId ? 0.6 : 0.5;
+    // Binding hint (arrow drag target)
+    const bid = this.bindHintId;
+    const bs = bid && !this.selection.has(bid) ? this.store.getShape(bid) : undefined;
+    if (bs) {
+      const g = this.geom(bs);
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.6;
       poly(g.closed ? boxCorners(g.box, g.rotation) : g.path ?? g.outline, g.closed);
       ctx.stroke();
       ctx.globalAlpha = 1;
-      if (id === this.bindHintId && g.closed) {
+      if (g.closed) {
         // Side midpoints: where a new connection attaches by default.
         ctx.fillStyle = ACCENT;
-        const cg = this.contactGeom(s);
+        const cg = this.contactGeom(bs);
         for (const anchor of Object.values(EDGE_MIDPOINTS)) {
           const m = toS(contactPoint(cg, anchor, 0));
           ctx.beginPath();
@@ -1494,6 +1564,7 @@ export class Editor {
   }
 
   setTool(tool: ToolId, geo?: GeoKind) {
+    this.toolPristine = false;
     if (this.interaction) this.cancelInteraction();
     this.textEditor.stop();
     this.tool = tool;
@@ -1788,7 +1859,7 @@ export class Editor {
       type: "geo",
       props: {
         w, h, geo, color: opts.color ?? this.styles.color, fill: opts.fill ?? this.styles.fill,
-        dash: this.styles.dash, size: this.styles.size, align: "middle", text: "",
+        dash: this.styles.dash, size: this.styles.size, align: "middle", text: "", ...geoStrokeDefault(),
       },
     };
     const frame = this.frameAt(center, new Set());
@@ -2271,7 +2342,7 @@ export class Editor {
       return;
     }
     const step = this.store.beginStep();
-    const s = this.createSticky(info.page);
+    const s = this.createDefaultNode(info.page);
     this.setSelection([s.id]);
     this.textEditor.start(s.id, false, step);
   }
