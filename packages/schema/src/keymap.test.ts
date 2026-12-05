@@ -16,6 +16,17 @@ import {
   parseChord,
   scopesOf,
   searchKeymap,
+  REBIND_LOCKED,
+  RESERVED_CHORDS,
+  applyOverrides,
+  canRebind,
+  checkOverrideChord,
+  chordsOf,
+  conflictsFor,
+  isLoneModifier,
+  overrideConflicts,
+  sanitizeOverrides,
+  withChordRemoved,
   type KeyBinding,
   type KeyEventLike,
 } from "./keymap";
@@ -229,5 +240,123 @@ describe("create.command (text commands, plan 09)", () => {
     expect(hit({ key: "/", code: "Slash", metaKey: true }, "mac")).toBe(false);
     expect(hit({ key: "#", code: "Digit3", altKey: true, shiftKey: true })).toBe(false);
     expect(hit({ key: "?", code: "Slash", shiftKey: true })).toBe(false);
+  });
+});
+
+describe("overrides (plan 01b)", () => {
+  const b = (id: string) => getBinding(id as never);
+
+  it("canRebind is false for dispatch:false, listed:false, gesture and locked entries", () => {
+    expect(canRebind(b("edit.copy"))).toBe(false);
+    expect(canRebind(b("edit.nudge.left"))).toBe(false);
+    expect(canRebind(b("pointer.axisLock"))).toBe(false);
+    for (const id of REBIND_LOCKED) expect(canRebind(b(id))).toBe(false);
+    expect(canRebind(b("arrange.group"))).toBe(true);
+  });
+
+  it("checkOverrideChord refuses a bare key for app and text scopes", () => {
+    expect(checkOverrideChord(b("file.save"), "s")).toBe("needs-mod");
+    expect(checkOverrideChord(b("text.bold"), "b")).toBe("needs-mod");
+    expect(checkOverrideChord(b("file.save"), "mod+shift+s")).toBeNull();
+    expect(checkOverrideChord(b("tool.hand"), "k")).toBeNull();
+  });
+
+  it("checkOverrideChord refuses escape, tab, bare enter and bare space", () => {
+    for (const c of ["escape", "shift+escape", "tab", "mod+tab", "enter", "space"]) {
+      expect(checkOverrideChord(b("tool.hand"), c), c).toBe("kept-key");
+    }
+    expect(checkOverrideChord(b("tool.hand"), "mod+enter")).toBeNull();
+  });
+
+  it("checkOverrideChord refuses reserved browser chords and ctrl/meta tokens", () => {
+    expect(checkOverrideChord(b("tool.hand"), "mod+w")).toBe("reserved");
+    expect(checkOverrideChord(b("tool.hand"), "ctrl+k")).toBe("reserved");
+    expect(checkOverrideChord(b("tool.hand"), "meta+k")).toBe("reserved");
+    expect(checkOverrideChord(b("tool.hand"), "nonsense+k")).toBe("bad-chord");
+    expect(checkOverrideChord(b("edit.copy"), "k")).toBe("locked");
+  });
+
+  it("no default chord of a rebindable entry is reserved", () => {
+    for (const x of MAP.filter(canRebind)) {
+      for (const p of ["mac", "other"] as const) {
+        for (const c of chordsOf(x, p)) expect(RESERVED_CHORDS, `${x.id} ${c}`).not.toContain(c);
+      }
+    }
+  });
+
+  it("sanitizeOverrides drops unknown ids, bad shapes and bad chords, and never throws", () => {
+    for (const raw of [null, undefined, 3, "x", [], [["a"]], true]) expect(sanitizeOverrides(raw).overrides).toEqual({});
+    const raw = JSON.parse('{"__proto__": ["k"], "nope.id": ["k"], "tool.hand": [3], "tool.pen": ["mod+w", "k", "k"], "edit.copy": ["k"], "file.save": ["s"]}');
+    const { overrides, dropped } = sanitizeOverrides(raw);
+    expect(overrides).toEqual({ "tool.pen": ["k"] });
+    expect(dropped.map((d) => [d.id, d.reason])).toEqual(expect.arrayContaining([
+      ["nope.id", "unknown-id"], ["tool.hand", "bad-shape"], ["tool.pen", "reserved"], ["edit.copy", "locked"], ["file.save", "needs-mod"],
+    ]));
+  });
+
+  it("sanitizeOverrides keeps [] as unbound and drops an all-invalid list", () => {
+    expect(sanitizeOverrides({ "tool.hand": [], "tool.pen": ["mod+w"] }).overrides).toEqual({ "tool.hand": [] });
+  });
+
+  it("applyOverrides replaces keys, mac and aliases; keeps match only for default chords", () => {
+    const m = applyOverrides({ "arrange.group": ["mod+k"], "edit.delete": ["delete"], "edit.redo": ["mod+shift+z"] });
+    const g = m.find((x) => x.id === "arrange.group")!;
+    expect([g.keys, g.mac, g.aliases, g.match]).toEqual([["mod+k"], undefined, undefined, undefined]);
+    expect(m.find((x) => x.id === "arrange.ungroup")!.match).toBe("code");
+    expect(m.find((x) => x.id === "edit.delete")!.mac).toBeUndefined();
+    expect(m.find((x) => x.id === "tool.hand")).toBe(getBinding("tool.hand"));
+  });
+
+  it("overrideConflicts reports a custom chord that lands on another action", () => {
+    expect(overrideConflicts({}, "other")).toEqual([]);
+    const c = overrideConflicts({ "tool.hand": ["v"] }, "other");
+    expect(c.some(([a, x]) => [a, x].includes("tool.hand") && [a, x].includes("tool.select"))).toBe(true);
+    // By key vs by code is still one press.
+    expect(overrideConflicts({ "tool.hand": ["mod+g"] }, "other").length).toBeGreaterThan(0);
+  });
+
+  it("conflictsFor ignores other scopes and marks locked actions as not replaceable", () => {
+    expect(conflictsFor("tool.hand", "mod+d", {}, "other").map((x) => x.id)).toEqual(["edit.duplicate"]);
+    expect(conflictsFor("tool.hand", "mod+d", {}, "other")[0]!.canReplace).toBe(true);
+    // "/" and "?" are different presses: no clash with Keyboard shortcuts ("?").
+    expect(conflictsFor("tool.hand", "/", {}, "other").map((x) => x.id)).not.toContain("view.shortcuts");
+    expect(conflictsFor("tool.hand", "?", {}, "other").map((x) => x.id)).toContain("view.shortcuts");
+    // pageup only lives in the present scope: no board clash.
+    expect(conflictsFor("tool.hand", "pageup", {}, "other")).toEqual([]);
+    const arrows = conflictsFor("tool.hand", "left", {}, "other");
+    expect(arrows.map((x) => [x.id, x.canReplace])).toEqual([["edit.nudge.left", false]]);
+  });
+
+  it("chordConflicts with one platform only reports that platform", () => {
+    const map: KeyBinding[] = [
+      { id: "a.one", label: "One", group: "Tools", scope: "board", keys: ["mod+z"] },
+      { id: "a.two", label: "Two", group: "Tools", scope: "board", keys: ["ctrl+z"] },
+    ];
+    expect(chordConflicts(map, ["other"])).toEqual([]);
+    expect(chordConflicts(map, ["mac"]).length).toBe(1);
+  });
+
+  it("withChordRemoved keeps the other shown keys", () => {
+    expect(withChordRemoved(getBinding("edit.delete"), "backspace", "other")).toEqual(["delete"]);
+    expect(withChordRemoved(getBinding("arrange.group"), "mod+g", "other")).toEqual([]);
+  });
+
+  it("a recorded chord matches the event it came from", () => {
+    const events: Array<Partial<KeyEventLike>> = [
+      { key: "k", code: "KeyK", ctrlKey: true }, { key: "K", code: "KeyK", ctrlKey: true, shiftKey: true },
+      { key: "k", code: "KeyK", metaKey: true }, { key: "˚", code: "KeyK", altKey: true }, { key: "?", code: "Slash", shiftKey: true },
+      { key: "!", code: "Digit1", shiftKey: true }, { key: "ArrowUp", code: "ArrowUp", altKey: true }, { key: "F2", code: "F2" },
+      { key: "л", code: "KeyK", ctrlKey: true },
+    ];
+    for (const p of ["mac", "other"] as const) {
+      for (const e of events) {
+        const full = ev(e);
+        if (p === "other" && full.metaKey) continue;
+        const c = eventChord(full, p);
+        expect(c, JSON.stringify(e)).not.toBeNull();
+        expect(matchChord(full, c!, p), `${p} ${c}`).toBe(true);
+      }
+    }
+    expect(isLoneModifier({ key: "Shift" })).toBe(true);
   });
 });

@@ -14,7 +14,7 @@ import {
 import type { ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor } from "./editor";
-import { kbd, keyOverrides, setKeyOverrides } from "./keymap";
+import { isRebound, kbd, keyOverrideConflicts, keyOverrides, setKeyOverrides, withKey } from "./keymap";
 import { setPlatformForTests } from "./platform";
 
 beforeAll(() => {
@@ -272,6 +272,42 @@ describe("KeymapDispatcher", () => {
     expect(ed.tool).toBe("select");
     document.body.dispatchEvent(eventFor("k", "other"));
     expect(ed.tool).toBe("hand");
+  });
+
+  it("an app shortcut without Ctrl/Cmd is dropped on load", () => {
+    const dropped = setKeyOverrides({ "file.save": ["s"], "text.bold": ["b"], "tool.hand": ["k"] });
+    expect(keyOverrides()).toEqual({ "tool.hand": ["k"] });
+    expect(dropped.map((d) => [d.id, d.reason])).toEqual([["file.save", "needs-mod"], ["text.bold", "needs-mod"]]);
+  });
+
+  it("an unbound action has no key and no label suffix", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.setTool("select");
+    setKeyOverrides({ "tool.hand": [] });
+    expect(isRebound("tool.hand")).toBe(true);
+    expect(kbd("tool.hand")).toBeUndefined();
+    expect(withKey("Hand", "tool.hand")).toBe("Hand");
+    document.body.dispatchEvent(eventFor("h", "other"));
+    expect(ed.tool).toBe("select");
+  });
+
+  it("on a stale clash the custom key wins", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.setTool("select");
+    // V is Select's default: a hand-edited store gives it to Hand too.
+    setKeyOverrides({ "tool.hand": ["v"] });
+    expect(keyOverrideConflicts().some(([a, b]) => [a, b].includes("tool.hand"))).toBe(true);
+    document.body.dispatchEvent(eventFor("v", "other"));
+    expect(ed.tool).toBe("hand");
+  });
+
+  it("labels follow the override", () => {
+    setPlatformForTests("mac");
+    setKeyOverrides({ "edit.duplicate": ["mod+shift+k"] });
+    expect(kbd("edit.duplicate")).toBe("⌘⇧K");
+    expect(withKey("Duplicate", "edit.duplicate")).toBe("Duplicate · ⌘⇧K");
   });
 });
 
