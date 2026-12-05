@@ -94,6 +94,28 @@ export function paintBackground(ctx: CanvasRenderingContext2D, w: number, h: num
   }
 }
 
+let bgCache: { bg: BackgroundToken; w: number; h: number; canvas: HTMLCanvasElement } | null = null;
+/**
+ * Same as paintBackground, but gradient/blob backgrounds are drawn once to an
+ * offscreen canvas (redrawn on resize or theme change) and blitted each frame.
+ * `scale` is device pixels per CSS px.
+ */
+export function paintBackgroundCached(ctx: CanvasRenderingContext2D, w: number, h: number, bg: BackgroundToken, scale = 1) {
+  if (bg.kind === "solid" || typeof document === "undefined") return paintBackground(ctx, w, h, bg);
+  const pw = Math.max(1, Math.round(w * scale)), ph = Math.max(1, Math.round(h * scale));
+  if (!bgCache || bgCache.bg !== bg || bgCache.w !== pw || bgCache.h !== ph) {
+    const canvas = bgCache?.canvas ?? document.createElement("canvas");
+    canvas.width = pw;
+    canvas.height = ph;
+    const c = canvas.getContext("2d");
+    if (!c) return paintBackground(ctx, w, h, bg);
+    c.setTransform(scale, 0, 0, scale, 0, 0);
+    paintBackground(c, w, h, bg);
+    bgCache = { bg, w: pw, h: ph, canvas };
+  }
+  ctx.drawImage(bgCache.canvas, 0, 0, w, h);
+}
+
 /** CSS `background` value for a background token (landing previews, picker swatches). */
 export function backgroundCss(bg: BackgroundToken): string {
   if (bg.kind === "solid") return bg.color;

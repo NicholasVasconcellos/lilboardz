@@ -25,7 +25,7 @@ import type { Guide } from "./snapping";
 import { prefs as defaultPrefs, type PrefsStore } from "../prefs/prefs";
 import { WheelDetector, wheelAction } from "../prefs/wheel";
 import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, themeFont, type ColorName, type SizeName } from "./theme";
-import { drawGrid, paintBackground, withAlpha } from "./effects";
+import { drawGrid, paintBackgroundCached, withAlpha } from "./effects";
 import { getTheme, themePatch, type BoardTheme, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
 import * as tools from "./tools";
@@ -1100,7 +1100,7 @@ export class Editor {
     const ctx = this.sceneCtx;
     const { dpr, camera: c } = this;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    paintBackground(ctx, this.width, this.height, ACTIVE_THEME.canvas.background);
+    paintBackgroundCached(ctx, this.width, this.height, ACTIVE_THEME.canvas.background, dpr);
     if (this.prefs.get().grid) drawGrid(ctx, c, this.width, this.height, ACTIVE_THEME.canvas.grid, dpr);
     ctx.setTransform(dpr * c.z, 0, 0, dpr * c.z, dpr * c.z * c.x, dpr * c.z * c.y);
     const vp = expandBox(this.viewport, 64 / c.z);

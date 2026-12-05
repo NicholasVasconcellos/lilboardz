@@ -10,7 +10,7 @@ import { classic } from "./classic";
  * face). Blurred shadows are the only costly part; blur values stay small and the
  * engine skips them when zoomed out.
  */
-const SHADOW = "rgba(28, 34, 60, 0.22)";
+const SHADOW = "rgba(28, 34, 60, 0.26)";
 const RIM_LIGHT = "rgba(255, 255, 255, 0.6)";
 const RIM_SHADE = "rgba(20, 24, 40, 0.16)";
 
@@ -51,14 +51,14 @@ export const rendered3d: BoardTheme = {
   ink: { text: "#1b1f2a", labelBg: "#f8f9fc" },
   sticky: {
     radius: 6,
-    shadow: { color: SHADOW, x: 0, y: 10, blur: 16 },
+    shadow: { color: SHADOW, x: 2, y: 14, blur: 18 },
     gradient: { lighten: 0.2, darken: 0.08 },
     bevel: { highlight: RIM_LIGHT, shade: RIM_SHADE, width: 1.5 },
     extrude: { depth: 6, darken: 0.25 },
   },
   geo: {
     radius: 10,
-    shadow: { color: SHADOW, x: 0, y: 8, blur: 14 },
+    shadow: { color: SHADOW, x: 2, y: 12, blur: 16 },
     gradient: { lighten: 0.25, darken: 0.12 },
     bevel: { highlight: RIM_LIGHT, shade: RIM_SHADE, width: 1.5 },
     extrude: { depth: 8, darken: 0.3 },
