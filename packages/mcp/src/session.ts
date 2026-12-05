@@ -10,7 +10,7 @@ import * as Y from 'yjs';
 import { BoardApi, DEFAULT_LIMITS, type Limits } from './board/api.js';
 import { BoardStore } from './board/store.js';
 import type { BoardBackend } from './board/backend.js';
-import { ROLE_RANK, SCOPES, type Principal } from './auth/principal.js';
+import { ROLE_RANK, SCOPES, type Principal, type Role } from './auth/principal.js';
 import { BoardError } from './errors.js';
 import { RateLimiter } from './ratelimit.js';
 import { stderrAudit, type AuditSink } from './audit.js';
@@ -19,6 +19,15 @@ import { DEFAULT_SANDBOX_LIMITS, type SandboxLimits } from './codemode/sandbox.j
 import type { ScriptJobResult } from './codemode/worker.js';
 import { MAX_DOC_BYTES } from './schema.js';
 import { SnapshotStore } from './snapshots.js';
+import { LibraryStore } from './library.js';
+import {
+  cleanLibraryName, createSpace, deleteSpace, findSpace, moveBoard, queryBoards, renameBoard, renameSpace, starBoard, touchBoard,
+  type BoardQuery, type Library, type Space,
+} from '@open-board/schema';
+
+export interface LibraryBoardInfo { id: string; name: string; role: Role; starred: boolean; spaceId: string | null; lastOpenedAt?: string }
+import { agentAuthor } from './board/comments.js';
+import { COMMENTS_MAP } from '@open-board/schema';
 
 export const BOARD_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -36,6 +45,8 @@ export interface ServiceOptions {
   changesPerBoardPerMinute?: number;
   /** Directory for persisted undo snapshots (optional). */
   undoDir?: string;
+  /** Directory for per-user board libraries (stars, spaces). In memory when unset. */
+  libraryDir?: string;
 }
 
 interface UndoEntry { manager: Y.UndoManager; origin: object; doc: Y.Doc }
@@ -51,6 +62,7 @@ export class BoardService {
   private readonly pool: ScriptPool;
   private readonly boardBudget: RateLimiter;
   private readonly snapshots: SnapshotStore;
+  readonly library: LibraryStore;
 
   constructor(o: ServiceOptions) {
     this.backend = o.backend;
@@ -64,6 +76,7 @@ export class BoardService {
     const cpb = o.changesPerBoardPerMinute ?? 5000;
     this.boardBudget = new RateLimiter(cpb, cpb / 60);
     this.snapshots = new SnapshotStore(o.undoDir);
+    this.library = new LibraryStore(o.libraryDir);
   }
 
   async close() { await this.pool.close(); await this.backend.close?.(); }
@@ -90,6 +103,7 @@ export class BoardService {
     const role = await this.backend.roleOf(p, boardId);
     if (!role) throw new BoardError('not_found', 'board not found');
     if (need === 'write' && ROLE_RANK[role] < ROLE_RANK.editor) throw new BoardError('forbidden', `you are a ${role} on this board; editing needs editor access`);
+    this.library.update(p.userId, (l) => touchBoard(l, boardId));
     return role;
   }
 
@@ -115,7 +129,7 @@ export class BoardService {
       if (state.byteLength > MAX_DOC_BYTES) throw new BoardError('limit_exceeded', 'board is too large to edit through MCP');
       const stage = new Y.Doc({ gc: false });
       Y.applyUpdate(stage, state);
-      const api = new BoardApi(new BoardStore(stage, 'mcp-stage'), false, this.limits);
+      const api = new BoardApi(new BoardStore(stage, 'mcp-stage'), false, this.limits, agentAuthor(p.userId));
       const result = await fn(api);
       if (api.poisoned) throw new BoardError('limit_exceeded', 'a limit was hit during this call; nothing was saved');
       if (api.deletes > 0) this.requireScope(p, SCOPES.delete);
@@ -142,12 +156,99 @@ export class BoardService {
     try {
       const state = Y.encodeStateAsUpdate(h.doc);
       if (state.byteLength > MAX_DOC_BYTES) throw new BoardError('limit_exceeded', 'board is too large for scripts');
-      const r = await this.pool.run(p.userId, { state, code, sandbox: this.sandbox, limits: this.limits });
+      const r = await this.pool.run(p.userId, { state, code, sandbox: this.sandbox, limits: this.limits, author: agentAuthor(p.userId) });
       if (!r.ok || dryRun || !r.diff) return { ...r, diff: undefined, saved: false };
       if (r.deletes > 0) this.requireScope(p, SCOPES.delete);
       this.commit(p, boardId, h.doc, r.diff, r.changedIds ?? []);
       return { ...r, diff: undefined, changedIds: undefined, saved: true };
     } finally { h.release(); }
+  }
+
+  // ---------- board library (stars, spaces) ----------
+
+  /** Boards this user can open, with their stars and spaces, filtered and sorted like the web sidebar. */
+  async listBoards(p: Principal, q: BoardQuery = {}): Promise<LibraryBoardInfo[]> {
+    this.rate(p);
+    this.requireScope(p, SCOPES.read);
+    let boards = await this.backend.listBoards(p);
+    if (p.boards) boards = boards.filter((b) => p.boards!.has(b.id));
+    const lib = this.library.get(p.userId);
+    const prefs = new Map(lib.boards.map((b) => [b.id, b]));
+    const roles = new Map(boards.map((b) => [b.id, b.role]));
+    // Only boards the backend lists right now; the library adds stars, spaces and the cached name.
+    const view: Library = {
+      ...lib,
+      boards: boards.map((b) => {
+        const pref = prefs.get(b.id);
+        return {
+          id: b.id, name: pref?.name || cleanLibraryName(b.name), starred: pref?.starred ?? false,
+          spaceId: pref?.spaceId ?? null, createdAt: pref?.createdAt ?? 0, openedAt: pref?.openedAt ?? 0,
+        };
+      }),
+    };
+    return queryBoards(view, q).map((b) => ({
+      id: b.id, name: b.name, role: roles.get(b.id)!, starred: b.starred, spaceId: b.spaceId,
+      ...(b.openedAt ? { lastOpenedAt: new Date(b.openedAt).toISOString() } : {}),
+    }));
+  }
+
+  /** Rename a board for everyone (writes the board's name). Needs editor access. */
+  async renameBoard(p: Principal, boardId: string, name: string): Promise<string> {
+    this.rate(p);
+    await this.authorize(p, boardId, 'write');
+    const clean = cleanLibraryName(name);
+    if (!clean) throw new BoardError('invalid_input', 'name is empty');
+    const h = await this.backend.open(p, boardId);
+    try {
+      h.doc.transact(() => h.doc.getMap('meta').set('name', clean), { source: 'mcp', userId: p.userId, clientId: p.clientId });
+    } finally { h.release(); }
+    this.library.update(p.userId, (l) => renameBoard(touchBoard(l, boardId), boardId, clean));
+    return clean;
+  }
+
+  async starBoard(p: Principal, boardId: string, starred: boolean) {
+    this.rate(p);
+    await this.authorize(p, boardId, 'read');
+    this.library.update(p.userId, (l) => starBoard(touchBoard(l, boardId), boardId, starred));
+  }
+
+  async moveBoardToSpace(p: Principal, boardId: string, spaceId: string | null) {
+    this.rate(p);
+    await this.authorize(p, boardId, 'read');
+    if (spaceId !== null && !findSpace(this.library.get(p.userId), spaceId)) throw new BoardError('not_found', 'space not found');
+    this.library.update(p.userId, (l) => moveBoard(touchBoard(l, boardId), boardId, spaceId));
+  }
+
+  listSpaces(p: Principal): Array<Space & { boardCount: number }> {
+    this.rate(p);
+    this.requireScope(p, SCOPES.read);
+    const lib = this.library.get(p.userId);
+    return lib.spaces.map((s) => ({ ...s, boardCount: lib.boards.filter((b) => b.spaceId === s.id).length }));
+  }
+
+  createSpace(p: Principal, name: string): Space {
+    this.rate(p);
+    this.requireScope(p, SCOPES.read);
+    let made: Space | null = null;
+    this.library.update(p.userId, (l) => { const r = createSpace(l, name); made = r.space; return r.library; });
+    if (!made) throw new BoardError('invalid_input', 'name is empty or you have too many spaces');
+    return made;
+  }
+
+  renameSpace(p: Principal, spaceId: string, name: string) {
+    this.rate(p);
+    this.requireScope(p, SCOPES.read);
+    if (!findSpace(this.library.get(p.userId), spaceId)) throw new BoardError('not_found', 'space not found');
+    if (!cleanLibraryName(name)) throw new BoardError('invalid_input', 'name is empty');
+    this.library.update(p.userId, (l) => renameSpace(l, spaceId, name));
+  }
+
+  /** Delete a space; its boards are kept and moved out. */
+  deleteSpace(p: Principal, spaceId: string) {
+    this.rate(p);
+    this.requireScope(p, SCOPES.read);
+    if (!findSpace(this.library.get(p.userId), spaceId)) throw new BoardError('not_found', 'space not found');
+    this.library.update(p.userId, (l) => deleteSpace(l, spaceId));
   }
 
   /** Undo the last change this user made through MCP on this board (per server process). */
@@ -190,7 +291,7 @@ export class BoardService {
     if (!u || u.doc !== doc) {
       u?.manager.destroy();
       const origin = { source: 'mcp', userId: p.userId, clientId: p.clientId };
-      const manager = new Y.UndoManager(doc.getMap('records'), { trackedOrigins: new Set([origin]), captureTimeout: 0 });
+      const manager = new Y.UndoManager([doc.getMap('records'), doc.getMap(COMMENTS_MAP), doc.getMap('meta')], { trackedOrigins: new Set([origin]), captureTimeout: 0 });
       u = { manager, origin, doc };
       this.undo.set(key, u);
       if (this.undo.size > 5000) { const first = this.undo.keys().next().value; if (first) { this.undo.get(first)?.manager.destroy(); this.undo.delete(first); } }

@@ -15,7 +15,7 @@ import { PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD } from "./shapes";
 import { layoutText } from "./text";
 import { mapOffset, MAX_SEEN, merge3, pickBase } from "./textMerge";
-import { FONT_SIZE, GEO_PADDING, LINE_HEIGHT, PALETTE, STICKY_PADDING, STICKY_SIZE } from "./theme";
+import { FONT_SIZE, FRAME_LABEL, GEO_PADDING, INK, LINE_HEIGHT, PALETTE, STICKY_PADDING, STICKY_SIZE } from "./theme";
 
 const MAX_TEXT = 20_000;
 /** Recorded `props` items per edit (exact merge bases). */
@@ -310,12 +310,12 @@ export class TextEditor {
         const l = textLayoutFor(s);
         const box = { x: g.box.x + TEXT_PAD, y: g.box.y + TEXT_PAD, w: Math.max(g.box.w - TEXT_PAD * 2, l.fontSize) + (s.props.autoSize ? l.fontSize : 0), h: Math.max(l.height, l.lineHeight) };
         const c = textPaint(s).color;
-        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: c === "#ffffff" ? "#1d1f23" : c, vpad: 0, wrap: !s.props.autoSize, st: textStyleOf(s.props) };
+        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: c === PALETTE.white.solid ? INK : c, vpad: 0, wrap: !s.props.autoSize, st: textStyleOf(s.props) };
       }
       case "frame": {
         const lb = frameLabelBox(s, z);
         const box = { x: lb.x, y: lb.y, w: Math.max(lb.w, 220 / z), h: lb.h };
-        return { box, rotBox: box, rotation: 0, font: FRAME_LABEL_PX / z, align: "left", color: "#1d1f23", vpad: 0, wrap: false };
+        return { box, rotBox: box, rotation: 0, font: FRAME_LABEL_PX / z, align: "left", color: FRAME_LABEL, vpad: 0, wrap: false };
       }
       case "arrow": {
         const m = polylineMid(g.path ?? g.outline);

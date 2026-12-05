@@ -1,4 +1,4 @@
-import { LINE_HEIGHT, STICKY_MIN_FONT } from "./theme";
+import { LINE_HEIGHT, onThemeChange, STICKY_MIN_FONT } from "./theme";
 import { cssFont, PLAIN, type TextStyle } from "./textStyle";
 
 type Measure = (text: string, fontPx: number, st?: TextStyle) => number;
@@ -45,6 +45,11 @@ export interface TextLayout {
 }
 
 const layoutCache = new Map<string, TextLayout>();
+// Theme fonts change glyph widths: drop measurements on theme change.
+onThemeChange(() => {
+  widthCache.clear();
+  layoutCache.clear();
+});
 
 /** Wrap text into lines that fit `maxWidth` (Infinity = no wrapping). */
 export function layoutText(text: string, fontSize: number, maxWidth: number, st: TextStyle = PLAIN): TextLayout {

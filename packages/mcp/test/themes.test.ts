@@ -1,0 +1,59 @@
+import { describe, it, expect } from 'vitest';
+import * as Y from 'yjs';
+import { classic, THEMES, type BoardTheme } from '@open-board/schema';
+import { BoardStore } from '../src/board/store.js';
+import { BoardApi } from '../src/board/api.js';
+
+const fresh = () => new BoardApi(new BoardStore(new Y.Doc()), false);
+// A non-default theme with distinctive defaults, independent of what the theme threads choose.
+const custom = THEMES.find((t) => t.id !== classic.id)!;
+
+describe('themes (MCP parity with the theme picker)', () => {
+  it('lists the library and marks the current theme', () => {
+    const api = fresh();
+    const list = api.themes();
+    expect(list.map((t) => t.id)).toEqual(THEMES.map((t) => t.id));
+    expect(list.filter((t) => t.current).map((t) => t.id)).toEqual(['classic']);
+    expect(api.theme()).toBe('classic');
+  });
+
+  it('sets the board theme in board meta and rejects unknown ids', () => {
+    const api = fresh();
+    const r = api.setTheme(custom.id);
+    expect(r).toEqual({ theme: custom.id, restyled: [] });
+    expect(api.store.meta.get('theme')).toBe(custom.id);
+    expect(() => api.setTheme('<img>')).toThrow(/unknown theme/);
+    expect(api.theme()).toBe(custom.id);
+  });
+
+  it('new shapes take the theme defaults unless props say otherwise', () => {
+    const api = fresh();
+    const [plain] = api.create([{ type: 'sticky' }]);
+    expect(api.get(plain!).props).not.toHaveProperty('font');
+    api.setTheme(custom.id);
+    const d = custom.defaults;
+    const [s, g, own] = api.create([{ type: 'sticky' }, { type: 'geo' }, { type: 'sticky', props: { color: 'red' } }]);
+    expect(api.get(s!).props).toMatchObject({ color: d.sticky.color });
+    expect(api.get(g!).props).toMatchObject({ color: d.geo.color, fill: d.geo.fill, dash: d.geo.dash });
+    expect(api.get(own!).props).toMatchObject({ color: 'red' });
+  });
+
+  it('applyToAll restyles shapes, keeps colors by default, skips locked', () => {
+    const api = fresh();
+    const [a, b, locked] = api.create([
+      { type: 'geo', props: { color: 'red', fill: 'none', dash: 'dotted', textColor: 'green' } },
+      { type: 'arrow', props: { color: 'blue', dash: 'dashed' } },
+      { type: 'geo', props: { dash: 'dotted' }, isLocked: true },
+    ]);
+    const theme: BoardTheme = custom;
+    const { restyled } = api.setTheme(theme.id, { applyToAll: true });
+    expect(restyled).toContain(a);
+    expect(restyled).not.toContain(locked);
+    expect(api.get(a!).props).toMatchObject({ color: 'red', fill: theme.defaults.geo.fill, dash: theme.defaults.geo.dash, textColor: 'green' });
+    expect(api.get(b!).props).toMatchObject({ color: 'blue', dash: theme.defaults.arrow.dash, kind: theme.defaults.arrow.kind });
+    // With colors: colors reset and text color overrides cleared.
+    api.applyTheme({ ids: [a!], colors: true });
+    expect(api.get(a!).props).toMatchObject({ color: theme.defaults.geo.color });
+    expect(api.get(a!).props).not.toHaveProperty('textColor');
+  });
+});

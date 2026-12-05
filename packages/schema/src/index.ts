@@ -3,7 +3,7 @@
  *
  * Y.Doc layout (SCHEMA_VERSION 1):
  *   doc.getMap(ROOT_MAP)        -> Y.Map<id, Y.Map<field, value>>   (one Y.Map per record)
- *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string }
+ *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string, icon?: BoardIcon, theme?: string }
  * Record fields are stored flat on the record Y.Map. `props` and `meta` are
  * stored as plain JSON values (replaced as a whole on change).
  */
@@ -12,6 +12,9 @@ import { randomId } from "./ids";
 
 export { randomId } from "./ids";
 export * from "./room";
+export * from "./library";
+export * from "./comments";
+export * from "./meta";
 
 // No runtime code generation: the app's CSP forbids eval/new Function, and
 // zod's JIT probe would otherwise log a CSP violation on every page load.
@@ -65,25 +68,6 @@ const textStyle = {
   link: z.string().max(2048).optional(),
 };
 
-/** A comment on a shape, stored in `meta.comments` (validate with `parseComments`). */
-export const Comment = z.object({
-  id: z.string().min(1).max(64),
-  text: z.string().min(1).max(2000),
-  author: z.string().max(80),
-  at: finite,
-});
-export type Comment = z.infer<typeof Comment>;
-export const MAX_COMMENTS = 200;
-export const Comments = z.array(Comment).max(MAX_COMMENTS);
-
-/** Comments from a shape's meta; invalid data reads as no comments. */
-export function parseComments(meta: unknown): Comment[] {
-  const v = meta && typeof meta === "object" ? (meta as Record<string, unknown>).comments : undefined;
-  if (v === undefined) return [];
-  const r = Comments.safeParse(v);
-  return r.success ? r.data : [];
-}
-
 const base = {
   id: ShapeId,
   parentId: z.union([PageId, ShapeId]),
@@ -131,6 +115,39 @@ export const DrawProps = z.object({
 });
 export const FrameProps = z.object({ w: dim, h: dim, name: z.string().max(200) });
 
+/**
+ * Emoji: one emoji (may be a ZWJ/skin-tone/flag/keycap sequence), drawn with the
+ * viewer's system emoji font. Only emoji characters are allowed, so this can't
+ * carry arbitrary text.
+ */
+const EMOJI_RE = /^(?:[\p{Extended_Pictographic}\p{Emoji_Component}\p{Regional_Indicator}\u200d\ufe0f\u20e3])+$/u;
+const EMOJI_CORE = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u;
+export function isEmojiText(s: string): boolean {
+  return s.length > 0 && s.length <= 32 && EMOJI_RE.test(s) && EMOJI_CORE.test(s);
+}
+export const EmojiText = z.string().max(32).refine(isEmojiText, "must be a single emoji");
+export const EmojiProps = z.object({
+  w: dim, h: dim, emoji: EmojiText,
+  /** Sticker look: white die-cut outline and drop shadow. */
+  sticker: z.boolean(),
+});
+
+/**
+ * GIF from GIPHY, stored as its media id (never a URL). The app builds the
+ * media URL itself (see `gifMediaUrl`), so board data can't point anywhere else.
+ */
+export const GIF_PROVIDERS = ["giphy"] as const;
+export const GifId = z.string().regex(/^[A-Za-z0-9]{4,64}$/);
+export const GifProps = z.object({
+  w: dim, h: dim, provider: z.enum(GIF_PROVIDERS), gifId: GifId, alt: z.string().max(200),
+});
+export type GifFormat = "mp4" | "gif" | "webp";
+/** Media URL for a GIPHY id. Ids are validated, so the URL stays on i.giphy.com. */
+export function gifMediaUrl(gifId: string, format: GifFormat = "mp4"): string {
+  if (!GifId.safeParse(gifId).success) throw new Error("bad gif id");
+  return `https://i.giphy.com/media/${gifId}/giphy.${format}`;
+}
+
 export const ShapeRecord = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("sticky"), props: StickyProps }),
   z.object({ ...base, type: z.literal("text"), props: TextProps }),
@@ -138,6 +155,8 @@ export const ShapeRecord = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("arrow"), props: ArrowProps }),
   z.object({ ...base, type: z.literal("draw"), props: DrawProps }),
   z.object({ ...base, type: z.literal("frame"), props: FrameProps }),
+  z.object({ ...base, type: z.literal("emoji"), props: EmojiProps }),
+  z.object({ ...base, type: z.literal("gif"), props: GifProps }),
 ]);
 export type ShapeRecord = z.infer<typeof ShapeRecord>;
 export type ShapeType = ShapeRecord["type"];
@@ -178,4 +197,4 @@ export const MAX_RECORDS = 20_000;
 export const MAX_TOTAL_POINTS = 500_000;
 
 export * from "./theme";
-export { THEMES, DEFAULT_THEME_ID, getTheme, isThemeId, themePatch, type ThemePatchOptions } from "./themes";
+export { THEMES, DEFAULT_THEME_ID, classic, getTheme, isThemeId, themePatch, type ThemePatchOptions } from "./themes";
