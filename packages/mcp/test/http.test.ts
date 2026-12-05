@@ -91,12 +91,18 @@ describe('HTTP transport', () => {
   it('modern client: lists tools and edits a board end to end', async () => {
     const c = await client(await token());
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'get_board_summary', 'find_shapes', 'get_shape', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'add_next_shape', 'organize_shapes', 'comment_on_shape', 'run_board_script', 'undo_last_change']);
+    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'add_next_shape', 'organize_shapes', 'comment_on_shape', 'run_board_script', 'undo_last_change']);
     expect(tools.find((t) => t.name === 'find_shapes')?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === 'delete_shapes')?.annotations?.destructiveHint).toBe(true);
 
     const boards = await c.callTool({ name: 'list_boards', arguments: {} });
     expect(JSON.stringify(boards.content)).toContain('b1');
+    const space = await c.callTool({ name: 'create_space', arguments: { name: 'Work' } });
+    const spaceId = (space.structuredContent as { space: { id: string } }).space.id;
+    expect((await c.callTool({ name: 'move_board_to_space', arguments: { boardId: 'b1', spaceId } })).isError).toBeFalsy();
+    expect((await c.callTool({ name: 'star_board', arguments: { boardId: 'b1', starred: true } })).isError).toBeFalsy();
+    const inSpace = await c.callTool({ name: 'list_boards', arguments: { spaceId, view: 'starred' } });
+    expect((inSpace.structuredContent as { boards: Array<{ id: string; starred: boolean }> }).boards).toMatchObject([{ id: 'b1', starred: true }]);
     const created = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'sticky', props: { text: 'from MCP' } }] } });
     expect(created.isError).toBeFalsy();
     const script = await c.callTool({ name: 'run_board_script', arguments: { boardId: 'b1', code: `return board.find({text:'from mcp'}).total` } });

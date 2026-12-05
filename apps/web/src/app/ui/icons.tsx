@@ -29,13 +29,21 @@ const P: Record<string, ReactNode> = {
   "line-straight": <path d="M5 19L19 5" />,
   "line-elbow": <path d="M5 19h7V5h7" />,
   "line-curved": <path d="M5 19C5 9 13 5 19 5" />,
+  sidebar: <path d="M4.5 5.5h15v13h-15zM9.5 5.5v13" />,
+  home: <path d="M4.5 10.5L12 4.5l7.5 6v9h-5v-5.5h-5v5.5h-5z" />,
+  star: <path d="M12 4l2.4 5 5.4.7-4 3.8 1 5.4L12 16.3 7.2 18.9l1-5.4-4-3.8 5.4-.7z" />,
+  browse: <path d="M4 7.5h6l2 2h8v9H4zM4 7.5V5h6l2 2.5" />,
+  search: <path d="M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L20 20" />,
+  folder: <path d="M3.5 6.5h6l2 2h9v10h-17z" />,
+  dots: <path d="M6 12h.01M12 12h.01M18 12h.01" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
   reverse: <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,
 };
 
-export function Icon({ name, size = 22 }: { name: string; size?: number }) {
+export function Icon({ name, size = 22, filled = false }: { name: string; size?: number; filled?: boolean }) {
   return (
     <svg
-      width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor"
       strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"
     >
       {P[name]}
