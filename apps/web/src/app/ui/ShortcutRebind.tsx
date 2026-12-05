@@ -43,6 +43,8 @@ function refusalText(why: ChordRefusal | "no-key", chord: string): string {
       return `This shortcut works while you type, so it needs ${modName()}.`;
     case "locked":
       return "This shortcut can't be changed.";
+    case "text-key":
+      return `${formatChord(chord, p)} is used for typing and moving through text.`;
   }
 }
 
@@ -105,7 +107,7 @@ export function RebindCell({ editor, id, label, clash }: { editor: Editor; id: A
       done(`${label} is already ${formatChord(chord, p)}.`);
       return;
     }
-    const why = checkOverrideChord(b, chord);
+    const why = checkOverrideChord(b, chord, p);
     if (why) {
       setSt({ s: "recording", refused: { chord, why } });
       return;

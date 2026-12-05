@@ -1,5 +1,5 @@
 import { ThemePicker } from "./ThemePicker";
-import { keepCanvasFocus } from "./Toolbar";
+import { keepCanvasFocus } from "./canvasFocus";
 import { isDefault, setToolbarEditing, toolbarLayout } from "../prefs/toolbarLayout";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BOARD_ICONS, type BoardIcon } from "@open-board/schema";

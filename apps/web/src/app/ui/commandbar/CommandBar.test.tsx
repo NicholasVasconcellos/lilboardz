@@ -139,6 +139,16 @@ describe("CommandBar", () => {
     expect(JSON.parse(localStorage.getItem(RECENT_KEY)!)).toEqual(["timeline"]);
   });
 
+  it("persistRecent={false} (tutorial practice board) leaves recents alone", () => {
+    localStorage.removeItem(RECENT_KEY);
+    const onClose = vi.fn();
+    act(() => root.render(<CommandBar editor={editor} anchor={{ x: 0, y: 0 }} onClose={onClose} persistRecent={false} />));
+    typeLine("#timeline");
+    press("Enter");
+    expect(onClose).toHaveBeenCalled();
+    expect(localStorage.getItem(RECENT_KEY)).toBeNull();
+  });
+
   it("a failed run shows the message and stays open", () => {
     Object.defineProperty(editor.store, "size", { configurable: true, get: () => 1e9 });
     const onClose = mount();

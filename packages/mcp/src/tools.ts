@@ -42,6 +42,8 @@ Live session: get_session shows the timer, presentation, vote, poll, private mod
 send_reaction, timer, voting, poll, presentation, private_mode and set_board_note to facilitate. Session actions are seen live by everyone and are not undoable.`;
 
 const boardId = z.string().min(1).max(512).describe('Board id from list_boards, or a board link');
+/** A shape or arrow id from this board. */
+const shapeId = z.string().min(1).max(300);
 
 /** One line per text command, for the run_board_command description. */
 const COMMAND_LINES = describeCommands().map((c) => `${c.usage}: ${c.summary}`).join('\n');
@@ -295,7 +297,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
       ids: z.array(z.string()).max(500).optional(),
       groupId: z.string().max(300).optional().describe('Only members of this group (groupId from rows)'),
       sameAs: z.string().max(300).optional().describe('Only shapes of the same kind as this shape id (type; for geo also the geo kind)'),
-      excludeIds: z.array(z.string()).max(500).optional().describe('Leave these ids out'),
+      excludeIds: z.array(shapeId).max(500).optional().describe('Leave these ids out'),
       connectedTo: z.object({
         id: z.string().max(300),
         direction: z.enum(['in', 'out', 'both']).optional().describe("'out' follows arrowheads, 'in' walks against them, 'both' (default) ignores direction"),
@@ -405,7 +407,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     description: 'Chain 2-100 shapes with bound connector arrows: ids[0] -> ids[1] -> … Each end attaches at the side midpoint facing the next shape. order: given (default) or auto (reading order: left-to-right, or top-to-bottom when stacked). Pairs that already have a connector in either direction are skipped unless skipExisting is false. Optional props apply to every arrow (same as connect_shapes). Returns the new arrow ids and the skipped pairs.',
     inputSchema: z.object({
       boardId,
-      ids: z.array(z.string()).min(2).max(100),
+      ids: z.array(shapeId).min(2).max(S.MAX_CONNECT_NODES),
       order: z.enum(['given', 'auto']).optional(),
       skipExisting: z.boolean().optional(),
       props: z.record(z.string(), z.unknown()).optional(),
@@ -434,7 +436,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     inputSchema: z.object({
       boardId,
       startIds: z.array(z.string().max(300)).min(1).max(50).optional().describe('Shapes to start from (not arrows)'),
-      maxSteps: z.number().int().min(1).max(2000).optional().describe('Most steps, default 200'),
+      maxSteps: z.number().int().min(1).max(S.FLOW_MAX_STEPS).optional().describe('Most steps, default 200'),
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, guarded('get_flow', async ({ boardId, startIds, maxSteps }) => ok(capped(await svc.read(p, boardId, (api) => api.flowSteps(startIds, { maxSteps }))))));
@@ -458,9 +460,9 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('add_shape_at_arrow_end', {
     title: 'Add shape at arrow end',
-    description: "Add a shape at a loose (unattached) end of an arrow and attach the arrow to it, like the app's + on an arrow end. Copies the shape at the other end (sticky or geo, no text) unless type/geo is given; otherwise the default shape. terminal: start|end (default: the loose end, end first). Optional text, props. Skips occupied spots along the arrow's direction. Returns { id, terminal }.",
+    description: "Add a shape at a loose (unattached) end of an arrow and attach the arrow to it, like the app's + on an arrow end. Copies the shape at the other end (sticky or geo, no text) unless type/geo is given; otherwise the board theme's default node (sticky or shape), else a rectangle. terminal: start|end (default: the loose end, end first). Optional text, props. Skips occupied spots along the arrow's direction. Returns { id, terminal }.",
     inputSchema: z.object({
-      boardId, arrowId: z.string(),
+      boardId, arrowId: shapeId,
       terminal: z.enum(['start', 'end']).optional(),
       type: z.enum(['geo', 'sticky']).optional(),
       geo: z.string().max(64).optional(),
@@ -478,7 +480,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     title: 'Build flow',
     description: "Add a run of connected shapes from one sticky or geo shape in one change (the app's fast build). Each step: dir (top|right|bottom|left), optional text, props. By default each step continues from the shape the previous step made (a chain). branch: true makes the current shape a fork point: this and later steps all attach to it, stacked. from: 'start' or an earlier step index jumps back to that shape and clears the fork. Returns { nodes, arrows } in step order.",
     inputSchema: z.object({
-      boardId, fromId: z.string(),
+      boardId, fromId: shapeId,
       steps: z.array(z.object({
         dir: z.enum(['top', 'right', 'bottom', 'left']),
         text: z.string().max(10_000).optional(),
@@ -503,7 +505,7 @@ ${COMMAND_LINES}`,
       boardId,
       command: z.string().min(1).max(2000).describe('e.g. "#swimlane vertical, Design, Build, Ship"'),
       x: z.number().optional(), y: z.number().optional(),
-      parentId: z.string().optional(),
+      parentId: shapeId.optional(),
     }),
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },

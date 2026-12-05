@@ -126,23 +126,23 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "arrange.layout.right": withSel(() => cmd.autoLayout(editor, "right")),
     "arrange.layout.down": withSel(() => cmd.autoLayout(editor, "down")),
 
-    // ---- Text (scope "text": the board text editor has focus) ----
+    // ---- Text (scope "text": the board text editor has focus; never during IME composition) ----
     "text.finish": ({ event }) => {
       // Fast build: Esc on an empty new shape removes it (and its arrow).
-      if (event?.key === "Escape" && !event.isComposing && editor.flowEscape()) return;
+      if (event?.key === "Escape" && editor.flowEscape()) return;
       editor.textEditor.finish();
     },
     "text.finishFrameName": () => {
       if (editingShape()?.type !== "frame") return false;
       editor.textEditor.finish();
     },
-    "text.nextSticky": ({ event }) => {
-      if (!event?.isComposing && editor.flowRepeat(false)) return;
+    "text.nextSticky": () => {
+      if (editor.flowRepeat(false)) return;
       if (editingShape()?.type !== "sticky") return false;
       editor.textEditor.nextSticky(1);
     },
-    "text.prevSticky": ({ event }) => {
-      if (!event?.isComposing && editor.flowRepeat(true)) return;
+    "text.prevSticky": () => {
+      if (editor.flowRepeat(true)) return;
       if (editingShape()?.type !== "sticky") return false;
       editor.textEditor.nextSticky(-1);
     },

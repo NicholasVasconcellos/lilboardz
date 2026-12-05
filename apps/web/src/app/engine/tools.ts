@@ -760,7 +760,7 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
     return new PointingInteraction(
       editor, e,
       (start) => new ArrowCreateInteraction(editor, { ...start, page: edge, mod: false }),
-      () => editor.quickCreate(dot.id, dot.dir, { mode: e[POINTER_MODS.branchFromDot] ? "fork" : "chain" }),
+      () => editor.quickCreate(dot.id, dot.dir, { mode: editor.quickMode(dot.id, !!e[POINTER_MODS.branchFromDot]) }),
     );
   }
   const plus = editor.arrowAddAt(e.screen, e.pointerType === "touch");

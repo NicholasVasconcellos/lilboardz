@@ -119,7 +119,10 @@ export class EmbedLayer {
     this.activeId = id;
     this.stoppedByChange = false;
     this.activeSource = JSON.stringify(s.props.source);
-    this.host.textContent = embedSiteName(s.props.source);
+    // A generic site can navigate inside the frame, so name where it started, not where it is.
+    const site = embedSiteName(s.props.source);
+    this.host.textContent = s.props.source.provider === "web" ? `Started at ${site}` : site;
+    this.host.title = this.host.textContent;
     this.hint.style.display = s.props.source.provider === "web" ? "" : "none";
     this.root.style.display = "block";
     this.sync();
@@ -139,6 +142,7 @@ export class EmbedLayer {
     this.activeId = null;
     this.activeSource = "";
     this.host.textContent = "";
+    this.host.title = "";
     this.root.style.display = "none";
     // Return focus to the board, unless the user has moved on to another control.
     if (opts.focus !== false && focusWasHere) this.editor.overlayCanvas.focus({ preventScroll: true });

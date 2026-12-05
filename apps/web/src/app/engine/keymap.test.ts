@@ -233,6 +233,162 @@ describe("KeymapDispatcher", () => {
     expect(ed.store.getShape("shape:aaaaaa01")!.x).toBe(0);
   });
 
+  it("presenting: slide keys leave menus, dialogs, listboxes and focused buttons alone", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    const next = vi.fn();
+    const stop = vi.fn();
+    ed.keymap.register("present.next", next);
+    ed.keymap.register("present.stop", stop);
+    const pop = ed.keymap.pushScope("present");
+    const btn = document.createElement("button");
+    document.body.appendChild(btn);
+    for (const role of ["menu", "dialog", "listbox"]) {
+      const box = document.createElement("div");
+      box.setAttribute("role", role);
+      const item = document.createElement("button");
+      box.appendChild(item);
+      document.body.appendChild(box);
+      for (const k of ["right", "space", "pagedown", "escape"]) item.dispatchEvent(eventFor(k, "other"));
+      box.remove();
+    }
+    expect(next).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+    // A focused button keeps arrows and Space; PageDown and Esc still work there.
+    btn.dispatchEvent(eventFor("right", "other"));
+    btn.dispatchEvent(eventFor("space", "other"));
+    btn.dispatchEvent(eventFor("shift+space", "other"));
+    expect(next).not.toHaveBeenCalled();
+    btn.dispatchEvent(eventFor("pagedown", "other"));
+    expect(next).toHaveBeenCalledOnce();
+    btn.dispatchEvent(eventFor("escape", "other"));
+    expect(stop).toHaveBeenCalledOnce();
+    // On the board they step.
+    document.body.dispatchEvent(eventFor("right", "other"));
+    expect(next).toHaveBeenCalledTimes(2);
+    btn.remove();
+    pop();
+  });
+
+  it("presenting: Esc closes an open popover, menu or embed first", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    const stop = vi.fn();
+    ed.keymap.register("present.stop", stop);
+    const pop = ed.keymap.pushScope("present");
+    const trigger = document.createElement("button");
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.setAttribute("aria-expanded", "true");
+    document.body.appendChild(trigger);
+    const closed = vi.fn();
+    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && closed();
+    window.addEventListener("keydown", onEsc);
+    document.body.dispatchEvent(eventFor("escape", "other"));
+    expect(stop).not.toHaveBeenCalled();
+    expect(closed).toHaveBeenCalledOnce();
+    trigger.setAttribute("aria-expanded", "false");
+    ed.embeds.activeId = "shape:embed01";
+    document.body.dispatchEvent(eventFor("escape", "other"));
+    expect(stop).not.toHaveBeenCalled();
+    ed.embeds.activeId = null;
+    document.body.dispatchEvent(eventFor("escape", "other"));
+    expect(stop).toHaveBeenCalledOnce();
+    window.removeEventListener("keydown", onEsc);
+    trigger.remove();
+    pop();
+  });
+
+  it("while a flow is open, presenter slide keys never fire, even when a flow key does not apply", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    const next = vi.fn();
+    const prev = vi.fn();
+    const stop = vi.fn();
+    ed.keymap.register("present.next", next);
+    ed.keymap.register("present.prev", prev);
+    ed.keymap.register("present.stop", stop);
+    for (const id of ["flow.next", "flow.prev", "flow.toggle", "flow.stop", "flow.hold"] as const) ed.keymap.register(id, () => false);
+    const popPresent = ed.keymap.pushScope("present");
+    const popFlow = ed.keymap.pushScope("flow");
+    for (const k of ["right", "left", "up", "down", "space", "pagedown", "pageup", "escape"]) document.body.dispatchEvent(eventFor(k, "other"));
+    expect([next, prev, stop].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
+    popFlow();
+    document.body.dispatchEvent(eventFor("right", "other"));
+    expect(next).toHaveBeenCalledOnce();
+    popPresent();
+  });
+
+  it("IME composition: no scope takes the key", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01")]);
+    ed.textEditor.start("shape:aaaaaa01", true);
+    const finish = vi.fn();
+    const save = vi.fn();
+    ed.keymap.register("text.finish", finish);
+    ed.keymap.register("file.save", save);
+    const ta = ed.textEditor.el;
+    ta.dispatchEvent(eventFor("escape", "other", { isComposing: true }));
+    ta.dispatchEvent(eventFor("mod+enter", "other", { keyCode: 229 } as KeyboardEventInit));
+    ta.dispatchEvent(eventFor("mod+s", "other", { isComposing: true }));
+    expect(finish).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    ed.textEditor.finish();
+    const undo = vi.fn();
+    ed.keymap.register("edit.undo", undo);
+    document.body.dispatchEvent(eventFor("mod+z", "other", { isComposing: true }));
+    expect(undo).not.toHaveBeenCalled();
+    ta.dispatchEvent(eventFor("escape", "other"));
+  });
+
+  it("Mac text editing: Cmd+B is bold, Ctrl+B stays native", () => {
+    setPlatformForTests("mac");
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01")]);
+    ed.textEditor.start("shape:aaaaaa01", true);
+    const bold = vi.fn();
+    ed.keymap.register("text.bold", bold);
+    const ctrlB = new KeyboardEvent("keydown", { key: "b", code: "KeyB", ctrlKey: true, bubbles: true, cancelable: true });
+    ed.textEditor.el.dispatchEvent(ctrlB);
+    expect(bold).not.toHaveBeenCalled();
+    expect(ctrlB.defaultPrevented).toBe(false);
+    ed.textEditor.el.dispatchEvent(eventFor("mod+b", "mac"));
+    expect(bold).toHaveBeenCalledOnce();
+  });
+
+  it("Space with a modifier is not the pan key, so a custom Mod/Alt/Shift+Space fires", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    ed.setTool("select");
+    setKeyOverrides({ "tool.hand": ["mod+space"], "tool.pen": ["alt+space"], "tool.eraser": ["shift+space"] });
+    document.body.dispatchEvent(eventFor("mod+space", "other"));
+    expect(ed.tool).toBe("hand");
+    document.body.dispatchEvent(eventFor("alt+space", "other"));
+    expect(ed.tool).toBe("draw");
+    document.body.dispatchEvent(eventFor("shift+space", "other"));
+    expect(ed.tool).toBe("eraser");
+    // Bare Space still pans (and runs nothing).
+    const e = eventFor("space", "other");
+    document.body.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    expect(ed.tool).toBe("eraser");
+    document.body.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true }));
+  });
+
+  it("AltGr is never a shortcut; Ctrl+Alt+letter overrides are dropped for app keys outside Mac", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    const save = vi.fn();
+    ed.keymap.register("file.save", save);
+    const dropped = setKeyOverrides({ "file.save": ["mod+alt+s"] });
+    expect(dropped.map((d) => d.reason)).toEqual(["text-key"]);
+    setKeyOverrides({});
+    const e = eventFor("mod+s", "other");
+    Object.defineProperty(e, "getModifierState", { value: (k: string) => k === "AltGraph" });
+    document.body.dispatchEvent(e);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("Ctrl/Cmd+B typed in the board text editor runs bold once", () => {
     setPlatformForTests("other");
     const ed = mk();

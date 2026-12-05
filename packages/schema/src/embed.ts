@@ -49,13 +49,21 @@ function gate(text: string): URL | null {
   }
 }
 
+/** Suffixes of names that usually point at a home or company network, never a public site. */
+const PRIVATE_SUFFIXES = [".localhost", ".local", ".internal", ".home.arpa", ".lan", ".corp", ".intranet", ".localdomain"];
+
+/**
+ * Turns away hosts that are obviously local or private. Best effort only, not a security
+ * boundary: a public name can still resolve to a private address (DNS rebinding, split DNS).
+ * The real protection is the iframe sandbox and the browser's own private-network rules.
+ */
 function hostOk(u: URL): boolean {
   if (u.username || u.password || u.port) return false;
   const h = u.hostname.toLowerCase();
   // A trailing dot ("localhost.", "intranet.") would slip past the checks below.
   if (!h.includes(".") || h.startsWith("[") || h.endsWith(".")) return false;
   if (/^\d+(\.\d+){3}$/.test(h)) return false;
-  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return false;
+  if (h === "localhost" || PRIVATE_SUFFIXES.some((x) => h.endsWith(x))) return false;
   return true;
 }
 

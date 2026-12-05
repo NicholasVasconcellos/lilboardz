@@ -3,7 +3,7 @@ import * as cmd from "../../../engine/commands";
 import { useKeymapVersion } from "../../useEditor";
 import type { Editor } from "../../../engine/editor";
 import { kbd, withKey } from "../../../engine/keymap";
-import { keepCanvasFocus } from "../../Toolbar";
+import { keepCanvasFocus } from "../../canvasFocus";
 import type { SectionProps } from "../ContextBar";
 import { CbIcon } from "../icons";
 import { BarGroup, MenuItem, Popover, usePopover } from "../parts";

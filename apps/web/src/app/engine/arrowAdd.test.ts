@@ -1,5 +1,5 @@
 /** Plan 10: "+" on a loose arrow end adds a shape there, bound. */
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { arrowEndBox, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor, type PointerInfo } from "./editor";
@@ -354,6 +354,38 @@ describe("arrow end add", () => {
     expect(plan).not.toBeNull();
     expect(ed.store.shapes().length).toBe(n);
     expect(ed.store.getShape(plan!.shape.id)).toBeUndefined();
+  });
+
+  it("arrowAddPlan (runs on hover render) allocates no id or index; arrowAddShape does", () => {
+    const ed = setup();
+    const spy = vi.spyOn(ed, "indexAbove");
+    const plan = ed.arrowAddPlan(ARROW, "end")!;
+    expect(spy).not.toHaveBeenCalled();
+    expect(plan.shape.index).toBe("a0");
+    const a = ed.arrowAddPlan(ARROW, "end")!;
+    expect(a.shape.id).toBe(plan.shape.id);
+    const id = ed.arrowAddShape(ARROW, "end")!;
+    expect(id).not.toBe(plan.shape.id);
+    expect(spy).toHaveBeenCalled();
+    expect(ed.store.getShape(id)!.index > ed.store.getShape(ARROW)!.index).toBe(true);
+  });
+
+  it("loose arrow + adds the theme's default node", () => {
+    const ed = setup();
+    ed.applyTheme("amorphous");
+    expect(ed.defaultNode("geo").type).toBe("sticky");
+    const id = ed.arrowAddShape(ARROW, "end")!;
+    expect(ed.store.getShape(id)!.type).toBe("sticky");
+  });
+
+  it("arrowAddTarget does not write state; deleting the hovered arrow clears it", () => {
+    const ed = setup();
+    ed.setSelection([]);
+    ed.arrowAddId = ARROW;
+    expect(ed.arrowAddTarget()?.arrow.id).toBe(ARROW);
+    ed.store.delete([ARROW]);
+    expect(ed.arrowAddId).toBeNull();
+    expect(ed.arrowAddTarget()).toBeNull();
   });
 
   it("no + on an arrow hidden from this user", () => {

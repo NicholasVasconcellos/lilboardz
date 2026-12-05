@@ -6,7 +6,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Box } from "../engine/camera";
 import type { Editor } from "../engine/editor";
-import { keepCanvasFocus } from "../ui/Toolbar";
+import { keepCanvasFocus } from "../ui/canvasFocus";
 import { Icon } from "../ui/icons";
 import { offscreenShapeBox, resolveAnchor } from "./anchors";
 import { Illustration } from "./Illustration";
@@ -37,6 +37,8 @@ export interface CoachHandle {
 
 const CARD_W = 320;
 
+const b2s = (b: Box | null) => (b ? `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}` : "-");
+
 export const Coach = forwardRef<CoachHandle, CoachProps>(function Coach(props, handle) {
   const { editor, runner, keyboard, touch, still, nextTitle } = props;
   const st = useSyncExternalStore(runner.subscribe, runner.getState);
@@ -54,13 +56,21 @@ export const Coach = forwardRef<CoachHandle, CoachProps>(function Coach(props, h
     focus: () => cardRef.current?.querySelector<HTMLElement>("button:not([disabled])")?.focus(),
   }), []);
 
-  // Place the ring and card. Runs on every frame the editor draws, on resize and on step change.
-  const place = useCallback(() => {
+  // Card size, kept by a ResizeObserver (no layout read per frame).
+  const cardSize = useRef<{ w: number; h: number } | null>(null);
+  const offRef = useRef(false);
+  /** Inputs of the last placement; a frame with the same inputs is skipped. */
+  const lastKey = useRef("");
+
+  // Place the ring and card. Runs on every frame the editor draws (skipped when nothing it
+  // depends on moved), and always on resize, card size change, render and step change.
+  const place = useCallback((force = true) => {
     const card = cardRef.current, ring = ringRef.current;
     if (!card || !ring) return;
+    const state = runner.getState();
     const ctx = runner.ctx();
-    const def = runner.getState().def;
-    const finished = runner.getState().phase === "finished";
+    const def = state.def;
+    const finished = state.phase === "finished";
     let box = finished ? null : resolveAnchor(def.anchor, editor, ctx);
     let anchor = def.anchor;
     if (!box && def.fallbackAnchor && !finished) {
@@ -68,7 +78,15 @@ export const Coach = forwardRef<CoachHandle, CoachProps>(function Coach(props, h
       anchor = def.fallbackAnchor;
     }
     const off = !box && !finished && !!offscreenShapeBox(def.anchor, editor, ctx);
-    setOffscreen((was) => (was === off ? was : off));
+    if (off !== offRef.current) {
+      offRef.current = off;
+      setOffscreen(off);
+    }
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const sel = editor.selectionScreenBounds();
+    const r = b2s(box) + "|" + b2s(sel) + `|${anchor.kind}|${state.index}|${state.phase}|${vw}x${vh}`;
+    if (!force && r === lastKey.current) return;
+    lastKey.current = r;
     if (box) {
       const pad = 6;
       ring.style.display = "block";
@@ -76,12 +94,14 @@ export const Coach = forwardRef<CoachHandle, CoachProps>(function Coach(props, h
       ring.style.width = `${box.w + pad * 2}px`;
       ring.style.height = `${box.h + pad * 2}px`;
     } else ring.style.display = "none";
-    const vw = window.innerWidth, vh = window.innerHeight;
     const prefer: Side[] | undefined = anchor.kind === "tool" || (anchor.kind === "ui" && anchor.id === "geo-subbar") ? ["top"] : undefined;
-    const r = card.getBoundingClientRect();
+    if (!cardSize.current) {
+      const cr = card.getBoundingClientRect();
+      if (cr.width || cr.height) cardSize.current = { w: cr.width, h: cr.height };
+    }
+    const size = cardSize.current;
     // Keep clear of the selection (what the step is about) and of open side panels.
     const avoid: Box[] = [];
-    const sel = editor.selectionScreenBounds();
     if (sel) {
       const c = editor.container.getBoundingClientRect();
       avoid.push({ x: sel.x + c.left, y: sel.y + c.top, w: sel.w, h: sel.h });
@@ -90,22 +110,33 @@ export const Coach = forwardRef<CoachHandle, CoachProps>(function Coach(props, h
       const b = el.getBoundingClientRect();
       if (b.width && b.height) avoid.push({ x: b.left, y: b.top, w: b.width, h: b.height });
     }
-    const p = placeCard(box, { w: r.width || CARD_W, h: r.height || 200 }, { w: vw, h: vh }, { prefer, avoid });
+    const p = placeCard(box, { w: size?.w || CARD_W, h: size?.h || 200 }, { w: vw, h: vh }, { prefer, avoid });
     card.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
     card.dataset.side = p.side;
   }, [editor, runner]);
 
   useLayoutEffect(() => {
-    place();
+    place(false);
   });
   useEffect(() => {
-    const offFrame = editor.subscribeFrame(place);
-    const offState = runner.subscribe(place);
-    window.addEventListener("resize", place);
+    const always = () => place(true);
+    const offFrame = editor.subscribeFrame(() => place(false));
+    const offState = runner.subscribe(always);
+    window.addEventListener("resize", always);
+    const card = cardRef.current;
+    const ro = card && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => {
+          const cr = card.getBoundingClientRect();
+          cardSize.current = { w: cr.width, h: cr.height };
+          place(true);
+        })
+      : null;
+    if (card) ro?.observe(card);
     return () => {
       offFrame();
       offState();
-      window.removeEventListener("resize", place);
+      window.removeEventListener("resize", always);
+      ro?.disconnect();
     };
   }, [editor, runner, place]);
 
@@ -132,7 +163,7 @@ export const Coach = forwardRef<CoachHandle, CoachProps>(function Coach(props, h
       e.stopPropagation();
       e.preventDefault();
       props.onExit();
-    } else if (e.key === "F6") {
+    } else if (editor.keymap.resolve(e.nativeEvent).includes("tutorial.focusCoach")) {
       e.preventDefault();
       editor.focus();
     }
