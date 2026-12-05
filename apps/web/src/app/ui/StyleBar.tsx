@@ -5,6 +5,7 @@ import { Icon } from "./icons";
 import { useUi } from "./useEditor";
 
 const FILLS: Array<{ id: FillKind; label: string }> = [
+  { id: "white", label: "White" },
   { id: "none", label: "None" },
   { id: "semi", label: "Light" },
   { id: "solid", label: "Solid" },
