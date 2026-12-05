@@ -20,7 +20,8 @@ export type KeyScope =
   | "app" // anywhere in the app, even while typing. Must include mod.
   | "board" // key aimed at the board (not typing; see target rules)
   | "text" // the board text editor textarea has focus
-  | "present"; // modal scope: live while presenting, checked before board
+  | "present" // modal scope: live while presenting, checked before board
+  | "flow"; // modal scope: live while a flow play-through is open (plan 07)
 // Other plans add modal scopes here, e.g. "build" (08), "command" (09).
 
 export const KEY_GROUPS = [
@@ -242,7 +243,14 @@ const R3_AUTO_ALIGN = [ // plan 05
   { id: "arrange.layout.down", label: "Auto-layout down", group: "Arrange", scope: "board", keys: ["alt+shift+k"], when: "shapes joined by arrows", tags: ["flow", "flowchart", "graph", "arrange"], mcpTool: "organize_shapes" },
 ] as const satisfies readonly KeyBinding[];
 const R3_GIF = [] as const satisfies readonly KeyBinding[]; // plan 06
-const R3_FLOW = [] as const satisfies readonly KeyBinding[]; // plan 07
+const R3_FLOW = [
+  { id: "flow.play", label: "Play flow from selection", group: "View", scope: "board", keys: ["shift+p"], match: "code", repeat: false, when: "a shape with arrows going out", tags: ["play-through", "animate", "walk", "downstream"], mcpTool: "get_flow" },
+  { id: "flow.toggle", label: "Pause or resume flow", group: "View", scope: "flow", keys: ["space"], repeat: false, when: "while a flow plays", tags: ["play-through"] },
+  { id: "flow.next", label: "Next flow step", group: "View", scope: "flow", keys: ["right"], when: "while a flow plays", tags: ["play-through", "step"] },
+  { id: "flow.prev", label: "Previous flow step", group: "View", scope: "flow", keys: ["left"], when: "while a flow plays", tags: ["play-through", "step"] },
+  { id: "flow.stop", label: "Stop flow", group: "View", scope: "flow", keys: ["escape"], when: "while a flow plays", tags: ["play-through"] },
+  { id: "flow.hold", label: "Ignore up and down while a flow plays", group: "View", scope: "flow", keys: ["up", "down"], listed: false },
+] as const satisfies readonly KeyBinding[]; // plan 07
 const R3_FAST_BUILD = [
   { id: "build.next", label: "Add a connected shape in that direction", group: "Fast build", scope: ["board", "text"], keys: ["alt+right", "alt+left", "alt+up", "alt+down"], dispatch: false, when: "1 shape or sticky selected, or while fast building", mcpTool: "build_flow", tags: ["flow", "chain", "next", "diagram"] },
   { id: "build.branch", label: "Branch: add shapes from this one", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+right", "alt+shift+left", "alt+shift+up", "alt+shift+down"], dispatch: false, when: "1 shape or sticky selected, or while fast building", mcpTool: "build_flow", tags: ["fork", "flow", "diagram"] },

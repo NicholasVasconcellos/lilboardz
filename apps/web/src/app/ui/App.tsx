@@ -11,6 +11,7 @@ import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, safeFileName, s
 import { StyleBar } from "./StyleBar";
 import { ContextBar } from "./contextbar/ContextBar";
 import { Toolbar } from "./Toolbar";
+import { FlowPlayerBar } from "./FlowPlayerBar";
 import { ShapesPanel } from "./ShapesPanel";
 import { TopBar, type MenuActions } from "./TopBar";
 import { FollowBanner } from "./Collab";
@@ -364,6 +365,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <StyleBar editor={editor} />
           <ContextBar editor={editor} />
           <Toolbar editor={editor} recorder={session.rec} />
+          <FlowPlayerBar editor={editor} />
           <ShapesPanel editor={editor} />
           <CommentsLayer editor={editor} live={live} comments={comments} />
           <EmptyState editor={editor} onOpen={actions.openFile} onLearn={() => startTutorial(firstLesson(), session)} />

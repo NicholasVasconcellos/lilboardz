@@ -96,6 +96,7 @@ export class TextEditor {
     const f = this.field(s);
     if (!f) return;
     if (this.editingId) this.stop();
+    this.editor.stopFlow();
     this.editingId = id;
     this.startedAt = performance.now();
     this.isNew = !!createdIn;

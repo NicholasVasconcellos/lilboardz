@@ -1,4 +1,6 @@
 import { RecordingBar } from "./collab/RecordingBar";
+import { FlowPlayerBar } from "./FlowPlayerBar";
+import { keepCanvasFocus } from "./canvasFocus";
 import type { ScreenRecorder } from "./collab/recorder";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
@@ -38,12 +40,8 @@ const GEOS: Array<{ id: GeoKind; label: string; action?: ActionId }> = [
   { id: "diamond", label: "Diamond", action: "tool.diamond" },
 ];
 
-/** Stop mouse clicks on chrome buttons from taking focus away from the board. */
-export function keepCanvasFocus(e: { preventDefault(): void; target: EventTarget }) {
-  const el = e.target as HTMLElement;
-  if (el.closest?.("input, textarea, select")) return;
-  e.preventDefault();
-}
+// Lives in its own module so FlowPlayerBar (mounted here) can use it without an import cycle.
+export { keepCanvasFocus };
 
 const LABELS: Record<ToolbarItemId, string> = {
   ...(Object.fromEntries(TOOLS.map((t) => [t.id, t.label])) as Record<ToolId, string>),
@@ -344,6 +342,7 @@ export function Toolbar({ editor, recorder, layoutOverride, customizable = true 
     // Mouse clicks don't move focus off the canvas, so single-key shortcuts
     // keep working; keyboard users still tab into the buttons.
     <div className="ob-toolbar-wrap" ref={wrapRef} onMouseDown={keepCanvasFocus}>
+      <FlowPlayerBar editor={editor} stacked />
       {recorder && <RecordingBar recorder={recorder} />}
       {picker && !editing && (
         <EmojiPicker

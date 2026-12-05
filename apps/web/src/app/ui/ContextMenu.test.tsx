@@ -50,16 +50,17 @@ function editorMenu(ed: Editor, onShape: boolean) {
 }
 
 describe("Select submenu", () => {
-  it("lists Same type, Frame contents (disabled without a frame), Invert, Select all", () => {
+  it("lists Same type, Frame contents (disabled without a frame), Connected, Downstream, Invert, Select all", () => {
     const ed = mk();
     ed.store.put([shape(1), shape(2, "frame")]);
     ed.setSelection([shape(1).id]);
     const m = selectMenu(ed);
     const rows = m.submenu!.filter((e) => e !== "sep") as Array<{ label: string; disabled?: boolean; action?: string }>;
-    expect(rows.map((r) => r.label)).toEqual(["Same type", "Frame contents", "Invert", "Select all"]);
+    expect(rows.map((r) => r.label)).toEqual(["Same type", "Frame contents", "Connected", "Downstream", "Invert", "Select all"]);
     expect(rows[1]!.disabled).toBe(true);
     expect(rows[0]!.action).toBe("select.sameType");
-    expect(rows[2]!.action).toBe("select.invert");
+    expect(rows[2]!.disabled).toBe(true); // nothing connected
+    expect(rows[4]!.action).toBe("select.invert");
     ed.setSelection([shape(2).id]);
     expect((selectMenu(ed).submenu![1] as { disabled?: boolean }).disabled).toBe(false);
   });

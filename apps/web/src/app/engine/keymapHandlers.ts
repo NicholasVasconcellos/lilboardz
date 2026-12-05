@@ -25,6 +25,18 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     if (!has()) return false;
     fn();
   };
+  /**
+   * Flow keys: only while a flow is open, and never inside a menu or dialog (their own keys win).
+   * Space and the arrows need the canvas focused: on a focused button (e.g. the player bar,
+   * reached by Tab) they belong to that control.
+   */
+  const play = (fn: () => void, canvasOnly = true): KeyHandler => ({ event }) => {
+    if (!editor.playback) return false;
+    const el = event?.target as HTMLElement | null;
+    if (el?.closest?.("[role=menu], [role=dialog], [role=listbox]")) return false;
+    if (canvasOnly && event && !editor.isCanvasTarget(event.target)) return false;
+    fn();
+  };
   // One handler for both scopes: in the textarea only during a session.
   const flow = (dir: QuickDir, branch: boolean): KeyHandler => ({ event }) =>
     editor.flowKey(event, dir, branch, editor.textEditor.editingId ? "edit" : "canvas");
@@ -160,5 +172,16 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
       editor.zoomToFit();
       emitTourSignal("zoom-fit");
     },
+
+    // ---- Flow play-through ----
+    "flow.play": () => {
+      if (!editor.selection.size) return false;
+      editor.playFlow();
+    },
+    "flow.toggle": play(() => editor.flowCommand("toggle")),
+    "flow.next": play(() => editor.flowCommand("next")),
+    "flow.prev": play(() => editor.flowCommand("prev")),
+    "flow.stop": play(() => editor.stopFlow(), false),
+    "flow.hold": play(() => {}),
   };
 }

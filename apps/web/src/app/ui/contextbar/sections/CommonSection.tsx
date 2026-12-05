@@ -15,6 +15,11 @@ export function CommonSection({ editor, sel }: SectionProps) {
   };
   return (
     <BarGroup label="More actions">
+      {editor.getUi().canPlayFlow && (
+        <BarButton label={`Play flow${kbd("flow.play") ? ` · ${kbd("flow.play")}` : ""}`} onClick={() => void editor.playFlow()}>
+          <Icon name="play" size={18} />
+        </BarButton>
+      )}
       {sel.types.length > 0 && editor.selection.size === 1 && <CommentButton editor={editor} sel={sel} />}
       <BarButton label={sel.locked ? "Unlock" : "Lock"} pressed={sel.locked} onClick={() => editor.setLocked(!sel.locked)}>
         <CbIcon name={sel.locked ? "lock" : "unlock"} />
