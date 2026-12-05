@@ -7,9 +7,16 @@ import { BoardStore, bounds, type AnchorInput, type ConnectEnds, type BoardInfo,
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
-import { DEFAULT_THEME_ID, anchorDirection, cardinal, elbowLayout, getTheme, THEMES, themePatch, type ThemeDefaults } from '@open-board/schema';
+import { DEFAULT_THEME_ID, anchorDirection, cardinal, elbowLayout, getTheme, THEMES, themePatch, type BoardTheme, type ThemeDefaults, type Typography } from '@open-board/schema';
 
-export interface ThemeInfo { id: string; name: string; description: string; mode: string; current: boolean; defaults: ThemeDefaults }
+export interface ThemeInfo {
+  id: string; name: string; description: string; mode: string; current: boolean; defaults: ThemeDefaults;
+  /** Font stacks per slot, and font/weight/tracking/line height per kind of text (sticky, geo, text, label). */
+  fonts: BoardTheme['fonts']; typography: Typography;
+}
+
+/** Public theme summary (no render tokens). */
+export const themeInfo = (t: BoardTheme) => ({ id: t.id, name: t.name, description: t.description, mode: t.mode, defaults: t.defaults, fonts: t.fonts, typography: t.typography });
 
 /** Fill props the caller left out with the theme's defaults for that type. */
 function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
@@ -18,7 +25,8 @@ function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
   const props = { ...(i.props ?? {}) } as Record<string, unknown>;
   for (const [k, v] of Object.entries(def)) {
     if (v === undefined || k in props) continue;
-    if (k === 'font' && v === 'sans') continue;
+    // Text without a font follows the theme's typography (and restyles on theme change).
+    if (k === 'font') continue;
     if (k === 'fillColor' && 'color' in props) continue;
     props[k] = v;
   }
@@ -276,7 +284,7 @@ export class BoardApi {
   /** The theme library, with the board's current theme marked. */
   themes(): ThemeInfo[] {
     const cur = this.store.themeId();
-    return THEMES.map((t) => ({ id: t.id, name: t.name, description: t.description, mode: t.mode, current: t.id === cur, defaults: t.defaults }));
+    return THEMES.map((t) => ({ ...themeInfo(t), current: t.id === cur }));
   }
 
   /** Board theme id. */
@@ -288,22 +296,26 @@ export class BoardApi {
    * Set the board theme: everyone sees the new look and new shapes get its defaults.
    * applyToAll also restyles existing shapes (colors only with colors:true).
    */
-  setTheme(id: string, opts: { applyToAll?: boolean; colors?: boolean } = {}): { theme: string; restyled: string[] } {
+  setTheme(id: string, opts: { applyToAll?: boolean; colors?: boolean; sizes?: boolean } = {}): { theme: string; restyled: string[] } {
     this.spend(1);
     if (this.store.setThemeId(String(id))) this.changed.add(BOARD_META_ID);
-    const restyled = opts.applyToAll ? this.applyTheme({ colors: opts.colors }) : [];
+    const restyled = opts.applyToAll ? this.applyTheme({ colors: opts.colors, sizes: opts.sizes }) : [];
     return { theme: this.store.themeId(), restyled };
   }
 
-  /** Restyle shapes (all, or ids) to the board theme's defaults. Locked shapes are skipped. Returns changed ids. */
-  applyTheme(opts: { ids?: string[]; colors?: boolean } = {}): string[] {
+  /**
+   * Restyle shapes (all, or ids) to the board theme's defaults: text drops its own font (follows the
+   * theme), colors reset with colors:true, font sizes reset to auto-fit with sizes:true. Locked shapes
+   * are skipped. Returns changed ids.
+   */
+  applyTheme(opts: { ids?: string[]; colors?: boolean; sizes?: boolean } = {}): string[] {
     this.assertWritable();
     const theme = getTheme(this.store.themeId());
     const shapes = opts.ids ? opts.ids.map((id) => this.get(String(id))) : this.store.shapes();
     const patches: ShapePatch[] = [];
     for (const s of shapes) {
       if (s.isLocked) continue;
-      const p = themePatch(s as { type: string; props: Record<string, unknown> }, theme, { colors: opts.colors === true });
+      const p = themePatch(s as { type: string; props: Record<string, unknown> }, theme, { colors: opts.colors === true, sizes: opts.sizes === true });
       if (!p) continue;
       for (const k of Object.keys(p)) if (p[k] === undefined) p[k] = null; // null clears an optional prop
       patches.push({ id: s.id, props: p });

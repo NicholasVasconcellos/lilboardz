@@ -22,9 +22,9 @@ export function isThemeId(id: unknown): id is string {
 
 type Restylable = "sticky" | "geo" | "text" | "arrow" | "draw";
 const KEYS: Record<Restylable, readonly string[]> = {
-  sticky: ["color", "font"],
-  geo: ["color", "fill", "fillColor", "dash", "font", "strokeWidth"],
-  text: ["color", "font"],
+  sticky: ["color"],
+  geo: ["color", "fill", "fillColor", "dash", "strokeWidth"],
+  text: ["color"],
   arrow: ["color", "dash", "kind"],
   draw: ["color"],
 };
@@ -33,12 +33,17 @@ const COLOR_KEYS = new Set(["color", "fillColor"]);
 export interface ThemePatchOptions {
   /** Also reset colors to the theme's default colors (default false: keep each object's color). */
   colors?: boolean;
+  /** Also drop per-object font sizes so text auto-fits again (default false). */
+  sizes?: boolean;
 }
+
+const TEXT_TYPES = new Set(["sticky", "geo", "text"]);
 
 /**
  * Props patch that restyles one shape to a theme's defaults ("apply to all
- * objects"). Returns null when nothing changes. Clears per-shape text color
- * overrides when colors are reset. Frames have no styleable props.
+ * objects"). Returns null when nothing changes. Clears per-shape fonts (text
+ * then follows the theme), text color overrides when colors are reset, and
+ * font sizes when sizes are reset. Frames have no styleable props.
  */
 export function themePatch(
   shape: { type: string; props: Record<string, unknown> },
@@ -57,7 +62,11 @@ export function themePatch(
     if (shape.props[k] !== v) patch[k] = v;
   }
   if (opts.colors && "textColor" in shape.props) patch.textColor = undefined;
-  // Text styling (font) only applies to text-bearing shapes.
+  // Text follows the theme's typography: drop per-object fonts (and sizes when asked).
+  if (TEXT_TYPES.has(type)) {
+    if ("font" in shape.props) patch.font = undefined;
+    if (opts.sizes && "fontSize" in shape.props) patch.fontSize = undefined;
+  }
   for (const k of Object.keys(patch)) if (patch[k] === undefined && !(k in shape.props)) delete patch[k];
   return Object.keys(patch).length ? patch : null;
 }

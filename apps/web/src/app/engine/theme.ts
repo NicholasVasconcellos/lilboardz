@@ -18,7 +18,19 @@ export const FONT_SIZE: Record<SizeName, number> = { s: 16, m: 22, l: 30, xl: 42
 export const STICKY_FONT: Record<SizeName, number> = { s: 18, m: 24, l: 32, xl: 40 };
 export const STICKY_MIN_FONT = 12;
 export const DRAW_SIZE: Record<SizeName, number> = { s: 4, m: 7, l: 12, xl: 20 };
+/** Fallback line height (the theme's typography sets the real one per kind of text). */
 export const LINE_HEIGHT = 1.3;
+/** Auto-fit text (stickies and shapes without their own font size). */
+export const GEO_MIN_FONT = 10;
+/** Auto-fit cap at size "m" (the size preset scales it: up to 72 x 1.6 at "xl"). */
+export const AUTO_FIT_MAX = 72;
+/** The size preset scales how big auto-fit text may grow. */
+export const AUTO_FIT_SCALE: Record<SizeName, number> = { s: 0.75, m: 1, l: 1.3, xl: 1.6 };
+/** Largest auto-fit font for a text box `innerH` tall at a size preset. */
+export function autoFitMax(size: unknown, innerH: number): number {
+  const k = AUTO_FIT_SCALE[size as SizeName] ?? 1;
+  return Math.max(GEO_MIN_FONT, Math.min(AUTO_FIT_MAX, innerH * 0.4) * k);
+}
 // Live bindings: reassigned by setActiveTheme (ES module exports are live).
 export let FONT_FAMILY = classic.fonts.sans;
 export const font = (px: number, weight = 400) => `${weight} ${px}px ${FONT_FAMILY}`;
@@ -68,12 +80,6 @@ export function setActiveTheme(t: BoardTheme) {
 export const STICKY_SIZE = 200;
 export const STICKY_PADDING = 16;
 export const GEO_PADDING = 12;
-
-/** `{ font }` for a new shape of this type under the active theme (empty for the plain sans default). */
-export function themeFont(type: "sticky" | "geo" | "text"): { font?: "serif" | "mono" | "hand" } {
-  const f = ACTIVE_THEME.defaults[type].font;
-  return f && f !== "sans" ? { font: f } : {};
-}
 
 /** `{ strokeWidth }` when the active theme sets a default border width for shapes. */
 export function geoStrokeDefault(): { strokeWidth?: number } {

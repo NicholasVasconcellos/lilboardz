@@ -44,7 +44,16 @@ export const glass: BoardTheme = {
     black: { solid: "#1c2233", semi: "#d6dbe8", note: "#99a1bd", noteText: "#0d101a" },
     white: { solid: "#ffffff", semi: "#ffffff", note: "#ffffff", noteText: "#1c2233" },
   },
-  fonts: classic.fonts,
+  fonts: {
+    ...classic.fonts,
+    sans: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif`,
+  },
+  typography: {
+    sticky: { font: "sans", weight: 500, boldWeight: 700, letterSpacing: -0.015, lineHeight: 1.25 },
+    geo: { font: "sans", weight: 500, boldWeight: 700, letterSpacing: -0.015, lineHeight: 1.25 },
+    text: { font: "sans", weight: 400, boldWeight: 650, letterSpacing: -0.01, lineHeight: 1.3 },
+    label: { font: "sans", weight: 600, boldWeight: 700, letterSpacing: -0.01, lineHeight: 1.25 },
+  },
   ink: { text: "#1c2233", labelBg: "rgba(255, 255, 255, 0.85)" },
   sticky: {
     radius: 14,

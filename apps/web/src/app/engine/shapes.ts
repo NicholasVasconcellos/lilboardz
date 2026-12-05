@@ -46,7 +46,7 @@ export const TEXT_PAD = 4;
 export function textLayoutFor(s: ShapeOf<"text">) {
   const size = fontSizeOf("text", s.props);
   const t = s.props.text || " ";
-  return layoutText(t, size, s.props.autoSize ? Infinity : Math.max(1, s.props.w - TEXT_PAD * 2), textStyleOf(s.props));
+  return layoutText(t, size, s.props.autoSize ? Infinity : Math.max(1, s.props.w - TEXT_PAD * 2), textStyleOf(s.props, "text"));
 }
 
 export function textBox(s: ShapeOf<"text">): Box {

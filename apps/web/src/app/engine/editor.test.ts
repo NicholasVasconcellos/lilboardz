@@ -377,6 +377,29 @@ describe("arrow connection points", () => {
   });
 });
 
+describe("font size selection (auto-fit)", () => {
+  const sticky = (id: string, props: Record<string, unknown> = {}): ShapeOf<"sticky"> => ({
+    id, type: "sticky", parentId: "page:main", index: "a1", x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 200, h: 200, color: "yellow", size: "m", align: "middle", text: "Hi", ...props },
+  }) as ShapeOf<"sticky">;
+
+  it("reports the fitted size, and marks fontSize mixed when only some shapes set it", async () => {
+    const ed = mk();
+    ed.store.put([sticky("shape:stick01"), sticky("shape:stick02", { fontSize: 30 })]);
+    ed.setSelection(["shape:stick01"]);
+    await Promise.resolve();
+    const one = ed.getUi().selectionStyle!;
+    expect(one.autoFontSize).toBeGreaterThan(30);
+    expect(one.mixed).not.toContain("fontSize");
+    ed.setSelection(["shape:stick01", "shape:stick02"]);
+    await Promise.resolve();
+    expect(ed.getUi().selectionStyle!.mixed).toContain("fontSize");
+    ed.setSelection(["shape:stick02", "shape:stick01"]);
+    await Promise.resolve();
+    expect(ed.getUi().selectionStyle!.mixed).toContain("fontSize");
+  });
+});
+
 describe("placement preview", () => {
   const at = { x: 500, y: 300 };
   it("ghosts the active box tool at the cursor, at the size a click places, without touching the store", () => {

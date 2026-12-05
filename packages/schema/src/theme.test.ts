@@ -26,11 +26,20 @@ describe("themes", () => {
 
   it("themePatch keeps colors unless asked", () => {
     const theme = { ...getTheme("classic"), defaults: { ...getTheme("classic").defaults, geo: { color: "blue", fill: "semi", dash: "dashed", font: "serif" } } } as const;
-    const geo = { type: "geo", props: { color: "red", fill: "white", dash: "solid", textColor: "green" } };
-    expect(themePatch(geo, theme as never)).toEqual({ fill: "semi", dash: "dashed", font: "serif" });
-    expect(themePatch(geo, theme as never, { colors: true })).toEqual({ color: "blue", fill: "semi", dash: "dashed", font: "serif", textColor: undefined });
+    const geo = { type: "geo", props: { color: "red", fill: "white", dash: "solid", textColor: "green", font: "mono", fontSize: 30 } };
+    expect(themePatch(geo, theme as never)).toEqual({ fill: "semi", dash: "dashed", font: undefined });
+    expect(themePatch(geo, theme as never, { colors: true })).toEqual({ color: "blue", fill: "semi", dash: "dashed", font: undefined, textColor: undefined });
+    expect(themePatch(geo, theme as never, { sizes: true })).toEqual({ fill: "semi", dash: "dashed", font: undefined, fontSize: undefined });
     expect(themePatch({ type: "frame", props: { name: "x" } }, theme as never)).toBeNull();
     expect(themePatch({ type: "draw", props: { color: "black" } }, getTheme("classic"))).toBeNull();
+  });
+
+  it("each theme has its own matched typography", () => {
+    for (const t of THEMES) {
+      for (const k of ["sticky", "geo", "text"] as const) expect(t.defaults[k].font ?? "sans").toBe(t.typography[k].font);
+    }
+    const looks = new Set(THEMES.map((t) => JSON.stringify([t.typography, t.fonts[t.typography.sticky.font]])));
+    expect(looks.size).toBe(THEMES.length);
   });
 
   it("glass surfaces are see-through", () => {

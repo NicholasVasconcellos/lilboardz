@@ -17,7 +17,7 @@ import {
 import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, resolveArrowEnds } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
-import { drawShape, shapeBadges, type RenderEnv } from "./render";
+import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, type RenderEnv } from "./render";
 import { beginMediaFrame, endMediaFrame, onMediaReady } from "./media";
 import { computeGeom, hitShape, keepsAspect, shapeTouchesBox, type ShapeGeom } from "./shapes";
 import { SpatialIndex } from "./spatial";
@@ -25,7 +25,7 @@ import { canTurn, flipPatches, pivotOf, rotatePatches, setRotationPatches, toDeg
 import type { Guide } from "./snapping";
 import { prefs as defaultPrefs, type PrefsStore } from "../prefs/prefs";
 import { WheelDetector, wheelAction } from "../prefs/wheel";
-import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, themeFont, type ColorName, type SizeName } from "./theme";
+import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
 import { beginGlassFrame, drawGrid, paintBackgroundCached, withAlpha } from "./effects";
 import { getTheme, themePatch, type BoardTheme, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
@@ -78,6 +78,10 @@ export interface SelectionStyle {
   props: Record<string, unknown>;
   /** Every selected shape is locked. */
   locked: boolean;
+  /** Props some selected shapes set and others don't, or set differently (left out of `props`). */
+  mixed: string[];
+  /** Auto-fit font size (page px) of the first selected sticky/shape; null unless every selected text shape auto-fits. */
+  autoFontSize: number | null;
 }
 
 /** Panel the context toolbar should open (bumped `seq` = open again). */
@@ -420,12 +424,23 @@ export class Editor {
     const sharedKeys = new Set<string>();
     let first = true;
     let locked = true;
+    let autoFontSize: number | null = null;
+    let allFit = true;
+    let count = 0;
+    const seen = new Map<string, number>();
     for (const id of this.selection) {
       const s = this.store.getShape(id);
       if (!s) continue;
       types.add(s.type);
       if (!s.isLocked) locked = false;
+      if ((s.type === "sticky" || s.type === "geo" || s.type === "text") && !fitsText(s)) allFit = false;
+      if (autoFontSize === null && fitsText(s)) {
+        // Floor: freezing the auto size must still fit (a rounded-up size would shrink a step).
+        autoFontSize = Math.floor((s.type === "sticky" ? stickyLayout(s) : geoLayout(s as ShapeOf<"geo">)).fontSize);
+      }
       const entries = Object.entries(s.props).filter(([k]) => !SELECTION_SKIP.has(k));
+      count++;
+      for (const [k] of entries) seen.set(k, (seen.get(k) ?? 0) + 1);
       if (first) for (const [k, v] of entries) shared.set(k, JSON.stringify(v));
       else {
         const mine = new Map(entries.map(([k, v]) => [k, JSON.stringify(v)]));
@@ -448,11 +463,12 @@ export class Editor {
     }
     const props: Record<string, unknown> = {};
     for (const [k, v] of shared) if (!sharedKeys.has(k)) props[k] = JSON.parse(v);
+    for (const [k, n] of seen) if (n < count) sharedKeys.add(k);
     return {
       types: [...types].sort(),
       color: common(colors), fill: common(fills), dash: common(dashes), size: common(sizes), geo: common(geos),
       kind: common(kinds), arrowheadStart: common(startHeads), arrowheadEnd: common(endHeads),
-      props, locked: types.size > 0 && locked,
+      props, locked: types.size > 0 && locked, autoFontSize: allFit ? autoFontSize : null, mixed: [...sharedKeys],
     };
   }
 
@@ -477,6 +493,8 @@ export class Editor {
     setActiveTheme(t);
     if (changed || !rebuild) this.useThemeDefaults(t);
     if (changed && rebuild) this.rebuildAll();
+    // An open text editor takes the new typography and fitted size now, not on the next key.
+    if (changed) this.textEditor?.sync();
   }
 
   /** New objects follow the theme's defaults. */
@@ -1767,7 +1785,7 @@ export class Editor {
     const s: ShapeOf<"sticky"> = {
       ...this.baseShape(center.x - STICKY_SIZE / 2, center.y - STICKY_SIZE / 2),
       type: "sticky",
-      props: { w: STICKY_SIZE, h: STICKY_SIZE, color, size: "m", align: "middle", text: "", ...themeFont("sticky") },
+      props: { w: STICKY_SIZE, h: STICKY_SIZE, color, size: "m", align: "middle", text: "" },
     };
     const frame = this.frameAt(center, new Set());
     if (frame) s.parentId = frame.id;

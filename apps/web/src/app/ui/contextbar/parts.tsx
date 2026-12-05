@@ -2,7 +2,7 @@
  * Building blocks for the floating context toolbar. Sections (text, shape,
  * arrow, ...) compose these; keep them dumb and styling-only.
  */
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { COLOR_ORDER, PALETTE, type ColorName } from "../../engine/theme";
 import { keepCanvasFocus } from "../Toolbar";
 
@@ -178,7 +178,7 @@ export function ColorDot({ color, ring }: { color: string | null; ring?: boolean
 
 /** Number field with − / + buttons. */
 export function Stepper({
-  label, value, min, max, step = 1, onChange,
+  label, value, min, max, step = 1, onChange, auto, onAuto,
 }: {
   label: string;
   value: number | null;
@@ -186,25 +186,54 @@ export function Stepper({
   max: number;
   step?: number | ((v: number, dir: 1 | -1) => number);
   onChange: (v: number) => void;
+  /** When set and `value` is null, the field shows "Auto" and steps start from this size. */
+  auto?: number | null;
+  /** Typing "auto", or clearing the field, then Enter or leaving it calls this (back to automatic). */
+  onAuto?: () => void;
 }) {
   const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v)));
+  const isAuto = value == null && auto != null;
+  const shown = value != null ? String(Math.round(value)) : isAuto ? "Auto" : "";
+  // While focused the field holds what the user typed, so it can be cleared and
+  // retyped. Typed values apply on Enter or blur (one undo step); Escape cancels.
+  const [draft, setDraft] = useState<string | null>(null);
+  const cancel = useRef(false);
   const bump = (dir: 1 | -1) => {
-    const cur = value ?? min;
-    onChange(clamp(typeof step === "function" ? step(cur, dir) : cur + dir * step));
+    setDraft(null);
+    const cur = value ?? auto ?? min;
+    onChange(clamp(typeof step === "function" ? step(Math.round(cur), dir) : cur + dir * step));
+  };
+  const commit = (text: string) => {
+    setDraft(null);
+    if (text === shown) return; // focus then leave without typing changes nothing
+    const t = text.trim();
+    if (onAuto && (!t || /^a(u(to?)?)?$/i.test(t))) {
+      if (!isAuto) onAuto();
+      return;
+    }
+    const v = parseFloat(t.replace(/[^0-9.]/g, ""));
+    if (Number.isFinite(v) && clamp(v) !== value) onChange(clamp(v));
   };
   return (
     <div className="ob-cb-stepper" role="group" aria-label={label}>
       <input
-        className="ob-cb-num"
+        className={`ob-cb-num${isAuto && draft == null ? " is-auto" : ""}`}
         type="text"
         inputMode="numeric"
         aria-label={label}
-        title={label}
-        value={value == null ? "" : String(Math.round(value))}
+        title={isAuto ? `${label}: auto (${Math.round(auto!)})` : label}
+        value={draft ?? shown}
         placeholder="–"
-        onChange={(e) => {
-          const v = Number(e.target.value.replace(/[^0-9]/g, ""));
-          if (e.target.value && Number.isFinite(v) && v >= min) onChange(clamp(v));
+        onFocus={(e) => {
+          setDraft(shown);
+          e.currentTarget.select();
+        }}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={(e) => {
+          if (cancel.current) {
+            cancel.current = false;
+            setDraft(null);
+          } else commit(e.target.value);
         }}
         onKeyDown={(e) => {
           e.stopPropagation();
@@ -214,7 +243,11 @@ export function Stepper({
           } else if (e.key === "ArrowDown") {
             e.preventDefault();
             bump(-1);
-          } else if (e.key === "Enter" || e.key === "Escape") (e.target as HTMLInputElement).blur();
+          } else if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          else if (e.key === "Escape") {
+            cancel.current = true;
+            (e.target as HTMLInputElement).blur();
+          }
         }}
       />
       <div className="ob-cb-arrows">
