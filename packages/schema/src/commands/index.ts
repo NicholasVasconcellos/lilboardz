@@ -9,3 +9,4 @@ export { bind, coerce, describeType, enumValue, findParam, typeLabel, type Bound
 export { checkPlan, frameName, normalizePlan, planBounds, shapeSize, TEXT_H } from "./plan";
 export { describeCommands, editDistance, getCommand, listCommands, nearest, usage, type CommandInfo, type CommandParamInfo } from "./registry";
 export { planCommand, type CommandResult } from "./run";
+export { applyCompletion, complete, type Completion, type CompletionItem } from "./complete";

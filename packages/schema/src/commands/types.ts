@@ -96,6 +96,8 @@ export interface Token extends Span {
   key?: string;
   keySpan?: Span;
   valueSpan: Span;
+  /** The whole slot between separators (untrimmed): from after the previous comma to the next. */
+  slot: Span;
 }
 
 export interface Scan {

@@ -116,7 +116,7 @@ function readToken(line: string, i: number, errors: Diagnostic[]): { tok: Token;
     end = rest.end;
     const tokEnd = rest.value ? rest.span.end : q.end;
     return {
-      tok: { start, end: tokEnd, raw: line.slice(start, tokEnd), value: q.value, quoted: true, key, keySpan, valueSpan },
+      tok: { start, end: tokEnd, raw: line.slice(start, tokEnd), value: q.value, quoted: true, key, keySpan, valueSpan, slot: { start: i, end } },
       end,
     };
   }
@@ -124,7 +124,7 @@ function readToken(line: string, i: number, errors: Diagnostic[]): { tok: Token;
   const tokEnd = b.value ? b.span.end : key ? afterEq : start;
   const valueSpan = b.value ? b.span : { start: j, end: j };
   return {
-    tok: { start, end: tokEnd, raw: line.slice(start, tokEnd), value: b.value, quoted: false, key, keySpan, valueSpan },
+    tok: { start, end: tokEnd, raw: line.slice(start, tokEnd), value: b.value, quoted: false, key, keySpan, valueSpan, slot: { start: i, end: b.end } },
     end: b.end,
   };
 }
