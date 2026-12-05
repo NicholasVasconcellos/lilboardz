@@ -1005,3 +1005,69 @@ html .ob-root :is(.ob-menu, .ob-pop, .ob-cm, .ob-picker, .ob-dialog, .ob-welcome
   background-color: var(--ob-bg);
   background-image: linear-gradient(var(--ob-panel), var(--ob-panel));
 }
+
+/* ---- Engage (audience activities): panel, card controls, editor, join view. Tokens only. ---- */
+.ob-engage-overlays { position: absolute; inset: 0; pointer-events: none; z-index: var(--ob-z-board-ui); }
+.ob-engage-bar-wrap { position: absolute; left: 0; top: 0; display: flex; justify-content: center; pointer-events: none; }
+.ob-engage-bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
+  margin: 0 12px 12px; padding: 4px; border: 1px solid var(--ob-line); border-radius: var(--ob-radius);
+  background: var(--ob-panel); color: var(--ob-ink); box-shadow: var(--ob-shadow); pointer-events: auto;
+}
+.ob-engage-bar .ob-pill[aria-pressed="true"] { background: var(--ob-accent-soft); border-color: var(--ob-accent); color: var(--ob-ink); }
+.ob-engage-more .ob-engage-menu { top: auto; bottom: 40px; left: auto; right: 0; width: 220px; }
+.ob-engage-sr {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.ob-engage-panel { overflow-y: auto; }
+.ob-engage-live-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ob-engage-live { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; color: var(--ob-ink); }
+.ob-engage-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ob-accent); }
+.ob-engage-count { font-size: 12.5px; color: var(--ob-muted); font-variant-numeric: tabular-nums; }
+.ob-engage-away { margin: 0; font-weight: 650; color: var(--ob-ink); }
+.ob-engage-qr { display: block; border-radius: 8px; }
+.ob-engage-qr-small { width: 160px; height: 160px; align-self: center; }
+.ob-engage-link-row { flex-wrap: nowrap; }
+.ob-engage-link { flex: 1; min-width: 0; font-size: 12px; color: var(--ob-ink); }
+.ob-engage-menu > button { display: flex; align-items: center; justify-content: flex-start; gap: 10px; }
+.ob-engage-kind-icon { display: inline-flex; color: var(--ob-muted); }
+.ob-engage-kind-text { display: flex; flex-direction: column; }
+.ob-engage-kind-desc { font-size: 12px; color: var(--ob-muted); }
+.ob-engage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 36vh; overflow-y: auto; }
+.ob-engage-item {
+  display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: 6px 8px;
+  border: 1px solid var(--ob-line); border-radius: 8px; background: var(--ob-panel); color: var(--ob-ink);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.ob-engage-item:hover { background: var(--ob-hover); }
+.ob-engage-item:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 1px; }
+.ob-engage-item-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-engage-item-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--ob-muted); }
+.ob-engage-pill { padding: 0 6px; border-radius: 999px; background: var(--ob-hover); color: var(--ob-ink); font-weight: 600; }
+.ob-engage-pill-open { background: var(--ob-accent); color: var(--ob-on-accent); }
+.ob-engage-settings { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 8px 0 0; border: 0; border-top: 1px solid var(--ob-line); }
+.ob-engage-danger { background: var(--ob-panel); border-color: currentColor; color: var(--ob-ink); font-weight: 650; }
+.ob-engage-danger:hover { background: var(--ob-hover); }
+.ob-engage-editor .ob-engage-q { width: 100%; height: auto; resize: vertical; font: inherit; }
+.ob-engage-error { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ob-ink); }
+.ob-engage-warn { margin: 0; padding: 8px; border-radius: 8px; background: var(--ob-accent-soft); color: var(--ob-ink); font-size: 12.5px; }
+.ob-engage-scrim {
+  position: fixed; inset: 0; display: grid; place-items: center; z-index: var(--ob-z-dialog);
+  background: color-mix(in srgb, var(--ob-ink) 28%, transparent);
+}
+.ob-engage-confirm { position: relative; flex-direction: column; align-items: stretch; gap: 12px; width: min(420px, calc(100vw - 24px)); padding: 18px 20px; color: var(--ob-ink); }
+.ob-engage-confirm p { margin: 0; }
+.ob-engage-full-scrim { background: var(--ob-panel); }
+.ob-engage-full {
+  display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px;
+  max-width: 100vw; max-height: 100vh; overflow: auto; color: var(--ob-ink); background: var(--ob-panel);
+}
+.ob-engage-full h2 { margin: 0; font-size: 32px; }
+.ob-engage-full-close { position: fixed; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); }
+.ob-engage-qr-full { width: min(60vh, 60vw); height: min(60vh, 60vw); }
+.ob-engage-full-link { margin: 0; font-size: 24px; word-break: break-all; text-align: center; }
+.ob-engage-full-count { margin: 0; font-size: 18px; color: var(--ob-muted); }
+.ob-engage-join-btn { margin-left: 4px; }
+/* A layer holding an Engage confirm or the join view goes to the dialog tier. */
+.ob-root > :has(.ob-engage-scrim) { z-index: var(--ob-z-dialog); }

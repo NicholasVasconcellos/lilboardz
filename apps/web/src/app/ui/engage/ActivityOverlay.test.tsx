@@ -1,0 +1,158 @@
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { registerKind } from "@open-board/schema/engage";
+import { testKind } from "@open-board/schema/engage/testkind";
+import { byText, click, flush, render } from "../../../test/render";
+import { ActivityOverlay, MAX_OVERLAYS, pickOverlays } from "./ActivityOverlay";
+import { activityView, emptyView, fakeEditor, fakeHost, liveView, LINK, type FakeHost } from "./fakeHost";
+import type { EngageActivityView } from "../../../engage/hostTypes";
+
+let out: ReturnType<typeof render> | null = null;
+let un: Array<() => void> = [];
+afterEach(() => {
+  out?.unmount();
+  out = null;
+  un.forEach((u) => u());
+  un = [];
+});
+
+const TITLE = "Which option do we pick?";
+
+function mount(a: Partial<EngageActivityView>, opts: { host?: FakeHost; meKey?: string; live?: boolean } = {}) {
+  const view = opts.live === false ? emptyView({ activities: [activityView(a)] }) : liveView({ activities: [activityView(a)] });
+  const host = opts.host ?? fakeHost(view);
+  const editor = fakeEditor();
+  const onEdit = vi.fn();
+  const onAnswer = vi.fn();
+  const onSessionStarted = vi.fn();
+  out = render(
+    <ActivityOverlay editor={editor} host={host} meKey={opts.meKey ?? "someone-else"} onEdit={onEdit} onAnswer={onAnswer} onSessionStarted={onSessionStarted} />,
+  );
+  const el = out.host;
+  const more = () => {
+    click(el.querySelector('button[aria-haspopup="menu"]'));
+    return el.querySelector<HTMLElement>('[role="menu"]')!;
+  };
+  return { host, editor, el, onEdit, onAnswer, onSessionStarted, more };
+}
+
+const labels = (menu: HTMLElement) => [...menu.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent!.trim());
+
+describe("ActivityOverlay", () => {
+  it("draft: Start and Edit; menu has Edit, Duplicate, Delete", () => {
+    const { el, host, onEdit, more } = mount({ state: "draft" });
+    click(byText(el, "Start"));
+    expect(host.start).toHaveBeenCalledWith("shape:act1");
+    click(byText(el, "Edit"));
+    expect(onEdit).toHaveBeenCalledWith("shape:act1");
+    expect(labels(more())).toEqual(["Edit", "Duplicate", "Delete"]);
+  });
+
+  it("open: Stop and Hide results (toggles aria-pressed)", () => {
+    const { el, host } = mount({ state: "open", respondents: 2 });
+    click(byText(el, "Stop"));
+    expect(host.stop).toHaveBeenCalledWith("shape:act1");
+    const hide = byText(el, "Hide results")!;
+    expect(hide.getAttribute("aria-pressed")).toBe("false");
+    click(hide);
+    expect(host.setHidden).toHaveBeenCalledWith("shape:act1", true);
+    act(() => host.setView(liveView({ activities: [activityView({ state: "open", hidden: true })] })));
+    const show = byText(el, "Show results")!;
+    expect(show.getAttribute("aria-pressed")).toBe("true");
+    click(show);
+    expect(host.setHidden).toHaveBeenLastCalledWith("shape:act1", false);
+    expect(el.querySelector('[role="status"]')!.textContent).toBe("2 answers");
+  });
+
+  it("closed: Reopen, and the menu has Reset and Export to stickies", () => {
+    const { el, more, host, editor } = mount({ state: "closed", respondents: 3 });
+    expect(byText(el, "Reopen")).not.toBeNull();
+    const menu = more();
+    expect(labels(menu)).toEqual(["Edit", "Reset", "Export to stickies", "Download CSV", "Answer here"]);
+    expect(byText(menu, "Answer here")!.hasAttribute("disabled")).toBe(true);
+    click(byText(menu, "Export to stickies"));
+    expect(host.exportStickies).toHaveBeenCalledWith("shape:act1");
+    expect(editor.setSelection).toHaveBeenCalledWith(["shape:frame1"]);
+  });
+
+  it("Start with an empty title is disabled", () => {
+    const { el } = mount({ state: "draft", title: "" });
+    expect((byText(el, "Start") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("Start on old-session results shows the confirm; Start and clear proceeds", () => {
+    const { el, host } = mount({ state: "closed", oldSession: true, respondents: 4 });
+    click(byText(el, "Reopen"));
+    expect(host.start).not.toHaveBeenCalled();
+    const dlg = el.querySelector('[role="alertdialog"]')!;
+    expect(dlg.textContent).toContain("Start again? The current results on this card are cleared.");
+    click(byText(dlg, "Start and clear"));
+    expect(host.start).toHaveBeenCalledWith("shape:act1");
+  });
+
+  it("Reset shows the confirm", () => {
+    const { el, more, host } = mount({ state: "closed", respondents: 4 });
+    click(byText(more(), "Reset"));
+    expect(host.reset).not.toHaveBeenCalled();
+    const dlg = el.querySelector('[role="alertdialog"]')!;
+    expect(dlg.textContent).toContain("Clear all answers? This cannot be undone.");
+    click(byText(dlg, "Clear answers"));
+    expect(host.reset).toHaveBeenCalledWith("shape:act1");
+  });
+
+  it('"Answer here" hidden for the session starter without presenterCanAnswer, shown for another user', () => {
+    let m = mount({ state: "open" }, { meKey: LINK.by.key });
+    expect(labels(m.more())).toEqual(["Download CSV"]);
+    out!.unmount();
+    out = null;
+    m = mount({ state: "open", presenterCanAnswer: true }, { meKey: LINK.by.key });
+    expect(labels(m.more())).toEqual(["Answer here", "Download CSV"]);
+    out!.unmount();
+    out = null;
+    m = mount({ state: "open" }, { meKey: "other" });
+    const menu = m.more();
+    expect(labels(menu)).toEqual(["Answer here", "Download CSV"]);
+    click(byText(menu, "Answer here"));
+    expect(m.onAnswer).toHaveBeenCalled();
+  });
+
+  it("aria-labels include the title", () => {
+    const { el } = mount({ state: "draft" });
+    expect(el.querySelector(`button[aria-label="Start activity: ${TITLE}"]`)).not.toBeNull();
+    expect(el.querySelector(`button[aria-label="Edit activity: ${TITLE}"]`)).not.toBeNull();
+    expect(el.querySelector(`button[aria-label="More: ${TITLE}"]`)).not.toBeNull();
+  });
+
+  it("Start with no live session tells the app to open the Engage panel", async () => {
+    const { el, host, onSessionStarted } = mount({ state: "draft" }, { live: false });
+    click(byText(el, "Start"));
+    await flush();
+    expect(host.start).toHaveBeenCalled();
+    expect(onSessionStarted).toHaveBeenCalled();
+  });
+
+  it("Reveal only for kinds with toPublic, on closed cards", () => {
+    un.push(registerKind({ ...testKind, kind: "testpub", toPublic: (d: never) => d }));
+    let m = mount({ state: "closed", kind: "testpub" });
+    click(byText(m.el, "Reveal"));
+    expect(m.host.reveal).toHaveBeenCalledWith("shape:act1");
+    out!.unmount();
+    out = null;
+    m = mount({ state: "open", kind: "testpub" });
+    expect(byText(m.el, "Reveal")).toBeNull();
+    out!.unmount();
+    out = null;
+    m = mount({ state: "closed", kind: "test" });
+    expect(byText(m.el, "Reveal")).toBeNull();
+  });
+
+  it("shows at most 12 bars, selected first, and none for small cards", () => {
+    const ids = Array.from({ length: 15 }, (_, i) => `shape:c${i}`);
+    const editor = fakeEditor([...ids.map((id) => ({ id })), { id: "shape:tiny", w: 100 }]);
+    editor.selection.add("shape:c14");
+    const picked = pickOverlays(editor, [...ids, "shape:tiny"]);
+    expect(picked).toHaveLength(MAX_OVERLAYS);
+    expect(picked[0]).toBe("shape:c14");
+    expect(picked).not.toContain("shape:tiny");
+  });
+});

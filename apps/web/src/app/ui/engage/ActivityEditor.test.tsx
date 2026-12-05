@@ -1,0 +1,104 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createShapeId, type ShapeOf } from "@open-board/schema";
+import { MAX_ACTIVITY_TITLE, registerKind } from "@open-board/schema/engage";
+import { testKind } from "@open-board/schema/engage/testkind";
+import { BoardStore } from "../../store";
+import type { Editor } from "../../engine/editor";
+import { editorKinds } from "../../../engage/kinds/editor";
+import { testEditor } from "../../../engage/kinds/test/Editor";
+import { byText, click, render, type } from "../../../test/render";
+import { ActivityEditor } from "./ActivityEditor";
+import { activityView, fakeHost, liveView } from "./fakeHost";
+
+const un: Array<() => void> = [];
+beforeAll(() => {
+  un.push(registerKind(testKind), editorKinds.register(testEditor));
+});
+afterAll(() => un.forEach((u) => u()));
+
+let out: ReturnType<typeof render> | null = null;
+afterEach(() => {
+  out?.unmount();
+  out = null;
+});
+
+function setup(state: "draft" | "closed" = "draft", respondents = 0) {
+  const store = new BoardStore("test-board", { persist: false });
+  const id = createShapeId();
+  store.put([
+    {
+      id, type: "activity", parentId: "page:main", index: "a1", x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+      props: { w: 480, h: 360, def: { kind: "test", title: "Pick one", anonymous: true, hideResults: false, presenterCanAnswer: false } },
+    } as ShapeOf<"activity">,
+  ]);
+  store.undoManager.clear();
+  const editor = { store, toast: vi.fn() } as unknown as Editor;
+  const host = fakeHost(liveView({ activities: [activityView({ id, state, respondents })] }));
+  const onClose = vi.fn();
+  out = render(<ActivityEditor editor={editor} host={host} id={id} onClose={onClose} />);
+  const def = () => (store.getShape(id) as ShapeOf<"activity">).props.def as Record<string, unknown>;
+  return { store, id, el: out.host, def, onClose };
+}
+
+describe("ActivityEditor", () => {
+  it("typing the question updates props.def.title (cleaned, capped); empty shows Add a question", () => {
+    const { el, def, store } = setup();
+    const q = el.querySelector("textarea")!;
+    expect(q.value).toBe("Pick one");
+    act(() => q.focus());
+    type(q, "  Where\u0007 should we go?  ");
+    expect(def().title).toBe("Where should we go?");
+    type(q, "x".repeat(MAX_ACTIVITY_TITLE + 50));
+    expect(def().title).toBe("x".repeat(MAX_ACTIVITY_TITLE));
+    type(q, "   ");
+    expect(el.textContent).toContain("Add a question");
+    expect(def().title).toBe("x".repeat(MAX_ACTIVITY_TITLE)); // never stores an invalid def
+    type(q, "Done?");
+    expect(el.textContent).not.toContain("Add a question");
+    act(() => q.blur());
+    // The whole edit is one undo step.
+    act(() => store.undo());
+    expect(def().title).toBe("Pick one");
+  });
+
+  it("the three checkboxes write anonymous, hideResults, presenterCanAnswer (one undo step each)", () => {
+    const { el, def, store } = setup();
+    const box = (label: string) => [...el.querySelectorAll("label")].find((l) => l.textContent!.trim() === label)!.querySelector("input")!;
+    expect(el.textContent).toContain("Names are not saved with answers. Each device still has a random id in the session data.");
+    click(box("Anonymous answers"));
+    expect(def().anonymous).toBe(false);
+    click(box("Hide results until I show them"));
+    expect(def().hideResults).toBe(true);
+    click(box("I can answer too"));
+    expect(def().presenterCanAnswer).toBe(true);
+    act(() => store.undo());
+    expect(def().presenterCanAnswer).toBe(false);
+    expect(def().hideResults).toBe(true);
+  });
+
+  it("renders the kind's Editor; no warning on a draft", () => {
+    const { el } = setup();
+    expect(el.querySelector(".ob-engage-test-note")).not.toBeNull();
+    expect(el.textContent).not.toContain("This activity has answers.");
+  });
+
+  it("warning text when closed with answers; Done closes", () => {
+    const { el, onClose } = setup("closed", 3);
+    expect(el.textContent).toContain(
+      "This activity has answers. Changes to the question do not change answers already given. Reset to start clean.",
+    );
+    click(byText(el, "Done"));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("orders the common fields as in the plan", () => {
+    const { el } = setup();
+    const text = el.textContent!;
+    const at = (s: string) => text.indexOf(s);
+    expect(at("Question")).toBeLessThan(at("Test activity: people pick"));
+    expect(at("Test activity: people pick")).toBeLessThan(at("Anonymous answers"));
+    expect(at("Anonymous answers")).toBeLessThan(at("Hide results until I show them"));
+    expect(at("Hide results until I show them")).toBeLessThan(at("I can answer too"));
+  });
+});
