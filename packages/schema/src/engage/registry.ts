@@ -62,6 +62,10 @@ export interface KindActionCtx<D> {
   setMod(suffix: string, value: unknown): void;
   getMod(suffix: string): unknown;
   now: number;
+  /** Published revision (facilitator entries carry it like responses). */
+  revision: number;
+  /** Current validated responses and extra entries of this activity (as `aggregate` gets them). */
+  collect(): { responses: ResponseEntry[]; extra: ExtraEntry[] };
 }
 export interface KindAction<D = any, P extends { op: string } = { op: string }> {
   /** Payload schema, including the `op` literal(s). */
@@ -135,6 +139,13 @@ export function registerKind(k: ActivityKind): () => void {
   return () => {
     if (registry.get(k.kind) === k) registry.delete(k.kind);
   };
+}
+
+/** Remove a kind by name (tests that need an empty registry). Returns it so it can be registered again. */
+export function unregisterKind(kind: string): ActivityKind | undefined {
+  const k = registry.get(kind);
+  registry.delete(kind);
+  return k;
 }
 
 export function getKind(kind: unknown): ActivityKind | undefined {

@@ -3,9 +3,11 @@
  * Keep one kind per line so parallel branches merge cleanly.
  */
 import { registerKind, type ActivityKind } from "./registry";
+import { qaKind } from "./qa";
 
 const PRODUCTION_KINDS: ActivityKind[] = [
   // choiceKind,
+  qaKind,
 ];
 
 for (const k of PRODUCTION_KINDS) registerKind(k);
