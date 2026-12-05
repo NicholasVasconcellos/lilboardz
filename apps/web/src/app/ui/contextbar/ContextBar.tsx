@@ -11,15 +11,17 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Editor, SelectionStyle } from "../../engine/editor";
-import { useUi } from "../useEditor";
+import { useAction, useUi } from "../useEditor";
 import { keepCanvasFocus } from "../Toolbar";
 import { PopoverContext } from "./parts";
 import { LiveEditContext } from "./ColorPicker";
 import { CbIcon } from "./icons";
 import { IconSection } from "./sections/IconSection";
 import { ArrowSection } from "./sections/ArrowSection";
+import { ArrangeSection } from "./sections/ArrangeSection";
 import { CommonSection } from "./sections/CommonSection";
 import { EmbedSection } from "./sections/EmbedSection";
+import { ConnectSection } from "./sections/ConnectSection";
 import { ShapeSection } from "./sections/ShapeSection";
 import { TextSection } from "./sections/TextSection";
 
@@ -167,6 +169,9 @@ export function ContextBar({ editor }: { editor: Editor }) {
   if (has("arrow") && sel.types.every((t) => t === "arrow")) sections.push(<ArrowSection key="arrow" editor={editor} sel={sel} />);
   // Not has(): Open must show for locked embeds too.
   if (sel.types.length === 1 && sel.types[0] === "embed" && editor.selectedShapes().length === 1) sections.push(<EmbedSection key="embed" editor={editor} sel={sel} openId={ui.embedOpenId} />);
+  // Not gated by has(): connecting and grouping are allowed on locked shapes.
+  if (editor.selection.size >= 2) sections.push(<ConnectSection key="connect" editor={editor} sel={sel} />);
+  if (!sel.locked && ui.selectionCount >= 2) sections.push(<ArrangeSection key="arrange" editor={editor} sel={sel} />);
   sections.push(<CommonSection key="common" editor={editor} sel={sel} />);
 
   return (
@@ -204,20 +209,12 @@ export function ContextBar({ editor }: { editor: Editor }) {
 
 /** Ctrl/Cmd+B, I, U toggle bold, italic, underline on selected text shapes (also while typing). */
 function useTextShortcuts(editor: Editor) {
-  useEffect(() => {
-    const keys: Record<string, string> = { b: "bold", i: "italic", u: "underline" };
-    const on = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-      const prop = keys[e.key.toLowerCase()];
-      if (!prop) return;
-      const t = e.target as HTMLElement | null;
-      if (t && t !== editor.textEditor.el && t.closest?.("input, textarea, [contenteditable]")) return;
-      const sel = editor.getUi().selectionStyle;
-      if (!sel || sel.locked || !sel.types.some((x) => x === "sticky" || x === "text" || x === "geo")) return;
-      e.preventDefault();
-      editor.setProps({ [prop]: sel.props[prop] === true ? undefined : true }, ["sticky", "text", "geo"]);
-    };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [editor]);
+  const toggle = (prop: "bold" | "italic" | "underline") => () => {
+    const sel = editor.getUi().selectionStyle;
+    if (!sel || sel.locked || !sel.types.some((x) => x === "sticky" || x === "text" || x === "geo")) return false;
+    editor.setProps({ [prop]: sel.props[prop] === true ? undefined : true }, ["sticky", "text", "geo"]);
+  };
+  useAction(editor, "text.bold", toggle("bold"));
+  useAction(editor, "text.italic", toggle("italic"));
+  useAction(editor, "text.underline", toggle("underline"));
 }

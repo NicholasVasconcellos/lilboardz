@@ -16,7 +16,7 @@ import { TopBar, type MenuActions } from "./TopBar";
 import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
-import { useUi } from "./useEditor";
+import { useAction, useUi } from "./useEditor";
 import { draggingPackShape, PACK_DRAG_TYPE } from "./PackSections";
 import { setShapesPanelOpen, toggleShapesPanel } from "./ShapesPanel";
 import { filesFromDrop, isLooseSvgs, packFromPicked, svgShapes } from "../../packs/importer";
@@ -226,17 +226,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   }, [editor]);
 
   // S toggles the shapes panel (when the board has focus).
-  useEffect(() => {
-    if (!editor) return;
-    const on = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "s" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-      if (!editor.isCanvasTarget(e.target)) return;
-      e.preventDefault();
-      toggleShapesPanel();
-    };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [editor]);
+  useAction(editor, "view.shapesPanel", () => toggleShapesPanel());
 
   /**
    * Drops on the board: a shape from the panel, SVG files (placed), a pack/folder/zip (imported),
@@ -298,23 +288,12 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     };
   }, [editor]);
 
-  // Ctrl/Cmd+S saves the native file; "?" lists shortcuts.
-  useEffect(() => {
-    if (!actions || !editor) return;
-    const on = (e: KeyboardEvent) => {
-      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && editor.isCanvasTarget(e.target)) {
-        e.preventDefault();
-        setShortcuts(true);
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        actions.saveFile();
-      }
-    };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [actions, editor]);
+  // Ctrl/Cmd+S saves the native file; "?" (F1, Ctrl/Cmd+/) toggles the shortcuts list.
+  useAction(editor, "view.shortcuts", () => setShortcuts((v) => !v));
+  useAction(editor, "file.save", () => {
+    if (!actions) return false;
+    actions.saveFile();
+  });
 
   const rootClass = ["ob-root", sidebar && "ob-has-sidebar", p.reducedMotion && "ob-reduce-motion", p.highContrast && "ob-high-contrast"].filter(Boolean).join(" ");
 

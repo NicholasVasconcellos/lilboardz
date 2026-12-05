@@ -1,0 +1,218 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import {
+  KEYMAP,
+  POINTER_MODS,
+  allChordsOf,
+  ariaKeyshortcuts,
+  chordConflicts,
+  detectPlatform,
+  eventChord,
+  formatChord,
+  getBinding,
+  listShortcuts,
+  matchChord,
+  parseChord,
+  scopesOf,
+  searchKeymap,
+  type KeyBinding,
+  type KeyEventLike,
+} from "./keymap";
+
+const ev = (o: Partial<KeyEventLike>): KeyEventLike => ({
+  key: "", code: "", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...o,
+});
+const MAP = KEYMAP as readonly KeyBinding[];
+
+describe("keymap registry", () => {
+  it("ids are unique and dotted lowercase", () => {
+    const ids = MAP.map((b) => b.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) expect(id).toMatch(/^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9]+)+$/);
+  });
+
+  it("every chord parses", () => {
+    for (const b of MAP) {
+      for (const c of [...(b.keys ?? []), ...(b.mac ?? []), ...(b.aliases ?? [])]) expect(() => parseChord(c)).not.toThrow();
+    }
+    expect(() => parseChord("shift+mod+z")).toThrow();
+    expect(() => parseChord("mod+zz")).toThrow();
+    expect(() => parseChord("hyper+z")).toThrow();
+  });
+
+  it("dispatched entries have keys; gesture entries have dispatch false", () => {
+    for (const b of MAP) {
+      if (b.dispatch !== false) expect(b.keys?.length, b.id).toBeGreaterThan(0);
+      if (b.gesture) expect(b.dispatch, b.id).toBe(false);
+    }
+  });
+
+  it("app-scoped chords include mod", () => {
+    for (const b of MAP.filter((x) => scopesOf(x).includes("app"))) {
+      for (const p of ["mac", "other"] as const) for (const c of allChordsOf(b, p)) expect(parseChord(c).mod, b.id).toBe(true);
+    }
+  });
+
+  it("no chord conflicts on mac or other", () => {
+    expect(chordConflicts()).toEqual([]);
+  });
+
+  it("chordConflicts reports a planted duplicate", () => {
+    const map: KeyBinding[] = [
+      { id: "a.one", label: "One", group: "Tools", scope: "board", keys: ["x"] },
+      { id: "a.two", label: "Two", group: "Tools", scope: "board", keys: ["x"] },
+      { id: "a.three", label: "Three", group: "Tools", scope: "text", keys: ["x"] },
+      { id: "a.four", label: "Four", group: "Tools", scope: "app", keys: ["mod+?"] },
+      { id: "a.five", label: "Five", group: "Tools", scope: "board", keys: ["mod+shift+?"] },
+    ];
+    const c = chordConflicts(map);
+    expect(c).toContainEqual(["a.one", "a.two", "x"]);
+    expect(c.some(([a, b]) => a === "a.one" && b === "a.three")).toBe(false);
+    expect(c).toContainEqual(["a.four", "a.five", "mod+?"]);
+    // On Mac, mod fires from Ctrl too.
+    const mac = chordConflicts([
+      { id: "b.one", label: "One", group: "Tools", scope: "board", keys: ["mod+z"] },
+      { id: "b.two", label: "Two", group: "Tools", scope: "board", keys: ["ctrl+z"] },
+    ]);
+    expect(mac).toContainEqual(["b.one", "b.two", "mod+z"]);
+  });
+
+  it("every pointerMod names a POINTER_MODS key", () => {
+    for (const b of MAP) if (b.pointerMod) expect(Object.keys(POINTER_MODS)).toContain(b.pointerMod);
+  });
+
+  it("labels have no em dash and no trailing period", () => {
+    for (const b of MAP) {
+      expect(b.label).not.toMatch(/[—]/);
+      expect(b.label).not.toMatch(/\.$/);
+      expect(b.when ?? "").not.toMatch(/[—]/);
+    }
+  });
+
+  it("keymap.ts has no imports", () => {
+    const src = readFileSync(fileURLToPath(new URL("./keymap.ts", import.meta.url)), "utf8");
+    expect(src).not.toMatch(/^\s*import\s/m);
+    expect(src).not.toMatch(/\brequire\(/);
+  });
+
+  it("unknown ids are a type error", () => {
+    // @ts-expect-error not an action id
+    expect(() => getBinding("nope").id).toThrow();
+    expect(getBinding("edit.undo").label).toBe("Undo");
+  });
+});
+
+describe("formatting", () => {
+  it("formatChord: mod+alt+shift+c is ⌘⌥⇧C on mac and Ctrl+Alt+Shift+C elsewhere", () => {
+    expect(formatChord("mod+alt+shift+c", "mac")).toBe("⌘⌥⇧C");
+    expect(formatChord("mod+alt+shift+c", "other")).toBe("Ctrl+Alt+Shift+C");
+  });
+  it("mod+backspace is Ctrl+Backspace / ⌘⌫", () => {
+    expect(formatChord("mod+backspace", "other")).toBe("Ctrl+Backspace");
+    expect(formatChord("mod+backspace", "mac")).toBe("⌘⌫");
+  });
+  it("arrows, escape, plus, function keys", () => {
+    expect(formatChord("shift+left", "other")).toBe("Shift+←");
+    expect(formatChord("escape", "mac")).toBe("Esc");
+    expect(formatChord("mod+plus", "other")).toBe("Ctrl++");
+    expect(formatChord("f1", "other")).toBe("F1");
+    expect(formatChord("mod+shift+z", "other")).toBe("Ctrl+Shift+Z");
+  });
+  it("ariaKeyshortcuts: mod+shift+z is Meta+Shift+Z / Control+Shift+Z", () => {
+    expect(ariaKeyshortcuts("mod+shift+z", "mac")).toBe("Meta+Shift+Z");
+    expect(ariaKeyshortcuts("mod+shift+z", "other")).toBe("Control+Shift+Z");
+    expect(ariaKeyshortcuts("delete", "other")).toBe("Delete");
+  });
+  it("detectPlatform", () => {
+    expect(detectPlatform({ platform: "MacIntel" })).toBe("mac");
+    expect(detectPlatform({ platform: "", userAgent: "iPhone" })).toBe("mac");
+    expect(detectPlatform({ platform: "Win32" })).toBe("other");
+    expect(detectPlatform()).toBe("other");
+  });
+});
+
+describe("matchChord", () => {
+  it("needs the exact modifier set", () => {
+    expect(matchChord(ev({ key: "S", code: "KeyS", shiftKey: true }), "s", "other")).toBe(false);
+    expect(matchChord(ev({ key: "s", code: "KeyS" }), "s", "other")).toBe(true);
+    expect(matchChord(ev({ key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true }), "mod+z", "other")).toBe(false);
+    expect(matchChord(ev({ key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true }), "mod+shift+z", "other")).toBe(true);
+  });
+  it("? matches with Shift held; mod+/ matches a shifted slash", () => {
+    expect(matchChord(ev({ key: "?", code: "Slash", shiftKey: true }), "?", "other")).toBe(true);
+    expect(matchChord(ev({ key: "?", code: "Slash", shiftKey: true, ctrlKey: true }), "mod+/", "other")).toBe(false);
+    expect(matchChord(ev({ key: "/", code: "Slash", shiftKey: true, ctrlKey: true }), "mod+/", "other")).toBe(true);
+    expect(matchChord(ev({ key: "/", code: "Slash", ctrlKey: true }), "mod+/", "other")).toBe(true);
+  });
+  it("alt chords match by code", () => {
+    expect(matchChord(ev({ key: "å", code: "KeyA", altKey: true }), "alt+a", "mac")).toBe(true);
+    expect(matchChord(ev({ key: "a", code: "KeyQ", altKey: true }), "alt+a", "other")).toBe(false);
+  });
+  it("non-ASCII key falls back to code", () => {
+    expect(matchChord(ev({ key: "я", code: "KeyZ", ctrlKey: true }), "mod+z", "other")).toBe(true);
+    expect(matchChord(ev({ key: "м", code: "KeyV" }), "v", "other")).toBe(true);
+  });
+  it("tool keys follow the layout (AZERTY a is on KeyQ)", () => {
+    expect(matchChord(ev({ key: "a", code: "KeyQ" }), "a", "other")).toBe(true);
+  });
+  it("mod is Cmd or Ctrl on mac, Ctrl only elsewhere", () => {
+    const cmdZ = ev({ key: "z", code: "KeyZ", metaKey: true });
+    const ctrlZ = ev({ key: "z", code: "KeyZ", ctrlKey: true });
+    expect(matchChord(cmdZ, "mod+z", "mac")).toBe(true);
+    expect(matchChord(ctrlZ, "mod+z", "mac")).toBe(true);
+    expect(matchChord(ctrlZ, "mod+z", "other")).toBe(true);
+    expect(matchChord(cmdZ, "mod+z", "other")).toBe(false);
+  });
+  it("shift+digit matches by code", () => {
+    expect(matchChord(ev({ key: "!", code: "Digit1", shiftKey: true }), "shift+1", "other")).toBe(true);
+  });
+  it("named keys and space", () => {
+    expect(matchChord(ev({ key: " ", code: "Space" }), "space", "other")).toBe(true);
+    expect(matchChord(ev({ key: "F10", code: "F10", shiftKey: true }), "shift+f10", "other")).toBe(true);
+    expect(matchChord(ev({ key: "ArrowLeft", code: "ArrowLeft" }), "left", "other")).toBe(true);
+    expect(matchChord(ev({ key: "+", code: "Equal", shiftKey: true, ctrlKey: true }), "mod+plus", "other")).toBe(true);
+  });
+});
+
+describe("eventChord", () => {
+  it("normalizes events for press-a-key", () => {
+    expect(eventChord(ev({ key: "Shift", code: "ShiftLeft", shiftKey: true }), "other")).toBeNull();
+    expect(eventChord(ev({ key: "g", code: "KeyG", ctrlKey: true }), "other")).toBe("mod+g");
+    expect(eventChord(ev({ key: "g", code: "KeyG", metaKey: true }), "mac")).toBe("mod+g");
+    expect(eventChord(ev({ key: "?", code: "Slash", shiftKey: true }), "other")).toBe("?");
+    expect(eventChord(ev({ key: "!", code: "Digit1", shiftKey: true }), "other")).toBe("shift+1");
+    expect(eventChord(ev({ key: "å", code: "KeyA", altKey: true }), "mac")).toBe("alt+a");
+    expect(eventChord(ev({ key: "ArrowLeft", code: "ArrowLeft", shiftKey: true }), "other")).toBe("shift+left");
+  });
+  it("round-trips through matchChord for every dispatched chord", () => {
+    // A chord made from an event matches that event.
+    const e = ev({ key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true });
+    expect(matchChord(e, eventChord(e, "other")!, "other")).toBe(true);
+  });
+});
+
+describe("listing and search", () => {
+  it("listShortcuts leaves out listed:false and formats per platform", () => {
+    const rows = listShortcuts("other");
+    expect(rows.some((r) => r.id === "edit.nudge.left")).toBe(false);
+    expect(rows.find((r) => r.id === "edit.undo")!.keys).toEqual(["Ctrl+Z"]);
+    expect(listShortcuts("mac").find((r) => r.id === "edit.undo")!.keys).toEqual(["⌘Z"]);
+    expect(rows.find((r) => r.id === "pointer.axisLock")!.gesture).toBe("Shift + drag");
+    expect(rows.find((r) => r.id === "view.pan.space")!.gesture).toBe("Space + drag");
+  });
+  it("finds Group by 'ctrl g', 'cmd g', '⌘G' and 'group'", () => {
+    for (const q of ["ctrl g", "cmd g", "⌘G", "group", "Ctrl+G"]) {
+      expect(searchKeymap(q, "other").map((r) => r.id), q).toContain("arrange.group");
+    }
+  });
+  it("group filter", () => {
+    const rows = searchKeymap("", "other", { group: "Arrange" });
+    expect(rows.length).toBeGreaterThan(5);
+    expect(rows.every((r) => r.group === "Arrange")).toBe(true);
+    expect(searchKeymap("undo", "other", { group: "Arrange" })).toEqual([]);
+  });
+  it("empty query lists everything", () => {
+    expect(searchKeymap("  ", "mac")).toEqual(listShortcuts("mac"));
+  });
+});

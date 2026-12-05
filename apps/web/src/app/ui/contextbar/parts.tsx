@@ -320,7 +320,7 @@ export function Stepper({
 
 /** Row in a popover menu. */
 export function MenuItem({
-  label, onClick, icon, shortcut, pressed, danger,
+  label, onClick, icon, shortcut, pressed, danger, disabled,
 }: {
   label: string;
   onClick: () => void;
@@ -328,6 +328,7 @@ export function MenuItem({
   shortcut?: string;
   pressed?: boolean;
   danger?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <button
@@ -335,6 +336,8 @@ export function MenuItem({
       className={`ob-cb-item${danger ? " ob-cb-danger" : ""}`}
       role="menuitem"
       aria-pressed={pressed}
+      disabled={disabled}
+      aria-disabled={disabled}
       onMouseDown={keepCanvasFocus}
       onClick={onClick}
     >

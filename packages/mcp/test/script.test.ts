@@ -24,6 +24,29 @@ describe('code mode through the service (worker + staging)', () => {
     expect(new BoardStore(doc).shapes().length).toBe(7);
   });
 
+  it('run_board_script: board.find({ sameAs, excludeIds, groupId })', async () => {
+    const { svc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const [a, b, c] = board.create([
+        { type: 'geo', x: 5000, props: { geo: 'hexagon' } },
+        { type: 'geo', x: 5200, props: { geo: 'hexagon' } },
+        { type: 'geo', x: 5400, props: { geo: 'star' } },
+      ]);
+      const g = board.group([a, c]);
+      return {
+        same: board.find({ sameAs: a }).total,
+        except: board.find({ sameAs: a, excludeIds: [a] }).shapes.map((s) => s.id),
+        group: board.find({ groupId: g }).total,
+        b,
+      };
+    `, true);
+    expect(r.ok).toBe(true);
+    const out = r.result as { same: number; except: string[]; group: number; b: string };
+    expect(out.same).toBe(2);
+    expect(out.except).toEqual([out.b]);
+    expect(out.group).toBe(2);
+  });
+
   it('sets an icon background and outline via board.update', async () => {
     const { svc, doc } = ctx;
     const r = await svc.script(principal(), 'b1', `
@@ -110,5 +133,17 @@ describe('code mode through the service (worker + staging)', () => {
     expect(new BoardStore(doc).shapes().length).toBe(before + 3);
     expect(await svc.undoLast(principal('carol'), 'b1')).toBe(true);
     expect(new BoardStore(doc).shapes().length).toBe(before);
+  });
+
+  it("script can read board.defaultNode() and create type 'node'", async () => {
+    const { svc, doc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const n = board.defaultNode();
+      const [id] = board.create({ type: 'node', props: { text: 'idea' } });
+      return { n, type: board.get(id).type };
+    `);
+    expect(r.ok).toBe(true);
+    expect(new BoardStore(doc).themeId()).toBe('classic');
+    expect(r.result).toEqual({ n: { type: 'sticky' }, type: 'sticky' });
   });
 });

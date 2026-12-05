@@ -20,6 +20,10 @@ export * from "./library";
 export * from "./comments";
 export * from "./meta";
 export * from "./elbow";
+export * from "./layout";
+export * from "./keymap";
+export * from "./connect";
+export * from "./select";
 
 // No runtime code generation: the app's CSP forbids eval/new Function, and
 // zod's JIT probe would otherwise log a CSP violation on every page load.
@@ -265,4 +269,5 @@ export const MAX_TOTAL_POINTS = 500_000;
 export const MAX_TOTAL_SVG_BYTES = 8_000_000;
 
 export * from "./theme";
+export * from "./defaultNode";
 export { THEMES, DEFAULT_THEME_ID, classic, getTheme, isThemeId, themePatch, type ThemePatchOptions } from "./themes";

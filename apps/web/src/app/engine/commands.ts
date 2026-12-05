@@ -4,17 +4,21 @@
  * frames, templates, CSV, links and clipboard helpers.
  */
 import {
-  createShapeId, DEFAULT_PAGE_ID, isShape, ShapeId,
-  type AnyRecord, type ShapeOf, type ShapeRecord,
+  alignMoves, collectUnits, createShapeId, DEFAULT_PAGE_ID, distributeMoves, facingSides, flowSides, invertIds, isShape,
+  layoutMoves, MAX_CONNECT_NODES, MAX_RECORDS, orderNodes, planConnections, rotatedAabb, sameKindIds, ShapeId, SIDE_ANCHORS, tidyMoves,
+  type AlignKind, type AnyRecord, type BindingRecord, type ConnectNode, type ExistingLink, type LayoutDirection, type LayoutEdge,
+  type LayoutItem, type LayoutMove, type ShapeOf, type ShapeRecord, type UnitSet,
 } from "@open-board/schema";
 import type { RecordPatch } from "../store";
-import type { Box, Vec } from "./camera";
+import type { Vec } from "./camera";
 import { parseClipboardData, parseClipboardPayload, serializeClipboard } from "./clipboard";
 import { INDEX_SOFT_MAX, type Editor } from "./editor";
 import { exportPng } from "./export";
 import { keysBetween } from "./fractional";
 import { computeGeom } from "./shapes";
-import { unionBoxes } from "./geom";
+import { boxCenter, unionBoxes } from "./geom";
+import { newArrowProps } from "./arrows";
+import { kbd } from "./keymap";
 
 // ---------------------------------------------------------------------
 // Groups (stored as meta.groupId; null or missing = not grouped)
@@ -65,6 +69,185 @@ export function ungroup(editor: Editor) {
   const patches = editor.selectedShapes().filter((s) => groupIdOf(s)).map((s) => [s.id, { meta: { groupId: null } }] as const);
   if (patches.length) editor.store.updateMany(patches);
   editor.emitUi();
+}
+
+// ---------------------------------------------------------------------
+// Connect (join selected shapes with arrows, in click or reading order)
+// ---------------------------------------------------------------------
+export type ConnectableNode = ConnectNode & { members: ShapeRecord[] };
+
+/** Selected shapes an arrow can attach to, with groups collapsed to one node. */
+export function connectNodes(editor: Editor): ConnectableNode[] {
+  // Insertion order (click order when known); selectedShapes() sorts by z.
+  const shapes: ShapeRecord[] = [];
+  for (const id of editor.selection) {
+    const s = editor.store.getShape(id);
+    if (s && s.type !== "arrow" && s.type !== "draw") shapes.push(s);
+  }
+  // A frame whose children are selected too is a container here, not a node.
+  const parents = new Set(shapes.map((s) => s.parentId));
+  const kept = shapes.filter((s) => !(s.type === "frame" && parents.has(s.id)));
+  const buckets = new Map<string, ShapeRecord[]>();
+  for (const s of kept) {
+    const g = groupIdOf(s);
+    const key = g ? `group:${g}` : s.id;
+    const list = buckets.get(key);
+    if (list) list.push(s);
+    else buckets.set(key, [s]);
+  }
+  const single = (s: ShapeRecord): ConnectableNode => {
+    const g = editor.geom(s);
+    return { id: s.id, box: g.box, rotation: g.rotation, members: [s] };
+  };
+  if (buckets.size === 1) {
+    const [[key, members]] = [...buckets] as [[string, ShapeRecord[]]];
+    // One whole group selected: connect its members.
+    if (key.startsWith("group:") && members.length >= 2) return members.map(single);
+  }
+  return [...buckets].map(([key, members]) => {
+    // A lone shape (or a group with one selected member) keeps its own box and rotation.
+    if (members.length === 1) return single(members[0]!);
+    const box = unionBoxes(members.map((m) => editor.geom(m).box))!;
+    return { id: key, box, rotation: 0, members };
+  });
+}
+
+/** True when `L` / Connect would act: select tool, not typing, 2..MAX_CONNECT_NODES nodes. */
+export function canConnect(editor: Editor): boolean {
+  if (editor.tool !== "select" || editor.textEditor.editingId || editor.selection.size < 2) return false;
+  const n = connectNodes(editor).length;
+  return n >= 2 && n <= MAX_CONNECT_NODES;
+}
+
+/** True when the selection has more connectable nodes than one run may chain (`L` then only toasts). */
+export function tooManyToConnect(editor: Editor): boolean {
+  return editor.tool === "select" && !editor.textEditor.editingId && editor.selection.size > MAX_CONNECT_NODES
+    && connectNodes(editor).length > MAX_CONNECT_NODES;
+}
+
+/** The member of `node` nearest to point `p` (ties: lower z). */
+function nearestMember(editor: Editor, node: ConnectableNode, p: Vec): ShapeRecord {
+  if (node.members.length === 1) return node.members[0]!;
+  const byZ = editor.sortByZ(node.members.map((m) => m.id));
+  let best = node.members[0]!, bestD = Infinity;
+  for (const id of byZ) {
+    const m = node.members.find((x) => x.id === id)!;
+    const c = boxCenter(editor.geom(m).box);
+    const d = Math.hypot(c.x - p.x, c.y - p.y);
+    if (d < bestD) { best = m; bestD = d; }
+  }
+  return best;
+}
+
+/** Join the selected shapes with arrows. Returns the ids of the arrows created. */
+export function connectShapes(editor: Editor): string[] {
+  if (!canConnect(editor)) {
+    if (tooManyToConnect(editor)) {
+      editor.toast(`Select up to ${MAX_CONNECT_NODES} shapes to connect.`);
+    }
+    return [];
+  }
+  const nodes = connectNodes(editor);
+  const ordered = editor.selectionOrdered ? nodes : orderNodes(nodes);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const nodeOf = new Map<string, string>();
+  for (const n of nodes) for (const m of n.members) nodeOf.set(m.id, n.id);
+  // Arrows already joining two of these nodes, either way.
+  const ends = new Map<string, { start?: string; end?: string }>();
+  for (const b of editor.store.bindings()) {
+    const e = ends.get(b.fromId) ?? {};
+    e[b.terminal] = b.toId;
+    ends.set(b.fromId, e);
+  }
+  const existing: ExistingLink[] = [];
+  for (const [arrowId, e] of ends) {
+    const from = e.start && nodeOf.get(e.start), to = e.end && nodeOf.get(e.end);
+    if (from && to && from !== to) existing.push({ arrowId, from, to });
+  }
+  const plan = planConnections(ordered, existing);
+  if (!plan.create.length) {
+    editor.setSelection(plan.skipped.map((s) => s.existing));
+    editor.toast("Already connected");
+    return [];
+  }
+  if (editor.store.size + plan.create.length * 3 > MAX_RECORDS) {
+    editor.toast("This board is full.");
+    return [];
+  }
+  const indexes = editor.indexAbove(plan.create.length);
+  const arrows: ShapeOf<"arrow">[] = [];
+  const bindings: BindingRecord[] = [];
+  plan.create.forEach((link, i) => {
+    const na = byId.get(link.from)!, nb = byId.get(link.to)!;
+    const from = nearestMember(editor, na, boxCenter(nb.box));
+    const to = nearestMember(editor, nb, boxCenter(na.box));
+    let sides = { from: link.fromSide, to: link.toSide };
+    if (na.members.length > 1 || nb.members.length > 1) {
+      // The plan's sides were for the group boxes; redo them for the chosen members.
+      const ga = editor.geom(from), gb = editor.geom(to);
+      sides = facingSides({ id: from.id, box: ga.box, rotation: ga.rotation }, { id: to.id, box: gb.box, rotation: gb.rotation });
+    }
+    const a = boxCenter(editor.geom(from).box), b = boxCenter(editor.geom(to).box);
+    const arrow: ShapeOf<"arrow"> = {
+      ...editor.baseShape(a.x, a.y, indexes[i]),
+      type: "arrow",
+      props: newArrowProps(editor.styles, { x: b.x - a.x, y: b.y - a.y }),
+    };
+    arrows.push(arrow);
+    bindings.push(
+      editor.makeBinding(arrow.id, "start", from.id, SIDE_ANCHORS[sides.from]),
+      editor.makeBinding(arrow.id, "end", to.id, SIDE_ANCHORS[sides.to]),
+    );
+  });
+  const step = editor.store.beginStep();
+  editor.store.transact(() => {
+    editor.store.put(arrows);
+    editor.store.put(bindings);
+  }, { merge: step });
+  const ids = arrows.map((a) => a.id);
+  editor.setSelection(ids);
+  if (ordered.length > 2) editor.toast(`Connected ${ordered.length} shapes`);
+  editor.emitUi();
+  return ids;
+}
+
+// ---------------------------------------------------------------------
+// Selection queries (results are "not ordered": no click order)
+// ---------------------------------------------------------------------
+const selectable = (editor: Editor) => editor.store.shapes().filter((s) => !s.isLocked && !editor.isHidden(s));
+
+/** Mod+Shift+A: every unlocked, visible shape that is not selected. */
+export function invertSelection(editor: Editor) {
+  const ids = invertIds(selectable(editor).map((s) => s.id), editor.selection);
+  editor.setTool("select");
+  editor.setSelection(ids);
+}
+
+/** Mod+Alt+A: unlocked, visible shapes of the same kind as the selection. No-op when nothing is selected. */
+export function selectSameType(editor: Editor) {
+  if (!editor.selection.size) return;
+  const seeds = editor.selectedShapes();
+  const pool = selectable(editor);
+  const ok = new Set(pool.map((s) => s.id));
+  // Locked seeds still name a kind, so they join the pool for the kind lookup only.
+  const ids = sameKindIds([...pool, ...seeds.filter((s) => !ok.has(s.id))], seeds.map((s) => s.id)).filter((id) => ok.has(id));
+  editor.setTool("select");
+  // Group expansion may reach locked or hidden members; leave them out.
+  editor.setSelection(expandGroups(editor, ids).filter((id) => ok.has(id)));
+}
+
+export function hasFrameSelected(editor: Editor): boolean {
+  return editor.selectedShapes().some((s) => s.type === "frame");
+}
+
+/** Direct children of the selected frames (unlocked, visible), groups expanded. */
+export function selectFrameContents(editor: Editor) {
+  const frames = editor.selectedShapes().filter((s) => s.type === "frame");
+  if (!frames.length) return;
+  const ok = new Set(selectable(editor).map((s) => s.id));
+  const ids = frames.flatMap((f) => editor.childrenOf(f.id)).filter((id) => ok.has(id));
+  editor.setTool("select");
+  editor.setSelection(expandGroups(editor, ids).filter((id) => ok.has(id)));
 }
 
 // ---------------------------------------------------------------------
@@ -146,66 +329,151 @@ export function shiftZ(editor: Editor, dir: 1 | -1) {
 }
 
 // ---------------------------------------------------------------------
-// Align and distribute
+// Arrange: align, distribute, tidy up, auto-layout (math in @open-board/schema layout.ts)
 // ---------------------------------------------------------------------
-export type AlignKind = "left" | "center" | "right" | "top" | "middle" | "bottom";
+export type { AlignKind };
 
-/** Selected shapes that move as units: unlocked, not inside another selected frame. */
-function movable(editor: Editor): ShapeRecord[] {
-  const sel = new Set(editor.selection);
-  return editor.selectedShapes().filter((s) => !s.isLocked && !sel.has(s.parentId));
-}
-
-function moveBy(editor: Editor, moves: Array<[ShapeRecord, number, number]>) {
-  const patches: Array<[string, RecordPatch]> = [];
-  for (const [s, dx, dy] of moves) {
-    if (!dx && !dy) continue;
-    for (const id of editor.withDescendants([s.id])) {
-      const r = editor.store.getShape(id);
-      if (r && !r.isLocked) patches.push([id, { x: r.x + dx, y: r.y + dy }]);
-    }
-  }
-  if (patches.length) editor.store.updateMany(patches);
-}
-
-export function align(editor: Editor, kind: AlignKind) {
-  const shapes = movable(editor);
-  if (shapes.length < 2) return;
-  const all = unionBoxes(shapes.map((s) => editor.geom(s).bounds))!;
-  moveBy(editor, shapes.map((s) => {
-    const b = editor.geom(s).bounds;
-    switch (kind) {
-      case "left": return [s, all.x - b.x, 0];
-      case "center": return [s, all.x + all.w / 2 - (b.x + b.w / 2), 0];
-      case "right": return [s, all.x + all.w - (b.x + b.w), 0];
-      case "top": return [s, 0, all.y - b.y];
-      case "middle": return [s, 0, all.y + all.h / 2 - (b.y + b.h / 2)];
-      case "bottom": return [s, 0, all.y + all.h - (b.y + b.h)];
-    }
+/** Units of the selection: locked shapes and bound arrows skipped, groups as blocks, frames carry children. */
+function selectionUnits(editor: Editor): UnitSet {
+  return collectUnits(editor.selectedShapes().map((s): LayoutItem => {
+    const g = editor.geom(s);
+    return {
+      id: s.id,
+      box: rotatedAabb(g.box, g.rotation),
+      parentId: s.parentId,
+      locked: s.isLocked,
+      groupId: groupIdOf(s),
+      boundArrow: s.type === "arrow" && editor.bindingsOf(s.id).length > 0,
+    };
   }));
 }
 
-/** Equal gaps between shapes, keeping the outermost two in place. */
-export function distribute(editor: Editor, axis: "x" | "y") {
-  const shapes = movable(editor);
-  if (shapes.length < 3) return;
-  const items = shapes.map((s) => ({ s, b: editor.geom(s).bounds }));
-  const pos = (b: Box) => (axis === "x" ? b.x : b.y);
-  const len = (b: Box) => (axis === "x" ? b.w : b.h);
-  items.sort((p, q) => pos(p.b) + len(p.b) / 2 - (pos(q.b) + len(q.b) / 2));
-  const first = items[0]!.b;
-  const last = items[items.length - 1]!.b;
-  const span = pos(last) + len(last) - pos(first);
-  const total = items.reduce((a, i) => a + len(i.b), 0);
-  const gap = (span - total) / (items.length - 1);
-  let cursor = pos(first);
-  const moves: Array<[ShapeRecord, number, number]> = [];
-  for (const { s, b } of items) {
-    const d = cursor - pos(b);
-    moves.push(axis === "x" ? [s, d, 0] : [s, 0, d]);
-    cursor += len(b) + gap;
+/**
+ * Moves every unit (members and frame children; locked shapes stay), writes `extra`
+ * patches, then reparents shapes that landed in or left a frame. One undo step.
+ * Returns the number of units that moved.
+ */
+function applyMoves(editor: Editor, set: UnitSet, moves: LayoutMove[], extra: Array<[string, RecordPatch]> = []): number {
+  const patches: Array<[string, RecordPatch]> = [];
+  const topLevel: string[] = [];
+  const moved = new Set<string>();
+  let units = 0;
+  for (const { id, dx, dy } of moves) {
+    if (!dx && !dy) continue;
+    units++;
+    for (const member of set.members.get(id) ?? [id]) {
+      topLevel.push(member);
+      for (const sid of editor.withDescendants([member])) {
+        const r = editor.store.getShape(sid);
+        if (!r || r.isLocked || moved.has(sid)) continue;
+        moved.add(sid);
+        patches.push([sid, { x: r.x + dx, y: r.y + dy }]);
+      }
+    }
   }
-  moveBy(editor, moves);
+  if (!patches.length && !extra.length) return 0;
+  const step = editor.store.beginStep();
+  editor.store.updateMany([...patches, ...extra], { merge: step });
+  const re = editor.reparentPatches(topLevel, moved);
+  if (re.length) editor.store.updateMany(re, { merge: step });
+  return units;
+}
+
+export function align(editor: Editor, kind: AlignKind) {
+  const set = selectionUnits(editor);
+  if (set.units.length < 2) return;
+  applyMoves(editor, set, alignMoves(set.units, kind));
+}
+
+/** Equal gaps between items, keeping the outermost two in place. */
+export function distribute(editor: Editor, axis: "x" | "y") {
+  const set = selectionUnits(editor);
+  if (set.units.length < 3) return;
+  applyMoves(editor, set, distributeMoves(set.units, axis));
+}
+
+/** Snap the selection into a grid, keeping its order and rough spacing. */
+export function tidy(editor: Editor) {
+  const set = selectionUnits(editor);
+  if (set.units.length < 2) return;
+  applyMoves(editor, set, tidyMoves(set.units));
+  editor.toast(`Tidied ${set.units.length} items`);
+}
+
+interface LayoutArrow { arrow: ShapeOf<"arrow">; from: string; to: string; start: BindingRecord; end: BindingRecord }
+
+/** Arrows (selected or not, not hidden) bound at both ends to two different units. */
+function layoutEdges(editor: Editor, set: UnitSet): { edges: LayoutEdge[]; arrows: LayoutArrow[] } {
+  const owner = new Map<string, string>();
+  for (const [unit, members] of set.members) {
+    for (const m of members) for (const id of editor.withDescendants([m])) if (!owner.has(id)) owner.set(id, unit);
+  }
+  const ends = new Map<string, { start?: BindingRecord; end?: BindingRecord }>();
+  for (const b of editor.store.bindings()) {
+    const e = ends.get(b.fromId) ?? {};
+    e[b.terminal] = b;
+    ends.set(b.fromId, e);
+  }
+  const edges: LayoutEdge[] = [];
+  const arrows: LayoutArrow[] = [];
+  for (const [arrowId, { start, end }] of ends) {
+    if (!start || !end) continue;
+    const arrow = editor.store.getShape(arrowId);
+    if (arrow?.type !== "arrow" || editor.isHidden(arrow)) continue;
+    const from = owner.get(start.toId), to = owner.get(end.toId);
+    if (!from || !to || from === to) continue;
+    edges.push({ from, to });
+    arrows.push({ arrow, from, to, start, end });
+  }
+  return { edges, arrows };
+}
+
+/**
+ * Single place that clears an arrow's manual route. If elbow segment offsets land
+ * (in-flight elbow work), clear them here too.
+ */
+function resetRoutePatch(arrow: ShapeOf<"arrow">): RecordPatch | null {
+  return arrow.props.bend !== 0 ? { props: { bend: 0 } } : null;
+}
+
+const SIDE_VALUES = Object.values(SIDE_ANCHORS);
+const onSideMidpoint = (a: { x: number; y: number }) =>
+  SIDE_VALUES.some((v) => Math.abs(v.x - a.x) < 1e-6 && Math.abs(v.y - a.y) < 1e-6);
+
+/** Arrange shapes joined by arrows into a flow (right or down). */
+export function autoLayout(editor: Editor, direction: LayoutDirection) {
+  const set = selectionUnits(editor);
+  if (set.units.length < 2) return;
+  const { edges, arrows } = layoutEdges(editor, set);
+  if (!edges.length) {
+    editor.toast("Connect the shapes with arrows to auto-layout them");
+    return;
+  }
+  const { moves, ranks } = layoutMoves(set.units, edges, { direction });
+  const sides = flowSides(direction);
+  const extra: Array<[string, RecordPatch]> = [];
+  for (const { arrow, from, to, start, end } of arrows) {
+    if (arrow.isLocked) continue;
+    const route = resetRoutePatch(arrow);
+    if (route) extra.push([arrow.id, route]);
+    if ((ranks.get(to) ?? 0) <= (ranks.get(from) ?? 0)) continue;
+    // Skip pinned ends here if the keep-connection-points work adds a flag.
+    for (const [b, side] of [[start, sides.out], [end, sides.in]] as const) {
+      const want = SIDE_ANCHORS[side];
+      if (!b.isPrecise || !onSideMidpoint(b.normalizedAnchor)) continue;
+      if (b.normalizedAnchor.x === want.x && b.normalizedAnchor.y === want.y) continue;
+      extra.push([b.id, { normalizedAnchor: { x: want.x, y: want.y } }]);
+    }
+  }
+  applyMoves(editor, set, moves, extra);
+  editor.toast(`Laid out ${set.units.length} items`);
+}
+
+/** For menus: how many items would move, and whether auto-layout has arrows to follow. */
+export function arrangeInfo(editor: Editor): { units: number; canLayout: boolean } {
+  const set = selectionUnits(editor);
+  const units = set.units.length;
+  return { units, canLayout: units >= 2 && layoutEdges(editor, set).edges.length > 0 };
 }
 
 // ---------------------------------------------------------------------
@@ -311,7 +579,7 @@ export async function pasteFromClipboard(editor: Editor, at: Vec) {
     if (res.kind === "records") insertAt(editor, res.records, at);
     else editor.pasteLines(res.text);
   } catch {
-    editor.toast(`Clipboard blocked. Press ${modLabel()}V to paste.`);
+    editor.toast(`Clipboard blocked. Press ${kbd("edit.paste")} to paste.`);
   }
 }
 
@@ -325,7 +593,7 @@ export function copySelection(editor: Editor) {
   } catch {
     ok = false;
   }
-  if (!ok) editor.toast(`Press ${modLabel()}C to copy.`);
+  if (!ok) editor.toast(`Press ${kbd("edit.copy")} to copy.`);
 }
 
 export async function copyAsImage(editor: Editor) {
@@ -491,77 +759,4 @@ export function insertTemplate(editor: Editor, id: string, at: Vec) {
   const recs = loadTemplate(id);
   if (!recs?.length) return editor.toast("This template can't be opened.");
   insertAt(editor, recs, at);
-}
-
-// ---------------------------------------------------------------------
-// Shortcut labels (Mac glyphs, Ctrl+ elsewhere)
-// ---------------------------------------------------------------------
-export type Key = "mod" | "alt" | "shift" | string;
-
-let mac: boolean | null = null;
-export function setMacForTests(v: boolean | null) {
-  mac = v;
-}
-const isMacNow = () =>
-  mac ?? (typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent));
-
-export function modLabel(): string {
-  return isMacNow() ? "⌘" : "Ctrl+";
-}
-
-export function shortcutLabel(keys: Key[]): string {
-  const m = isMacNow();
-  const name = (k: Key) => {
-    if (k === "mod") return m ? "⌘" : "Ctrl";
-    if (k === "alt") return m ? "⌥" : "Alt";
-    if (k === "shift") return m ? "⇧" : "Shift";
-    if (k === "Backspace") return m ? "⌫" : "Backspace";
-    if (k === "Delete") return m ? "⌦" : "Del";
-    return k;
-  };
-  return m ? keys.map(name).join("") : keys.map(name).join("+");
-}
-
-// ---------------------------------------------------------------------
-// Keyboard shortcuts for these commands
-// ---------------------------------------------------------------------
-/** Handles a keydown aimed at the board. Returns true if it ran a command. */
-export function handleCommandKey(editor: Editor, e: KeyboardEvent): boolean {
-  const mod = e.ctrlKey || e.metaKey;
-  const code = e.code;
-  const run = (fn: () => void) => {
-    e.preventDefault();
-    fn();
-    return true;
-  };
-  const has = editor.selection.size > 0;
-  if (mod) {
-    if (e.altKey && e.shiftKey && code === "KeyC") return has ? run(() => void copyLink(editor)) : false;
-    if (e.altKey && !e.shiftKey && code === "KeyC") return has ? run(() => copyStyle(editor)) : false;
-    if (e.altKey && !e.shiftKey && code === "KeyV") return run(() => pasteStyle(editor));
-    if (e.altKey) return false;
-    if (e.shiftKey && code === "KeyC") return has ? run(() => void copyAsImage(editor)) : false;
-    if (code === "KeyG") return run(() => (e.shiftKey ? ungroup(editor) : group(editor)));
-    if (e.shiftKey && code === "KeyL") return run(() => toggleLock(editor));
-    if (!e.shiftKey && code === "Backspace") return has ? run(() => clearContent(editor)) : false;
-    if (!e.shiftKey && code === "BracketRight") return run(() => shiftZ(editor, 1));
-    if (!e.shiftKey && code === "BracketLeft") return run(() => shiftZ(editor, -1));
-    return false;
-  }
-  if (e.shiftKey && has && editor.turnable().length) {
-    // Rotate & flip: Shift+R / Alt+Shift+R turn 90°, Shift+H / Shift+V mirror.
-    if (code === "KeyR") return run(() => editor.rotateSelection(e.altKey ? -90 : 90));
-    if (!e.altKey && code === "KeyH") return run(() => editor.flipSelection("horizontal"));
-    if (!e.altKey && code === "KeyV") return run(() => editor.flipSelection("vertical"));
-  }
-  if (e.altKey && has) {
-    const alignKeys: Record<string, AlignKind> = {
-      KeyA: "left", KeyH: "center", KeyD: "right", KeyW: "top", KeyV: "middle", KeyS: "bottom",
-    };
-    if (e.shiftKey && code === "KeyH") return run(() => distribute(editor, "x"));
-    if (e.shiftKey && code === "KeyV") return run(() => distribute(editor, "y"));
-    const a = !e.shiftKey ? alignKeys[code] : undefined;
-    if (a) return run(() => align(editor, a));
-  }
-  return false;
 }

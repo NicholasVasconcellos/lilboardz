@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { elbowLayout, type BindingRecord, type ShapeOf } from "@open-board/schema";
 import {
   ARROW_GAP, EDGE_MIDPOINTS, anchorPoint, arrowRoute, bendFromDrag, bendHandlePoint, headFrom, contactPoint, midpointAnchorNear, pageToAnchor,
-  polylineMid, resolveArrowEnds, slideAnchor,
+  newArrowProps, polylineMid, resolveArrowEnds, slideAnchor,
 } from "./arrows";
 import { boxCorners, distToPolyline, ellipsePolygon, pointInPolygon } from "./geom";
 import type { ShapeGeom } from "./shapes";
@@ -199,5 +199,18 @@ describe("side-aware elbows", () => {
     const { bend } = bendFromDrag("elbow", a, b, p, da, db);
     const layout = elbowLayout(a, b, bend, da, db);
     expect(bendHandlePoint(layout.route, layout.seg).y).toBeCloseTo(150);
+  });
+});
+
+describe("newArrowProps", () => {
+  it("takes kind, color, dash, size and heads from styles; bend 0, empty text, start at origin", () => {
+    const p = newArrowProps(
+      { kind: "curved", color: "blue", dash: "dotted", size: "l", arrowheadStart: "dot", arrowheadEnd: "none" },
+      { x: 120, y: -40 },
+    );
+    expect(p).toEqual({
+      start: { x: 0, y: 0 }, end: { x: 120, y: -40 }, bend: 0, text: "",
+      kind: "curved", color: "blue", dash: "dotted", size: "l", arrowheadStart: "dot", arrowheadEnd: "none",
+    });
   });
 });
