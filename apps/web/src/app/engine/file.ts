@@ -1,5 +1,5 @@
 /** Native .openboard files: { schemaVersion, name, records }. */
-import { MAX_RECORDS, MAX_TOTAL_POINTS, MAX_TOTAL_SVG_BYTES, SCHEMA_VERSION, parseRecord, type AnyRecord } from "@open-board/schema";
+import { SCHEMA_VERSION, collectRecords, type AnyRecord } from "@open-board/schema";
 
 export const FILE_EXT = ".openboard";
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -27,33 +27,7 @@ export function parseBoardFile(text: string): ParsedBoard {
   const d = data as { schemaVersion?: unknown; name?: unknown; records?: unknown };
   if (typeof d.schemaVersion !== "number" || !Array.isArray(d.records)) throw new Error("This file isn't a valid board file.");
   if (d.schemaVersion > SCHEMA_VERSION) throw new Error("This board was saved by a newer version. Update and try again.");
-  const records: AnyRecord[] = [];
-  let skipped = 0;
-  let overLimit = 0;
-  let points = 0;
-  let svgBytes = 0;
-  const seen = new Set<string>();
-  for (const r of d.records) {
-    if (records.length >= MAX_RECORDS) {
-      overLimit++;
-      continue;
-    }
-    const rec = parseRecord(r);
-    if (!rec || seen.has(rec.id)) {
-      skipped++;
-      continue;
-    }
-    const n = "type" in rec && rec.type === "draw" ? rec.props.points.length : 0;
-    const b = "type" in rec && rec.type === "icon" ? rec.props.svg.length : 0;
-    if (points + n > MAX_TOTAL_POINTS || svgBytes + b > MAX_TOTAL_SVG_BYTES) {
-      overLimit++;
-      continue;
-    }
-    points += n;
-    svgBytes += b;
-    seen.add(rec.id);
-    records.push(rec);
-  }
+  const { records, skipped, overLimit } = collectRecords(d.records);
   const name = typeof d.name === "string" ? d.name.slice(0, 200) : "";
   return { name, records, skipped, overLimit };
 }

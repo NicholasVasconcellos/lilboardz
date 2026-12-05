@@ -4,6 +4,7 @@
  * Y.Doc layout (SCHEMA_VERSION 1):
  *   doc.getMap(ROOT_MAP)        -> Y.Map<id, Y.Map<field, value>>   (one Y.Map per record)
  *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string, icon?: BoardIcon, theme?: string }
+ *   doc.getMap("versions")      -> saved versions of the board (see ./versions, outside the undo scope)
  * Record fields are stored flat on the record Y.Map. `props` and `meta` are
  * stored as plain JSON values (replaced as a whole on change).
  */
@@ -248,6 +249,46 @@ export const MAX_RECORDS = 20_000;
 export const MAX_TOTAL_POINTS = 500_000;
 /** Total icon SVG text (bytes, as string length) a board loads, renders and writes. */
 export const MAX_TOTAL_SVG_BYTES = 8_000_000;
+
+export interface CollectedRecords {
+  records: AnyRecord[];
+  /** Invalid records and repeated ids. */
+  skipped: number;
+  /** Valid records left out for MAX_RECORDS / MAX_TOTAL_POINTS / MAX_TOTAL_SVG_BYTES. */
+  overLimit: number;
+}
+
+/** Parse untrusted records (file import, saved versions): first copy of each id wins, board caps apply. */
+export function collectRecords(raw: readonly unknown[]): CollectedRecords {
+  const records: AnyRecord[] = [];
+  let skipped = 0;
+  let overLimit = 0;
+  let points = 0;
+  let svgBytes = 0;
+  const seen = new Set<string>();
+  for (const r of raw) {
+    if (records.length >= MAX_RECORDS) {
+      overLimit++;
+      continue;
+    }
+    const rec = parseRecord(r);
+    if (!rec || seen.has(rec.id)) {
+      skipped++;
+      continue;
+    }
+    const n = "type" in rec && rec.type === "draw" ? rec.props.points.length : 0;
+    const b = "type" in rec && rec.type === "icon" ? rec.props.svg.length : 0;
+    if (points + n > MAX_TOTAL_POINTS || svgBytes + b > MAX_TOTAL_SVG_BYTES) {
+      overLimit++;
+      continue;
+    }
+    points += n;
+    svgBytes += b;
+    seen.add(rec.id);
+    records.push(rec);
+  }
+  return { records, skipped, overLimit };
+}
 
 export * from "./theme";
 export { THEMES, DEFAULT_THEME_ID, classic, getTheme, isThemeId, themePatch, type ThemePatchOptions } from "./themes";

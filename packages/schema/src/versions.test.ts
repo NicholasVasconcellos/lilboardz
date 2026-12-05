@@ -1,0 +1,347 @@
+import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
+import { deflateSync } from "fflate";
+import type { Author } from "./collab";
+import { META_MAP, ROOT_MAP, SCHEMA_VERSION, randomId, type AnyRecord } from "./index";
+import {
+  MAX_NAMED_VERSIONS, MAX_UNNAMED_VERSIONS, MAX_VERSION_EDITORS, MAX_VERSIONS_LISTED, VERSION_SKEW_MS, VERSIONS_MAP,
+  VersionError, applyRestore, contentToDoc, createVersion, decodeContent, docContent, encodeContent, listVersions,
+  markEditor, pruneVersions, readVersion, renameVersion, restorePlan, type VersionContent, type VersionHeader,
+} from "./versions";
+
+const me: Author = { key: "u1", name: "Ann", color: "#1971c2" };
+const bob: Author = { key: "u2", name: "Bob", color: "#e03131" };
+const T = 1_700_000_000_000;
+const sync = (a: Y.Doc, b: Y.Doc) => {
+  Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+  Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+};
+
+const sticky = (id: string, text = "hi", x = 0): AnyRecord => ({
+  id: `shape:${id}`, type: "sticky", parentId: "page:main", index: "a1",
+  x, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+  props: { w: 200, h: 200, color: "yellow", size: "m", align: "middle", text },
+});
+const binding = (id: string, from: string, to: string): AnyRecord => ({
+  id: `binding:${id}`, type: "arrow", fromId: `shape:${from}`, toId: `shape:${to}`,
+  terminal: "end", normalizedAnchor: { x: 0.5, y: 0.5 }, isPrecise: false,
+});
+const content = (records: AnyRecord[] = [sticky("aaaaaa")], name = "Board"): VersionContent => ({ meta: { name, icon: "" }, records });
+
+const map = (doc: Y.Doc) => doc.getMap<unknown>(VERSIONS_MAP);
+const save = (doc: Y.Doc, c: VersionContent, kind: VersionHeader["kind"] = "auto", now = T, name?: string) =>
+  createVersion(doc, { by: me, kind, content: c, now, name });
+const hex = () => Array.from({ length: 16 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+const code = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (e) {
+    return e instanceof VersionError ? e.code : "other";
+  }
+  return "ok";
+};
+/** Write a header + payload straight into the map (payload bytes are not valid deflate). */
+function forge(doc: Y.Doc, h: Partial<VersionHeader> & { at: number }, bytes = 10): string {
+  const id = h.id ?? randomId();
+  const header = { v: 1, id, by: me, kind: "auto", counts: { records: 1 }, bytes, rawBytes: 100, hash: hex(), ...h };
+  doc.transact(() => {
+    map(doc).set(`h:${id}`, header);
+    map(doc).set(`d:${id}`, new Uint8Array(bytes));
+  });
+  return id;
+}
+const ids = (doc: Y.Doc) => listVersions(doc, { now: T + 1e9 }).map((h) => h.id);
+
+describe("encode / decode", () => {
+  it("round trips content and meta", () => {
+    const c: VersionContent = { meta: { name: "Plan", icon: "rocket", theme: "classic" }, records: [sticky("bbbbbb"), sticky("aaaaaa")] };
+    const enc = encodeContent(c);
+    expect(enc.records).toBe(2);
+    expect(enc.hash).toMatch(/^[0-9a-f]{16}$/);
+    const out = decodeContent(enc.data);
+    expect(out.meta).toEqual(c.meta);
+    expect(out.records.map((r) => r.id)).toEqual(["shape:aaaaaa", "shape:bbbbbb"]);
+    expect(out.skipped).toBe(0);
+  });
+  it("hash is stable under record and key order and changes with content", () => {
+    const a = encodeContent(content([sticky("aaaaaa"), sticky("bbbbbb")]));
+    const b = encodeContent(content([sticky("bbbbbb"), sticky("aaaaaa")]));
+    expect(a.hash).toBe(b.hash);
+    expect(encodeContent(content([sticky("aaaaaa", "x"), sticky("bbbbbb")])).hash).not.toBe(a.hash);
+    const reordered = Object.fromEntries(Object.entries(sticky("aaaaaa")).reverse()) as AnyRecord;
+    expect(encodeContent(content([sticky("bbbbbb"), reordered])).hash).toBe(a.hash);
+  });
+  it("refuses a zip bomb", () => {
+    const bomb = deflateSync(new Uint8Array(20 * 1024 * 1024));
+    expect(bomb.length).toBeLessThan(100_000);
+    expect(code(() => decodeContent(bomb))).toBe("too_big");
+  });
+  it("throws on corrupt bytes, bad payloads and newer schema", () => {
+    const dec = (d: Uint8Array) => code(() => decodeContent(d));
+    const json = (v: unknown) => deflateSync(new TextEncoder().encode(JSON.stringify(v)));
+    expect(dec(new Uint8Array([1, 2, 3, 4, 5]))).toBe("corrupt");
+    expect(dec(new Uint8Array(0))).toBe("corrupt");
+    expect(dec(encodeContent(content()).data.subarray(0, 20))).toBe("corrupt");
+    expect(dec(deflateSync(new TextEncoder().encode("{nope")))).toBe("corrupt");
+    expect(dec(json({ meta: {}, records: [] }))).toBe("corrupt");
+    expect(dec(json({ schemaVersion: SCHEMA_VERSION + 1, meta: {}, records: [] }))).toBe("newer");
+  });
+  it("drops invalid records, repeated ids and dangling bindings; sanitizes meta", () => {
+    const raw = {
+      schemaVersion: 1,
+      meta: { name: "N", icon: "<img>", theme: "Not A Theme" },
+      records: [sticky("aaaaaa"), { id: "shape:x", type: "sticky" }, sticky("aaaaaa", "dup"), sticky("bbbbbb"),
+        binding("cccccc", "aaaaaa", "bbbbbb"), binding("dddddd", "aaaaaa", "zzzzzz")],
+    };
+    const out = decodeContent(deflateSync(new TextEncoder().encode(JSON.stringify(raw))));
+    expect(out.records.map((r) => r.id)).toEqual(["shape:aaaaaa", "shape:bbbbbb", "binding:cccccc"]);
+    expect((out.records[0] as { props: { text: string } }).props.text).toBe("hi");
+    expect(out.skipped).toBe(3);
+    expect(out.meta).toEqual({ name: "N", icon: "" });
+  });
+});
+
+describe("listVersions", () => {
+  it("sorts newest first, caps the list and skips bad entries", () => {
+    const doc = new Y.Doc();
+    for (let i = 0; i < 120; i++) forge(doc, { at: T + i });
+    const list = listVersions(doc, { now: T });
+    expect(list).toHaveLength(MAX_VERSIONS_LISTED);
+    expect(list[0]!.at).toBe(T + 119);
+    expect(list.every((h, i) => i === 0 || list[i - 1]!.at >= h.at)).toBe(true);
+  });
+  it("ignores future dates, bad headers, length mismatches, id mismatches and format 2", () => {
+    const doc = new Y.Doc();
+    const good = forge(doc, { at: T, name: "kept" });
+    forge(doc, { at: T + VERSION_SKEW_MS + 1 });
+    forge(doc, { at: T, kind: "nope" as "auto" });
+    forge(doc, { at: T, v: 2 as 1 });
+    const short = forge(doc, { at: T });
+    map(doc).set(`d:${short}`, new Uint8Array(3));
+    const other = forge(doc, { at: T });
+    map(doc).set(`h:${randomId()}`, map(doc).get(`h:${other}`));
+    map(doc).delete(`h:${other}`);
+    map(doc).set("h:junk", "x");
+    forge(doc, { at: T - 1 });
+    expect(listVersions(doc, { now: T }).map((h) => h.id)[0]).toBe(good);
+    expect(listVersions(doc, { now: T })).toHaveLength(2);
+    expect(listVersions(doc, { now: T, namedOnly: true }).map((h) => h.id)).toEqual([good]);
+  });
+});
+
+describe("readVersion", () => {
+  it("reads a saved version and reports errors", () => {
+    const doc = new Y.Doc();
+    const r = save(doc, content([sticky("aaaaaa"), binding("bbbbbb", "aaaaaa", "cccccc")]));
+    if (!r.ok) throw new Error(r.reason);
+    const v = readVersion(doc, r.header.id, T);
+    expect(v.header).toEqual(r.header);
+    expect(v.records).toHaveLength(1);
+    expect(v.skipped).toBe(1);
+    const read = (id: string) => code(() => readVersion(doc, id, T));
+    expect(read("missing")).toBe("not_found");
+    forge(doc, { id: "newerone", at: T, v: 2 as 1 });
+    expect(read("newerone")).toBe("newer");
+    forge(doc, { id: "badbytes", at: T });
+    expect(read("badbytes")).toBe("corrupt");
+  });
+});
+
+describe("createVersion", () => {
+  it("saves header, payload and editors in one transaction, then clears editors", () => {
+    const doc = new Y.Doc();
+    markEditor(doc, bob, null, T);
+    markEditor(doc, me, null, T);
+    markEditor(doc, me, null, T + 5);
+    expect((map(doc).get("e:u1") as { at: number }).at).toBe(T);
+    let txs = 0;
+    doc.on("afterTransaction", () => txs++);
+    const r = save(doc, content(), "manual", T, "  First ‮ ");
+    expect(txs).toBe(1);
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.header.name).toBe("First");
+    expect(r.header.editors?.map((a) => a.key)).toEqual(["u1", "u2"]);
+    expect([...map(doc).keys()].filter((k) => k.startsWith("e:"))).toEqual([]);
+    expect(save(doc, content(), "manual", T + 1).ok && listVersions(doc, { now: T })[0]!.editors).toBeUndefined();
+  });
+  it("caps editors and ignores forged marks", () => {
+    const doc = new Y.Doc();
+    for (let i = 0; i < MAX_VERSION_EDITORS + 3; i++) markEditor(doc, { ...me, key: `k${String(i).padStart(2, "0")}` }, null, T);
+    map(doc).set("e:zz", { by: me, at: T });
+    const r = save(doc, content());
+    expect(r.ok && r.header.editors?.length).toBe(MAX_VERSION_EDITORS);
+    expect(r.ok && r.header.editors?.[0]!.key).toBe("k00");
+  });
+  it("refuses empty autosaves and duplicates", () => {
+    const doc = new Y.Doc();
+    expect(save(doc, content([]))).toEqual({ ok: false, reason: "empty" });
+    expect(save(doc, content([]), "manual").ok).toBe(true);
+    expect(save(doc, content()).ok).toBe(true);
+    expect(save(doc, content(), "auto", T + 1)).toEqual({ ok: false, reason: "duplicate" });
+    expect(save(doc, content(), "before-restore", T + 1)).toEqual({ ok: false, reason: "duplicate" });
+    expect(save(doc, content(), "manual", T + 1).ok).toBe(true);
+    expect(save(doc, content(), "restore", T + 2).ok).toBe(true);
+  });
+  it("refuses a version over the size cap", () => {
+    const doc = new Y.Doc();
+    const big = Array.from({ length: 100 }, (_, i) => sticky(`big${String(i).padStart(4, "0")}`, randomId(20_000)));
+    expect(save(doc, content(big), "manual")).toEqual({ ok: false, reason: "too_big" });
+    expect(map(doc).size).toBe(0);
+  });
+  it("refuses a 41st named version and a save past the byte budget", () => {
+    const doc = new Y.Doc();
+    for (let i = 0; i < MAX_NAMED_VERSIONS; i++) forge(doc, { at: T - 1000 + i, name: `n${i}` });
+    expect(save(doc, content(), "manual", T, "one more")).toEqual({ ok: false, reason: "too_many_named" });
+    expect(save(doc, content(), "manual", T).ok).toBe(true);
+
+    const full = new Y.Doc();
+    for (let i = 0; i < 6; i++) forge(full, { at: T - 1000 + i, name: `n${i}` }, 1024 * 1024);
+    expect(save(full, content(), "manual", T, "x")).toEqual({ ok: false, reason: "full" });
+    expect(save(full, content())).toEqual({ ok: false, reason: "full" });
+  });
+  it("keeps `at` after the newest version, within the skew", () => {
+    const doc = new Y.Doc();
+    forge(doc, { at: T + 1000 });
+    const a = save(doc, content(), "auto", T);
+    expect(a.ok && a.header.at).toBe(T + 1001);
+    const b = save(doc, content([sticky("bbbbbb")]), "auto", T + 5000);
+    expect(b.ok && b.header.at).toBe(T + 5000);
+    forge(doc, { at: T + VERSION_SKEW_MS });
+    const c = save(doc, content([sticky("cccccc")]), "auto", T);
+    expect(c.ok && c.header.at).toBe(T + VERSION_SKEW_MS);
+  });
+});
+
+describe("pruneVersions", () => {
+  it("keeps the newest 30 unnamed versions", () => {
+    const doc = new Y.Doc();
+    const first = forge(doc, { at: T - 10_000 });
+    const named = forge(doc, { at: T - 20_000, name: "keep" });
+    for (let i = 0; i < MAX_UNNAMED_VERSIONS - 1; i++) forge(doc, { at: T - 5000 + i });
+    expect(pruneVersions(doc, null, T)).toEqual([]);
+    const r = save(doc, content(), "auto", T);
+    expect(r.ok).toBe(true);
+    const left = ids(doc);
+    expect(left).toHaveLength(MAX_UNNAMED_VERSIONS + 1);
+    expect(left).not.toContain(first);
+    expect(left).toContain(named);
+    expect(map(doc).has(`d:${first}`)).toBe(false);
+  });
+  it("deletes the newer of adjacent unnamed autosaves with the same hash", () => {
+    const doc = new Y.Doc();
+    const old = forge(doc, { at: T, hash: "0000000000000001" });
+    const dup = forge(doc, { at: T + 1, hash: "0000000000000001" });
+    const named = forge(doc, { at: T + 2, hash: "0000000000000001", name: "n" });
+    const other = forge(doc, { at: T + 3, hash: "0000000000000001", kind: "manual" });
+    expect(pruneVersions(doc, null, T)).toEqual([dup]);
+    expect(ids(doc)).toEqual([other, named, old]);
+  });
+  it("deletes garbage but leaves newer formats alone", () => {
+    const doc = new Y.Doc();
+    const good = forge(doc, { at: T });
+    const future = forge(doc, { at: T + VERSION_SKEW_MS + 1 });
+    const bad = forge(doc, { at: T, kind: "x" as "auto" });
+    const newer = forge(doc, { at: T, v: 2 as 1 });
+    const short = forge(doc, { at: T });
+    map(doc).set(`d:${short}`, new Uint8Array(2));
+    map(doc).set("d:orphan1", new Uint8Array(4));
+    const noData = forge(doc, { at: T });
+    map(doc).delete(`d:${noData}`);
+    expect(pruneVersions(doc, null, T)).toEqual([bad, future, noData, "orphan1", short].sort());
+    expect([...map(doc).keys()].sort()).toEqual([`d:${good}`, `d:${newer}`, `h:${good}`, `h:${newer}`].sort());
+  });
+  it("keeps the newest 40 named; older named ones count as unnamed", () => {
+    const doc = new Y.Doc();
+    const oldNamed = forge(doc, { at: T - 100, name: "old" });
+    for (let i = 0; i < MAX_NAMED_VERSIONS; i++) forge(doc, { at: T + i, name: `n${i}` });
+    expect(pruneVersions(doc, null, T)).toEqual([]);
+    for (let i = 0; i < MAX_UNNAMED_VERSIONS; i++) forge(doc, { at: T - 50 + i });
+    expect(pruneVersions(doc, null, T)).toEqual([oldNamed]);
+  });
+  it("drops oldest unprotected, then oldest protected, until under the byte budget", () => {
+    const doc = new Y.Doc();
+    const MiB = 1024 * 1024;
+    const named = [0, 1, 2, 3].map((i) => forge(doc, { at: T + i, name: `n${i}` }, MiB));
+    const plain = [4, 5, 6].map((i) => forge(doc, { at: T + i }, MiB));
+    expect(pruneVersions(doc, null, T)).toEqual([plain[0]]);
+    forge(doc, { at: T + 7, name: "n4" }, MiB);
+    forge(doc, { at: T + 8, name: "n5" }, MiB);
+    expect(pruneVersions(doc, null, T)).toEqual([plain[1]!, plain[2]!].sort());
+    forge(doc, { at: T + 9, name: "n6" }, MiB);
+    expect(pruneVersions(doc, null, T)).toEqual([named[0]]);
+    expect(ids(doc)).toHaveLength(6);
+  });
+  it("two peers pruning separately converge", () => {
+    const a = new Y.Doc();
+    for (let i = 0; i < MAX_UNNAMED_VERSIONS; i++) forge(a, { at: T + i });
+    const b = new Y.Doc();
+    sync(a, b);
+    expect(save(a, content([sticky("aaaaaa")]), "auto", T + 1000).ok).toBe(true);
+    expect(save(b, content([sticky("bbbbbb")]), "auto", T + 1000).ok).toBe(true);
+    sync(a, b);
+    pruneVersions(a, null, T + 1000);
+    pruneVersions(b, null, T + 1000);
+    sync(a, b);
+    expect(ids(a)).toEqual(ids(b));
+    expect(ids(a)).toHaveLength(MAX_UNNAMED_VERSIONS);
+    expect([...map(a).keys()].sort()).toEqual([...map(b).keys()].sort());
+  });
+});
+
+describe("renameVersion", () => {
+  it("sets and clears the name without touching the payload", () => {
+    const doc = new Y.Doc();
+    const r = save(doc, content());
+    if (!r.ok) throw new Error(r.reason);
+    const data = map(doc).get(`d:${r.header.id}`);
+    let changed: string[] = [];
+    map(doc).observe((e) => (changed = [...e.keysChanged]));
+    const n = renameVersion(doc, r.header.id, "  Launch ", null, T);
+    expect(n.ok && n.header.name).toBe("Launch");
+    expect(changed).toEqual([`h:${r.header.id}`]);
+    expect(map(doc).get(`d:${r.header.id}`)).toBe(data);
+    const c = renameVersion(doc, r.header.id, "  ", null, T);
+    expect(c.ok && "name" in c.header).toBe(false);
+    expect(listVersions(doc, { now: T, namedOnly: true })).toEqual([]);
+    expect(renameVersion(doc, "missing", "x", null, T)).toEqual({ ok: false, reason: "not_found" });
+  });
+  it("enforces the named cap but allows renaming a named version", () => {
+    const doc = new Y.Doc();
+    const named = forge(doc, { at: T, name: "n0" });
+    for (let i = 1; i < MAX_NAMED_VERSIONS; i++) forge(doc, { at: T + i, name: `n${i}` });
+    const plain = forge(doc, { at: T - 1 });
+    expect(renameVersion(doc, plain, "x", null, T)).toEqual({ ok: false, reason: "too_many_named" });
+    expect(renameVersion(doc, named, "renamed", null, T).ok).toBe(true);
+  });
+});
+
+describe("restore", () => {
+  it("plans adds, updates, removes and meta changes", () => {
+    const cur = [sticky("aaaaaa"), sticky("bbbbbb"), sticky("cccccc")];
+    const target = content([sticky("aaaaaa"), sticky("bbbbbb", "changed"), sticky("dddddd")], "Old");
+    const p = restorePlan(cur, { name: "Board", icon: "" }, target);
+    expect(p.deletes).toEqual(["shape:cccccc"]);
+    expect(p.puts.map((r) => r.id)).toEqual(["shape:bbbbbb", "shape:dddddd"]);
+    expect([p.added, p.updated, p.removed]).toEqual([1, 1, 1]);
+    expect(p.meta).toEqual({ name: "Old", icon: "" });
+    const same = restorePlan(target.records, target.meta, target);
+    expect([same.puts.length, same.deletes.length, same.meta]).toEqual([0, 0, null]);
+    expect(restorePlan([], { name: "Old", icon: "", theme: "classic" }, target).meta).toEqual({ name: "Old", icon: "" });
+  });
+  it("applyRestore and contentToDoc round trip through docContent", () => {
+    const c: VersionContent = { meta: { name: "V", icon: "bug", theme: "classic" }, records: [sticky("aaaaaa"), sticky("bbbbbb"), binding("cccccc", "aaaaaa", "bbbbbb")] };
+    const v = contentToDoc(c);
+    expect(v.getMap(META_MAP).get("schemaVersion")).toBe(SCHEMA_VERSION);
+    expect(docContent(v)).toEqual(c);
+
+    const live = contentToDoc({ meta: { name: "Now", icon: "", theme: "classic" }, records: [sticky("aaaaaa", "edited", 5), sticky("eeeeee")] });
+    const target: VersionContent = { meta: { name: "V", icon: "bug" }, records: c.records };
+    const rec = live.getMap<Y.Map<unknown>>(ROOT_MAP).get("shape:aaaaaa")!;
+    let keys: string[] = [];
+    rec.observe((e) => (keys = [...e.keysChanged].sort()));
+    live.transact(() => applyRestore(live, restorePlan(docContent(live).records, docContent(live).meta, target)), "origin");
+    expect(keys).toEqual(["props", "x"]);
+    expect(docContent(live)).toEqual(target);
+    expect(encodeContent(docContent(live)).hash).toBe(encodeContent(target).hash);
+  });
+});
