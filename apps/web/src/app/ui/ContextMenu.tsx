@@ -31,6 +31,7 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
   const n = shapes.length;
   const locked = cmd.allLocked(editor);
   const arrows = shapes.filter((s) => s.type === "arrow" && !s.isLocked);
+  const info = cmd.arrangeInfo(editor);
   const entries: Entry[] = [
     { label: "Copy", keys: ["mod", "C"], run: () => cmd.copySelection(editor) },
     { label: "Copy link", keys: ["mod", "alt", "shift", "C"], run: () => void cmd.copyLink(editor) },
@@ -66,15 +67,19 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
         { label: "Send backward", keys: ["mod", "["], run: () => cmd.shiftZ(editor, -1) },
         { label: "Send to back", keys: ["["], run: () => editor.sendToBack() },
         "sep",
-        { label: "Align left", keys: ["alt", "A"], disabled: n < 2, run: () => cmd.align(editor, "left") },
-        { label: "Align center", keys: ["alt", "H"], disabled: n < 2, run: () => cmd.align(editor, "center") },
-        { label: "Align right", keys: ["alt", "D"], disabled: n < 2, run: () => cmd.align(editor, "right") },
-        { label: "Align top", keys: ["alt", "W"], disabled: n < 2, run: () => cmd.align(editor, "top") },
-        { label: "Align middle", keys: ["alt", "V"], disabled: n < 2, run: () => cmd.align(editor, "middle") },
-        { label: "Align bottom", keys: ["alt", "S"], disabled: n < 2, run: () => cmd.align(editor, "bottom") },
+        { label: "Align left", keys: ["alt", "A"], disabled: info.units < 2, run: () => cmd.align(editor, "left") },
+        { label: "Align center", keys: ["alt", "H"], disabled: info.units < 2, run: () => cmd.align(editor, "center") },
+        { label: "Align right", keys: ["alt", "D"], disabled: info.units < 2, run: () => cmd.align(editor, "right") },
+        { label: "Align top", keys: ["alt", "W"], disabled: info.units < 2, run: () => cmd.align(editor, "top") },
+        { label: "Align middle", keys: ["alt", "V"], disabled: info.units < 2, run: () => cmd.align(editor, "middle") },
+        { label: "Align bottom", keys: ["alt", "S"], disabled: info.units < 2, run: () => cmd.align(editor, "bottom") },
         "sep",
-        { label: "Distribute horizontally", keys: ["alt", "shift", "H"], disabled: n < 3, run: () => cmd.distribute(editor, "x") },
-        { label: "Distribute vertically", keys: ["alt", "shift", "V"], disabled: n < 3, run: () => cmd.distribute(editor, "y") },
+        { label: "Distribute horizontally", keys: ["alt", "shift", "H"], disabled: info.units < 3, run: () => cmd.distribute(editor, "x") },
+        { label: "Distribute vertically", keys: ["alt", "shift", "V"], disabled: info.units < 3, run: () => cmd.distribute(editor, "y") },
+        "sep",
+        { label: "Tidy up", keys: ["alt", "shift", "T"], disabled: info.units < 2, run: () => cmd.tidy(editor) },
+        { label: "Auto-layout right", keys: ["alt", "shift", "L"], disabled: !info.canLayout, run: () => cmd.autoLayout(editor, "right") },
+        { label: "Auto-layout down", keys: ["alt", "shift", "K"], disabled: !info.canLayout, run: () => cmd.autoLayout(editor, "down") },
       ],
     },
     rotateMenu(editor),

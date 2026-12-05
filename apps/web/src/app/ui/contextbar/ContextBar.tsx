@@ -18,6 +18,7 @@ import { LiveEditContext } from "./ColorPicker";
 import { CbIcon } from "./icons";
 import { IconSection } from "./sections/IconSection";
 import { ArrowSection } from "./sections/ArrowSection";
+import { ArrangeSection } from "./sections/ArrangeSection";
 import { CommonSection } from "./sections/CommonSection";
 import { ShapeSection } from "./sections/ShapeSection";
 import { TextSection } from "./sections/TextSection";
@@ -164,6 +165,7 @@ export function ContextBar({ editor }: { editor: Editor }) {
     sections.push(<IconSection key="icon" editor={editor} sel={sel} tintable={tintable} />);
   }
   if (has("arrow") && sel.types.every((t) => t === "arrow")) sections.push(<ArrowSection key="arrow" editor={editor} sel={sel} />);
+  if (!sel.locked && ui.selectionCount >= 2) sections.push(<ArrangeSection key="arrange" editor={editor} sel={sel} />);
   sections.push(<CommonSection key="common" editor={editor} sel={sel} />);
 
   return (

@@ -167,18 +167,17 @@ export function tidyMoves(units: readonly LayoutUnit[], opts: { gap?: number; co
   const cx = (b: LayoutBox) => b.x + b.w / 2;
   const sorted = [...idx].sort((p, q) => cy(p.b) - cy(q.b) || cx(p.b) - cx(q.b) || p.i - q.i);
 
-  // 1. Rows.
+  // 1. Rows: an item joins the current row while its center is above the bottom of
+  // the row's first item (measuring from the first item, not the growing row, stops a
+  // staircase of items from chaining into one row).
   const rows: Array<typeof idx> = [];
   let rowBottom = -Infinity;
   for (const it of sorted) {
     const row = rows[rows.length - 1];
-    if (!row || cy(it.b) > rowBottom - 0.25 * it.b.h) {
+    if (!row || cy(it.b) >= rowBottom) {
       rows.push([it]);
       rowBottom = it.b.y + it.b.h;
-    } else {
-      row.push(it);
-      rowBottom = Math.max(rowBottom, it.b.y + it.b.h);
-    }
+    } else row.push(it);
   }
   // 2. Each row left to right.
   for (const row of rows) row.sort((p, q) => p.b.x - q.b.x || p.i - q.i);

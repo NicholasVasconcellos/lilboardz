@@ -91,6 +91,28 @@ describe("interaction rollback", () => {
   });
 });
 
+describe("drag reparenting", () => {
+  it("dragging a shape into a frame still reparents it, and out again", () => {
+    const ed = mk();
+    ed.store.put([
+      { id: "shape:frame001", type: "frame", parentId: "page:main", index: "a0", x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {}, props: { w: 600, h: 600, name: "F" } },
+      sticky("shape:aaaaaa01", "a1", 1000),
+    ]);
+    ed.setSelection(["shape:aaaaaa01"]);
+    let it = new TranslateInteraction(ed, ptr(0, 0));
+    ed.interaction = it;
+    it.move(ptr(-900, 100));
+    it.up();
+    ed.interaction = null;
+    expect(ed.store.getShape("shape:aaaaaa01")?.parentId).toBe("shape:frame001");
+    it = new TranslateInteraction(ed, ptr(0, 0));
+    ed.interaction = it;
+    it.move(ptr(900, 0));
+    it.up();
+    expect(ed.store.getShape("shape:aaaaaa01")?.parentId).toBe("page:main");
+  });
+});
+
 describe("z-order keys", () => {
   it("rebalances instead of growing keys past the cap", () => {
     const ed = mk();
