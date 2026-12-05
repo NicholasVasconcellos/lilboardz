@@ -121,7 +121,7 @@ export function CommandBar({ editor, anchor, onClose }: CommandBarProps) {
       {sig && (
         <div className="ob-cmd-sig" aria-hidden="true">
           {sig.parts.map((p, i) => (
-            <span key={i} className={i === sig.active ? "is-active" : undefined}>{i > 1 ? ", " : i === 1 ? " " : ""}{p}</span>
+            <span key={i} className={i === sig.active ? "is-active" : undefined} aria-current={i === sig.active ? "true" : undefined}>{i > 1 ? ", " : i === 1 ? " " : ""}{p}</span>
           ))}
         </div>
       )}

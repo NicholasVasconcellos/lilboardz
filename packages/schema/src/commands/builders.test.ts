@@ -70,6 +70,11 @@ describe("swimlane", () => {
     const q = planOf(`#swimlane ${long}${long}`);
     expect(lanes(q)[0]!.props.name).toBe("x".repeat(200));
   });
+
+  it("an empty title keeps the default pool name", () => {
+    expect(byRef(planOf("#swimlane title="), "pool").props.name).toBe("Swimlanes");
+    expect(byRef(planOf("#kanban title=  "), "pool").props.name).toBe("Kanban");
+  });
 });
 
 describe("kanban", () => {

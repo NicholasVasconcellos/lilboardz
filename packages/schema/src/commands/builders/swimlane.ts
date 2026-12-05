@@ -30,7 +30,7 @@ export const swimlane: CommandSpec = {
     const laneH = vertical ? size : ROW_H;
     const innerW = vertical ? n * COL_W : size;
     const innerH = vertical ? size : n * ROW_H + Math.max(0, n - 1) * ROW_GUTTER;
-    shapes.push({ ref: "pool", type: "frame", x: 0, y: 0, props: { w: innerW + 2 * PAD, h: HEAD + innerH + PAD, name: frameName(str(a.title, "Swimlanes")) } });
+    shapes.push({ ref: "pool", type: "frame", x: 0, y: 0, props: { w: innerW + 2 * PAD, h: HEAD + innerH + PAD, name: frameName(str(a.title).trim() || "Swimlanes") } });
     names.forEach((name, i) => {
       shapes.push({
         ref: `lane:${i}`, parent: "pool", type: "frame",

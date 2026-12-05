@@ -26,7 +26,7 @@ export const kanban: CommandSpec = {
     const colH = Math.max(520, HEAD + cards * (STICKY + CARD_GAP) + PAD);
     const n = names.length;
     const shapes: PlanShape[] = [
-      { ref: "pool", type: "frame", x: 0, y: 0, props: { w: n * COL_W + (n - 1) * COL_GAP + 2 * PAD, h: HEAD + colH + PAD, name: frameName(str(a.title, "Kanban")) } },
+      { ref: "pool", type: "frame", x: 0, y: 0, props: { w: n * COL_W + (n - 1) * COL_GAP + 2 * PAD, h: HEAD + colH + PAD, name: frameName(str(a.title).trim() || "Kanban") } },
     ];
     names.forEach((name, i) => {
       const x = PAD + i * (COL_W + COL_GAP);
