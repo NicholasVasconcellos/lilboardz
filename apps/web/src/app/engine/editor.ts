@@ -2197,9 +2197,19 @@ export class Editor {
     this.requestRender();
   }
 
+  /** Double clicks on a shape; a listener returning true handles it (engage cards open their editor). */
+  private shapeDblListeners = new Set<(s: ShapeRecord) => boolean | void>();
+  subscribeShapeDoubleClick(l: (s: ShapeRecord) => boolean | void) {
+    this.shapeDblListeners.add(l);
+    return () => {
+      this.shapeDblListeners.delete(l);
+    };
+  }
+
   private onDoubleClick(info: PointerInfo) {
     const hit = this.getShapeAt(info.page);
     if (hit) {
+      for (const l of this.shapeDblListeners) if (l(hit) === true) return;
       if (hit.type === "sticky" || hit.type === "text" || hit.type === "geo" || hit.type === "frame" || hit.type === "arrow") {
         this.setSelection([hit.id]);
         this.textEditor.start(hit.id, true);

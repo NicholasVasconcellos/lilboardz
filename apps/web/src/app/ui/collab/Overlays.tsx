@@ -1,5 +1,5 @@
 /** Session overlays: timer, voting and poll chips, private-mode banner, presentation bars, reactions. */
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CELEBRATE, type Reaction } from "@open-board/schema/collab";
 import type { Editor } from "../../engine/editor";
 import type { BoardSession } from "../../../sync/session";
@@ -11,8 +11,17 @@ import { shapeLabel } from "./labels";
 import { recordingSupported, type ScreenRecorder } from "./recorder";
 import { canvasPng, captureFileName, readSound, writeSound } from "./capture";
 import { downloadBlob } from "../../engine/file";
+import type { EngageHostApi } from "../../../engage/hostTypes";
+import { useEngage, useEngageUi, type EngageCtx } from "../engage/useEngage";
+import { ActivityOverlay } from "../engage/ActivityOverlay";
+import { ActivityEditor } from "../engage/ActivityEditor";
+import { JoinFullscreen } from "../engage/JoinFullscreen";
+import { SidePanel } from "./CollabBar";
 
-export function SessionOverlays({ editor, session, recorder }: { editor: Editor; session: BoardSession; recorder: ScreenRecorder }) {
+/** "Answer here" panel: its own chunk (join page components). */
+const ParticipantPanel = lazy(() => import("../engage/ParticipantPanel"));
+
+export function SessionOverlays({ editor, session, recorder, engage }: { editor: Editor; session: BoardSession; recorder: ScreenRecorder; engage?: EngageCtx | null }) {
   const view = useSession(session);
   usePresentShortcut(session, editor);
   useTimerAlarm(session, editor);
@@ -53,8 +62,11 @@ export function SessionOverlays({ editor, session, recorder }: { editor: Editor;
         )}
         {view.presentation && !view.presenting && <ViewerChip session={session} />}
       </div>
-      {view.presenting && <PresenterBar session={session} editor={editor} recorder={recorder} />}
-      <ReactionsLayer session={session} />
+      {view.presenting && (
+        <PresenterBar session={session} editor={editor} recorder={recorder} onJoin={engage ? () => engage.ui.set({ join: true }) : undefined} engage={engage?.host} />
+      )}
+      {engage && <EngageLayer editor={editor} session={session} engage={engage} />}
+      <ReactionsLayer session={session} engage={engage?.host} />
     </>
   );
 }
@@ -139,7 +151,12 @@ function ViewerChip({ session }: { session: BoardSession }) {
   );
 }
 
-export function PresenterBar({ session, editor, recorder }: { session: BoardSession; editor: Editor; recorder: ScreenRecorder }) {
+export function PresenterBar({ session, editor, recorder, onJoin, engage }: {
+  session: BoardSession; editor: Editor; recorder: ScreenRecorder;
+  /** Opens the full-screen join view (shown while an engage session link exists). */
+  onJoin?: () => void;
+  engage?: EngageHostApi;
+}) {
   useSession(session);
   const slides = session.slides();
   const i = session.slideIndex();
@@ -174,11 +191,83 @@ export function PresenterBar({ session, editor, recorder }: { session: BoardSess
         </button>
       )}
       <CaptureControls editor={editor} recorder={recorder} />
+      {onJoin && engage && <JoinButton host={engage} onJoin={onJoin} />}
       <span className="ob-sep" />
       <button className="ob-pill ob-pill-sm" onClick={() => session.stopPresenting()} title={`Stop presenting · ${PRESENT_KEYS} or Esc`}>
         Stop presenting
       </button>
     </div>
+  );
+}
+
+/** "Join" in the presenter bar: opens the full-screen join view while a session link exists. */
+function JoinButton({ host, onJoin }: { host: EngageHostApi; onJoin: () => void }) {
+  const view = useEngage(host);
+  if (!view.link) return null;
+  return (
+    <button className="ob-pill ob-pill-sm ob-engage-join-btn" title="Show the join screen" onClick={onJoin}>Join</button>
+  );
+}
+
+/** Engage overlays: card controls, the activity editor, the full-screen join view, "Answer here". */
+function EngageLayer({ editor, session, engage }: { editor: Editor; session: BoardSession; engage: EngageCtx }) {
+  const { host, ui } = engage;
+  const view = useEngage(host);
+  const st = useEngageUi(ui);
+  const panel = useSession(session).panel;
+  // A session side panel takes the same spot: opening one closes the editor and the answer panel.
+  useEffect(() => {
+    if (panel) ui.set({ editing: null, answering: false });
+  }, [panel, ui]);
+  const openEditor = useCallback(
+    (id: string) => {
+      session.setPanel(null);
+      ui.set({ editing: id, answering: false });
+    },
+    [session, ui],
+  );
+  // Double click: draft or closed card opens the editor; open card explains why not (3.2).
+  useEffect(
+    () =>
+      editor.subscribeShapeDoubleClick((s) => {
+        if (s.type !== "activity") return false;
+        editor.setSelection([s.id]);
+        const a = host.getView().activities.find((x) => x.id === s.id);
+        if (a?.state === "open") editor.toast("Stop the activity to edit it.");
+        else openEditor(s.id);
+        return true;
+      }),
+    [editor, host, openEditor],
+  );
+  const closeEditor = useCallback(() => ui.set({ editing: null }), [ui]);
+  const closeAnswer = useCallback(() => ui.set({ answering: false }), [ui]);
+  const closeJoin = useCallback(() => ui.set({ join: false }), [ui]);
+  const me = session.me();
+  return (
+    <>
+      <ActivityOverlay
+        editor={editor}
+        host={host}
+        meKey={session.key}
+        onEdit={openEditor}
+        onAnswer={() => {
+          session.setPanel(null);
+          ui.set({ answering: true, editing: null });
+        }}
+        onSessionStarted={() => session.setPanel("engage")}
+      />
+      {st.editing && (
+        <SidePanel title="Edit activity" onClose={closeEditor} wide>
+          <ActivityEditor editor={editor} host={host} id={st.editing} onClose={closeEditor} />
+        </SidePanel>
+      )}
+      {st.answering && view.link && (
+        <Suspense fallback={null}>
+          <ParticipantPanel engageId={view.link.engageId} userName={me.name} userColor={me.color} onClose={closeAnswer} />
+        </Suspense>
+      )}
+      {st.join && <JoinFullscreen host={host} toast={(m) => editor.toast(m)} onClose={closeJoin} />}
+    </>
   );
 }
 
@@ -308,7 +397,7 @@ interface Confetti {
 const CONFETTI_COLORS = ["#e03131", "#f08c00", "#fcc419", "#2f9e44", "#1971c2", "#9c36b5", "#e64980"];
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
-function ReactionsLayer({ session }: { session: BoardSession }) {
+function ReactionsLayer({ session, engage }: { session: BoardSession; engage?: EngageHostApi }) {
   const [floaters, setFloaters] = useState<Floater[]>([]);
   const [confetti, setConfetti] = useState<Confetti[]>([]);
   const timers = useRef(new Set<number>());
@@ -322,7 +411,7 @@ function ReactionsLayer({ session }: { session: BoardSession }) {
       }, ms);
       live.add(id);
     };
-    const off = session.onReaction((r: Reaction) => {
+    const show = (r: Reaction) => {
       // Reactions older than a few seconds (a late sync) aren't news.
       if (Math.abs(Date.now() - r.at) > 15_000) return;
       const f: Floater = { id: r.id, emoji: r.emoji, name: r.by.name, x: rand(8, 88) };
@@ -339,13 +428,15 @@ function ReactionsLayer({ session }: { session: BoardSession }) {
         setConfetti((l) => [...l.slice(-2), c]);
         later(() => setConfetti((l) => l.filter((x) => x.id !== c.id)), 3400);
       }
-    });
+    };
+    // Board reactions, plus audience reactions from the engage session (host tabs).
+    const offs = [session.onReaction(show), ...(engage ? [engage.onReaction(show)] : [])];
     return () => {
-      off();
+      offs.forEach((o) => o());
       live.forEach(clearTimeout);
       live.clear();
     };
-  }, [session]);
+  }, [session, engage]);
   return (
     <div className="ob-reaction-layer" aria-hidden="true">
       {floaters.map((f) => (
