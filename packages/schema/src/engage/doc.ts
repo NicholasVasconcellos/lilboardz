@@ -369,6 +369,7 @@ export class EngageDoc {
         sessionId: s.id,
         extra: c.extra,
         full: opts?.full,
+        hidden: pub.hideResults,
       };
       try {
         const raw = r.kind.derive ? r.kind.derive(r.def, ctx, opts?.peers ?? []) : r.kind.aggregate(r.def, c.responses, ctx);

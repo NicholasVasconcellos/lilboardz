@@ -5,6 +5,7 @@
 import type { z } from "zod";
 import type { ColorName } from "../colors";
 import { KIND_RE, MAX_DEF_BYTES } from "./constants";
+import type { EngageDoc } from "./doc";
 import type { AnyDef, PublishedActivity, ResponseEnvelope, StoredDef } from "./types";
 
 export interface ExportRow {
@@ -37,6 +38,8 @@ export interface AggregateCtx {
   extra: ExtraEntry[];
   /** True when the caller wants the full (not open-phase) result. */
   full?: boolean;
+  /** Results are hidden from the audience (kinds may withhold text from the board snapshot). */
+  hidden?: boolean;
 }
 
 /** Positioned export (00, 5.4; plan 07). Coordinates relative to the new frame's top left. */
@@ -123,6 +126,23 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   background?(def: D): boolean;
   /** First key segments this kind writes besides participant keys (for example "stamp", "up"). */
   reservedKeys?: readonly string[];
+  /**
+   * Closed snapshots are recomputed instead of frozen (moderation and Hide/Show after Stop).
+   * The kind's aggregate must drop late answers itself (using ctx.closedAt).
+   */
+  refreshClosed?: boolean;
+  /**
+   * Participant ops beyond one plain answer (add with generated id, remove, like). Used by MCP
+   * respond_activity instead of `respond`. Returns extra output fields; throws with a message.
+   */
+  respondOp?(
+    engage: EngageDoc,
+    activityId: string,
+    participantKey: string,
+    input: unknown,
+    who: { name?: string; color?: string },
+    now: number,
+  ): Record<string, unknown>;
 }
 
 const registry = new Map<string, ActivityKind>();
