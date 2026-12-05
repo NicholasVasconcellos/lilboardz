@@ -8,6 +8,7 @@ export function hostMethods(api: BoardApi): HostMethods {
     find: (q) => api.find((q ?? {}) as Parameters<BoardApi['find']>[0]),
     get: (id) => api.get(String(id)),
     connections: (id) => api.connections(id === undefined ? undefined : String(id)),
+    flow: (ids, o) => api.flow(ids as string | string[] | undefined, (o ?? {}) as { maxSteps?: number }),
     create: (s) => api.create(s as Parameters<BoardApi['create']>[0]),
     update: (u) => api.update(u as Parameters<BoardApi['update']>[0]),
     remove: (ids) => api.remove(ids as string[]),
