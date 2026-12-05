@@ -121,10 +121,20 @@ describe("Q&A join screen", () => {
     expect(btn().textContent).toContain("1");
     j.tick(VOTE_COALESCE_MS + 10);
     expect(j.keys()).toContain(qaKeys.vote(j.activityId, qid, j.client.key));
+    // Written but not yet re-read (debounce): the count must not drop back.
+    expect(btn().textContent).toContain("1");
     click(btn());
     j.tick(VOTE_COALESCE_MS + 10);
     expect(j.keys()).not.toContain(qaKeys.vote(j.activityId, qid, j.client.key));
     expect(j.q(`.ob-qa-vote[aria-label$="My own"]`)!.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("a vote tapped just before leaving the screen is still sent", () => {
+    const j = mount();
+    const qid = j.other("someone", "Leaving soon");
+    click(j.q(".ob-qa-vote"));
+    j.unmount();
+    expect(j.keys()).toContain(qaKeys.vote(j.activityId, qid, j.client.key));
   });
 
   it("double tap inside 300 ms writes nothing", () => {

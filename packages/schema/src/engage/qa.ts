@@ -46,6 +46,12 @@ export const QA_CARD_MIN_H = 320;
 // ---------------------------------------------------------------------------
 
 const key = z.string().regex(KEY);
+/** Question text: at most QA_MAX_TEXT code points (what cleanQuestion cuts to; an emoji is 2 UTF-16 units). */
+const qaText = z
+  .string()
+  .min(1)
+  .max(QA_MAX_TEXT * 2)
+  .refine((s) => [...s].length <= QA_MAX_TEXT, { message: `at most ${QA_MAX_TEXT} characters` });
 
 export const QaDef = CommonDef.extend({
   kind: z.literal("qa"),
@@ -60,7 +66,7 @@ export type QaDef = z.infer<typeof QaDef>;
 export type QaSortMode = QaDef["sort"];
 
 /** A participant's question (the core response schema for `qa`). */
-export const QaQuestionData = z.object({ t: z.literal("q"), text: z.string().min(1).max(QA_MAX_TEXT) });
+export const QaQuestionData = z.object({ t: z.literal("q"), text: qaText });
 export type QaQuestionData = z.infer<typeof QaQuestionData>;
 export const QaVoteData = z.object({ t: z.literal("up") });
 export const QaModData = z.object({ t: z.literal("mod"), status: z.enum(["live", "answered", "hidden"]) });
@@ -75,7 +81,7 @@ export type QaStatus = z.infer<typeof QaStatus>;
 /** One question in the board snapshot. No participant key, no color. */
 export const QaRow = z.object({
   id: key,
-  text: z.string().min(1).max(QA_MAX_TEXT),
+  text: qaText,
   votes: z.number().int().min(0).max(MAX_RESPONDENTS),
   at: time,
   name: z.string().min(1).max(64).optional(),

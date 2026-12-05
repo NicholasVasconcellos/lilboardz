@@ -125,7 +125,7 @@ export function QaJoinScreen({ engage, activityId: id, def: boardDef, participan
   const [holdUntil, setHoldUntil] = useState(0);
   const [touching, setTouching] = useState(false);
   const [pendingVotes, setPendingVotes] = useState<Map<string, boolean>>(new Map());
-  const voteTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const voteTimers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; want: boolean }>());
   const offlineIds = useRef(new Set<string>());
   const askBtn = useRef<HTMLButtonElement>(null);
 
@@ -150,6 +150,7 @@ export function QaJoinScreen({ engage, activityId: id, def: boardDef, participan
   useEffect(() => {
     if (rev !== prevRev.current) {
       if (hadMine.current) setToast(QA_JOIN_COPY.restarted);
+      hadMine.current = false;
       prevRev.current = rev;
       setPendingVotes(new Map());
     }
@@ -170,7 +171,27 @@ export function QaJoinScreen({ engage, activityId: id, def: boardDef, participan
     if (answeredMine.split("|").filter(Boolean).length > prevAnswered.current.split("|").filter(Boolean).length) setAnnounce(QA_JOIN_COPY.answeredLive);
     prevAnswered.current = answeredMine;
   }, [answeredMine]);
-  useEffect(() => () => voteTimers.current.forEach((t) => clearTimeout(t)), []);
+  // Leaving the screen inside the coalescing window still sends the vote.
+  const commitVote = useCallback(
+    (qid: string, want: boolean) => {
+      try {
+        if (qaVoted(engage, id, qid, pk) !== want) qaVote(engage, id, pk, qid, want);
+      } catch {
+        /* closed or gone meanwhile: the doc decides */
+      }
+    },
+    [engage, id, pk],
+  );
+  useEffect(
+    () => () => {
+      voteTimers.current.forEach((v, qid) => {
+        clearTimeout(v.timer);
+        commitVote(qid, v.want);
+      });
+      voteTimers.current.clear();
+    },
+    [commitVote],
+  );
 
   const liveSorted = useMemo(() => (s ? qaList(s, "live", sort) : []), [s, sort]);
   const order = useStableOrder(liveSorted.map((q) => q.id), holdUntil, touching);
@@ -179,33 +200,28 @@ export function QaJoinScreen({ engage, activityId: id, def: boardDef, participan
   const answered = s ? qaList(s, "answered", sort) : [];
 
   const voted = (qid: string) => pendingVotes.get(qid) ?? qaVoted(engage, id, qid, pk);
+  // The pressed state reads the doc at once; `s` is re-read with a debounce. Adjust the count
+  // so it never lags the button.
   const votesOf = (q: QaQuestion) => {
-    const want = pendingVotes.get(q.id);
-    if (want === undefined) return q.votes;
+    const want = voted(q.id);
     const had = s?.votersOf.get(q.id)?.has(pk) ?? false;
-    return q.votes + (want === had ? 0 : want ? 1 : -1);
+    return Math.max(0, q.votes + (want === had ? 0 : want ? 1 : -1));
   };
   const toggleVote = (q: QaQuestion) => {
     const want = !voted(q.id);
     setHoldUntil(Date.now() + VOTE_HOLD_MS);
     setPendingVotes((m) => new Map(m).set(q.id, want));
-    clearTimeout(voteTimers.current.get(q.id));
-    voteTimers.current.set(
-      q.id,
-      setTimeout(() => {
-        voteTimers.current.delete(q.id);
-        try {
-          if (qaVoted(engage, id, q.id, pk) !== want) qaVote(engage, id, pk, q.id, want);
-        } catch {
-          /* closed or gone meanwhile: the doc decides */
-        }
-        setPendingVotes((m) => {
-          const n = new Map(m);
-          n.delete(q.id);
-          return n;
-        });
-      }, VOTE_COALESCE_MS),
-    );
+    clearTimeout(voteTimers.current.get(q.id)?.timer);
+    const timer = setTimeout(() => {
+      voteTimers.current.delete(q.id);
+      commitVote(q.id, want);
+      setPendingVotes((m) => {
+        const n = new Map(m);
+        n.delete(q.id);
+        return n;
+      });
+    }, VOTE_COALESCE_MS);
+    voteTimers.current.set(q.id, { timer, want });
   };
 
   const askCheck = s

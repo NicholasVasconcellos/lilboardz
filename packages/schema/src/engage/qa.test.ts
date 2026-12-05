@@ -72,6 +72,17 @@ describe("QaResponse", () => {
   );
 });
 
+describe("emoji text (code points, not UTF-16 units)", () => {
+  it("accepts 300 emoji in a question and in the snapshot, rejects 301", () => {
+    const e300 = "😀".repeat(300);
+    expect(QaResponse.safeParse({ t: "q", text: e300 }).success).toBe(true);
+    expect(QaResponse.safeParse({ t: "q", text: e300 + "😀" }).success).toBe(false);
+    const r = agg(def({ maxLength: 300 }), [q("a", "q1", e300)]);
+    expect(r.live[0]?.text).toBe(e300);
+    expect(QaResults.safeParse(r).success).toBe(true);
+  });
+});
+
 describe("QaResults", () => {
   it("accepts an aggregate and rejects over-cap lists and long text", () => {
     const r = agg(def(), [q("a", "q1", "Hi")]);

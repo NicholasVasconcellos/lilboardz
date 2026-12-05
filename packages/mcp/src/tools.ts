@@ -235,7 +235,7 @@ function defInput(kinds: ActivityKind[]): z.ZodType {
 
 export const QA_MCP_QUESTIONS = 100;
 const QaRespondInput = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('ask'), text: z.string().min(1).max(QA_MAX_TEXT), anonymous: z.boolean().optional() }),
+  z.object({ action: z.literal('ask'), text: z.string().min(1).max(QA_MAX_TEXT * 2), anonymous: z.boolean().optional() }),
   z.object({ action: z.literal('upvote'), questionId: z.string().regex(KEY), on: z.boolean().optional() }),
   z.object({ action: z.literal('withdraw'), questionId: z.string().regex(KEY) }),
 ]);
