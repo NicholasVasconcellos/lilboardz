@@ -1,5 +1,5 @@
 /** PNG and SVG export of the selection or the whole board. */
-import { polylineMid } from "./arrows";
+import { headFrom, polylineMid } from "./arrows";
 import { gifMediaUrl, type ShapeRecord } from "@open-board/schema";
 import { EMOJI_FONT } from "./media";
 import { toSvgPath, type Ops } from "@open-board/shapes";
@@ -190,7 +190,7 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       }
       const pts = route.map((p) => `${n(p.x)},${n(p.y)}`).join(" ");
       return `${open}<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="${n(w)}" stroke-linecap="round" stroke-linejoin="round"${dashAttr(s.props.dash, w)}/>`
-        + head(b, route[route.length - 2]!, s.props.arrowheadEnd) + head(a, route[1]!, s.props.arrowheadStart) + label + `</g>`;
+        + head(b, headFrom(route, "end"), s.props.arrowheadEnd) + head(a, headFrom(route, "start"), s.props.arrowheadStart) + label + `</g>`;
     }
     case "draw": {
       const o = drawOutline(s);

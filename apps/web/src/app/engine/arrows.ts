@@ -1,4 +1,4 @@
-import { CONNECTION_SIDES, SIDE_ANCHORS, type ArrowKind, type BindingRecord, type ShapeOf } from "@open-board/schema";
+import { CONNECTION_SIDES, SIDE_ANCHORS, cardinal, elbowLayout, type ArrowKind, type ElbowBoxes, type BindingRecord, type ShapeOf } from "@open-board/schema";
 import type { Vec } from "./camera";
 import { boxCenter, dist, rotateAround, segmentIntersection } from "./geom";
 import type { ArrowEnds, ShapeGeom } from "./shapes";
@@ -51,20 +51,38 @@ export function pageToAnchor(g: ShapeGeom, p: Vec): { x: number; y: number } {
  * pushed `gap` px outward. Works for any outline (ellipse, diamond, ...).
  */
 export function contactPoint(g: ShapeGeom, anchor: { x: number; y: number }, gap = ARROW_GAP): Vec {
+  return contactWithNormal(g, anchor, gap).point;
+}
+
+/** `contactPoint` plus the outline's outward unit normal there. */
+export function contactWithNormal(g: ShapeGeom, anchor: { x: number; y: number }, gap = ARROW_GAP): { point: Vec; normal: Vec } {
   const ap = anchorPoint(g, anchor);
+  if (g.outline.length < 2) return { point: ap, normal: outwardFromCenter(g, ap) };
+  const { point, seg } = nearestOnOutline(ap, g.outline);
+  const normal = outwardNormal(g, point, seg);
+  return { point: { x: point.x + normal.x * gap, y: point.y + normal.y * gap }, normal };
+}
+
+function outwardFromCenter(g: ShapeGeom, p: Vec): Vec {
+  const c = boxCenter(g.box);
+  const d = dist(p, c);
+  return d > 0 ? { x: (p.x - c.x) / d, y: (p.y - c.y) / d } : { x: 1, y: 0 };
+}
+
+/**
+ * Outward unit normal at `point` on outline segment `seg`. Uses the outline's
+ * winding (right for concave shapes); on a vertex, the bisector of both edges.
+ */
+function outwardNormal(g: ShapeGeom, point: Vec, seg: number): Vec {
   const pts = g.outline;
-  if (pts.length < 2) return ap;
-  const { point, seg } = nearestOnOutline(ap, pts);
-  if (!gap) return point;
-  // Outward normal from the outline's winding: right for concave shapes, no probe point needed.
+  const n = pts.length;
   let area = 0;
-  for (let i = 0; i < pts.length; i++) {
+  for (let i = 0; i < n; i++) {
     const p = pts[i]!;
-    const q = pts[(i + 1) % pts.length]!;
+    const q = pts[(i + 1) % n]!;
     area += p.x * q.y - q.x * p.y;
   }
   const sign = area >= 0 ? 1 : -1;
-  const n = pts.length;
   const normal = (i: number): Vec | null => {
     const a = pts[((i % n) + n) % n]!;
     const b = pts[(((i + 1) % n) + n) % n]!;
@@ -72,7 +90,6 @@ export function contactPoint(g: ShapeGeom, anchor: { x: number; y: number }, gap
     return len > 0 ? { x: (sign * (b.y - a.y)) / len, y: (-sign * (b.x - a.x)) / len } : null;
   };
   let nv = normal(seg);
-  // On a vertex, use the bisector of the two edges' normals so the end clears the corner.
   const a = pts[seg]!;
   const b = pts[(seg + 1) % n]!;
   const other = dist(point, a) < 1e-6 ? normal(seg - 1) : dist(point, b) < 1e-6 ? normal(seg + 1) : null;
@@ -82,12 +99,7 @@ export function contactPoint(g: ShapeGeom, anchor: { x: number; y: number }, gap
     const l = Math.hypot(sx, sy);
     if (l > 1e-6) nv = { x: sx / l, y: sy / l };
   }
-  if (!nv) {
-    const c = boxCenter(g.box);
-    const d = dist(point, c) || 1;
-    nv = { x: (point.x - c.x) / d, y: (point.y - c.y) / d };
-  }
-  return { x: point.x + nv.x * gap, y: point.y + nv.y * gap };
+  return nv ?? outwardFromCenter(g, point);
 }
 
 /** The side midpoint whose contact point is nearest `p`. */
@@ -137,6 +149,8 @@ export function clipToOutline(from: Vec, to: Vec, outline: Vec[], gap = ARROW_GA
  * Resolve arrow ends in page space, following bound shapes.
  * Precise bindings keep a fixed contact point on the outline (it follows the
  * shape, never slides). Legacy non-precise ones clip toward the other end.
+ * Bound ends also get `da` / `db`: the outward axis direction there, so elbow
+ * routes leave and enter on the attached side.
  */
 export function resolveArrowEnds(
   arrow: ShapeOf<"arrow">,
@@ -149,35 +163,43 @@ export function resolveArrowEnds(
   const be = bindings.find((x) => x.terminal === "end");
   const ga = bs ? getTargetGeom(bs.toId) : null;
   const gb = be ? getTargetGeom(be.toId) : null;
-  const pa = ga && bs ? (bs.isPrecise ? contactPoint(ga, bs.normalizedAnchor) : anchorPoint(ga, bs.normalizedAnchor)) : a;
-  const pb = gb && be ? (be.isPrecise ? contactPoint(gb, be.normalizedAnchor) : anchorPoint(gb, be.normalizedAnchor)) : b;
+  const ca = ga && bs?.isPrecise ? contactWithNormal(ga, bs.normalizedAnchor) : null;
+  const cb = gb && be?.isPrecise ? contactWithNormal(gb, be.normalizedAnchor) : null;
+  const pa = ca ? ca.point : ga && bs ? anchorPoint(ga, bs.normalizedAnchor) : a;
+  const pb = cb ? cb.point : gb && be ? anchorPoint(gb, be.normalizedAnchor) : b;
   a = pa;
   b = pb;
-  if (ga && bs && !bs.isPrecise && !(gb && ga === gb)) a = clipToOutline(pb, pa, ga.outline);
-  if (gb && be && !be.isPrecise && !(ga && ga === gb)) b = clipToOutline(pa, pb, gb.outline);
-  return { a, b };
+  const same = !!ga && ga === gb;
+  if (ga && bs && !bs.isPrecise && !same) a = clipToOutline(pb, pa, ga.outline);
+  if (gb && be && !be.isPrecise && !same) b = clipToOutline(pa, pb, gb.outline);
+  const ends: ArrowEnds = { a, b };
+  const da = ca ? ca.normal : ga && bs && !same ? legacyNormal(ga, a) : null;
+  const db = cb ? cb.normal : gb && be && !same ? legacyNormal(gb, b) : null;
+  if (da) ends.da = cardinal(da);
+  if (db) ends.db = cardinal(db);
+  if (ends.da || ends.db) ends.boxes = { a: ends.da ? ga?.bounds : undefined, b: ends.db ? gb?.bounds : undefined };
+  return ends;
+}
+
+/** Outward normal where a legacy (clipped) end meets its shape. */
+function legacyNormal(g: ShapeGeom, p: Vec): Vec {
+  if (g.outline.length < 2) return outwardFromCenter(g, p);
+  const { point, seg } = nearestOnOutline(p, g.outline);
+  return outwardNormal(g, point, seg);
 }
 
 const CURVE_STEPS = 32;
 
 /**
  * Page-space polyline the arrow is drawn along, from `a` to `b`.
- * straight: [a, b]. elbow: right-angle route (dominant axis first); `bend`
- * shifts the middle segment from halfway. curved: quadratic curve; `bend` is
- * the mid-point offset from the chord (0 = default curve).
+ * straight: [a, b]. elbow: right-angle route (see `elbowLayout`): leaves and
+ * enters bound sides along `da` / `db`; `bend` shifts the handle's segment.
+ * curved: quadratic curve; `bend` is the mid-point offset from the chord (0 = default curve).
  */
-export function arrowRoute(kind: ArrowKind | undefined, a: Vec, b: Vec, bend: number): Vec[] {
+export function arrowRoute(kind: ArrowKind | undefined, a: Vec, b: Vec, bend: number, da?: Vec, db?: Vec, boxes?: ElbowBoxes): Vec[] {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
-  if (kind === "elbow") {
-    if (Math.abs(dx) < 0.5 || Math.abs(dy) < 0.5) return [a, b];
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      const mx = a.x + dx / 2 + bend;
-      return [a, { x: mx, y: a.y }, { x: mx, y: b.y }, b];
-    }
-    const my = a.y + dy / 2 + bend;
-    return [a, { x: a.x, y: my }, { x: b.x, y: my }, b];
-  }
+  if (kind === "elbow") return elbowLayout(a, b, bend, da, db, boxes).route;
   if (kind === "curved") {
     const len = Math.hypot(dx, dy);
     if (len < 1) return [a, b];
@@ -193,6 +215,17 @@ export function arrowRoute(kind: ArrowKind | undefined, a: Vec, b: Vec, bend: nu
     return pts;
   }
   return [a, b];
+}
+
+/** Point the arrowhead at `end` aims from: the nearest route point apart from the tip. */
+export function headFrom(route: readonly Vec[], end: "start" | "end"): Vec {
+  const n = route.length;
+  const tip = end === "end" ? route[n - 1]! : route[0]!;
+  for (let k = 1; k < n; k++) {
+    const p = route[end === "end" ? n - 1 - k : k]!;
+    if (dist(p, tip) > 1e-6) return p;
+  }
+  return end === "end" ? route[n - 2] ?? tip : route[1] ?? tip;
 }
 
 /** Point halfway along a polyline (by length). Used for arrow labels. */
@@ -211,9 +244,14 @@ export function polylineMid(pts: readonly Vec[]): Vec {
   return pts[pts.length - 1]!;
 }
 
-/** Where the arrow's bend handle sits: middle of the elbow's middle segment, else halfway along. */
-export function bendHandlePoint(route: readonly Vec[]): Vec {
-  if (route.length === 4) return { x: (route[1]!.x + route[2]!.x) / 2, y: (route[1]!.y + route[2]!.y) / 2 };
+/**
+ * Where the arrow's bend handle sits: middle of the elbow's bend segment `seg`
+ * (default: the middle one of a 4-point route), else halfway along.
+ */
+export function bendHandlePoint(route: readonly Vec[], seg = route.length === 4 ? 1 : -1): Vec {
+  const p = route[seg];
+  const q = route[seg + 1];
+  if (seg >= 0 && p && q) return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
   return polylineMid(route);
 }
 
@@ -222,12 +260,17 @@ export function bendHandlePoint(route: readonly Vec[]): Vec {
  * Elbow: moves the middle segment. Straight/curved: curves through `p`;
  * dragging back near the chord snaps to straight.
  */
-export function bendFromDrag(kind: ArrowKind | undefined, a: Vec, b: Vec, p: Vec): { kind: ArrowKind; bend: number } {
+export function bendFromDrag(
+  kind: ArrowKind | undefined, a: Vec, b: Vec, p: Vec, da?: Vec, db?: Vec, boxes?: ElbowBoxes,
+): { kind: ArrowKind; bend: number } {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   if (kind === "elbow") {
-    const bend = Math.abs(dx) >= Math.abs(dy) ? p.x - (a.x + dx / 2) : p.y - (a.y + dy / 2);
-    return { kind, bend };
+    // Absolute: offset of `p` from where the bend segment sits at bend 0.
+    const { route, seg, axis } = elbowLayout(a, b, 0, da, db, boxes);
+    const base = route[seg];
+    if (!base) return { kind, bend: 0 };
+    return { kind, bend: axis === "x" ? p.x - base.x : p.y - base.y };
   }
   const len = Math.hypot(dx, dy);
   if (len < 1) return { kind: kind ?? "straight", bend: 0 };

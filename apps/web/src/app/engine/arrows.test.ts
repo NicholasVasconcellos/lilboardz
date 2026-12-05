@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { BindingRecord, ShapeOf } from "@open-board/schema";
+import { elbowLayout, type BindingRecord, type ShapeOf } from "@open-board/schema";
 import {
-  ARROW_GAP, EDGE_MIDPOINTS, anchorPoint, arrowRoute, bendFromDrag, contactPoint, midpointAnchorNear, pageToAnchor,
+  ARROW_GAP, EDGE_MIDPOINTS, anchorPoint, arrowRoute, bendFromDrag, bendHandlePoint, headFrom, contactPoint, midpointAnchorNear, pageToAnchor,
   polylineMid, resolveArrowEnds, slideAnchor,
 } from "./arrows";
 import { boxCorners, distToPolyline, ellipsePolygon, pointInPolygon } from "./geom";
@@ -149,5 +149,51 @@ describe("fixed contact points", () => {
     const back = pageToAnchor(g, anchorPoint(g, anchor));
     expect(back.x).toBeCloseTo(0.25);
     expect(back.y).toBeCloseTo(0.9);
+  });
+});
+
+describe("side-aware elbows", () => {
+  const rect = (x: number, y: number, w: number, h: number, rotation = 0): ShapeGeom => {
+    const box = { x, y, w, h };
+    return { box, rotation, outline: boxCorners(box, rotation), closed: true, bounds: box };
+  };
+  const bind = (toId: string, terminal: "start" | "end", anchor: { x: number; y: number }, isPrecise = true): BindingRecord => ({
+    id: `binding:${terminal}abcdef`, type: "arrow", fromId: "shape:arrow01", toId, terminal, normalizedAnchor: anchor, isPrecise,
+  });
+  const arrow = { x: 0, y: 0, props: { start: { x: 0, y: 0 }, end: { x: 0, y: 0 } } } as ShapeOf<"arrow">;
+  const shapes: Record<string, ShapeGeom> = { "shape:a": rect(0, 0, 100, 60), "shape:b": rect(400, -300, 100, 60) };
+  const get = (id: string) => shapes[id] ?? null;
+
+  it("bound ends carry their side's outward direction", () => {
+    const ends = resolveArrowEnds(arrow, [bind("shape:a", "start", EDGE_MIDPOINTS.top), bind("shape:b", "end", EDGE_MIDPOINTS.bottom)], get);
+    expect(ends.da).toEqual({ x: 0, y: -1 });
+    expect(ends.db).toEqual({ x: 0, y: 1 });
+    // Elbow goes up out of A first even though B is mostly to the side.
+    const r = arrowRoute("elbow", ends.a, ends.b, 0, ends.da, ends.db);
+    expect(r[1]!.x).toBeCloseTo(ends.a.x);
+    expect(r[1]!.y).toBeLessThan(ends.a.y);
+  });
+
+  it("rotated shapes and legacy ends get a direction too; free ends none", () => {
+    const rot = { "shape:a": rect(0, 0, 100, 60, Math.PI / 2), "shape:b": rect(400, 0, 100, 60) };
+    const ends = resolveArrowEnds(arrow, [bind("shape:a", "start", EDGE_MIDPOINTS.right), bind("shape:b", "end", { x: 0.5, y: 0.5 }, false)], (id) => rot[id as keyof typeof rot] ?? null);
+    expect(ends.da).toEqual({ x: 0, y: 1 });
+    expect(ends.db).toEqual({ x: -1, y: 0 });
+    expect(resolveArrowEnds(arrow, [], get).da).toBeUndefined();
+  });
+
+  it("arrowheads aim from the nearest distinct point", () => {
+    const r = [{ x: 0, y: 0 }, { x: 16, y: 0 }, { x: 16, y: 40 }, { x: 16, y: 40 }];
+    expect(headFrom(r, "end")).toEqual({ x: 16, y: 0 });
+    expect(headFrom(r, "start")).toEqual({ x: 16, y: 0 });
+  });
+
+  it("dragging the bend handle puts the bend segment under the pointer", () => {
+    const a = { x: 0, y: 0 }, b = { x: -100, y: 200 };
+    const da = { x: 1, y: 0 }, db = { x: -1, y: 0 };
+    const p = { x: 10, y: 150 };
+    const { bend } = bendFromDrag("elbow", a, b, p, da, db);
+    const layout = elbowLayout(a, b, bend, da, db);
+    expect(bendHandlePoint(layout.route, layout.seg).y).toBeCloseTo(150);
   });
 });

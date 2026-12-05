@@ -150,6 +150,17 @@ describe('rotate & flip', () => {
     expect(api.get(arrow).isLocked).toBe(false);
   });
 
+  it('flip keeps a side-routed elbow\'s bend on the right side', () => {
+    const api = fresh();
+    const [a, b] = api.create([{ type: 'geo', x: 0, y: 0, props: { w: 100, h: 60 } }, { type: 'geo', x: 400, y: -300, props: { w: 100, h: 60 } }]);
+    // Top to bottom: vertical first, so the bend shifts a horizontal segment.
+    const arrow = api.connect(a!, b!, { kind: 'elbow', bend: 20 }, { from: 'top', to: 'bottom' });
+    api.flip([a!, b!, arrow], 'horizontal');
+    expect((api.get(arrow).props as { bend: number }).bend).toBe(20);
+    api.flip([a!, b!, arrow], 'vertical');
+    expect((api.get(arrow).props as { bend: number }).bend).toBe(-20);
+  });
+
   it('skips frames and rejects bad input', () => {
     const api = fresh();
     const [a] = three(api);

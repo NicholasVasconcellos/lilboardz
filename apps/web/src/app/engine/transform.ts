@@ -97,7 +97,7 @@ export function flipPatches(
     if (rec.type === "arrow") {
       const [a, b] = geom.outline as [Vec, Vec];
       const patch = arrowPatch(mirror(a), mirror(b));
-      const bend = flippedBend(rec, a, b, h);
+      const bend = flippedBend(rec, geom, a, b, h);
       if (bend !== rec.props.bend) patch.props!.bend = bend;
       out.push([rec.id, patch]);
       continue;
@@ -129,7 +129,7 @@ export function flipPatches(
 }
 
 /** An arrow's bend after a mirror: curves and the matching elbow leg swap sides. */
-function flippedBend(rec: Extract<ShapeRecord, { type: "arrow" }>, a: Vec, b: Vec, horizontal: boolean): number {
+function flippedBend(rec: Extract<ShapeRecord, { type: "arrow" }>, geom: ShapeGeom, a: Vec, b: Vec, horizontal: boolean): number {
   const { kind, bend } = rec.props;
   const dx = b.x - a.x, dy = b.y - a.y;
   if (kind === "curved") {
@@ -137,8 +137,9 @@ function flippedBend(rec: Extract<ShapeRecord, { type: "arrow" }>, a: Vec, b: Ve
     return -(bend !== 0 ? bend : Math.hypot(dx, dy) * 0.25);
   }
   if (kind === "elbow") {
-    const xMajor = Math.abs(dx) >= Math.abs(dy);
-    return xMajor === horizontal ? -bend : bend;
+    // bend is a page offset of the handle's segment: a mirror across its axis negates it.
+    const axis = geom.bendAxis ?? (Math.abs(dx) >= Math.abs(dy) ? "x" : "y");
+    return (axis === "x") === horizontal ? -bend : bend;
   }
   return bend;
 }

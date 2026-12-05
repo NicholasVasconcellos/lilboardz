@@ -111,6 +111,26 @@ describe("rotate & flip commands", () => {
     expect((ed.store.getShape("shape:aaaaaa01") as ShapeOf<"geo">).props.flipY).toBe(true);
   });
 
+  it("flipping a side-routed elbow negates the bend only across its segment", () => {
+    const ed = mk();
+    const arrow: ShapeOf<"arrow"> = {
+      ...base, id: "shape:arrow001", type: "arrow", index: "a2", x: 0, y: 0,
+      props: { start: { x: 0, y: 0 }, end: { x: 400, y: -200 }, bend: 20, kind: "elbow", color: "black", dash: "solid", size: "m", arrowheadStart: "none", arrowheadEnd: "arrow", text: "" },
+    };
+    ed.store.put([geo("shape:aaaaaa01", 0, 0), geo("shape:aaaaaa02", 400, -300, "a1"), arrow]);
+    ed.store.put([
+      ed.makeBinding(arrow.id, "start", "shape:aaaaaa01", { x: 0.5, y: 0 }),
+      ed.makeBinding(arrow.id, "end", "shape:aaaaaa02", { x: 0.5, y: 1 }),
+    ]);
+    // Top-to-bottom: vertical first, the bend moves a horizontal segment (y), though B is mostly to the side.
+    expect(ed.geom(ed.store.getShape(arrow.id)!).bendAxis).toBe("y");
+    ed.setSelection(["shape:aaaaaa01", "shape:aaaaaa02", arrow.id]);
+    ed.flipSelection("horizontal");
+    expect((ed.store.getShape(arrow.id) as ShapeOf<"arrow">).props.bend).toBe(20);
+    ed.flipSelection("vertical");
+    expect((ed.store.getShape(arrow.id) as ShapeOf<"arrow">).props.bend).toBe(-20);
+  });
+
   it("set rotation resets to upright", () => {
     const ed = mk();
     ed.store.put([{ ...geo("shape:aaaaaa01", 0, 0), rotation: 1 }]);

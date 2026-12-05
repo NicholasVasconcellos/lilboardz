@@ -7,7 +7,7 @@ import { BoardStore, bounds, type AnchorInput, type ConnectEnds, type BoardInfo,
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
-import { DEFAULT_THEME_ID, getTheme, THEMES, themePatch, type ThemeDefaults } from '@open-board/schema';
+import { DEFAULT_THEME_ID, anchorDirection, cardinal, elbowLayout, getTheme, THEMES, themePatch, type ThemeDefaults } from '@open-board/schema';
 
 export interface ThemeInfo { id: string; name: string; description: string; mode: string; current: boolean; defaults: ThemeDefaults }
 
@@ -337,6 +337,38 @@ export class BoardApi {
     return doomed;
   }
 
+  /**
+   * Which coordinate an elbow's bend shifts (the app's elbowLayout), so a flip
+   * negates the bend only when mirroring across it. Bound ends leave along
+   * their side; legacy ends approximate the side facing the other end.
+   */
+  private elbowAxis(arrow: ShapeRecord, a0: Pt, b0: Pt, bend: number): 'x' | 'y' {
+    const bs = this.store.bindings().filter((x) => x.fromId === arrow.id);
+    const end = (terminal: 'start' | 'end') => {
+      const bd = bs.find((x) => x.terminal === terminal);
+      const sh = bd && this.store.get(bd.toId);
+      if (!bd || !sh) return null;
+      const bx = bounds(sh), c = mid(bx);
+      const p = { x: bx.x + bx.w * bd.normalizedAnchor.x, y: bx.y + bx.h * bd.normalizedAnchor.y };
+      return {
+        toId: bd.toId, c, box: bx, p: sh.rotation ? rot(p, c, sh.rotation) : p,
+        dir: bd.isPrecise ? anchorDirection(bd.normalizedAnchor, sh.rotation, bx.w, bx.h) : null,
+      };
+    };
+    const ea = end('start'), eb = end('end');
+    const a = ea?.p ?? a0, b = eb?.p ?? b0;
+    const same = !!ea && !!eb && ea.toId === eb.toId;
+    // Legacy ends: the side the centre-to-other ray leaves through (aspect-aware, like the app's clip).
+    const dirOf = (e: ReturnType<typeof end>, other: Pt): Pt | undefined => {
+      if (!e) return undefined;
+      if (e.dir) return e.dir;
+      if (same) return undefined;
+      return cardinal({ x: (other.x - e.c.x) / Math.max(e.box.w, 1), y: (other.y - e.c.y) / Math.max(e.box.h, 1) });
+    };
+    const da = dirOf(ea, b), db = dirOf(eb, a);
+    return elbowLayout(a, b, bend, da, db, { a: da && ea?.box, b: db && eb?.box }).axis;
+  }
+
   /** Bound arrow between two shapes. `ends` picks where each end touches (side, 'auto' or {x,y}); default: facing side midpoints. */
   connect(fromId: string, toId: string, props: Record<string, unknown> = {}, ends: ConnectEnds = {}): string {
     this.spend(1);
@@ -547,7 +579,7 @@ export class BoardApi {
         const patch = arrowPatch(s.id, mirror(a), mirror(b));
         const bend = Number(p.bend ?? 0), dx = b.x - a.x, dy = b.y - a.y;
         if (p.kind === 'curved') patch.props!.bend = -(bend !== 0 ? bend : Math.hypot(dx, dy) * 0.25);
-        else if (p.kind === 'elbow' && (Math.abs(dx) >= Math.abs(dy)) === h) patch.props!.bend = -bend;
+        else if (p.kind === 'elbow' && (this.elbowAxis(s, a, b, bend) === 'x') === h) patch.props!.bend = -bend;
         return patch;
       }
       flipped.add(s.id);
