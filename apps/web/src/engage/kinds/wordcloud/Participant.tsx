@@ -14,6 +14,7 @@ import type { KindJoinUI, ParticipantProps } from "../types";
 export const WC_COPY = {
   empty: "Type a word first.",
   tooLong: `Keep it under ${MAX_WORD_CHARS} characters.`,
+  cut: `Long words were cut to ${MAX_WORD_CHARS} characters.`,
   dup: "You already sent that.",
   add: "Add",
   yours: "Your words",
@@ -42,7 +43,9 @@ export function WordCloudParticipant({ def, value, onChange, disabled }: Partici
     const next = [...words];
     let dup = false;
     let over = 0;
+    let cut = false;
     for (const e of entries) {
+      if ([...e].length > MAX_WORD_CHARS) cut = true;
       const n = normalizeWord(e);
       if (!n) continue;
       if (keys.has(n.key)) {
@@ -63,7 +66,7 @@ export function WordCloudParticipant({ def, value, onChange, disabled }: Partici
     }
     set(next);
     setText("");
-    setError(over ? restLeftOut(max - words.length) : dup ? WC_COPY.dup : "");
+    setError(over ? restLeftOut(max - words.length) : dup ? WC_COPY.dup : cut ? WC_COPY.cut : "");
     setSaid(`Added: ${added.join(", ")}. ${left(max - next.length)}`);
     input.current?.focus();
   };

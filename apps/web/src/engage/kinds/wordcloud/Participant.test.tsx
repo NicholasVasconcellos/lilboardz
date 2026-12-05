@@ -67,6 +67,9 @@ describe("word cloud join page", () => {
     const j = mount();
     add(j, "x".repeat(31));
     expect(j.host.querySelector('[role="alert"]')!.textContent).toBe("Keep it under 30 characters.");
+    add(j, "ok, " + "y".repeat(40));
+    expect(chips(j)).toEqual(["ok", "y".repeat(30)]);
+    expect(j.host.querySelector('[role="alert"]')!.textContent).toBe("Long words were cut to 30 characters.");
   });
 
   it("Change answer brings the chips back", () => {

@@ -4,7 +4,7 @@
  * only; low-contrast word colors fall back to the theme ink.
  */
 import {
-  CLOUD_COLORS, layoutCloud, WORDCLOUD_LAYOUT_VERSION,
+  CLOUD_COLORS, cloudWidth, layoutCloud, WORDCLOUD_LAYOUT_VERSION,
   type CloudLayout, type WordCloudDef, type WordCloudResults,
 } from "@open-board/schema/engage";
 import { luminance } from "../../../app/engine/effects";
@@ -40,7 +40,7 @@ const layouts = new WeakMap<object, Map<string, CloudLayout>>();
 function layoutFor(results: WordCloudResults, def: WordCloudDef, w: number, h: number): CloudLayout {
   let m = layouts.get(results);
   if (!m) layouts.set(results, (m = new Map()));
-  const key = `${WORDCLOUD_LAYOUT_VERSION}|${Math.round((600 * w) / Math.max(1, h))}|${def.maxWords}`;
+  const key = `${WORDCLOUD_LAYOUT_VERSION}|${cloudWidth(w, h)}|${def.maxWords}`;
   let l = m.get(key);
   if (!l) {
     if (m.size > 8) m.clear();
