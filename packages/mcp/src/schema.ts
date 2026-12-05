@@ -55,6 +55,9 @@ function tighten(type: ShapeType, props: Record<string, unknown>) {
     const p = props[k] as { x: number; y: number } | undefined;
     if (p && (Math.abs(p.x) > WORLD_LIMIT || Math.abs(p.y) > WORLD_LIMIT)) throw new z.ZodError([{ code: 'custom', path: [k], message: 'outside the world bounds', input: p }]);
   }
+  if (props.link !== undefined && !isSafeLink(props.link)) {
+    throw new z.ZodError([{ code: 'custom', path: ['link'], message: 'link must be an http, https or mailto URL', input: props.link }]);
+  }
   if (type === 'draw' && Array.isArray(props.points) && props.points.length > 5000) {
     throw new z.ZodError([{ code: 'custom', path: ['points'], message: 'max 5000 points', input: props.points.length }]);
   }
@@ -79,18 +82,36 @@ export function parsePartialProps(type: ShapeType, input: unknown): Record<strin
   let schema = partialCache.get(type);
   if (!schema) { schema = PROPS[type].partial().strict(); partialCache.set(type, schema); }
   const raw = isPlainObject(input) ? { ...input } : {};
+  // null clears an optional prop (textColor, link, ...); returned as undefined for the caller to drop.
+  const clears = Object.keys(raw).filter((k) => raw[k] === null);
+  for (const k of clears) delete raw[k];
   if (type === 'draw') normalizeDraw(raw);
   const out = schema.parse(raw) as Record<string, unknown>;
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   tighten(type, out);
+  for (const k of clears) {
+    if (!(k in PROPS[type].shape)) throw new z.ZodError([{ code: 'custom', path: [k], message: 'unknown prop', input: null }]);
+    out[k] = undefined;
+  }
   return out;
 }
+
+/** Same rule as the app's safeLinkHref: only http, https and mailto links. */
+function isSafeLink(v: unknown): boolean {
+  if (typeof v !== 'string' || !v.trim() || v.length > 2048) return false;
+  try { return ['http:', 'https:', 'mailto:'].includes(new URL(v.trim()).protocol); } catch { return false; }
+}
+
+export const Comments = S.Comments;
+export const MAX_COMMENTS = S.MAX_COMMENTS;
+export const parseComments = S.parseComments;
 
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
 /** meta is free-form JSON for integrations. Small, plain, no reserved keys. */
 export const Meta = z
   .record(z.string().max(64), z.unknown())
   .refine((m) => Object.keys(m).every((k) => !RESERVED.has(k)), 'reserved key in meta')
+  .refine((m) => !('comments' in m), 'meta.comments is managed by the comment tools (board.comment / add_comment)')
   .refine((m) => { try { return JSON.stringify(m).length <= 4096; } catch { return false; } }, 'meta must be JSON under 4 KB');
 
 export function validateRecord(rec: unknown): S.ShapeRecord {

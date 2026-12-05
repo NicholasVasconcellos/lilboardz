@@ -3,7 +3,7 @@
 Lets AI assistants read and edit Lil Boardz boards through the [Model Context Protocol](https://modelcontextprotocol.io).
 Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Code Copilot, Codex, Windsurf and any other MCP client.
 
-- **11 tools**: `list_boards`, `get_board_summary`, `find_shapes`, `get_shape`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `update_board` (name and icon), `run_board_script`, `undo_last_change`.
+- **14 tools**: `list_boards`, `get_board_summary`, `find_shapes`, `get_shape`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `update_board` (name and icon), `add_next_shape`, `organize_shapes`, `comment_on_shape`, `run_board_script`, `undo_last_change`.
 - Per-device app preferences (mouse or trackpad, snapping, grid, minimap, alerts, reduced motion, high contrast) live in the browser's localStorage, not on the board, so there is nothing for an agent to read or change.
 - **Code mode** (`run_board_script`): the model writes one short JavaScript program that chains many board calls and returns only what it needs. That uses far fewer tokens than dozens of tool calls. Scripts run in a QuickJS WebAssembly sandbox in a worker thread, against a staged copy of the board. Their changes save as one atomic edit, or not at all.
 - **Undo**: every AI change can be reverted with `undo_last_change`.

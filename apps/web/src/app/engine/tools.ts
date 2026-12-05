@@ -1,4 +1,5 @@
 /** Pointer interactions for each tool. Each drag is one undo step. */
+import { expandGroups } from "./commands";
 import { DEFAULT_PAGE_ID, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import type { RecordPatch, UndoStep } from "../store";
 import type { Box, Vec } from "./camera";
@@ -504,7 +505,7 @@ export class MarqueeInteraction implements Interaction {
     const b = e.page;
     const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
     this.editor.marquee = box;
-    this.editor.setSelection([...this.initial, ...this.editor.shapesInBox(box)]);
+    this.editor.setSelection([...this.initial, ...expandGroups(this.editor, this.editor.shapesInBox(box))]);
   }
   up() {
     this.editor.marquee = null;
@@ -660,20 +661,36 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
     };
     return new PointingInteraction(editor, e, make, () => {});
   }
+  const badge = !e.shift ? editor.badgeAt(e.page) : null;
+  if (badge) {
+    editor.setSelection([badge.shape.id]);
+    return new PointingInteraction(editor, e, (start) => new TranslateInteraction(editor, start), () => {
+      if (badge.kind === "comment") editor.requestPanel("comment");
+      else editor.openLink(badge.shape);
+    });
+  }
   const hit = editor.getShapeAt(e.page);
   if (hit) {
+    // Grouped shapes select together.
+    const unit = expandGroups(editor, [hit.id]);
     const wasSelected = editor.selection.has(hit.id);
     if (e.shift) {
-      if (!wasSelected) editor.setSelection([...editor.selection, hit.id]);
-    } else if (!wasSelected) editor.setSelection([hit.id]);
+      if (!wasSelected) editor.setSelection([...editor.selection, ...unit]);
+    } else if (!wasSelected) editor.setSelection(unit);
     return new PointingInteraction(
       editor, e,
       (start) => new TranslateInteraction(editor, start),
       () => {
-        if (e.shift && wasSelected) editor.setSelection([...editor.selection].filter((id) => id !== hit.id));
-        else if (!e.shift) editor.setSelection([hit.id]);
+        if (e.shift && wasSelected) editor.setSelection([...editor.selection].filter((id) => !unit.includes(id)));
+        else if (!e.shift) editor.setSelection(unit);
       },
     );
+  }
+  // Locked shapes: a click selects (to unlock or restyle), but never drags.
+  const locked = editor.getShapeAt(e.page, { includeLocked: true });
+  if (locked) {
+    editor.setSelection(e.shift ? [...editor.selection, locked.id] : [locked.id]);
+    return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {});
   }
   if (!e.shift) editor.setSelection([]);
   return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {});
