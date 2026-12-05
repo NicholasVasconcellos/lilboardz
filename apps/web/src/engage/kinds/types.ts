@@ -18,7 +18,8 @@ export interface ParticipantProps<D = any, R = any> {
 export interface KindJoinUI<D = any, R = any, S = any> {
   kind: string;
   Participant: React.FC<ParticipantProps<D, R>>;
-  ParticipantResults?: React.FC<{ def: D; results: S }>;
+  /** `mine`: this participant's latest sent answer (raw; parse before use), or null. */
+  ParticipantResults?: React.FC<{ def: D; results: S; mine?: unknown }>;
 }
 
 export interface CardEnv {
@@ -49,12 +50,19 @@ export interface KindCanvasUI<D = any, S = any> {
   drawHover?(ctx: CanvasRenderingContext2D, def: D, results: S, env: CardEnv, point: { x: number; y: number }): boolean;
 }
 
+export interface KindEditorProps<D = any> {
+  def: D;
+  onChange(def: D): void;
+  /** The activity has answers (open, or stopped with answers): only `liveFields` edits are safe. */
+  locked?: boolean;
+}
+
 export interface KindEditorUI<D = any> {
   kind: string;
   icon: React.ReactNode;
   description: string;
   /** Fields below the common ones. */
-  Editor: React.FC<{ def: D; onChange(def: D): void }>;
+  Editor: React.FC<KindEditorProps<D>>;
 }
 
 /** A tiny keyed registry. register() returns unregister. */
