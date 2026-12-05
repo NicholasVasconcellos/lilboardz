@@ -76,6 +76,7 @@ export const glass: BoardTheme = {
   },
   line: { shadow: { color: "rgba(40, 52, 100, 0.12)", x: 0, y: 2, blur: 6 } },
   canvasUi: { selection: "#5b6cff", handleFill: "rgba(255, 255, 255, 0.95)", snapGuide: "#e2549a" },
+  hover: { ring: { color: "rgba(255, 255, 255, 0.9)", width: 1.5 }, glow: { color: "rgba(91, 108, 255, 0.45)", blur: 18 }, fadeMs: 120 },
   ui: {
     bg: "#eef1f8",
     panel: "rgba(255, 255, 255, 0.58)",
