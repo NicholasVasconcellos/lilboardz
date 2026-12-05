@@ -4,7 +4,7 @@
  * straight from the editor's frame callback so panning never re-renders React.
  * Board data is only ever rendered as React text or validated image data URLs.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import type { CommentAuthor, CommentEntry, CommentThread } from "@open-board/schema";
 import type { Editor } from "../engine/editor";
 import type { LiveSync } from "../../sync/live";
@@ -449,6 +449,13 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
     if (openId && !open) setOpenId(null);
   }, [openId, open]);
 
+  // A pin being dragged by its author: where it shows until release (not written yet).
+  const dragRef = useRef<{ id: string; pos: Pos } | null>(null);
+  // Pointer state for a pin drag; `moved` once past the click threshold.
+  const pressRef = useRef<{ id: string; pointerId: number; startX: number; startY: number; grabX: number; grabY: number; moved: boolean } | null>(null);
+  // Set after a drag so the click that follows the release doesn't toggle the thread.
+  const suppressClick = useRef(false);
+
   // Position pins and cards on every frame, straight in the DOM.
   const byId = useRef(new Map<string, Pos>());
   byId.current = new Map<string, Pos>(shown.map((t) => [t.id, t]));
@@ -460,7 +467,9 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
     if (!root) return;
     const w = root.clientWidth;
     for (const el of root.querySelectorAll<HTMLElement>("[data-pin]")) {
-      const p = byId.current.get(el.dataset.pin!);
+      const id = el.dataset.pin!;
+      const drag = dragRef.current;
+      const p = drag && drag.id === id ? drag.pos : byId.current.get(id);
       if (!p) continue;
       const s = editor.pageToScreen(pinPos(p));
       el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px)`;
@@ -471,6 +480,79 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
   useEffect(() => editor.subscribeFrame(place), [editor, place]);
 
   const toast = useCallback((m: string) => editor.toast(m), [editor]);
+
+  // ---------- dragging your own pin ----------
+  const DRAG_THRESHOLD = 4;
+  const pinEl = (id: string) =>
+    [...(layer.current?.querySelectorAll<HTMLElement>("[data-pin]") ?? [])].find((el) => el.dataset.pin === id)?.querySelector<HTMLElement>(".ob-cmt-pin") ?? null;
+  const endDrag = useCallback(() => {
+    const press = pressRef.current;
+    pressRef.current = null;
+    dragRef.current = null;
+    if (press) pinEl(press.id)?.classList.remove("is-dragging");
+    place();
+  }, [place]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dragPage = (e: ReactPointerEvent, press: NonNullable<typeof pressRef.current>) => {
+    const r = layer.current!.getBoundingClientRect();
+    return editor.screenToPage({ x: e.clientX - r.left - press.grabX, y: e.clientY - r.top - press.grabY });
+  };
+  const onPinPointerDown = (e: ReactPointerEvent<HTMLButtonElement>, t: ThreadView) => {
+    e.stopPropagation();
+    suppressClick.current = false;
+    if (t.author.id !== me.id || e.button !== 0 || !layer.current) return;
+    // Grab offset: pointer relative to the pin's tip (its page position on screen).
+    const r = layer.current.getBoundingClientRect();
+    const tip = editor.pageToScreen(pinPos(t));
+    pressRef.current = {
+      id: t.id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
+      grabX: e.clientX - r.left - tip.x, grabY: e.clientY - r.top - tip.y, moved: false,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onPinPointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const press = pressRef.current;
+    if (!press || press.pointerId !== e.pointerId) return;
+    if (!press.moved) {
+      if (Math.hypot(e.clientX - press.startX, e.clientY - press.startY) < DRAG_THRESHOLD) return;
+      press.moved = true;
+      e.currentTarget.classList.add("is-dragging");
+    }
+    const p = dragPage(e, press);
+    dragRef.current = { id: press.id, pos: { x: p.x, y: p.y, anchor: null } };
+    place();
+  };
+  const onPinPointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const press = pressRef.current;
+    if (!press || press.pointerId !== e.pointerId) return;
+    if (press.moved) {
+      suppressClick.current = true;
+      // Re-anchor by drop target: onto a shape, or free on the board.
+      comments.move(press.id, me.id, editor.commentAnchorAt(dragPage(e, press)));
+    }
+    endDrag();
+  };
+  // Escape cancels a drag in progress without writing.
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const press = pressRef.current;
+      if (e.key !== "Escape" || !press) return;
+      if (press.moved) {
+        e.preventDefault();
+        e.stopPropagation();
+        suppressClick.current = true;
+      }
+      const el = pinEl(press.id);
+      if (el?.hasPointerCapture(press.pointerId)) el.releasePointerCapture(press.pointerId);
+      endDrag();
+    };
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, [endDrag]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The dragged thread went away (deleted or hidden): drop the drag.
+  useEffect(() => {
+    const press = pressRef.current;
+    if (press && !shown.some((t) => t.id === press.id)) endDrag();
+  }, [shown, endDrag]);
 
   const focusThread = (t: ThreadView) => {
     setVisible(true);
@@ -508,11 +590,21 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
           return (
             <div key={t.id} data-pin={t.id} className={`ob-cmt-anchor${t.id === openId ? " is-open" : ""}`}>
               <button
-                className={`ob-cmt-pin${t.resolved ? " is-resolved" : ""}`}
+                className={`ob-cmt-pin${t.resolved ? " is-resolved" : ""}${t.author.id === me.id ? " is-mine" : ""}`}
                 aria-label={`Comment by ${first.author.name}${t.comments.length > 1 ? `, ${t.comments.length - 1} replies` : ""}`}
                 aria-expanded={t.id === openId}
-                onPointerDown={(e) => e.stopPropagation()}
+                onPointerDown={(e) => onPinPointerDown(e, t)}
+                onPointerMove={onPinPointerMove}
+                onPointerUp={onPinPointerUp}
+                onPointerCancel={endDrag}
+                onLostPointerCapture={(e) => {
+                  if (pressRef.current?.pointerId === e.pointerId) endDrag();
+                }}
                 onClick={() => {
+                  if (suppressClick.current) {
+                    suppressClick.current = false;
+                    return;
+                  }
                   setDraft(null);
                   setOpenId(t.id === openId ? null : t.id);
                 }}
