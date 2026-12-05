@@ -1,4 +1,5 @@
 /** Pointer interactions for each tool. Each drag is one undo step. */
+import { getShapeDef } from "@open-board/shapes";
 import { expandGroups } from "./commands";
 import { DEFAULT_PAGE_ID, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import type { RecordPatch, UndoStep } from "../store";
@@ -588,8 +589,7 @@ export class CreateBoxInteraction implements Interaction {
         const w = 640 / Math.max(z, 0.5), h = 400 / Math.max(z, 0.5);
         b = { x: p.x - w / 2, y: p.y - h / 2, w, h };
       } else {
-        const square = editor.styles.geo !== "rectangle" && editor.styles.geo !== "rounded";
-        const w = square ? 140 : 180, h = square ? 140 : 110;
+        const [w, h] = getShapeDef(editor.styles.geo).size ?? [160, 110];
         b = { x: p.x - w / 2, y: p.y - h / 2, w, h };
       }
       created = this.make(b, false);

@@ -40,11 +40,17 @@ export const Size = z.enum(["s", "m", "l", "xl"]);
 export const Align = z.enum(["start", "middle", "end"]);
 export const Fill = z.enum(["none", "semi", "solid", "white"]);
 export const Dash = z.enum(["solid", "dashed", "dotted"]);
-export const Geo = z.enum([
+/**
+ * Shape kind id (see @open-board/shapes). Open-ended so new built-ins and shape packs
+ * (`<packId>/<shapeId>`) don't need a schema change; clients draw unknown ids as rectangles.
+ */
+export const GEO_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}(\/[a-z0-9][a-z0-9-]{0,63})?$/;
+export const Geo = z.string().regex(GEO_ID_RE);
+/** Common shape kinds (quick picks). The full list lives in @open-board/shapes. */
+export const GEOS = [
   "rectangle", "ellipse", "triangle", "diamond", "rounded",
   "speech", "parallelogram", "star", "hexagon", "pentagon", "octagon", "cross", "trapezoid", "arrow-right", "arrow-left",
-]);
-export const GEOS = Geo.options;
+] as const;
 export const FONTS = ["sans", "serif", "mono", "hand"] as const;
 export const Font = z.enum(FONTS);
 

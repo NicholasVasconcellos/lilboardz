@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import {
   normalizePack, PACK_FORMAT, type PackCatalog, type PackManifestInput, type ShapePack,
 } from "../packages/schema/src/index";
-import { BPMN, UML } from "./packs/handmade";
+import { UML } from "./packs/handmade";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "apps/web/public/packs");
@@ -139,7 +139,7 @@ const K8S_NAMES: Record<string, string> = {
   psp: "Pod security policy",
 };
 
-function handmade(id: string, name: string, description: string, shapes: typeof BPMN): ShapePack {
+function handmade(id: string, name: string, description: string, shapes: typeof UML): ShapePack {
   return finish({ format: PACK_FORMAT, id, name, license: "MIT", description, attribution: "Drawn for Lil Boardz, MIT License.", shapes });
 }
 
@@ -165,7 +165,7 @@ const PICKS: Record<string, string[]> = {
 
 function main() {
   const packs = [
-    handmade("bpmn", "BPMN", "Business process notation: events, tasks, gateways, data and pools.", BPMN),
+    // BPMN is a built-in category of the shapes registry (packages/shapes), with text; not an icon pack.
     handmade("uml", "UML", "Class, use case, sequence, state and activity notation.", UML),
     kubernetes(),
     lucide(),

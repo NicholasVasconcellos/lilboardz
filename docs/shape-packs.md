@@ -59,8 +59,9 @@ Every SVG goes through one sanitizer (`packages/schema/src/svg.ts`), used by the
 
 Built by `npx tsx scripts/build-packs.ts` into `apps/web/public/packs/` (committed). Sources and versions are pinned in the script. License texts ship in `packs/NOTICE.txt`.
 
-- **BPMN** (42) and **UML** (24)
+- **UML** (24)
   - Drawn for this project. MIT.
+  - Basic, flowchart and BPMN shapes are built-in shape kinds (`packages/shapes`), which hold text.
 - **Kubernetes** (41)
   - kubernetes/community `icons/`. Apache-2.0. Kubernetes is a registered trademark of The Linux Foundation.
 - **Lucide icons** (2,500)

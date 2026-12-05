@@ -10,12 +10,14 @@ import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, safeFileName, s
 import { StyleBar } from "./StyleBar";
 import { ContextBar } from "./contextbar/ContextBar";
 import { Toolbar } from "./Toolbar";
+import { ShapesPanel } from "./ShapesPanel";
 import { TopBar, type MenuActions } from "./TopBar";
 import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
 import { useUi } from "./useEditor";
-import { draggingShape, SHAPE_DRAG_TYPE, ShapesPanel } from "./ShapesPanel";
+import { draggingPackShape, PACK_DRAG_TYPE } from "./PackSections";
+import { setShapesPanelOpen, toggleShapesPanel } from "./ShapesPanel";
 import { filesFromDrop, isLooseSvgs, packFromPicked, svgShapes } from "../../packs/importer";
 import { library as packLibrary } from "../../packs/library";
 import { Sidebar } from "./Sidebar";
@@ -88,7 +90,6 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   const fileRef = useRef<HTMLInputElement>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [live, setLive] = useState<LiveSync | null>(null);
-  const [shapesOpen, setShapesOpen] = useState(false);
   const [comments, setComments] = useState<CommentStore | null>(null);
 
   useEffect(() => {
@@ -206,7 +207,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       if (e.key.toLowerCase() !== "s" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       if (!editor.isCanvasTarget(e.target)) return;
       e.preventDefault();
-      setShapesOpen((o) => !o);
+      toggleShapesPanel();
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
@@ -215,7 +216,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   /** Drops on the board: a shape from the panel, SVG files (placed), or a pack/folder/zip (imported). */
   const onDragOver = useCallback((e: React.DragEvent) => {
     const types = e.dataTransfer.types;
-    if (types.includes(SHAPE_DRAG_TYPE) || types.includes("Files")) {
+    if (types.includes(PACK_DRAG_TYPE) || types.includes("Files")) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
     }
@@ -224,9 +225,9 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     if (!editor) return;
     const rect = editor.container.getBoundingClientRect();
     const at = editor.screenToPage({ x: e.clientX - rect.left, y: e.clientY - rect.top });
-    if (e.dataTransfer.types.includes(SHAPE_DRAG_TYPE) && draggingShape) {
+    if (e.dataTransfer.types.includes(PACK_DRAG_TYPE) && draggingPackShape) {
       e.preventDefault();
-      editor.insertIcon(draggingShape.shape, draggingShape.pack, at);
+      editor.insertIcon(draggingPackShape.shape, draggingPackShape.pack, at);
       return;
     }
     if (!e.dataTransfer.types.includes("Files")) return;
@@ -242,7 +243,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       }
       const r = await packFromPicked(files);
       await packLibrary.addUserPack(r.pack);
-      setShapesOpen(true);
+      setShapesPanelOpen(true);
       editor.toast(`Added "${r.pack.name}" with ${r.pack.shapes.length} shapes${r.skipped.length ? ` (${r.skipped.length} skipped)` : ""}.`);
     } catch (err) {
       editor.toast(err instanceof Error ? err.message : "Couldn't import that.");
@@ -292,8 +293,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <FollowBanner live={live} />
           <StyleBar editor={editor} />
           <ContextBar editor={editor} />
-          <Toolbar editor={editor} shapesOpen={shapesOpen} onShapes={() => setShapesOpen((o) => !o)} />
-          <ShapesPanel editor={editor} open={shapesOpen} onClose={() => setShapesOpen(false)} />
+          <Toolbar editor={editor} />
+          <ShapesPanel editor={editor} />
           <CommentsLayer editor={editor} live={live} comments={comments} />
           <EmptyState editor={editor} onOpen={actions.openFile} />
           {contextActions && <ContextMenu editor={editor} actions={contextActions} />}

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Editor, GeoKind, ToolId } from "../engine/editor";
 import { EmojiPicker } from "./EmojiPicker";
 import { Icon } from "./icons";
+import { ShapeIcon } from "./ShapeIcon";
+import { MoreShapesButton, toggleShapesPanel, useShapesPanelOpen } from "./ShapesPanel";
 import { useUi } from "./useEditor";
 
 const TOOLS: Array<{ id: ToolId; icon: string; label: string; key: string }> = [
@@ -32,7 +34,8 @@ export function keepCanvasFocus(e: { preventDefault(): void; target: EventTarget
   e.preventDefault();
 }
 
-export function Toolbar({ editor, shapesOpen, onShapes }: { editor: Editor; shapesOpen?: boolean; onShapes?: () => void }) {
+export function Toolbar({ editor }: { editor: Editor }) {
+  const shapesOpen = useShapesPanelOpen();
   const ui = useUi(editor);
   const [picker, setPicker] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -77,9 +80,10 @@ export function Toolbar({ editor, shapesOpen, onShapes }: { editor: Editor; shap
               aria-label={g.label}
               onClick={() => editor.setTool("geo", g.id)}
             >
-              <Icon name={g.id} />
+              <ShapeIcon geo={g.id} />
             </button>
           ))}
+          <MoreShapesButton />
         </div>
       )}
       <div className="ob-island ob-toolbar" role="toolbar" aria-label="Tools">
@@ -92,7 +96,7 @@ export function Toolbar({ editor, shapesOpen, onShapes }: { editor: Editor; shap
             aria-label={t.label}
             onClick={() => editor.setTool(t.id, t.id === "geo" ? ui.styles.geo : undefined)}
           >
-            <Icon name={t.id === "geo" ? ui.styles.geo : t.icon} />
+            {t.id === "geo" ? <ShapeIcon geo={ui.styles.geo} /> : <Icon name={t.icon} />}
           </button>
         ))}
         <button
@@ -107,14 +111,10 @@ export function Toolbar({ editor, shapesOpen, onShapes }: { editor: Editor; shap
         >
           <Icon name="cat-people" />
         </button>
-        {onShapes && (
-          <>
-            <span className="ob-sep" aria-hidden="true" />
-            <button className="ob-btn" aria-pressed={!!shapesOpen} title="Shapes and icons · S" aria-label="Shapes and icons" onClick={onShapes}>
-              <Icon name="shapes" />
-            </button>
-          </>
-        )}
+        <span className="ob-sep" aria-hidden="true" />
+        <button className="ob-btn" aria-pressed={shapesOpen} title="Shapes and icons · S" aria-label="Shapes and icons" onClick={toggleShapesPanel}>
+          <Icon name="shapes" />
+        </button>
       </div>
     </div>
   );
