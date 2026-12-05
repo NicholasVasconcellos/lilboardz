@@ -2,7 +2,7 @@
  * The host API the app UI codes against (plan 01, 5.3). `EngageHost` in host.ts
  * implements it; UI tests use a fake.
  */
-import type { ActivitySnapshot, EngageLink, EngageSession, Reaction } from "@open-board/schema/engage";
+import type { ActivitySnapshot, EngageDoc, EngageLink, EngageSession, Reaction } from "@open-board/schema/engage";
 import type { CardState } from "@open-board/schema/engage";
 
 export interface EngageActivityView {
@@ -61,8 +61,10 @@ export interface EngageHostApi {
   reset(shapeId: string): void;
   /** Kinds with `toPublic`: publish the full def. */
   reveal(shapeId: string): void;
-  /** Kinds with `kindAction`. */
+  /** Kinds with `kindAction`. Throws when the op is refused (bad payload, unknown item). */
   kindOp(shapeId: string, payload: unknown): void;
+  /** The live engage doc while this tab hosts the session (Q&A panel reads it), else null. */
+  liveDoc(): EngageDoc | null;
   exportStickies(shapeId: string): { frameId: string; count: number } | null;
   csv(shapeId: string): string | null;
   setReactions(on: boolean): void;

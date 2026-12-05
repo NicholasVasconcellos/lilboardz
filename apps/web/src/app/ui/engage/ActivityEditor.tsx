@@ -6,7 +6,7 @@
  */
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cleanText } from "@open-board/schema/collab";
-import { MAX_ACTIVITY_TITLE, type StoredDef } from "@open-board/schema/engage";
+import { MAX_ACTIVITY_TITLE, parseDef, type StoredDef } from "@open-board/schema/engage";
 import type { ShapeOf } from "@open-board/schema";
 import type { Editor } from "../../engine/editor";
 import type { UndoStep } from "../../store";
@@ -104,7 +104,7 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
           )}
           {ui && (
             <KindFields onFocus={fieldFocus} onBlur={fieldBlur}>
-              <ui.Editor def={def} onChange={(next: StoredDef) => write({ ...next, kind: def.kind }, true)} />
+              <ui.Editor def={parseDef(def) ?? def} activityId={id} host={host} onChange={(next: StoredDef) => write({ ...next, kind: def.kind }, true)} />
             </KindFields>
           )}
           <label className="ob-check">

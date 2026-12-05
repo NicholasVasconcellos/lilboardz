@@ -14,10 +14,12 @@ export interface EngageUiState {
   join: boolean;
   /** "Answer here" participant panel open. */
   answering: boolean;
+  /** Activity shape id open in its kind's manage panel (Q&A "Questions"). */
+  managing: string | null;
 }
 
 export class EngageUi {
-  private state: EngageUiState = { editing: null, join: false, answering: false };
+  private state: EngageUiState = { editing: null, join: false, answering: false, managing: null };
   private listeners = new Set<() => void>();
   get = (): EngageUiState => this.state;
   subscribe = (l: () => void) => {
@@ -28,7 +30,7 @@ export class EngageUi {
   };
   set(patch: Partial<EngageUiState>) {
     const next = { ...this.state, ...patch };
-    if (next.editing === this.state.editing && next.join === this.state.join && next.answering === this.state.answering) return;
+    if (next.editing === this.state.editing && next.join === this.state.join && next.answering === this.state.answering && next.managing === this.state.managing) return;
     this.state = next;
     for (const l of this.listeners) l();
   }

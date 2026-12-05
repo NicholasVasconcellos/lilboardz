@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getKind } from "@open-board/schema/engage";
+import { editorKinds } from "../../../engage/kinds/editor";
 import type { Editor } from "../../engine/editor";
 import { downloadBlob, safeFileName } from "../../engine/file";
 import type { EngageActivityView, EngageHostApi } from "../../../engage/hostTypes";
@@ -26,6 +27,8 @@ export interface ActivityOverlayProps {
   meKey: string;
   onEdit(id: string): void;
   onAnswer(): void;
+  /** Open the kind's manage panel (Q&A "Questions"). */
+  onManage?(id: string): void;
   /** Start pressed with no live session: the host starts one; the app opens the Engage panel. */
   onSessionStarted?(): void;
 }
@@ -116,6 +119,7 @@ export function ActivityOverlay(props: ActivityOverlayProps) {
               canAnswer={!!view.link && (!starter || a.presenterCanAnswer)}
               hasSession={!!liveSession}
               ask={setConfirm}
+              otherOpen={getKind(a.kind)?.background ? view.activities.some((o) => o.id !== a.id && o.kind === a.kind && o.state === "open") : false}
             />
           </div>
         );
@@ -130,9 +134,11 @@ interface CardBarProps extends ActivityOverlayProps {
   canAnswer: boolean;
   hasSession: boolean;
   ask(r: ConfirmRequest): void;
+  /** Another open activity of this background kind (one open Q&A per session). */
+  otherOpen: boolean;
 }
 
-function CardBar({ a, editor, host, onEdit, onAnswer, onSessionStarted, canAnswer, hasSession, ask }: CardBarProps) {
+function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted, canAnswer, hasSession, ask, otherOpen }: CardBarProps) {
   const title = a.title;
   const toast = (m: string) => editor.toast(m);
   const doStart = () => {
@@ -145,7 +151,9 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onSessionStarted, canAnswe
     );
   };
   const start = () => {
-    if (a.oldSession) {
+    if (otherOpen) {
+      ask({ message: `Another ${getKind(a.kind)?.label ?? "activity"} is open. Close it and open this one?`, confirm: "Close and open", onConfirm: doStart });
+    } else if (a.oldSession) {
       ask({ message: "Start again? The current results on this card are cleared.", confirm: "Start and clear", onConfirm: doStart });
     } else doStart();
   };
@@ -184,6 +192,13 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onSessionStarted, canAnswe
   }
 
   const unknown = !a.known;
+  const manage = editorKinds.get(a.kind);
+  let badge = 0;
+  try {
+    badge = manage?.manageBadge?.(a.results?.data ?? null) ?? 0;
+  } catch {
+    badge = 0;
+  }
   return (
     <div className="ob-engage-bar" role="group" aria-label={`Activity: ${title}`} onPointerDown={(e) => e.stopPropagation()}>
       {a.state === "draft" && (
@@ -206,6 +221,12 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onSessionStarted, canAnswe
           onClick={() => host.setHidden(a.id, !a.hidden)}
         >
           {a.hidden ? "Show results" : "Hide results"}
+        </button>
+      )}
+      {manage?.Manage && manage.manageLabel && a.state !== "draft" && onManage && (
+        <button className="ob-pill ob-pill-sm" aria-label={`${manage.manageLabel}: ${title}`} onClick={() => onManage(a.id)}>
+          {manage.manageLabel}
+          {badge > 0 && <span className="ob-engage-badge" aria-label={`, ${badge} waiting`}>{badge}</span>}
         </button>
       )}
       {canReveal && (

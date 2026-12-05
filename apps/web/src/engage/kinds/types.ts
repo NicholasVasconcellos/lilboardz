@@ -5,6 +5,7 @@
  *   editor.ts editor forms (app side panel)
  */
 import type React from "react";
+import type { EngageHostApi } from "../hostTypes";
 
 export interface ParticipantProps<D = any, R = any> {
   def: D;
@@ -32,6 +33,8 @@ export interface CardEnv {
   accent: string;
   muted: string;
   font(px: number, bold?: boolean): string;
+  /** Results are hidden from the audience (only for kinds with `drawsHidden`). */
+  hidden?: boolean;
 }
 
 export interface KindCanvasUI<D = any, S = any> {
@@ -42,14 +45,38 @@ export interface KindCanvasUI<D = any, S = any> {
   cardSvg(def: D, results: S | null, env: CardEnv): string;
   /** One line, for the Engage panel list. */
   summary(def: D, results: S | null): string;
+  /** Draw the body also while results are hidden (`env.hidden`); otherwise the card says "Results hidden". */
+  drawsHidden?: boolean;
+  /** Footer line instead of the answer count (results present). */
+  footer?(def: D, results: S | null): string;
+}
+
+/** Props of a kind's manage panel (app side panel; the live engage doc comes from `host.liveDoc()`). */
+export interface KindManageProps {
+  host: EngageHostApi;
+  /** Activity shape id. */
+  id: string;
+  /** The card's (board) def, parsed. */
+  def: any;
+  /** Write a new board def (one undo step). */
+  setDef(def: any): void;
+  /** This board user's key (host asks with it when the kind allows). */
+  meKey: string;
+  me: { name: string; color: string };
+  toast(msg: string): void;
 }
 
 export interface KindEditorUI<D = any> {
   kind: string;
   icon: React.ReactNode;
   description: string;
-  /** Fields below the common ones. */
-  Editor: React.FC<{ def: D; onChange(def: D): void }>;
+  /** Fields below the common ones. `activityId`/`host` let a kind act on the live session first. */
+  Editor: React.FC<{ def: D; onChange(def: D): void; activityId?: string; host?: EngageHostApi }>;
+  /** Side panel for running the activity (Q&A questions). Opened from the card bar. */
+  Manage?: React.FC<KindManageProps>;
+  /** Card bar button text for `Manage`, plus an optional badge from the card's results. */
+  manageLabel?: string;
+  manageBadge?(results: unknown): number;
 }
 
 /** A tiny keyed registry. register() returns unregister. */
