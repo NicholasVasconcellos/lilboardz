@@ -548,6 +548,12 @@ export function handleCommandKey(editor: Editor, e: KeyboardEvent): boolean {
     if (!e.shiftKey && code === "BracketLeft") return run(() => shiftZ(editor, -1));
     return false;
   }
+  if (e.shiftKey && has && editor.turnable().length) {
+    // Rotate & flip: Shift+R / Alt+Shift+R turn 90°, Shift+H / Shift+V mirror.
+    if (code === "KeyR") return run(() => editor.rotateSelection(e.altKey ? -90 : 90));
+    if (!e.altKey && code === "KeyH") return run(() => editor.flipSelection("horizontal"));
+    if (!e.altKey && code === "KeyV") return run(() => editor.flipSelection("vertical"));
+  }
   if (e.altKey && has) {
     const alignKeys: Record<string, AlignKind> = {
       KeyA: "left", KeyH: "center", KeyD: "right", KeyW: "top", KeyV: "middle", KeyS: "bottom",

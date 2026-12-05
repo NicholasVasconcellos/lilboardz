@@ -12,6 +12,7 @@ const GROUPS: Array<[string, Array<[string, string]>]> = [
     [`${mod} Z`, "Undo"], [`${mod} Shift Z`, "Redo"], [`${mod} A`, "Select all"], [`${mod} D`, "Duplicate"],
     [`${mod} C / X / V`, "Copy, cut, paste"], ["Delete", "Delete"], ["Enter", "Edit text"],
     ["Arrows", "Nudge (Shift: 10px)"], ["] / [", "Bring to front / send to back"], ["Esc", "Deselect"],
+    ["Shift R", "Rotate 90° right (Alt: left)"], ["Shift H / V", "Flip horizontal / vertical"],
   ]],
   ["View", [
     ["Space + drag", "Pan"], [`${mod} + / -`, "Zoom in / out"], [`${mod} 0`, "Zoom to 100%"],

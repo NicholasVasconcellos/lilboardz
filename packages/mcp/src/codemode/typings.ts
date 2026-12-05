@@ -10,12 +10,12 @@ export const BOARD_API_DTS = `// Global \`board\` (sync; await optional). World 
 type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'light-green'|'grey'|'black'|'white';
 type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame'|'emoji'|'gif'|'icon';
 type Box={x:number,y:number,w:number,h:number};
-type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,emoji?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true,groupId?:string,link?:string,comments?:number};
-type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?:number,isLocked?:boolean,props?:object,meta?:object};
+type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,emoji?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true,groupId?:string,link?:string,comments?:number,rotation?:number/*deg*/,flipX?:true,flipY?:true};
+type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?:number/*radians*/,isLocked?:boolean,props?:object,meta?:object};
 // props (all optional; size:'s'|'m'|'l'|'xl'; align:'start'|'middle'|'end'):
 //  sticky {text,color='yellow'(paper),size,align,w=200,h=200,...TextStyle}
 //  text   {text,color,size,align,w,autoSize,...TextStyle}
-//  geo    {geo:GeoKind,text,color(border),fill:'none'|'semi'|'solid'|'white',fillColor?:Color,strokeWidth?:0-40(0=no border),dash:'solid'|'dashed'|'dotted',size,align,w,h(default: the kind's natural size),...TextStyle}
+//  geo    {geo:GeoKind,text,color(border),fill:'none'|'semi'|'solid'|'white',fillColor?:Color,strokeWidth?:0-40(0=no border),dash:'solid'|'dashed'|'dotted',size,align,w,h(default: the kind's natural size),flipX?,flipY?:boolean(mirrored),...TextStyle}
 //  TextStyle (optional, whole shape): {font:'sans'|'serif'|'mono'|'hand',fontSize:4-400,bold,italic,underline,strike:boolean,textColor:Color,highlight:Color,link:'https://…'|'mailto:…'}
 // GeoKind: basic ${BASIC}
 //   flowchart ${FLOWCHART}
@@ -45,10 +45,14 @@ declare const board: {
   group(ids:string[]): string;            // >=2 shapes; returns groupId (selected/moved together in the app)
   ungroup(ids:string[]): string[];
   groupMembers(ids:string[]): string[];   // ids + everything grouped with them
-  lock(ids:string[],locked?:boolean): string[]; // locked shapes can't be moved, edited or deleted
+  lock(ids:string[],locked?:boolean): string[]; // locked shapes can't be moved, edited, rotated or deleted (can be grouped/reordered/framed)
   align(ids:string[],kind:'left'|'center'|'right'|'top'|'middle'|'bottom'): string[];
   distribute(ids:string[],axis:'x'|'y'): string[]; // >=3 shapes, equal gaps
   frame(ids:string[],o?:{name?,padding?}): string;  // wrap shapes in a new frame; returns frame id
+  // Rotate & flip (app's right-click menu). Frames and locked shapes are skipped. Locked shapes can still be grouped, reordered and framed.
+  rotate(ids:string[],degrees:number): string[];      // turn clockwise around the shapes' combined center
+  setRotation(ids:string[],degrees:number): string[]; // each shape's own angle (0 = upright)
+  flip(ids:string[],axis:'horizontal'|'vertical'): string[]; // mirror across the combined center; text isn't mirrored
   // Comments: threads pinned to a shape (moves with it) or to a board point.
   comments(q?:{status?:'open'|'resolved'|'all'/*default open*/,shapeId?:string,text?:string,limit?,offset?}):{threads:{id,x,y,shapeId?,resolved,author,createdAt,comments:{id,author,text,hasImage?,createdAt}[]}[],total,nextOffset};
   comment(c:{text:string,shapeId?:string,x?:number,y?:number}): string; // new thread id
