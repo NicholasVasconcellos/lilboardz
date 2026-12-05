@@ -665,8 +665,7 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
   if (badge) {
     editor.setSelection([badge.shape.id]);
     return new PointingInteraction(editor, e, (start) => new TranslateInteraction(editor, start), () => {
-      if (badge.kind === "comment") editor.requestPanel("comment");
-      else editor.openLink(badge.shape);
+      editor.openLink(badge.shape);
     });
   }
   const hit = editor.getShapeAt(e.page);

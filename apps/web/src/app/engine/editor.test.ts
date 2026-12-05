@@ -209,12 +209,4 @@ describe("context toolbar commands", () => {
     expect(ed.store.getShape("shape:aaaaaa3")!.isLocked).toBe(false);
   });
 
-  it("comments round-trip through meta", () => {
-    const ed = mk();
-    ed.store.put([sticky("shape:aaaaaa4", "a1")]);
-    ed.setComments("shape:aaaaaa4", [{ id: "c1", text: "hi", author: "Me", at: 1 }]);
-    expect(ed.store.getShape("shape:aaaaaa4")!.meta.comments).toHaveLength(1);
-    ed.setComments("shape:aaaaaa4", []);
-    expect("comments" in ed.store.getShape("shape:aaaaaa4")!.meta).toBe(false);
-  });
 });

@@ -183,20 +183,16 @@ describe('text styling, new shapes, links and comments', () => {
     expect('link' in api.get(id!).props).toBe(false);
   });
 
-  it('adds, lists and removes comments, also on locked shapes, and keeps them on meta updates', () => {
+  it('comments pin to shapes (also locked ones) and show as counts in find', () => {
     const { api } = fresh();
     const [id] = api.create({ type: 'sticky', isLocked: true, props: { text: 'x' } });
-    const c1 = api.comment(id!, 'Looks good');
-    api.comment(id!, 'Second');
-    expect(api.comments(id!).map((c) => c.text)).toEqual(['Looks good', 'Second']);
+    const t1 = api.comment({ shapeId: id!, text: 'Looks good' });
+    api.comment({ shapeId: id!, text: 'Second' });
+    expect(api.comments({ shapeId: id! }).threads.map((t) => t.comments[0]!.text)).toEqual(['Looks good', 'Second']);
     expect(api.find({ ids: [id!] }).shapes[0]).toMatchObject({ comments: 2 });
-    api.update({ id: id!, isLocked: false });
-    api.update({ id: id!, meta: { tag: 'a' } });
-    expect(api.comments(id!)).toHaveLength(2);
-    expect(() => api.update({ id: id!, meta: { comments: [] } })).toThrow(/comment/);
-    api.uncomment(id!, c1);
-    expect(api.comments(id!).map((c) => c.text)).toEqual(['Second']);
-    expect(() => api.comment(id!, '   ')).toThrow(/empty/);
-    expect(() => new BoardApi(api.store, true).comment(id!, 'no')).toThrow();
+    api.resolveComment(t1);
+    expect(api.find({ ids: [id!] }).shapes[0]).toMatchObject({ comments: 1 });
+    expect(() => api.comment({ shapeId: id!, text: '   ' })).toThrow(/empty/);
+    expect(() => new BoardApi(api.store, true).comment({ shapeId: id!, text: 'no' })).toThrow();
   });
 });

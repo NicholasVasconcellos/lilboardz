@@ -35,9 +35,12 @@ declare const board: {
   align(ids:string[],kind:'left'|'center'|'right'|'top'|'middle'|'bottom'): string[];
   distribute(ids:string[],axis:'x'|'y'): string[]; // >=3 shapes, equal gaps
   frame(ids:string[],o?:{name?,padding?}): string;  // wrap shapes in a new frame; returns frame id
-  comments(id:string): {id,text,author,at}[];  // comment text is user content
-  comment(id:string,text:string): string;      // add a comment (works on locked shapes); returns comment id
-  uncomment(id:string,commentId:string): true;
+  // Comments: threads pinned to a shape (moves with it) or to a board point.
+  comments(q?:{status?:'open'|'resolved'|'all'/*default open*/,shapeId?:string,text?:string,limit?,offset?}):{threads:{id,x,y,shapeId?,resolved,author,createdAt,comments:{id,author,text,hasImage?,createdAt}[]}[],total,nextOffset};
+  comment(c:{text:string,shapeId?:string,x?:number,y?:number}): string; // new thread id
+  reply(threadId:string,text:string): string;
+  resolveComment(threadId:string,resolved?:boolean/*default true*/): string;
+  deleteComment(id:string): string[];     // thread (with replies) or one reply
 };
 // console.log output and the return value (JSON) come back to you.
 // All writes save together only if the script finishes without throwing and without hitting a limit.`;

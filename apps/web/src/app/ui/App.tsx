@@ -18,6 +18,8 @@ import { useUi } from "./useEditor";
 import { Sidebar } from "./Sidebar";
 import { library } from "../store/library";
 import { touchBoard } from "@open-board/schema";
+import { CommentStore } from "../comments/store";
+import { CommentsLayer } from "./Comments";
 
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
@@ -78,6 +80,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   const fileRef = useRef<HTMLInputElement>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [live, setLive] = useState<LiveSync | null>(null);
+  const [comments, setComments] = useState<CommentStore | null>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -89,6 +92,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     const untrack = trackInLibrary(store, boardId);
     setEditor(ed);
     setLive(sync);
+    const cms = new CommentStore(store.doc);
+    setComments(cms);
     const pending = pendingImport?.boardId === boardId ? pendingImport : null;
     if (pending) {
       pendingImport = null;
@@ -117,6 +122,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       disposed = true;
       untrack();
       unbind();
+      cms.destroy();
       sync.destroy();
       ed.destroy();
       store.destroy();
@@ -190,7 +196,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   return (
     <div className={sidebar ? "ob-root ob-has-sidebar" : "ob-root"}>
       <div className="ob-stage" ref={stageRef} />
-      {editor && actions && live && (
+      {editor && actions && live && comments && (
         <>
           <TopBar editor={editor} actions={actions} live={live} sidebarOpen={sidebar} onToggleSidebar={() => setSidebar(!sidebar)} />
           {sidebar && (
@@ -200,6 +206,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <StyleBar editor={editor} />
           <ContextBar editor={editor} />
           <Toolbar editor={editor} />
+          <CommentsLayer editor={editor} live={live} comments={comments} />
           <EmptyState editor={editor} onOpen={actions.openFile} />
           {contextActions && <ContextMenu editor={editor} actions={contextActions} />}
           <Toast editor={editor} />

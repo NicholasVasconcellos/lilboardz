@@ -26,6 +26,8 @@ import {
 } from '@open-board/schema';
 
 export interface LibraryBoardInfo { id: string; name: string; role: Role; starred: boolean; spaceId: string | null; lastOpenedAt?: string }
+import { agentAuthor } from './board/comments.js';
+import { COMMENTS_MAP } from '@open-board/schema';
 
 export const BOARD_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -127,7 +129,7 @@ export class BoardService {
       if (state.byteLength > MAX_DOC_BYTES) throw new BoardError('limit_exceeded', 'board is too large to edit through MCP');
       const stage = new Y.Doc({ gc: false });
       Y.applyUpdate(stage, state);
-      const api = new BoardApi(new BoardStore(stage, 'mcp-stage'), false, this.limits);
+      const api = new BoardApi(new BoardStore(stage, 'mcp-stage'), false, this.limits, agentAuthor(p.userId));
       const result = await fn(api);
       if (api.poisoned) throw new BoardError('limit_exceeded', 'a limit was hit during this call; nothing was saved');
       if (api.deletes > 0) this.requireScope(p, SCOPES.delete);
@@ -154,7 +156,7 @@ export class BoardService {
     try {
       const state = Y.encodeStateAsUpdate(h.doc);
       if (state.byteLength > MAX_DOC_BYTES) throw new BoardError('limit_exceeded', 'board is too large for scripts');
-      const r = await this.pool.run(p.userId, { state, code, sandbox: this.sandbox, limits: this.limits });
+      const r = await this.pool.run(p.userId, { state, code, sandbox: this.sandbox, limits: this.limits, author: agentAuthor(p.userId) });
       if (!r.ok || dryRun || !r.diff) return { ...r, diff: undefined, saved: false };
       if (r.deletes > 0) this.requireScope(p, SCOPES.delete);
       this.commit(p, boardId, h.doc, r.diff, r.changedIds ?? []);
@@ -289,7 +291,7 @@ export class BoardService {
     if (!u || u.doc !== doc) {
       u?.manager.destroy();
       const origin = { source: 'mcp', userId: p.userId, clientId: p.clientId };
-      const manager = new Y.UndoManager(doc.getMap('records'), { trackedOrigins: new Set([origin]), captureTimeout: 0 });
+      const manager = new Y.UndoManager([doc.getMap('records'), doc.getMap(COMMENTS_MAP)], { trackedOrigins: new Set([origin]), captureTimeout: 0 });
       u = { manager, origin, doc };
       this.undo.set(key, u);
       if (this.undo.size > 5000) { const first = this.undo.keys().next().value; if (first) { this.undo.get(first)?.manager.destroy(); this.undo.delete(first); } }
