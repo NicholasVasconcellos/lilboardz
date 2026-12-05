@@ -48,3 +48,53 @@ describe('geo shape kinds', () => {
     expect(r.ok && r.result).toEqual(expect.arrayContaining(['cylinder']));
   });
 });
+
+describe('find selection queries (groupId, sameAs, excludeIds)', () => {
+  const board = () => {
+    const api = fresh();
+    const [r1, r2, e1, s1, s2] = api.create([
+      { type: 'geo', x: 0, props: { geo: 'rectangle' } },
+      { type: 'geo', x: 200, props: { geo: 'rectangle' } },
+      { type: 'geo', x: 400, props: { geo: 'ellipse' } },
+      { type: 'sticky', x: 600 },
+      { type: 'sticky', x: 800 },
+    ]) as [string, string, string, string, string];
+    return { api, r1, r2, e1, s1, s2 };
+  };
+
+  it('find groupId returns the group\'s members', () => {
+    const { api, r1, e1, s1 } = board();
+    const g = api.group([r1, e1]);
+    const found = api.find({ groupId: g }).shapes.map((s) => s.id).sort();
+    expect(found).toEqual([r1, e1].sort());
+    expect(api.find({ groupId: g, type: 'geo' }).total).toBe(2);
+    expect(api.find({ groupId: 'nope' }).total).toBe(0);
+    expect(found).not.toContain(s1);
+  });
+
+  it('find sameAs matches type and geo kind; unknown id is not_found', () => {
+    const { api, r1, r2, e1, s1, s2 } = board();
+    expect(api.find({ sameAs: r1 }).shapes.map((s) => s.id).sort()).toEqual([r1, r2].sort());
+    expect(api.find({ sameAs: e1 }).shapes.map((s) => s.id)).toEqual([e1]);
+    expect(api.find({ sameAs: s1 }).shapes.map((s) => s.id).sort()).toEqual([s1, s2].sort());
+    expect(() => api.find({ sameAs: 'shape:missing' })).toThrow(/not found/);
+  });
+
+  it('find excludeIds removes ids and keeps paging totals right', () => {
+    const { api, r1, e1 } = board();
+    const r = api.find({ excludeIds: [r1, e1], limit: 2 });
+    expect(r.total).toBe(3);
+    expect(r.shapes).toHaveLength(2);
+    expect(r.nextOffset).toBe(2);
+    expect(r.shapes.map((s) => s.id)).not.toContain(r1);
+    const rest = api.find({ excludeIds: [r1, e1], limit: 2, offset: 2 });
+    expect(rest.shapes).toHaveLength(1);
+    expect(rest.nextOffset).toBeNull();
+  });
+
+  it('script typings list the new find fields', () => {
+    expect(BOARD_API_DTS).toMatch(/groupId\?:string/);
+    expect(BOARD_API_DTS).toMatch(/sameAs\?:string/);
+    expect(BOARD_API_DTS).toMatch(/excludeIds\?:string\[\]/);
+  });
+});

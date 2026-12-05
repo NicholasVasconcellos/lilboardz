@@ -3,6 +3,7 @@ import { isMac } from "../engine/editor";
 
 const mod = isMac ? "⌘" : "Ctrl";
 const alt = isMac ? "⌥" : "Alt";
+const shift = isMac ? "⇧" : "Shift";
 
 const GROUPS: Array<[string, Array<[string, string]>]> = [
   ["Tools", [
@@ -10,16 +11,22 @@ const GROUPS: Array<[string, Array<[string, string]>]> = [
     ["O", "Ellipse"], ["D", "Diamond"], ["A", "Arrow"], ["P", "Pen"], ["E", "Eraser"], ["F", "Frame"], ["S", "Shapes and icons"],
   ]],
   ["Edit", [
-    [`${mod} Z`, "Undo"], [`${mod} Shift Z`, "Redo"], [`${mod} A`, "Select all"], [`${mod} D`, "Duplicate"],
+    [`${mod} Z`, "Undo"], [`${mod} Shift Z`, "Redo"], [`${mod} D`, "Duplicate"],
     [`${mod} C / X / V`, "Copy, cut, paste"], ["Delete", "Delete"], ["Enter", "Edit text"],
     ["Arrows", "Nudge (Shift: 10px)"], ["] / [", "Bring to front / send to back"], ["Esc", "Deselect"],
     ["Shift R", "Rotate 90° right (Alt: left)"], ["Shift H / V", "Flip horizontal / vertical"],
   ]],
+  ["Selection", [
+    [`${shift} / ${mod} click`, "Add or remove"], [`${alt} click`, "Select inside a group"],
+    [`${shift} / ${mod} drag`, "Add with selection box"], [`${alt} drag (empty area)`, "Remove with selection box"],
+    [`${mod} A`, "Select all"], [`${mod} ${shift} A`, "Invert selection"], [`${mod} ${alt} A`, "Select same type"],
+    ...(isMac ? [["Ctrl click", "Open menu"] as [string, string]] : []),
+  ]],
   // R3-05: move to keymap registry
   ["Arrange", [
     [`${alt} A / D`, "Align left / right"], [`${alt} W / S`, "Align top / bottom"], [`${alt} H / V`, "Align center / middle"],
-    [`${alt} Shift H / V`, "Distribute horizontally / vertically"], [`${alt} Shift T`, "Tidy up into a grid"],
-    [`${alt} Shift L / K`, "Auto-layout right / down"],
+    [`${alt} ${shift} H / V`, "Distribute horizontally / vertically"], [`${alt} ${shift} T`, "Tidy up into a grid"],
+    [`${alt} ${shift} L / K`, "Auto-layout right / down"],
   ]],
   ["View", [
     ["Space + drag", "Pan"], [`${mod} + / -`, "Zoom in / out"], [`${mod} 0`, "Zoom to 100%"],
