@@ -708,3 +708,112 @@ describe("theme default node", () => {
     expect(s.props.strokeWidth).toBe(2);
   });
 });
+
+describe("nested frames (swimlanes)", () => {
+  const frame = (id: string, index: string, x: number, y: number, w: number, h: number, parentId = "page:main"): ShapeOf<"frame"> => ({
+    id, type: "frame", parentId, index, x, y, rotation: 0, opacity: 1, isLocked: false, meta: {}, props: { w, h, name: id },
+  });
+  const POOL = "shape:pool0001", LANE_A = "shape:lanea001", LANE_B = "shape:laneb001", NOTE = "shape:note0001";
+  // MCP-style per-parent indexes: the lanes' "a0"/"a1" sort below the pool's "a2" by index alone.
+  function pool() {
+    const ed = mk();
+    const n = { ...sticky(NOTE, "a0", 40), y: 60, parentId: LANE_A, props: { ...sticky(NOTE, "a0").props, w: 100, h: 100 } };
+    ed.store.put([
+      frame(POOL, "a2", 0, 0, 1000, 600),
+      frame(LANE_A, "a0", 20, 40, 960, 240, POOL),
+      frame(LANE_B, "a1", 20, 320, 960, 240, POOL),
+      n,
+    ]);
+    return ed;
+  }
+
+  it("withDescendants includes grandchildren of nested frames", () => {
+    const ed = pool();
+    expect([...ed.withDescendants([POOL])].sort()).toEqual([LANE_A, LANE_B, NOTE, POOL].sort());
+  });
+
+  it("dragging a pool frame moves lane frames and the shapes inside them", () => {
+    const ed = pool();
+    ed.setSelection([POOL]);
+    const it = new TranslateInteraction(ed, ptr(500, 10));
+    ed.interaction = it;
+    it.move(ptr(600, 60));
+    it.up();
+    ed.interaction = null;
+    expect(ed.store.getShape(LANE_A)).toMatchObject({ x: 120, y: 90, parentId: POOL });
+    expect(ed.store.getShape(NOTE)).toMatchObject({ x: 140, y: 110, parentId: LANE_A });
+  });
+
+  it("duplicating a pool copies lanes and their contents with remapped parents", () => {
+    const ed = pool();
+    ed.setSelection([POOL]);
+    ed.duplicate();
+    const shapes = ed.store.shapes();
+    expect(shapes).toHaveLength(8);
+    const [copy] = [...ed.selection];
+    expect(copy).not.toBe(POOL);
+    const lanes = shapes.filter((s) => s.parentId === copy);
+    expect(lanes).toHaveLength(2);
+    const notes = shapes.filter((s) => s.type === "sticky" && s.id !== NOTE);
+    expect(notes).toHaveLength(1);
+    expect(lanes.map((l) => l.id)).toContain(notes[0]!.parentId);
+  });
+
+  it("a child frame sorts above its parent even with a lower index", () => {
+    const ed = pool();
+    const z = ed.zOrder();
+    expect(z.indexOf(LANE_A)).toBeGreaterThan(z.indexOf(POOL));
+    expect(z.indexOf(LANE_B)).toBeGreaterThan(z.indexOf(POOL));
+    expect(z.indexOf(NOTE)).toBeGreaterThan(z.indexOf(LANE_B));
+  });
+
+  it("frameAt returns the lane, not the pool", () => {
+    const ed = pool();
+    expect(ed.frameAt({ x: 500, y: 400 }, new Set())?.id).toBe(LANE_B);
+    expect(ed.frameAt({ x: 500, y: 20 }, new Set())?.id).toBe(POOL);
+  });
+
+  it("re-sorts when a frame's parent changes", () => {
+    const ed = pool();
+    ed.zOrder();
+    ed.store.update(LANE_A, { parentId: "page:main" });
+    const z = ed.zOrder();
+    expect(z.indexOf(LANE_A)).toBeLessThan(z.indexOf(POOL));
+  });
+
+  it("deleting a pool deletes nested lane frames; non-frame contents return to the page", () => {
+    const ed = pool();
+    ed.deleteShapes([POOL]);
+    expect(ed.store.getShape(POOL)).toBeUndefined();
+    expect(ed.store.getShape(LANE_A)).toBeUndefined();
+    expect(ed.store.getShape(LANE_B)).toBeUndefined();
+    expect(ed.store.getShape(NOTE)).toMatchObject({ parentId: "page:main" });
+  });
+
+  it("a lane dragged out of its pool is reparented to the page", () => {
+    const ed = pool();
+    ed.setSelection([LANE_B]);
+    const it = new TranslateInteraction(ed, ptr(500, 400));
+    ed.interaction = it;
+    it.move(ptr(500, 1400));
+    it.up();
+    ed.interaction = null;
+    expect(ed.store.getShape(LANE_B)?.parentId).toBe("page:main");
+    // A lane moved within its pool keeps its parent.
+    ed.setSelection([LANE_A]);
+    const it2 = new TranslateInteraction(ed, ptr(500, 100));
+    ed.interaction = it2;
+    it2.move(ptr(510, 110));
+    it2.up();
+    ed.interaction = null;
+    expect(ed.store.getShape(LANE_A)?.parentId).toBe(POOL);
+  });
+
+  it("withDescendants terminates on a parent cycle", () => {
+    const ed = mk();
+    const A = "shape:cyclea01", B = "shape:cycleb01";
+    ed.store.put([frame(A, "a0", 0, 0, 100, 100, B), frame(B, "a1", 0, 0, 100, 100, A)]);
+    expect([...ed.withDescendants([A])].sort()).toEqual([A, B]);
+    expect(ed.zOrder()).toHaveLength(2);
+  });
+});

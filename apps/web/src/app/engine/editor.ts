@@ -701,7 +701,11 @@ export class Editor {
         const n = this.store.get(id);
         if (p && n && isShape(p) && isShape(n)) {
           if (p.index !== n.index) this.orderDirty = true;
-          if (p.parentId !== n.parentId) this.childrenDirty = true;
+          if (p.parentId !== n.parentId) {
+            this.childrenDirty = true;
+            // Frame z-order depends on nesting depth.
+            if (n.type === "frame") this.orderDirty = true;
+          }
         } else {
           this.orderDirty = true;
           this.childrenDirty = true;
@@ -720,10 +724,13 @@ export class Editor {
   private rebuildOrder() {
     if (!this.orderDirty) return;
     const shapes = this.store.shapes();
+    // Frames first; a frame nested in another frame draws above it, whatever its index.
+    const depth = new Map<string, number>();
+    for (const s of shapes) if (s.type === "frame") depth.set(s.id, this.frameDepth(s));
     shapes.sort((a, b) => {
       const fa = a.type === "frame" ? 0 : 1;
       const fb = b.type === "frame" ? 0 : 1;
-      return fa - fb || compareIndex(a.index, b.index) || (a.id < b.id ? -1 : 1);
+      return fa - fb || (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0) || compareIndex(a.index, b.index) || (a.id < b.id ? -1 : 1);
     });
     this.order = shapes.map((s) => s.id);
     this.rank.clear();
@@ -812,13 +819,31 @@ export class Editor {
     return [...(this.children.get(frameId) ?? [])];
   }
 
-  /** ids plus children of any frames among them. */
+  /** How many frames a shape is nested in (0 on the page). Cycle-safe, capped at 16. */
+  private frameDepth(s: ShapeRecord): number {
+    let d = 0;
+    const seen = new Set<string>([s.id]);
+    let p = s.parentId;
+    while (d < 16 && p.startsWith("shape:") && !seen.has(p)) {
+      const parent = this.store.getShape(p);
+      if (!parent) break;
+      seen.add(p);
+      d++;
+      p = parent.parentId;
+    }
+    return d;
+  }
+
+  /** ids plus everything inside any frames among them, at any depth (nested frames). */
   withDescendants(ids: Iterable<string>): Set<string> {
     const out = new Set<string>();
-    for (const id of ids) {
+    const stack = [...ids];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (out.has(id)) continue;
       out.add(id);
       const s = this.store.getShape(id);
-      if (s?.type === "frame") for (const c of this.childrenOf(id)) out.add(c);
+      if (s?.type === "frame") for (const c of this.childrenOf(id)) if (!out.has(c)) stack.push(c);
     }
     return out;
   }
@@ -2045,6 +2070,18 @@ export class Editor {
     const del = new Set<string>();
     for (const id of ids) if (this.store.getShape(id)) del.add(id);
     if (!del.size) return;
+    // Frames nested in a deleted frame go with it (swimlane lanes); other contents return to the page.
+    const frames = [...del].filter((id) => this.store.getShape(id)?.type === "frame");
+    while (frames.length) {
+      const id = frames.pop()!;
+      for (const c of this.childrenOf(id)) {
+        const cs = this.store.getShape(c);
+        if (cs?.type === "frame" && !cs.isLocked && !del.has(c)) {
+          del.add(c);
+          frames.push(c);
+        }
+      }
+    }
     this.textEditor.stop();
     this.store.transact(() => {
       // Freeze arrows whose targets disappear; drop their bindings.

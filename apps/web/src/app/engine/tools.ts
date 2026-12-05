@@ -172,7 +172,15 @@ export class TranslateInteraction implements Interaction {
     const patches: Array<[string, RecordPatch]> = [];
     for (const id of this.topLevel) {
       const s = editor.store.getShape(id);
-      // Frames stay on the page; children moving with their frame keep their parent.
+      // A nested frame (a swimlane lane) dragged out of its parent frame goes to the page.
+      if (s?.type === "frame" && !this.ids.has(s.parentId)) {
+        const parent = editor.store.getShape(s.parentId);
+        if (parent?.type === "frame") {
+          const c = boxCenter(editor.geom(s).box), pb = editor.geom(parent).box;
+          if (c.x < pb.x || c.y < pb.y || c.x > pb.x + pb.w || c.y > pb.y + pb.h) patches.push([id, { parentId: DEFAULT_PAGE_ID }]);
+        }
+      }
+      // Frames are never nested by dragging; children moving with their frame keep their parent.
       if (!s || s.type === "frame" || this.ids.has(s.parentId)) continue;
       const g = editor.geom(s);
       const frame = editor.frameAt(boxCenter(g.box), this.ids);
