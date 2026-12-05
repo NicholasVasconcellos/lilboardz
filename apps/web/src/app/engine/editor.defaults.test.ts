@@ -132,6 +132,18 @@ describe("default styles: precedence", () => {
     expect(newGeo(ed).fontSize).toBeUndefined();
     expect(drawArrow(ed).dash).toBe("solid");
   });
+
+  it("a border color picked on a no-border theme gives new shapes a border too", () => {
+    const ed = mk();
+    ed.applyTheme("3d");
+    expect(newGeo(ed).strokeWidth).toBe(0);
+    ed.store.put([geo("shape:geo00001")]);
+    ed.setSelection(["shape:geo00001"]);
+    ed.setProps({ color: "red", strokeWidth: undefined }, ["geo"]);
+    ed.setSelection([]);
+    expect(newGeo(ed).strokeWidth).toBeUndefined();
+    expect(newGeo(ed).color).toBe("red");
+  });
 });
 
 describe("default styles: creation paths", () => {

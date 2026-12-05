@@ -57,6 +57,16 @@ describe("DefaultStylesDialog", () => {
     expect(ed.styleDefaults.get()).toEqual({});
   });
 
+  it("a border color on a no-border theme turns the border back on", () => {
+    const ed = fakeEditor();
+    (ed.getUi() as { themeId: string }).themeId = "3d";
+    act(() => root.render(<DefaultStylesDialog editor={ed} onClose={() => {}} />));
+    click("Shape");
+    const reds = [...host.querySelectorAll("button")].filter((b) => b.getAttribute("aria-label") === "Red" || b.title === "Red");
+    act(() => reds[reds.length - 1]!.click());
+    expect(ed.styleDefaults.get()).toEqual({ geo: { color: "red", strokeWidth: 2 } });
+  });
+
   it("resets the chosen scope only", () => {
     const ed = fakeEditor();
     ed.styleDefaults.set({ draw: { color: "red" } });

@@ -6,7 +6,7 @@ import { getShapeDef, hasShape } from "@open-board/shapes";
  */
 import {
   createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape, parseRecord, sanitizeSvg,
-  STYLE_DEFAULT_KEYS, STYLE_TYPES, defaultGeoSize, mergeStyleDefaults, parseStyleDefaults, resolveStyleDefaults,
+  BUILTIN_STYLE_DEFAULTS, STYLE_DEFAULT_KEYS, STYLE_TYPES, defaultGeoSize, mergeStyleDefaults, parseStyleDefaults, resolveStyleDefaults,
   type ResolvedStyleDefaults, type StyleDefaults, type StyleType,
   type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
@@ -604,16 +604,21 @@ export class Editor {
     return defaultGeoSize(this.typeStyles, kind) ?? getShapeDef(kind).size ?? [160, 110];
   }
 
-  /** Remember a context-bar style edit for new objects of that type (undefined = back to the default). */
+  /**
+   * Remember a context-bar style edit for new objects of that type. undefined removes an optional
+   * key, as it does on the object (e.g. strokeWidth back to the size's width, even where the
+   * theme's default is no border); always-present keys go back to the default.
+   */
   private remember(type: StyleType, patch: Record<string, unknown>) {
     const cur = this.typeStyles[type] as Record<string, unknown>;
     const def = this.seeded[type] as Record<string, unknown>;
+    const required = BUILTIN_STYLE_DEFAULTS[type] as Record<string, unknown>;
     for (const k of STYLE_DEFAULT_KEYS[type]) {
       if (NOT_REMEMBERED.has(k) || !(k in patch)) continue;
       const v = patch[k];
       if (v === undefined) {
-        if (def[k] === undefined) delete cur[k];
-        else cur[k] = def[k];
+        if (k in required) cur[k] = def[k];
+        else delete cur[k];
       } else {
         const ok = parseStyleDefaults({ [type]: { [k]: v } })[type] as Record<string, unknown> | undefined;
         if (ok && k in ok) cur[k] = ok[k];

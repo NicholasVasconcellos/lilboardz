@@ -38,6 +38,8 @@ const HINT: Record<DefaultsScope, string> = {
   device: "Saved on this device only.",
   board: "Shared with everyone on this board. Your device defaults win on this device.",
 };
+/** Border width set when picking a border color where the theme's default is no border. */
+const BORDER_WIDTH = 2;
 /** Starting size for the font size stepper while it shows "Auto". */
 const AUTO_FONT = 24;
 
@@ -57,6 +59,11 @@ export function DefaultStylesDialog({ editor, onClose, initialScope = "device" }
     [ui.themeId, board, user, scope],
   );
   const own = scope === "device" ? user : board;
+  // What the layers under the chosen scope give (to undo a "no border" the theme sets).
+  const belowStroke = useMemo(
+    () => resolveStyleDefaults(getTheme(ui.themeId), scope === "device" ? board : null).geo.strokeWidth,
+    [ui.themeId, board, scope],
+  );
 
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -105,7 +112,7 @@ export function DefaultStylesDialog({ editor, onClose, initialScope = "device" }
           ))}
         </div>
         <div className="ob-ds-rows">
-          <Rows type={type} d={shown} set={set} />
+          <Rows type={type} d={shown} belowStroke={belowStroke} set={set} />
         </div>
         <div className="ob-theme-actions">
           <button type="button" className="ob-pill" disabled={empty} onClick={reset}>
@@ -172,7 +179,7 @@ function TextRows({ d, set }: { d: { font?: FontName; fontSize?: number; align?:
   );
 }
 
-function Rows({ type, d, set }: { type: StyleType; d: ResolvedStyleDefaults; set(p: Patch): void }) {
+function Rows({ type, d, belowStroke, set }: { type: StyleType; d: ResolvedStyleDefaults; belowStroke?: number; set(p: Patch): void }) {
   switch (type) {
     case "sticky": {
       const s = d.sticky;
@@ -208,7 +215,7 @@ function Rows({ type, d, set }: { type: StyleType; d: ResolvedStyleDefaults; set
           </Row>
           <Row label="Border color">
             <ColorGrid value={noBorder ? null : g.color} none="No border"
-              onPick={(c) => set(c ? { color: c, ...(noBorder ? { strokeWidth: null } : {}) } : { strokeWidth: 0 })} />
+              onPick={(c) => set(c ? { color: c, ...(noBorder ? { strokeWidth: belowStroke === 0 ? BORDER_WIDTH : null } : {}) } : { strokeWidth: 0 })} />
           </Row>
           <Row label="Border style">
             <div className="ob-ds-pair">
