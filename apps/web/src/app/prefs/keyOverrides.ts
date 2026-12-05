@@ -6,10 +6,14 @@
 import { useSyncExternalStore } from "react";
 import {
   KEY_OVERRIDES_VERSION,
+  allChordsOf,
+  canRebind,
   getBinding,
+  overrideConflicts,
   sanitizeOverrides,
   withChordRemoved,
   type ActionId,
+  type ChordClash,
   type KeyOverrideMap,
 } from "@open-board/schema/keymap";
 import { setKeyOverrides } from "../engine/keymap";
@@ -102,18 +106,34 @@ export class KeyOverridesStore {
     this.write(next);
   }
 
-  /** Back to the default keys; take the default key away from each action in `replace`. */
+  /** Back to the default keys; take those default keys away from each action in `replace`. */
   reset(id: ActionId, replace: readonly ActionId[] = []) {
     const next: Record<string, readonly string[]> = { ...this.map };
     delete next[id];
-    const b = getBinding(id);
-    const def = ((platform() === "mac" && b.mac) || b.keys || [])[0];
-    if (def) {
-      for (const other of replace) {
-        if (other !== id) next[other] = withChordRemoved(effective(other, this.map), def, platform());
-      }
+    const p = platform();
+    const defs = allChordsOf(getBinding(id), p);
+    for (const other of replace) {
+      if (other === id) continue;
+      let b = effective(other, this.map);
+      for (const d of defs) b = { ...b, keys: withChordRemoved(b, d, p), mac: undefined, aliases: undefined };
+      next[other] = b.keys ?? [];
     }
     this.write(next);
+  }
+
+  /** Actions whose custom keys would clash with any of `id`'s default keys on reset. */
+  resetConflicts(id: ActionId): ChordClash[] {
+    const others: Record<string, readonly string[]> = { ...this.map };
+    delete others[id];
+    const out: ChordClash[] = [];
+    for (const [a, b, chord] of overrideConflicts(others, platform())) {
+      if (a !== id && b !== id) continue;
+      const other = a === id ? b : a;
+      if (!Object.prototype.hasOwnProperty.call(others, other) || out.some((x) => x.id === other)) continue;
+      const ob = getBinding(other as ActionId);
+      out.push({ id: other, label: ob.label, chord, canReplace: canRebind(ob) });
+    }
+    return out;
   }
 
   resetAll() {

@@ -150,17 +150,12 @@ export function RebindCell({ editor, id, label, clash }: { editor: Editor; id: A
   }, [st.s, editor, id]);
 
   const reset = () => {
-    const def = ((platform() === "mac" && getBinding(id).mac) || getBinding(id).keys || [])[0];
-    // Taking the default back may clash with someone's custom key: ask the same way.
-    if (def) {
-      const others = { ...keyOverrides() } as Record<string, readonly string[]>;
-      delete others[id];
-      const clashes = conflictsFor(id, def, others, platform()).filter((c) => isRebound(c.id as ActionId));
-      if (clashes.length) {
-        setSt({ s: "conflict", chord: def, clashes, reset: true });
-        requestAnimationFrame(() => replaceBtn.current?.focus());
-        return;
-      }
+    // Taking the default keys back may clash with someone's custom key: ask the same way.
+    const clashes = keyOverridesStore.resetConflicts(id);
+    if (clashes.length) {
+      setSt({ s: "conflict", chord: clashes[0]!.chord, clashes, reset: true });
+      requestAnimationFrame(() => replaceBtn.current?.focus());
+      return;
     }
     keyOverridesStore.reset(id);
     done(`${label} is back to ${defaultText(id)}.`);

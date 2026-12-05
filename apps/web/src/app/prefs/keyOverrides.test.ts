@@ -112,6 +112,16 @@ describe("KeyOverridesStore", () => {
     expect(s.get()).toEqual({ "edit.duplicate": [] });
   });
 
+  it("reset checks every default key for clashes, not just the first", () => {
+    setPlatformForTests("other");
+    const { s } = mk();
+    s.rebind("view.zoom100", "mod+9");
+    s.rebind("tool.hand", "shift+0"); // the second default of Zoom to 100%
+    expect(s.resetConflicts("view.zoom100").map((c) => c.id)).toEqual(["tool.hand"]);
+    s.reset("view.zoom100", ["tool.hand"]);
+    expect(s.get()).toEqual({ "tool.hand": [] });
+  });
+
   it("a storage failure keeps the change for this session", () => {
     setPlatformForTests("other");
     const { s, mem } = mk();
