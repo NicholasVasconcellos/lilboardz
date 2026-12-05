@@ -18,6 +18,7 @@ export function hostMethods(api: BoardApi): HostMethods {
     stickies: (t, o) => api.stickies(t as string[], (o ?? {}) as Parameters<BoardApi['stickies']>[1]),
     shapeKinds: (q) => api.shapeKinds((q ?? {}) as Parameters<BoardApi['shapeKinds']>[0]),
     reverse: (ids) => api.reverse(ids as string[]),
+    resetAspect: (ids) => api.resetAspect(ids as string[]),
     next: (id, dir, o) => api.next(String(id), dir as Parameters<BoardApi['next']>[1], (o ?? {}) as Parameters<BoardApi['next']>[2]),
     comments: (q) => api.comments((q ?? {}) as Parameters<BoardApi['comments']>[0]),
     comment: (i) => api.comment((i ?? {}) as Parameters<BoardApi['comment']>[0]),

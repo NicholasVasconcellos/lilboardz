@@ -78,6 +78,7 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
       ],
     },
     rotateMenu(editor),
+    { label: "Reset aspect ratio", disabled: !cmd.canResetAspect(editor), run: () => cmd.resetAspect(editor) },
     "sep",
   );
   if (cmd.isSingleGroup(editor)) entries.push({ label: "Ungroup", keys: ["mod", "shift", "G"], run: () => cmd.ungroup(editor) });

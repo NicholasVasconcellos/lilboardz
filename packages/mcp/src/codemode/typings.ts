@@ -45,6 +45,7 @@ declare const board: {
   stickies(texts:string[],o?:{x?,y?,cols?,gap?,color?:Color,parentId?}): string[];
   arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // tidy grid
   reverse(arrowIds:string|string[]): string[];            // swap arrowheads
+  resetAspect(ids:string|string[]): string[];             // undo stretch: natural w:h, same center + longer side; returns changed ids
   next(fromId:string,dir:'top'|'right'|'bottom'|'left',o?:{text?,props?,arrow?:object}): {id,arrow}; // copy beside + bound arrow
   group(ids:string[]): string;            // >=2 shapes; returns groupId (selected/moved together in the app)
   ungroup(ids:string[]): string[];

@@ -7,6 +7,7 @@ import { BoardStore, bounds, type AnchorInput, type ConnectEnds, type BoardInfo,
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
+import { resetAspectBox } from '@open-board/shapes';
 import {
   DEFAULT_THEME_ID, anchorDirection, beginSegmentDrag, cardinal, elbowLayout, lanesFromPage, lanesToPage, manualRouteFits, mapLanes, MAX_ROUTE_LANES, routeFromLanes, type ManualRoute,
   getTheme, THEMES, themePatch, type BoardTheme, type ThemeDefaults, type Typography } from '@open-board/schema';
@@ -461,6 +462,21 @@ export class BoardApi {
       const p = a.props as Record<string, unknown>;
       return { id: a.id, props: { arrowheadStart: p.arrowheadEnd, arrowheadEnd: p.arrowheadStart } };
     }));
+  }
+
+  /**
+   * Restore shapes' natural aspect ratio (the ratio they get when placed with a click; the app's
+   * "Reset aspect ratio"). Keeps each center and longer side. Skips locked shapes, shapes without a
+   * fixed ratio (text, arrows, drawings, frames, GIFs) and ones already at it. Returns changed ids.
+   */
+  resetAspect(ids: string | string[]): string[] {
+    const list = (Array.isArray(ids) ? ids : [ids]).map(String);
+    const patches: ShapePatch[] = [];
+    for (const s of list.map((id) => this.get(id))) {
+      const b = s.isLocked ? null : resetAspectBox(s);
+      if (b) patches.push({ id: s.id, x: b.x, y: b.y, props: { w: b.w, h: b.h } } as ShapePatch);
+    }
+    return patches.length ? this.update(patches) : [];
   }
 
   /**

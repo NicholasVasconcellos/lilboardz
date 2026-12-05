@@ -122,6 +122,37 @@ describe('connection tools', () => {
   });
 });
 
+describe('reset aspect ratio', () => {
+  it('resetAspect() restores natural ratios and skips locked or ratio-free shapes', () => {
+    const { api } = fresh();
+    const [c, t, l] = api.create([
+      { type: 'geo', x: 0, y: 0, props: { geo: 'ellipse', w: 300, h: 100 } },
+      { type: 'text', x: 0, y: 300, props: { text: 'hi' } },
+      { type: 'sticky', x: 500, y: 0, isLocked: true, props: { w: 200, h: 80 } } as never,
+    ]);
+    expect(api.resetAspect([c!, t!, l!])).toEqual([c]);
+    expect(api.get(c!)).toMatchObject({ x: 0, y: -100, props: { w: 300, h: 300 } });
+    expect(api.get(l!).props).toMatchObject({ w: 200, h: 80 });
+    expect(api.resetAspect(c!)).toEqual([]);
+  });
+
+  it('reset_aspect_ratio tool rounds a stretched circle', async () => {
+    const { svc } = setup();
+    const [t1, t2] = InMemoryTransport.createLinkedPair();
+    await buildServer(svc, principal('alice')).connect(t2);
+    const c = new Client({ name: 'test', version: '1' });
+    await c.connect(t1);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const r = await c.callTool({ name, arguments: { boardId: 'b1', ...args } });
+      return JSON.parse((r.content as Array<{ text: string }>)[0]!.text) as any;
+    };
+    const [id] = (await call('create_shapes', { shapes: [{ type: 'geo', x: 0, y: 0, props: { geo: 'ellipse', w: 100, h: 40 } }] })).ids;
+    expect(await call('reset_aspect_ratio', { ids: [id] })).toEqual({ updated: [id] });
+    expect((await call('get_shape', { id })).shape.props).toMatchObject({ w: 100, h: 100 });
+    await c.close();
+  });
+});
+
 describe('connector segments', () => {
   const setupZ = () => {
     const { api } = fresh();

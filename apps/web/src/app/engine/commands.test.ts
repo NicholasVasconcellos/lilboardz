@@ -83,6 +83,27 @@ describe("lock", () => {
   });
 });
 
+describe("reset aspect ratio", () => {
+  it("restores a stretched shape's natural ratio around its center, skipping locked ones", () => {
+    const ed = mk();
+    const circle: ShapeOf<"geo"> = {
+      id: "shape:circle01", type: "geo", parentId: "page:main", index: "a1", x: 0, y: 0,
+      rotation: 0, opacity: 1, isLocked: false, meta: {},
+      props: { geo: "ellipse", w: 300, h: 100, color: "black", fill: "none", dash: "solid", size: "m", align: "middle", text: "" },
+    };
+    ed.store.put([{ ...sticky(1, "a0"), props: { ...sticky(1, "a0").props, w: 100, h: 40 } }, circle]);
+    ed.setSelection([id(1), circle.id]);
+    expect(cmd.canResetAspect(ed)).toBe(true);
+    cmd.resetAspect(ed);
+    expect(ed.store.getShape(circle.id)).toMatchObject({ x: 0, y: -100, props: { w: 300, h: 300 } });
+    expect(ed.store.getShape(id(1))).toMatchObject({ x: 0, y: -30, props: { w: 100, h: 100 } });
+    expect(cmd.canResetAspect(ed)).toBe(false);
+    ed.store.update(circle.id, { isLocked: true, props: { w: 50, h: 100 } });
+    cmd.resetAspect(ed);
+    expect(ed.store.getShape(circle.id)!.props).toMatchObject({ w: 50, h: 100 });
+  });
+});
+
 describe("arrange", () => {
   it("moves one step forward and back past overlapping shapes", () => {
     const ed = mk();
