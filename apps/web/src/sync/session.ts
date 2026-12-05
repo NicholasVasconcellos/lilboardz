@@ -129,6 +129,7 @@ export class BoardSession {
 
   startPresenting() {
     const first = this.slides()[0];
+    this.editor.setSelection([]);
     this.collab.startPresentation(this.me(), first?.id ?? null);
     this.applyPresentation(true);
   }

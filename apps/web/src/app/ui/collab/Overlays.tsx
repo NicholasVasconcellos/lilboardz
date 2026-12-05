@@ -1,0 +1,258 @@
+/** Session overlays: timer pill, voting bar, private-mode banner, presentation bars, reactions. */
+import { useEffect, useRef, useState } from "react";
+import { CELEBRATE, timerRemaining, type Reaction } from "@open-board/schema/collab";
+import type { Editor } from "../../engine/editor";
+import type { BoardSession } from "../../../sync/session";
+import { Icon } from "../icons";
+import { useUi } from "../useEditor";
+import { chime, useSession } from "./useSession";
+import { TimerReadout, PRESENT_KEYS } from "./CollabBar";
+import { shapeLabel } from "./labels";
+
+export function SessionOverlays({ editor, session }: { editor: Editor; session: BoardSession }) {
+  const view = useSession(session);
+  usePresentShortcut(session);
+  useTimerAlarm(session, editor);
+  useEffect(() => {
+    document.documentElement.classList.toggle("ob-presenting", view.presenting);
+    return () => document.documentElement.classList.remove("ob-presenting");
+  }, [view.presenting]);
+  return (
+    <>
+      <div className="ob-center-stack">
+        {view.timer && (
+          <div className="ob-chip ob-timer-chip">
+            <Icon name="timer" size={18} />
+            <TimerReadout session={session} />
+            {view.timer.endsAt === null ? (
+              <button className="ob-chip-btn" aria-label="Resume timer" onClick={() => session.collab.resumeTimer()}>
+                <Icon name="play" size={14} />
+              </button>
+            ) : (
+              <button className="ob-chip-btn" aria-label="Pause timer" onClick={() => session.collab.pauseTimer()}>
+                <Icon name="pause" size={14} />
+              </button>
+            )}
+            <button className="ob-chip-btn" aria-label="Stop timer" onClick={() => session.collab.stopTimer()}>
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+        )}
+        {view.vote?.status === "open" && <VoteChip editor={editor} session={session} />}
+        {view.privateMode && (
+          <div className="ob-chip ob-private-chip" role="status">
+            <Icon name="eyeoff" size={18} />
+            <span>Private mode: others' new items are hidden</span>
+            <button className="ob-chip-text" onClick={() => session.collab.revealPrivate()}>Reveal</button>
+          </div>
+        )}
+        {view.presentation && !view.presenting && <ViewerChip session={session} />}
+      </div>
+      {view.presenting && <PresenterBar session={session} />}
+      <ReactionsLayer session={session} />
+    </>
+  );
+}
+
+function VoteChip({ editor, session }: { editor: Editor; session: BoardSession }) {
+  const view = useSession(session);
+  useUi(editor); // re-render on selection change
+  const v = view.vote!;
+  const mine = session.collab.ballot(session.key);
+  const left = v.votesPerPerson - mine.length;
+  const sel = [...editor.selection];
+  const add = () => {
+    const room = Math.max(0, left);
+    const pick = sel.slice(0, room);
+    if (!pick.length) return editor.toast(left ? "Select items to vote for." : "No votes left. Remove one first.");
+    session.collab.setBallot(session.key, [...mine, ...pick]);
+    editor.toast(`Voted for ${pick.length === 1 ? shapeLabel(editor.store.getShape(pick[0]!)!) : `${pick.length} items`}`);
+  };
+  return (
+    <div className="ob-chip ob-vote-chip" role="group" aria-label="Voting">
+      <Icon name="vote" size={18} />
+      <span className="ob-chip-title">{v.title}</span>
+      <span className="ob-chip-muted">{left} of {v.votesPerPerson} left</span>
+      <button className="ob-chip-text ob-chip-primary" onClick={add} disabled={!sel.length || left <= 0}>
+        Vote{sel.length > 1 ? ` (${Math.min(sel.length, left)})` : ""}
+      </button>
+      {mine.length > 0 && (
+        <button className="ob-chip-text" onClick={() => session.collab.setBallot(session.key, mine.slice(0, -1))}>Undo vote</button>
+      )}
+    </div>
+  );
+}
+
+function ViewerChip({ session }: { session: BoardSession }) {
+  const view = useSession(session);
+  const p = view.presentation!;
+  const slides = session.slides();
+  const i = session.slideIndex();
+  return (
+    <div className="ob-chip ob-present-chip" role="status" style={{ borderColor: p.by.color }}>
+      <Icon name="play" size={16} />
+      <span>
+        {p.by.name}
+        {p.by.isAgent ? " (AI)" : ""} is presenting{i >= 0 ? ` · ${i + 1} / ${slides.length}` : ""}
+      </span>
+      {view.presentDetached ? (
+        <button className="ob-chip-text ob-chip-primary" onClick={() => session.rejoin()}>Follow</button>
+      ) : (
+        <span className="ob-chip-muted">Move to look around</span>
+      )}
+      <button className="ob-chip-text" title="End the presentation for everyone" onClick={() => session.stopPresenting()}>End</button>
+    </div>
+  );
+}
+
+function PresenterBar({ session }: { session: BoardSession }) {
+  useSession(session);
+  const slides = session.slides();
+  const i = session.slideIndex();
+  const frame = i >= 0 ? slides[i] : null;
+  const [full, setFull] = useState(!!document.fullscreenElement);
+  useEffect(() => {
+    const on = () => setFull(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", on);
+    return () => document.removeEventListener("fullscreenchange", on);
+  }, []);
+  return (
+    <div className="ob-island ob-presenter" role="toolbar" aria-label="Presentation">
+      <button className="ob-btn" aria-label="Previous slide" disabled={i <= 0} onClick={() => session.step(-1)}>
+        <Icon name="left" />
+      </button>
+      <span className="ob-presenter-label">
+        {slides.length ? `${i + 1} / ${slides.length}` : "Whole board"}
+        {frame?.props.name ? ` · ${frame.props.name}` : ""}
+      </span>
+      <button className="ob-btn" aria-label="Next slide" disabled={i >= slides.length - 1} onClick={() => session.step(1)}>
+        <Icon name="right" />
+      </button>
+      <span className="ob-sep" />
+      {document.fullscreenEnabled && (
+        <button
+          className="ob-btn"
+          aria-label={full ? "Exit full screen" : "Full screen"}
+          aria-pressed={full}
+          onClick={() => (full ? void document.exitFullscreen() : void document.documentElement.requestFullscreen().catch(() => {}))}
+        >
+          <Icon name="fullscreen" />
+        </button>
+      )}
+      <button className="ob-pill ob-pill-sm" onClick={() => session.stopPresenting()} title={`Stop presenting · ${PRESENT_KEYS} or Esc`}>
+        Stop presenting
+      </button>
+    </div>
+  );
+}
+
+/** Cmd/Ctrl+Alt+P toggles presenting; while presenting, arrows/space/PageUp/PageDown move and Esc stops. */
+function usePresentShortcut(session: BoardSession) {
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT");
+      if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === "KeyP") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const v = session.getView();
+        if (v.presenting) session.stopPresenting();
+        else session.startPresenting();
+        return;
+      }
+      if (!session.getView().presenting || typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      const next = ["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key);
+      const prev = ["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key);
+      if (!next && !prev && e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key === "Escape") {
+        if (!document.fullscreenElement) session.stopPresenting();
+      } else session.step(next ? 1 : -1);
+    };
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, [session]);
+}
+
+/** Toast and chime once when a running timer reaches zero (on every client that saw it run). */
+function useTimerAlarm(session: BoardSession, editor: Editor) {
+  const view = useSession(session);
+  const t = view.timer;
+  useEffect(() => {
+    if (!t || t.endsAt === null) return;
+    const left = timerRemaining(t);
+    if (left <= 0) return;
+    const id = window.setTimeout(() => {
+      editor.toast("Time's up");
+      chime();
+    }, left);
+    return () => clearTimeout(id);
+  }, [t, editor]);
+}
+
+// ---------------------------------------------------------------------------
+// Reactions
+// ---------------------------------------------------------------------------
+
+interface Floater {
+  id: string;
+  emoji: string;
+  name: string;
+  x: number;
+}
+interface Confetti {
+  id: string;
+  bits: Array<{ x: number; d: number; r: number; c: string; delay: number }>;
+}
+const CONFETTI_COLORS = ["#e03131", "#f08c00", "#fcc419", "#2f9e44", "#1971c2", "#9c36b5", "#e64980"];
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+
+function ReactionsLayer({ session }: { session: BoardSession }) {
+  const [floaters, setFloaters] = useState<Floater[]>([]);
+  const [confetti, setConfetti] = useState<Confetti[]>([]);
+  const timers = useRef<number[]>([]);
+  useEffect(() => {
+    const off = session.onReaction((r: Reaction) => {
+      // Reactions older than a few seconds (a late sync) aren't news.
+      if (Math.abs(Date.now() - r.at) > 15_000) return;
+      const f: Floater = { id: r.id, emoji: r.emoji, name: r.by.name, x: rand(8, 88) };
+      setFloaters((l) => [...l.slice(-24), f]);
+      timers.current.push(window.setTimeout(() => setFloaters((l) => l.filter((x) => x.id !== f.id)), 3200));
+      if (r.emoji === CELEBRATE) {
+        const c: Confetti = {
+          id: r.id,
+          bits: Array.from({ length: 48 }, () => ({
+            x: rand(0, 100), d: rand(1.6, 2.8), r: rand(-540, 540),
+            c: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)]!, delay: rand(0, 0.4),
+          })),
+        };
+        setConfetti((l) => [...l.slice(-2), c]);
+        timers.current.push(window.setTimeout(() => setConfetti((l) => l.filter((x) => x.id !== c.id)), 3400));
+      }
+    });
+    return () => {
+      off();
+      timers.current.forEach(clearTimeout);
+    };
+  }, [session]);
+  return (
+    <div className="ob-reaction-layer" aria-hidden="true">
+      {floaters.map((f) => (
+        <div key={f.id} className="ob-floater" style={{ left: `${f.x}%` }}>
+          <span className="ob-floater-emoji">{f.emoji}</span>
+          <span className="ob-floater-name">{f.name}</span>
+        </div>
+      ))}
+      {confetti.map((c) =>
+        c.bits.map((b, i) => (
+          <span
+            key={`${c.id}-${i}`}
+            className="ob-confetti"
+            style={{ left: `${b.x}%`, background: b.c, animationDuration: `${b.d}s`, animationDelay: `${b.delay}s`, ["--ob-spin" as string]: `${b.r}deg` }}
+          />
+        )),
+      )}
+    </div>
+  );
+}

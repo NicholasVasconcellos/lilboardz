@@ -18,13 +18,6 @@ const alt = isMac ? "⌥" : "Alt+";
 const mod = isMac ? "⌘" : "Ctrl+";
 export const PRESENT_KEYS = `${mod}${alt}P`;
 
-/** Optional comments sidebar API (added by the comments feature). Duck-typed so either side can land first. */
-interface UpdatesApi {
-  toggleUpdates?: () => void;
-  openCommentCount?: () => number;
-  hasUpdatesButton?: boolean;
-}
-
 export function CollabBar(props: { editor: Editor; live: LiveSync; session: BoardSession; recorder: ScreenRecorder }) {
   const { editor, live, session, recorder } = props;
   const [panel, setPanel] = useState<Panel>(null);
@@ -135,8 +128,8 @@ function SidePanel({ title, onClose, children, wide }: { title: string; onClose:
     return () => window.removeEventListener("keydown", esc);
   }, [onClose]);
   return (
-    <section ref={ref} className={`ob-island ob-side${wide ? " ob-side-wide" : ""}`} role="dialog" aria-label={title}>
-      <header className="ob-side-head">
+    <section ref={ref} className={`ob-island ob-panel${wide ? " ob-panel-wide" : ""}`} role="dialog" aria-label={title}>
+      <header className="ob-panel-head">
         <h2>{title}</h2>
         <button className="ob-btn ob-btn-sm" aria-label={`Close ${title}`} onClick={onClose}>
           <Icon name="close" size={18} />
@@ -483,24 +476,23 @@ function RecClock({ startedAt }: { startedAt: number }) {
 // ---------------------------------------------------------------------------
 
 function UpdatesButton({ editor }: { editor: Editor }) {
-  const ui = useUi(editor) as ReturnType<typeof useUi> & { updatesOpen?: boolean };
-  const api = editor as unknown as UpdatesApi;
+  const ui = useUi(editor);
+  // Tell the comments layer the bar has its button, so it drops its fallback one.
   useEffect(() => {
-    if (typeof api.toggleUpdates !== "function") return;
-    api.hasUpdatesButton = true;
+    editor.hasUpdatesButton = true;
+    editor.emitUi();
     return () => {
-      api.hasUpdatesButton = false;
+      editor.hasUpdatesButton = false;
     };
-  }, [api]);
-  if (typeof api.toggleUpdates !== "function") return null;
-  const n = api.openCommentCount?.() ?? 0;
+  }, [editor]);
+  const n = editor.openCommentCount();
   return (
     <button
       className="ob-btn ob-badged"
       aria-label={n ? `Updates, ${n} open` : "Updates"}
       title="Updates"
-      aria-pressed={!!ui.updatesOpen}
-      onClick={() => api.toggleUpdates!()}
+      aria-pressed={ui.updatesOpen}
+      onClick={() => editor.toggleUpdates()}
     >
       <Icon name="updates" />
       {n > 0 && <span className="ob-badge">{n > 9 ? "9+" : n}</span>}
@@ -544,7 +536,7 @@ function People({ live }: { live: LiveSync }) {
           {st.peers.length > 2 && <span className="ob-avatar ob-avatar-more">+{st.peers.length - 2}</span>}
         </span>
         <span className={`ob-live-dot ob-live-dot-${st.state}`} aria-hidden="true" />
-        <Icon name="chevron" size={18} />
+        <Icon name="chevron-down" size={18} />
       </button>
       {open && (
         <div className="ob-island ob-pop ob-people-pop" role="dialog" aria-label="People on this board">

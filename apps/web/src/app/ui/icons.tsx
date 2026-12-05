@@ -114,7 +114,7 @@ const P: Record<string, ReactNode> = {
   "cat-symbols": <path d="M12 19.5l-6.4-6.2a4 4 0 015.7-5.6l.7.7.7-.7a4 4 0 015.7 5.6z" />,
   "cat-flags": <path d="M5.5 20.5v-16M5.5 4.5h11l-2 4 2 4h-11" />,
   reverse: <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,
-  chevron: <path d="M7 10l5 5 5-5" />,
+  "chevron-down": <path d="M7 10l5 5 5-5" />,
   play: <path d="M8 5.5v13l10.5-6.5z" fill="currentColor" />,
   share: <path d="M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15.5 4.3a3.5 3.5 0 010 6.4M18 14.4c1.8.8 3 2.6 3 4.6" />,
   chat: <path d="M12 4c4.7 0 8.5 3.2 8.5 7.2s-3.8 7.2-8.5 7.2c-1 0-2-.1-2.9-.4L4.5 20l1.2-3.6C4.3 15 3.5 13.2 3.5 11.2 3.5 7.2 7.3 4 12 4zM8 11.5l2-2 2.5 3 3.5-3.5" />,
@@ -129,8 +129,6 @@ const P: Record<string, ReactNode> = {
   pause: <path d="M8 5v14M16 5v14" />,
   left: <path d="M15 5l-7 7 7 7" />,
   right: <path d="M9 5l7 7-7 7" />,
-  close: <path d="M6 6l12 12M18 6L6 18" />,
-  fullscreen: <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />,
 };
 
 export function Icon({ name, size = 22, filled = false }: { name: string; size?: number; filled?: boolean }) {

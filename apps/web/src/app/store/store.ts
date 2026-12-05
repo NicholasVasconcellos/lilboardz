@@ -277,14 +277,14 @@ export class BoardStore {
         }
         this.notePrev(valid.id);
         const existing = this.records.get(valid.id);
-        const rec = this.tagPrivate(valid, existing ? this.cache.get(valid.id) : undefined);
-        if (existing) this.writeFields(existing, rec, this.cache.get(valid.id));
+        const tagged = this.tagPrivate(valid, existing ? this.cache.get(valid.id) : undefined);
+        if (existing) this.writeFields(existing, tagged, this.cache.get(valid.id));
         else {
           const ymap = new Y.Map<unknown>();
-          for (const [k, v] of Object.entries(rec)) ymap.set(k, v);
+          for (const [k, v] of Object.entries(tagged)) ymap.set(k, v);
           this.records.set(valid.id, ymap);
         }
-        this.setCached(valid.id, rec);
+        this.setCached(valid.id, tagged);
       }
     }, opts);
     this.reportRejected(rejected);

@@ -20,6 +20,9 @@ import { library } from "../store/library";
 import { touchBoard } from "@open-board/schema";
 import { CommentStore } from "../comments/store";
 import { CommentsLayer } from "./Comments";
+import { BoardSession } from "../../sync/session";
+import { ScreenRecorder } from "./collab/recorder";
+import { SessionOverlays } from "./collab/Overlays";
 import { Minimap } from "./Minimap";
 import { ShortcutsDialog } from "./Shortcuts";
 import { usePrefs } from "./TopBar";
@@ -86,6 +89,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   const [editor, setEditor] = useState<Editor | null>(null);
   const [live, setLive] = useState<LiveSync | null>(null);
   const [comments, setComments] = useState<CommentStore | null>(null);
+  const [session, setSession] = useState<{ s: BoardSession; rec: ScreenRecorder } | null>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -99,6 +103,14 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     setLive(sync);
     const cms = new CommentStore(store.doc);
     setComments(cms);
+    const bs = new BoardSession(ed, sync);
+    const rec = new ScreenRecorder((blob, ext) => {
+      const d = new Date();
+      const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}-${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`;
+      downloadBlob(blob, `${safeFileName(store.getName())}-recording-${stamp}.${ext}`);
+      ed.toast("Recording saved to your downloads");
+    });
+    setSession({ s: bs, rec });
     const pending = pendingImport?.boardId === boardId ? pendingImport : null;
     if (pending) {
       pendingImport = null;
@@ -138,6 +150,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       untrack();
       offMeta();
       unbind();
+      rec.destroy();
+      bs.destroy();
       cms.destroy();
       sync.destroy();
       ed.destroy();
@@ -229,9 +243,10 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   return (
     <div className={rootClass}>
       <div className="ob-stage" ref={stageRef} />
-      {editor && actions && live && comments && (
+      {editor && actions && live && comments && session && (
         <>
-          <TopBar editor={editor} actions={actions} live={live} boardId={boardId} sidebar={{ open: sidebar, toggle: () => setSidebar(!sidebar) }} />
+          <TopBar editor={editor} actions={actions} live={live} boardId={boardId} sidebar={{ open: sidebar, toggle: () => setSidebar(!sidebar) }} session={session.s} recorder={session.rec} />
+          <SessionOverlays editor={editor} session={session.s} />
           {sidebar && (
             <Sidebar editor={editor} live={live} boardId={boardId} onClose={() => setSidebar(false)} onNewBoard={actions.newBoard} />
           )}
