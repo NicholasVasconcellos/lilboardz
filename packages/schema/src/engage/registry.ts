@@ -37,6 +37,8 @@ export interface AggregateCtx {
   extra: ExtraEntry[];
   /** True when the caller wants the full (not open-phase) result. */
   full?: boolean;
+  /** PublishedActivity.openedAt (host clock), when known. */
+  openedAt?: number;
 }
 
 /** Positioned export (00, 5.4; plan 07). Coordinates relative to the new frame's top left. */
@@ -69,14 +71,26 @@ export interface KindAction<D = any, P extends { op: string } = { op: string }> 
   apply(ctx: KindActionCtx<D>, payload: P): void;
 }
 
-/** Bridge-only step (plan 08): writes under the activity's prefix before aggregation. */
+/** Input of a `stamp` step: validated responses plus raw reserved-key entries (existing stamps). */
+export interface StampInput {
+  responses: ResponseEntry[];
+  extra: ExtraEntry[];
+}
+/**
+ * Bridge-only step (plan 08): returns writes under the activity's prefix (keys relative to
+ * `${activityId}|`, first segment one of the kind's `reservedKeys`). The bridge writes only
+ * keys that are absent (the first stamp is final). `arrival(participantKey)` is ms on this
+ * bridge's monotonic clock between seeing the activity open and seeing that answer, or null
+ * when it did not see the open live. `sweep` is the one-time pass at close.
+ */
 export type StampFn<D> = (
   def: D,
   pub: PublishedActivity,
-  entries: ResponseEntry[],
+  input: StampInput,
   arrival: (key: string) => number | null,
   now: number,
-) => Array<{ key: string; env: ResponseEnvelope }>;
+  sweep: boolean,
+) => Array<{ key: string; value: ResponseEnvelope }>;
 
 export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   /** KIND_RE; equals the literal in def.kind. */
@@ -117,6 +131,14 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   check?(def: D, data: R): true | string;
   /** Bridge arrival stamps (quiz). */
   stamp?: StampFn<D>;
+  /** Close by itself this long after it opened (time limit + grace), or null. Bridges enforce it. */
+  closeAfterMs?(def: D): number | null;
+  /** Reveal (kinds with `toPublic`) at the moment the bridge closes it. */
+  revealOnClose?(def: D): boolean;
+  /** MCP only: fill fields a participant device measures (quiz elapsed time) before validation. */
+  fillResponse?(def: D, data: unknown, ctx: { openedAt: number; now: number }): unknown;
+  /** Facilitator controls this kind does not support (UI hides them, MCP refuses them). */
+  noControls?: ReadonlyArray<"reset" | "hide" | "reopen">;
   /** Results computed from other activities on the board (leaderboard); used instead of aggregate. */
   derive?(def: D, ctx: AggregateCtx, peers: Array<{ def: AnyDef; results: unknown }>): S;
   /** Stays open in the background while foreground activities run (Q&A). */
