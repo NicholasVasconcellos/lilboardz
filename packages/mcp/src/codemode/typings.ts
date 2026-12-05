@@ -28,15 +28,17 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 //  emoji  {emoji:'🎉' (one emoji, skin tones/ZWJ ok),sticker:boolean=false /*white die-cut look*/,w=96,h=96}
 //  gif    {gifId:'<GIPHY media id>',alt,w=240,h=180,provider:'giphy'} // id only, never a URL
 //  icon   {svg:'<svg viewBox=...>…</svg>' (cleaned; currentColor follows color),name,color,fill?:'none'|'semi'|'solid'|'white'(background box, default none),fillColor?:Color(default white),strokeColor?:Color(box outline),w=64,h=64} — for pack shapes use the add_pack_shapes tool
+type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {
   summary(): {name:string,icon:string,shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
   find(q?:{type?:Type|Type[],parentId?:string,text?:string,within?:Box,ids?:string[],limit?:number/*<=500*/,offset?:number}):{shapes:Shape[],total:number,nextOffset:number|null};
   get(id:string): object;                 // full record
-  connections(shapeId?:string): {id,from?,to?,label?}[];
+  connections(shapeId?:string): {id,from?,to?,fromAnchor?,toAnchor?,label?}[]; // anchor: {x,y} 0..1 of the shape box, or 'auto' (legacy, re-clips)
   create(s:Input|Input[]): string[];      // new ids
   update(p:{id:string,x?,y?,parentId?,rotation?,isLocked?,props?:object,meta?:object,order?:'front'|'back'}|Array<...>): string[];
   remove(ids:string|string[]): string[];  // also removes frame contents
-  connect(fromId:string,toId:string,props?:object): string; // bound arrow
+  connect(fromId:string,toId:string,props?:object,ends?:{from?:Side,to?:Side}): string; // bound arrow; ends fixed at side midpoints (default 'auto' = side facing the other shape)
+  setConnectionAnchor(arrowId:string,terminal:'start'|'end',anchor:Side): {x,y}; // slide one end along its shape's edge
   shapeKinds(q?:{query?:string,category?:'basic'|'flowchart'|'bpmn'}): {id,label,categories,w,h}[];
   stickies(texts:string[],o?:{x?,y?,cols?,gap?,color?:Color,parentId?}): string[];
   arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // tidy grid

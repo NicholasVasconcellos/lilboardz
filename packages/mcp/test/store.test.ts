@@ -89,7 +89,7 @@ describe('BoardApi', () => {
     const [f] = api.create({ type: 'frame', props: { name: 'F' } });
     const [a, b] = api.create([{ type: 'sticky', parentId: f }, { type: 'sticky', x: 400 }]);
     const arrow = api.connect(a!, b!, { text: 'next' });
-    expect(api.connections(a)).toEqual([{ id: arrow, from: a, to: b, label: 'next' }]);
+    expect(api.connections(a)).toEqual([{ id: arrow, from: a, fromAnchor: { x: 1, y: 0.5 }, to: b, toAnchor: { x: 0, y: 0.5 }, label: 'next' }]);
     expect(() => api.update({ id: f!, parentId: f })).toThrow();
     expect(() => api.update({ id: a!, parentId: 'page:' + 'x'.repeat(1000) })).toThrow();
     expect(() => api.create({ type: 'sticky', parentId: a })).toThrow(/frames/);
@@ -119,7 +119,7 @@ describe('BoardApi', () => {
     const s = api.get(id);
     expect(s).toMatchObject({ type: 'geo', x: 540, y: 0 }); // 180 and 360 overlap the 200px sticky
     expect(s.props).toMatchObject({ w: 100, h: 50, color: 'blue', fill: 'solid', text: 'B' });
-    expect(api.connections(a)).toEqual([{ id: arrow, from: a, to: id }]);
+    expect(api.connections(a)).toEqual([{ id: arrow, from: a, fromAnchor: { x: 1, y: 0.5 }, to: id, toAnchor: { x: 0, y: 0.5 } }]);
     expect(api.get(api.next(a!, 'top').id)).toMatchObject({ x: 0, y: -130 });
     expect(() => api.next(arrow, 'left')).toThrow();
     expect(() => api.next(a!, 'up' as never)).toThrow();
