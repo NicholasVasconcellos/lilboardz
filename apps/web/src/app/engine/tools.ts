@@ -796,6 +796,9 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
     const wasSelected = unit.every((id) => editor.selection.has(id));
     if (add) {
       if (!wasSelected) editor.pick(unit, "add");
+    } else if (deep) {
+      // Alt picks the one shape on down, even inside a selected group, so a drag moves only it.
+      if (editor.selection.size !== 1 || !wasSelected) editor.pick(unit, "replace");
     } else if (!wasSelected) editor.pick(unit, "replace");
     return new PointingInteraction(
       editor, e,
@@ -811,7 +814,8 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
   if (locked) {
     const wasSelected = editor.selection.has(locked.id);
     editor.pick([locked.id], add ? "add" : "replace");
-    return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start, before), () => {
+    // The marquee starts from the selection after this pick, so an added locked shape stays.
+    return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {
       if (add && wasSelected) editor.setSelection([...editor.selection].filter((id) => id !== locked.id));
     });
   }

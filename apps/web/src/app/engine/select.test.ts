@@ -133,6 +133,19 @@ describe("click matrix", () => {
     expect(ed.store.getShape(id(2))!.x).toBe(400);
   });
 
+  it("alt-drag on a member of a selected group moves only that member", () => {
+    const ed = mk();
+    ed.store.put([grouped(1, "g"), grouped(2, "g")]);
+    click(ed, 1);
+    expect(sel(ed).sort()).toEqual([id(1), id(2)]);
+    const it = tools.startInteraction(ed, ptr(center(1), { alt: true }))!;
+    expect(sel(ed)).toEqual([id(1)]);
+    it.move(ptr({ x: center(1).x + 50, y: 50 }, { alt: true }));
+    it.up(ptr({ x: center(1).x + 50, y: 50 }, { alt: true }));
+    expect(ed.store.getShape(id(1))!.x).toBe(250);
+    expect(ed.store.getShape(id(2))!.x).toBe(400);
+  });
+
   it("alt+shift-click toggles one group member", () => {
     const ed = mk();
     ed.store.put([grouped(1, "g"), grouped(2, "g"), sticky(3)]);
@@ -187,6 +200,16 @@ describe("click matrix", () => {
     expect(sel(ed)).toEqual([id(1), id(2)]);
     click(ed, 2, { shift: true });
     expect(sel(ed)).toEqual([id(1)]);
+  });
+
+  it("shift-drag from a locked shape keeps the locked shape it just added", () => {
+    const ed = mk();
+    ed.store.put([sticky(1), sticky(2, { isLocked: true }), sticky(3)]);
+    click(ed, 1);
+    const it = tools.startInteraction(ed, ptr(center(2), { shift: true }))!;
+    it.move(ptr({ x: 700, y: 150 }, { shift: true }));
+    it.up(ptr({ x: 700, y: 150 }, { shift: true }));
+    expect(sel(ed)).toEqual([id(1), id(2), id(3)]);
   });
 });
 
