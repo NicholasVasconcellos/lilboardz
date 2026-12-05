@@ -18,7 +18,7 @@ const GUTTER = 34; // left of the plot: rotated Y axis name and end labels
 const X_LABELS = 34; // under the plot
 const MIN_SIDE = 60;
 const n2 = (v: number) => (Math.round(v * 100) / 100).toString();
-/** SVG has no maxWidth: cut by an average 12 px glyph width so legend columns don't overlap. */
+/** SVG has no maxWidth: cut at about 6.5 px per glyph (12 px text) so legend columns don't overlap. */
 const fitChars = (t: string, w: number) => {
   const max = Math.max(1, Math.floor(w / 6.5));
   const cps = [...t];
@@ -81,7 +81,7 @@ export function matrixCardLayout(def: MatrixDef, results: MatrixResults | null, 
   const raw = matrixRows(def, results)
     .filter((row) => row.r)
     .map(({ item, index, r }) => ({ item, index, r: r!, ...toPx(plot, r!.x!, r!.y!) }));
-  // Markers that would cover each other's number fan out on a circle of one marker radius.
+  // Markers that would cover each other's number fan out (see fanOut: neighbours end up about two radii apart).
   const markers = fanOut(raw, plot, MARKER_R, MARKER_R);
   return { plot, rows, more, moreAt, markers };
 }
