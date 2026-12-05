@@ -866,9 +866,36 @@ function round(b: Bounds): Bounds {
   return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) };
 }
 
-/** Results data (the kind's schema) and up to MAX_RESULT_ROWS plain rows for a def and snapshot. */
-export function resultsOf(def: unknown, snap: ActivitySnapshot | null | undefined): { results: unknown; rows: Array<{ text: string; value?: number }> } {
+/**
+ * Participant keys never leave the server: per-player lists (quiz `scores`, leaderboard `rows`)
+ * lose `key`, capped at 50; with `me`, `you` marks the caller's own entry.
+ */
+export function withoutParticipantKeys(results: unknown, me?: string): unknown {
+  if (!results || typeof results !== 'object' || Array.isArray(results)) return results;
+  const res = { ...(results as Record<string, unknown>) };
+  for (const f of ['scores', 'rows']) {
+    const list = res[f];
+    if (!Array.isArray(list)) continue;
+    res[f] = list.slice(0, 50).map((x) => {
+      if (!x || typeof x !== 'object' || !('key' in x)) return x;
+      const { key, ...rest } = x as { key: unknown } & Record<string, unknown>;
+      return me === undefined ? rest : { ...rest, you: key === me };
+    });
+  }
+  return res;
+}
+
+/** A shape record as tools return it: an activity card's stored results without participant keys. */
+export function shapeOut(s: ShapeRecord): ShapeRecord {
+  const r = (s as { results?: unknown }).results;
+  if (s.type !== 'activity' || !r || typeof r !== 'object') return s;
+  const snap = r as { data?: unknown };
+  return { ...s, results: { ...snap, data: withoutParticipantKeys(snap.data) } } as ShapeRecord;
+}
+
+/** Results data (the kind's schema, without participant keys) and up to MAX_RESULT_ROWS plain rows for a def and snapshot. */
+export function resultsOf(def: unknown, snap: ActivitySnapshot | null | undefined, me?: string): { results: unknown; rows: Array<{ text: string; value?: number }> } {
   if (!snap) return { results: null, rows: [] };
   const rows = (exportRowsOf(def, snap.data) ?? []).slice(0, MAX_RESULT_ROWS).map((r) => (r.value === undefined ? { text: r.text } : { text: r.text, value: r.value }));
-  return { results: parseResults(def, snap.data), rows };
+  return { results: withoutParticipantKeys(parseResults(def, snap.data), me), rows };
 }

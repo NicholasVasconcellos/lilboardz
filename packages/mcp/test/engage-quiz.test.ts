@@ -66,6 +66,13 @@ describe('quiz over MCP', () => {
     expect(res.results.scores[1]).toMatchObject({ correct: false, points: 0, you: false });
     expect(JSON.stringify(res)).not.toMatch(/"key"/);
     expect(res.note).toMatch(/user content/);
+    // Board reads (get_shape, scripts) don't return participant keys either.
+    const shape = (await alice('get_shape', { id })).data.shape;
+    expect(shape.results.data.scores).toHaveLength(2);
+    expect(JSON.stringify(shape)).not.toMatch(/"key"/);
+    const scripted = (await alice('run_board_script', { code: `return [board.get(${JSON.stringify(id)}), board.activityResults(${JSON.stringify(id)})];` })).data;
+    expect(JSON.stringify(scripted)).toMatch(/"scores"/);
+    expect(JSON.stringify(scripted)).not.toMatch(/"key"/);
     // A quiz runs again only after a reset.
     expect((await alice('activity', { id, action: 'start' })).error).toMatch(/reset it first/);
     expect((await alice('activity', { id, action: 'reset' })).error).toBeUndefined();

@@ -7,10 +7,10 @@ import * as S from '@open-board/schema';
 import { McpServer, type CallToolResult, type ScopeChallengeHandler } from '@modelcontextprotocol/server';
 import type { BoardService, EngageContext } from './session.js';
 import {
-  MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, closeActivity, getKind, listKinds, parseDef, publishedFor, readSnapshot, cardState,
+  MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, closeActivity, getKind, mustResetFirst, listKinds, parseDef, publishedFor, readSnapshot, cardState,
   type ActivityKind, type ActivitySnapshot,
 } from '@open-board/schema/engage';
-import { resultsOf, type ActivityView } from './board/api.js';
+import { resultsOf, shapeOut, type ActivityView } from './board/api.js';
 import type { Principal } from './auth/principal.js';
 import { SCOPES } from './auth/principal.js';
 import { BoardError } from './errors.js';
@@ -356,7 +356,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     description: 'Full record of one shape, including all props and its connections.',
     inputSchema: z.object({ boardId, id: z.string() }),
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, guarded('get_shape', async ({ boardId, id }) => ok(capped(await svc.read(p, boardId, (api) => ({ shape: api.get(id), connections: api.connections(id).slice(0, 100) }))))));
+  }, guarded('get_shape', async ({ boardId, id }) => ok(capped(await svc.read(p, boardId, (api) => ({ shape: shapeOut(api.get(id)), connections: api.connections(id).slice(0, 100) }))))));
 
   server.registerTool('list_shape_kinds', {
     title: 'List shape kinds',
@@ -954,23 +954,6 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     return { session: engageSessionView(ctx) };
   })))));
 
-  /** Participant keys never leave the server: per-player lists (quiz scores, leaderboard rows) get `you` instead. */
-  const withoutKeys = <T extends { results: unknown }>(r: T, me: string): T => {
-    if (!r.results || typeof r.results !== 'object') return r;
-    const res = { ...(r.results as Record<string, unknown>) };
-    for (const f of ['scores', 'rows']) {
-      const list = res[f];
-      if (Array.isArray(list)) {
-        res[f] = list.slice(0, 50).map((x) => {
-          if (!x || typeof x !== 'object' || !('key' in x)) return x;
-          const { key, ...rest } = x as { key: unknown } & Record<string, unknown>;
-          return { ...rest, you: key === me };
-        });
-      }
-    }
-    return { ...r, results: res };
-  };
-
   server.registerTool('create_activity', {
     title: 'Create activity',
     description: `Add an audience activity card (a draft) to the board. Start it with the activity tool; people answer on their phones. ${kindHelp} Common fields: title (required), anonymous (default true: no names stored), hideResults (start with results hidden), presenterCanAnswer. Without x, y it goes inside frameId or to the right of the board's content.`,
@@ -1042,7 +1025,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
         const engage = ctx.engage ?? await ctx.start(ctx.board().info().name);
         const snap = readSnapshot(card.results);
         if (snap && snap.session !== ctx.link?.sessionId) ctx.setResults(id, null);
-        else if (snap && kind?.noControls?.includes('reopen') && engage.activity(id)?.state === 'closed') {
+        else if (mustResetFirst(engage, id, !!snap)) {
           throw new BoardError('invalid_input', 'this activity cannot be reopened; reset it first, then start it again');
         }
         engage.open(id, publishedFor(def, engage.activity(id)?.revealed ?? false));
@@ -1142,7 +1125,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     const raw = (card.props as { def: Record<string, unknown> }).def;
     const def = parseDef(raw);
     const snap = ctx.liveSnapshot(id);
-    const out: Record<string, unknown> = { activity: activityViewOf(ctx, id, snap), def: def ?? raw, ...withoutKeys(resultsOf(raw, snap), ctx.me.key) };
+    const out: Record<string, unknown> = { activity: activityViewOf(ctx, id, snap), def: def ?? raw, ...resultsOf(raw, snap, ctx.me.key) };
     if (includeResponses) {
       const engage = ctx.engage;
       const c = engage?.activity(id) ? engage.collect(id, { def: raw }) : null;

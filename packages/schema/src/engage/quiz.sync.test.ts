@@ -1,7 +1,7 @@
 /** Two-doc sync for quiz + leaderboard: board doc, two host engage docs, 3 participant docs (no network). */
 import { describe, expect, it } from "vitest";
 import { createRig } from "./testing";
-import { boardViewOf, closeActivity, closeOverdue, engagePeers, publishedFor, stampActivity } from "./bridge";
+import { boardViewOf, closeActivity, closeOverdue, engagePeers, mustResetFirst, publishedFor, stampActivity } from "./bridge";
 import { RESPONSES_MAP } from "./constants";
 import { LeaderboardResults, QuizResults, quizKind, standings } from "./quiz";
 import "./kinds";
@@ -140,5 +140,21 @@ describe("quiz: two-doc sync", () => {
     rig.parts[1]!.doc.getMap(RESPONSES_MAP).set(`${rig.cardId}|stamp|${rig.keys[1]}`, { rev: 0, at: 1, name: "Cheat", data: { option: 1, ms: 0 } });
     rig.bridge();
     expect(JSON.stringify(data(rig))).toBe(before);
+  });
+});
+
+describe("quiz: defensive publishing", () => {
+  it("a def this client can't parse never publishes `correct` before the reveal", () => {
+    const raw = { kind: "futurequiz", title: "Q", correct: [1], options: [] } as never;
+    expect(publishedFor(raw, false)).not.toHaveProperty("correct");
+    expect(publishedFor(raw, true)).toHaveProperty("correct");
+  });
+  it("a stopped quiz with answers must be reset before it runs again", () => {
+    const rig = live();
+    answer(rig, 0, 1, 1000);
+    closeActivity(rig.hostA, rig.cardId, rig.def(), { now: 10 });
+    expect(mustResetFirst(rig.hostA, rig.cardId, false)).toBe(true);
+    rig.hostA.reset(rig.cardId);
+    expect(mustResetFirst(rig.hostA, rig.cardId, false)).toBe(false);
   });
 });

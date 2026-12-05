@@ -39,7 +39,20 @@ export function readSnapshot(v: unknown): ActivitySnapshot | null {
 /** The def to publish for a board def (redacted by `toPublic` until revealed). */
 export function publishedFor(def: StoredDef, revealed: boolean): StoredDef {
   const d = parseDef(def);
-  return d ? (publicDef(d, revealed) as StoredDef) : def;
+  if (d) return publicDef(d, revealed) as StoredDef;
+  // A def this client can't parse (unknown kind: an older co-host tab) may still hold answers:
+  // never publish the fields kinds keep secret until a reveal.
+  if (revealed) return def;
+  const { correct: _correct, ...rest } = def as StoredDef & { correct?: unknown };
+  return rest as StoredDef;
+}
+
+/** A stopped activity whose kind can't reopen (quiz) still holds this run's answers or reveal. */
+export function mustResetFirst(engage: EngageDoc, id: string, hasResults: boolean): boolean {
+  const pub = engage.activity(id);
+  const d = pub && parseDef(pub.def);
+  if (!pub || !d || pub.state !== "closed" || !getKind(d.kind)?.noControls?.includes("reopen")) return false;
+  return hasResults || pub.revealed || (engage.collect(id)?.respondents ?? 0) > 0;
 }
 
 /** Board to engage: republish defs that changed, remove activities whose card is gone, keep one open. */

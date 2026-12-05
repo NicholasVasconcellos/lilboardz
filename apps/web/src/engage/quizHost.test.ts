@@ -159,3 +159,18 @@ describe("EngageHost: quiz", () => {
     expect(t.host.engage?.activity(id) ?? null).toBeNull();
   });
 });
+
+describe("EngageHost: quiz reopen", () => {
+  it("start on a stopped quiz with answers does nothing until reset", async () => {
+    const t = mk();
+    const id = quiz(t);
+    await t.host.start(id);
+    answer(t.host, id, "p1", 1, 100);
+    t.host.stop(id);
+    await t.host.start(id);
+    expect(t.host.engage!.activity(id)!.state).toBe("closed");
+    t.host.reset(id);
+    await t.host.start(id);
+    expect(t.host.engage!.activity(id)!.state).toBe("open");
+  });
+});

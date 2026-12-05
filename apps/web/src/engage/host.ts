@@ -11,7 +11,7 @@ import { WebrtcProvider } from "y-webrtc";
 import { Awareness } from "y-protocols/awareness";
 import { randomId, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import {
-  BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, closeActivity, enforceOneOpen, getKind,
+  BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, closeActivity, enforceOneOpen, getKind, mustResetFirst,
   stampActivity,
   nextSnapshot, parseDef, peersOf, publishedFor, syncDefs, type ActivitySnapshot, type BoardView, type EngageLink, type Reaction,
   type StoredDef,
@@ -445,6 +445,7 @@ export class EngageHost implements EngageHostApi {
     // Results from an earlier session are cleared (the UI confirmed first).
     if (now.results && now.results.session !== s.id) this.editor.store.setResults(shapeId, null);
     const pub = e.activity(shapeId);
+    if (mustResetFirst(e, shapeId, !!now.results && now.results.session === s.id)) return;
     e.open(shapeId, publishedFor(now.props.def as StoredDef, pub?.revealed ?? false));
     this.onEngage(c);
   }
@@ -491,7 +492,10 @@ export class EngageHost implements EngageHostApi {
   reveal(shapeId: string) {
     const card = this.card(shapeId);
     if (!card) return;
-    this.withEngage((e) => e.setRevealed(shapeId, true, card.props.def as StoredDef));
+    // Only a stopped activity: revealing while open would publish the answer to players still answering.
+    this.withEngage((e) => {
+      if (e.activity(shapeId)?.state === "closed") e.setRevealed(shapeId, true, card.props.def as StoredDef);
+    });
   }
 
   kindOp(shapeId: string, payload: unknown) {
