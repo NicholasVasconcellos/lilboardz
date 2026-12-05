@@ -63,6 +63,43 @@ describe('comments over MCP', () => {
     expect(new BoardApi(new BoardStore(doc), true).comments({ status: 'all' }).total).toBe(0);
   });
 
+  it('authors move their own threads; others cannot', async () => {
+    const { svc } = setup();
+    const a = principal();
+    const { result: [sid] } = await svc.write(a, 'b1', (api) => api.create({ type: 'sticky', x: 0, y: 0 }));
+    const { result: tid } = await svc.write(a, 'b1', (api) => api.comment({ text: 'x', shapeId: sid! }));
+    // Onto a board point: the shape anchor goes away.
+    await svc.write(a, 'b1', (api) => api.moveComment(tid, { x: 300, y: 400 }));
+    let t = (await svc.read(a, 'b1', (api) => api.comments())).threads[0]!;
+    expect(t).toMatchObject({ id: tid, x: 300, y: 400 });
+    expect(t.shapeId).toBeUndefined();
+    // Back onto the shape: top-right corner.
+    await svc.write(a, 'b1', (api) => api.moveComment(tid, { shapeId: sid! }));
+    const raw = await svc.read(a, 'b1', (api) => api.commentStore.thread(tid));
+    expect(raw.anchor).toEqual({ id: sid, nx: 1, ny: 0 });
+    expect(raw).toMatchObject({ x: 200, y: 0 });
+    t = (await svc.read(a, 'b1', (api) => api.comments())).threads[0]!;
+    expect(t.shapeId).toBe(sid);
+
+    // Another principal (with write access) can't move it.
+    await expect(svc.write(principal('carol'), 'b1', (api) => api.moveComment(tid, { x: 1, y: 1 }))).rejects.toThrow(/only the author/);
+    // Missing target, unknown thread, viewer.
+    await expect(svc.write(a, 'b1', (api) => api.moveComment(tid, {}))).rejects.toThrow(/x and y/);
+    await expect(svc.write(a, 'b1', (api) => api.moveComment('thread:nopenope', { x: 1, y: 1 }))).rejects.toThrow(/not found/);
+    await expect(svc.write(principal('bob'), 'b1', (api) => api.moveComment(tid, { x: 1, y: 1 }))).rejects.toThrow(/viewer/);
+    expect((await svc.read(a, 'b1', (api) => api.commentStore.thread(tid))).anchor).toEqual({ id: sid, nx: 1, ny: 0 });
+  });
+
+  it('scripts can move their own comments', async () => {
+    const doc = new Y.Doc();
+    const r = await runJob({
+      id: 1, state: Y.encodeStateAsUpdate(doc), sandbox: DEFAULT_SANDBOX_LIMITS, limits: DEFAULT_LIMITS,
+      code: "const t = board.comment({text:'hi', x:5, y:6}); board.moveComment(t, {x:50, y:60}); const th = board.comments().threads[0]; return [th.x, th.y];",
+    });
+    expect(r.ok).toBe(true);
+    expect(r.result).toEqual([50, 60]);
+  });
+
   it('scripts can comment', async () => {
     const doc = new Y.Doc();
     const r = await runJob({

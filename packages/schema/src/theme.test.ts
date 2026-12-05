@@ -32,4 +32,14 @@ describe("themes", () => {
     expect(themePatch({ type: "frame", props: { name: "x" } }, theme as never)).toBeNull();
     expect(themePatch({ type: "draw", props: { color: "black" } }, getTheme("classic"))).toBeNull();
   });
+
+  it("glass surfaces are see-through", () => {
+    const glass = getTheme("glass");
+    expect(BoardThemeSchema.shape.sticky.safeParse(glass.sticky).success).toBe(true);
+    expect(glass.sticky.glass!.alpha).toBeLessThanOrEqual(0.5);
+    expect(glass.geo.glass!.alpha).toBeLessThanOrEqual(0.5);
+    expect(glass.frame.glass!.alpha).toBeLessThanOrEqual(0.3);
+    expect(glass.sticky.glass!.blur).toBeGreaterThan(0);
+    expect(BoardThemeSchema.shape.geo.safeParse({ glass: { alpha: 0.3, highlight: "#fff", sheen: 2 } }).success).toBe(false);
+  });
 });

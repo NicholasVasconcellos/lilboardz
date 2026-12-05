@@ -45,6 +45,57 @@ describe("CommentStore", () => {
     doc.getMap(COMMENTS_MAP).set("comment:abcdefgh", { id: "comment:abcdefgh", threadId: "thread:zzzzzzzz", text: "<img src=x>", image: null, author: me, createdAt: 1 });
     expect(s.getThreads()).toHaveLength(0);
   });
+  it("authors move their own pins; moves sync", () => {
+    const [a, b] = pair();
+    const id = a.createThread({ x: 1, y: 2, anchor: null }, me, "x")!;
+    expect(a.move(id, me.id, { x: 10, y: 20, anchor: null })).toBe(true);
+    expect(b.getThread(id)).toMatchObject({ x: 10, y: 20, anchor: null });
+    // No change: nothing written.
+    expect(a.move(id, me.id, { x: 10, y: 20, anchor: null })).toBe(false);
+  });
+  it("others can't move a pin", () => {
+    const [a, b] = pair();
+    const id = a.createThread({ x: 1, y: 2, anchor: null }, me, "x")!;
+    const before = JSON.stringify(a.map.toJSON());
+    expect(b.move(id, you.id, { x: 10, y: 20, anchor: null })).toBe(false);
+    expect(JSON.stringify(a.map.toJSON())).toBe(before);
+  });
+  it("move sets and clears the shape anchor", () => {
+    const [a, b] = pair();
+    const id = a.createThread({ x: 1, y: 2, anchor: null }, me, "x")!;
+    const anchor = { id: "shape:abcdefgh", nx: 0.25, ny: 1 };
+    expect(a.move(id, me.id, { x: 5, y: 6, anchor })).toBe(true);
+    expect(b.getThread(id)?.anchor).toEqual(anchor);
+    expect(a.move(id, me.id, { x: 5, y: 6, anchor: null })).toBe(true);
+    expect(b.getThread(id)?.anchor).toBeNull();
+  });
+  it("move rejects invalid positions and unknown threads", () => {
+    const [a] = pair();
+    const id = a.createThread({ x: 1, y: 2, anchor: null }, me, "x")!;
+    expect(a.move(id, me.id, { x: 1e9, y: 0, anchor: null })).toBe(false);
+    expect(a.move(id, me.id, { x: 0, y: 0, anchor: { id: "nope", nx: 0, ny: 0 } })).toBe(false);
+    expect(a.getThread(id)).toMatchObject({ x: 1, y: 2, anchor: null });
+    expect(a.move("thread:missing1", me.id, { x: 0, y: 0, anchor: null })).toBe(false);
+  });
+  it("move keeps resolved, author, createdAt and replies", () => {
+    const [a, b] = pair();
+    const id = a.createThread({ x: 1, y: 2, anchor: null }, me, "x")!;
+    b.reply(id, you, "y");
+    a.setResolved(id, true);
+    const before = a.getThread(id)!;
+    expect(a.move(id, me.id, { x: 3, y: 4, anchor: null })).toBe(true);
+    const after = b.getThread(id)!;
+    expect(after).toMatchObject({ resolved: true, author: me, createdAt: before.createdAt, x: 3, y: 4 });
+    expect(after.comments.map((c) => c.text)).toEqual(["x", "y"]);
+  });
+  it("moves stay off the shape undo stack", () => {
+    const doc = new Y.Doc();
+    const s = new CommentStore(doc);
+    const id = s.createThread({ x: 0, y: 0, anchor: null }, me, "x")!;
+    const um = new Y.UndoManager([doc.getMap("records"), doc.getMap(COMMENTS_MAP)], { trackedOrigins: new Set([null]) });
+    expect(s.move(id, me.id, { x: 9, y: 9, anchor: null })).toBe(true);
+    expect(um.canUndo()).toBe(false);
+  });
   it("comments stay off the shape undo stack", () => {
     const doc = new Y.Doc();
     const um = new Y.UndoManager([doc.getMap("records")]);

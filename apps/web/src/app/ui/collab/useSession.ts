@@ -54,3 +54,15 @@ export function chime() {
     /* audio blocked */
   }
 }
+
+/** Time left as a clock, or "2d 3h" past a day. */
+export function fmtLeft(ms: number): string {
+  if (ms < 86_400_000) return fmtClock(ms);
+  const h = Math.ceil(ms / 3_600_000);
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+/** Move focus to a session chip's expand button (after a panel is minimized into it). */
+export function focusChipExpand(kind: "timer" | "vote" | "poll") {
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-chip-expand="${kind}"]`)?.focus());
+}

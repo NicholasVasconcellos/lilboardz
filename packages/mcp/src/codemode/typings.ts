@@ -60,6 +60,7 @@ declare const board: {
   comment(c:{text:string,shapeId?:string,x?:number,y?:number}): string; // new thread id
   reply(threadId:string,text:string): string;
   resolveComment(threadId:string,resolved?:boolean/*default true*/): string;
+  moveComment(threadId:string,to:{shapeId?:string,x?:number,y?:number}): string; // only your own threads
   deleteComment(id:string): string[];     // thread (with replies) or one reply
   info(): {name:string,icon:string};
   setInfo(p:{name?:string,icon?:string/*icon id from update_board's list, '' removes*/}): {name:string,icon:string};

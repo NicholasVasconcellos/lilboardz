@@ -1,4 +1,4 @@
-/** Session overlays: timer pill, voting bar, private-mode banner, presentation bars, reactions. */
+/** Session overlays: timer, voting and poll chips, private-mode banner, presentation bars, reactions. */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CELEBRATE, type Reaction } from "@open-board/schema/collab";
 import type { Editor } from "../../engine/editor";
@@ -6,7 +6,7 @@ import type { BoardSession } from "../../../sync/session";
 import { Icon } from "../icons";
 import { useUi } from "../useEditor";
 import { chime, useSession } from "./useSession";
-import { RecClock, TimerReadout, PRESENT_KEYS } from "./CollabBar";
+import { PollCountdown, RecClock, TimerReadout, PRESENT_KEYS } from "./CollabBar";
 import { shapeLabel } from "./labels";
 import { recordingSupported, type ScreenRecorder } from "./recorder";
 import { canvasPng, captureFileName, readSound, writeSound } from "./capture";
@@ -23,8 +23,8 @@ export function SessionOverlays({ editor, session, recorder }: { editor: Editor;
   return (
     <>
       <div className="ob-center-stack">
-        {view.timer && (
-          <div className="ob-chip ob-timer-chip">
+        {view.timer && view.panel !== "timer" && (
+          <div className="ob-chip ob-timer-chip" role="group" aria-label="Timer">
             <Icon name="timer" size={18} />
             <TimerReadout session={session} />
             {view.timer.endsAt === null ? (
@@ -39,9 +39,11 @@ export function SessionOverlays({ editor, session, recorder }: { editor: Editor;
             <button className="ob-chip-btn" aria-label="Stop timer" onClick={() => session.collab.stopTimer()}>
               <Icon name="close" size={14} />
             </button>
+            <ExpandButton label="Open timer" kind="timer" onClick={() => session.setPanel("timer")} />
           </div>
         )}
         {view.vote?.status === "open" && <VoteChip editor={editor} session={session} />}
+        {view.poll && view.panel !== "poll" && <PollChip session={session} />}
         {view.privateMode && (
           <div className="ob-chip ob-private-chip" role="status">
             <Icon name="eyeoff" size={18} />
@@ -82,7 +84,36 @@ function VoteChip({ editor, session }: { editor: Editor; session: BoardSession }
       {mine.length > 0 && (
         <button className="ob-chip-text" onClick={() => session.setBallot(mine.slice(0, -1))}>Undo vote</button>
       )}
+      <ExpandButton label="Open voting" kind="vote" onClick={() => session.setPanel("vote")} />
     </div>
+  );
+}
+
+function PollChip({ session }: { session: BoardSession }) {
+  const view = useSession(session);
+  const p = view.poll!;
+  const voted = session.collab.pollBallot(session.key) !== null;
+  return (
+    <div className="ob-chip ob-poll-chip" role="group" aria-label="Poll">
+      <Icon name="poll" size={18} />
+      <span className="ob-chip-title">{p.question}</span>
+      <PollCountdown poll={p} />
+      {voted && (
+        <span className="ob-chip-muted ob-chip-voted">
+          <Icon name="check" size={14} /> Voted
+        </span>
+      )}
+      <ExpandButton label="Open poll" kind="poll" onClick={() => session.setPanel("poll")} />
+    </div>
+  );
+}
+
+/** Opens the chip's side panel; minimizing the panel puts focus back here. */
+function ExpandButton({ label, kind, onClick }: { label: string; kind: "timer" | "vote" | "poll"; onClick: () => void }) {
+  return (
+    <button className="ob-chip-btn" aria-label={label} title={label} data-chip-expand={kind} onClick={onClick}>
+      <Icon name="expand" size={14} />
+    </button>
   );
 }
 
@@ -108,7 +139,7 @@ function ViewerChip({ session }: { session: BoardSession }) {
   );
 }
 
-function PresenterBar({ session, editor, recorder }: { session: BoardSession; editor: Editor; recorder: ScreenRecorder }) {
+export function PresenterBar({ session, editor, recorder }: { session: BoardSession; editor: Editor; recorder: ScreenRecorder }) {
   useSession(session);
   const slides = session.slides();
   const i = session.slideIndex();
@@ -190,8 +221,10 @@ function CaptureControls({ editor, recorder }: { editor: Editor; recorder: Scree
           aria-label="Record sound"
           title={recording ? "Sound can be changed before recording starts" : sound ? "Sound on: records tab audio and your mic" : "Sound off: video only"}
           aria-pressed={sound}
-          disabled={recording}
+          // aria-disabled, not disabled: the tooltip still shows while recording.
+          aria-disabled={recording || undefined}
           onClick={() => {
+            if (recording) return;
             writeSound(!sound);
             setSound(!sound);
           }}

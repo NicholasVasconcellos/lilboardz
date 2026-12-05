@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
-import type { ShapeRecord } from "@open-board/schema";
-import { esc, shapeToSvg } from "./export";
+import { afterAll, describe, expect, it } from "vitest";
+import { classic, getTheme, type ShapeOf, type ShapeRecord } from "@open-board/schema";
+import { esc, glassDefs, shapeToSvg } from "./export";
+import type { ShapeGeom } from "./shapes";
+import { setActiveTheme } from "./theme";
 
 describe("SVG text escaping", () => {
   it("escapes markup characters", () => {
@@ -21,6 +23,33 @@ describe("SVG text escaping", () => {
     const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg"><text>${esc(text)}</text></svg>`, "image/svg+xml");
     expect(doc.getElementsByTagName("parsererror")).toHaveLength(0);
     expect(doc.documentElement.textContent).toBe("x<y>");
+  });
+});
+
+describe("SVG glass", () => {
+  afterAll(() => setActiveTheme(classic));
+  const sticky: ShapeOf<"sticky"> = {
+    id: "shape:a", type: "sticky", parentId: "page:main", index: "a1", x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 200, h: 200, color: "light-blue", size: "m", align: "middle", text: "" },
+  };
+  const g = { rotation: 0, box: { x: 0, y: 0, w: 200, h: 200 } } as unknown as ShapeGeom;
+
+  it("glass stickies export translucent with a sheen and bright rim", () => {
+    const theme = getTheme("glass");
+    setActiveTheme(theme);
+    const out = shapeToSvg(sticky, g);
+    expect(out).toContain(`fill-opacity="${theme.sticky.glass!.alpha}"`);
+    expect(out).toContain(`stroke="${theme.sticky.glass!.highlight}"`);
+    expect(out).toContain('fill="url(#ob-glass-sheen)"');
+    expect(glassDefs()).toContain('<linearGradient id="ob-glass-sheen"');
+    const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${glassDefs()}${out}</svg>`, "image/svg+xml");
+    expect(doc.getElementsByTagName("parsererror")).toHaveLength(0);
+  });
+
+  it("other themes export opaque stickies and no glass defs", () => {
+    setActiveTheme(classic);
+    expect(shapeToSvg(sticky, g)).not.toContain("fill-opacity");
+    expect(glassDefs()).toBe("");
   });
 });
 

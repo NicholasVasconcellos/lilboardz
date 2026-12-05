@@ -198,18 +198,30 @@ export class BoardApi {
   /** Start a comment thread pinned to a shape (top-right corner, moves with it) or at a board point. */
   comment(input: { text: string; shapeId?: string; x?: number; y?: number }): string {
     this.spend(1);
-    let pos: { x: number; y: number; anchor: { id: string; nx: number; ny: number } | null };
-    if (input.shapeId) {
-      const b = bounds(this.get(input.shapeId));
-      pos = { x: b.x + b.w, y: b.y, anchor: { id: input.shapeId, nx: 1, ny: 0 } };
-    } else {
-      const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= WORLD_LIMIT;
-      if (!ok(input.x) || !ok(input.y)) throw new BoardError('invalid_input', 'give shapeId, or x and y');
-      pos = { x: input.x, y: input.y, anchor: null };
-    }
+    const pos = this.commentPos(input);
     const { threadId, commentId } = this.commentStore.createThread(pos, this.author, input.text);
     this.changed.add(threadId).add(commentId);
     return threadId;
+  }
+
+  /** Move one of your own comment threads onto a shape (top-right corner) or to a board point. */
+  moveComment(threadId: string, to: { shapeId?: string; x?: number; y?: number }): string {
+    this.spend(1);
+    const id = String(threadId);
+    this.commentStore.move(id, this.author.id, this.commentPos(to ?? {}));
+    this.changed.add(id);
+    return id;
+  }
+
+  /** Where a comment goes: pinned to a shape's top-right corner, or at a board point. */
+  private commentPos(input: { shapeId?: string; x?: number; y?: number }): { x: number; y: number; anchor: { id: string; nx: number; ny: number } | null } {
+    if (input.shapeId) {
+      const b = bounds(this.get(input.shapeId));
+      return { x: b.x + b.w, y: b.y, anchor: { id: input.shapeId, nx: 1, ny: 0 } };
+    }
+    const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= WORLD_LIMIT;
+    if (!ok(input.x) || !ok(input.y)) throw new BoardError('invalid_input', 'give shapeId, or x and y');
+    return { x: input.x, y: input.y, anchor: null };
   }
 
   reply(threadId: string, text: string): string {
