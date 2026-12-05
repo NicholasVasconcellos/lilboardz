@@ -22,10 +22,10 @@ const COLOR_KEYS = ['color', 'fillColor', 'strokeColor', 'textColor', 'highlight
 function lowerHex(props: Record<string, unknown>) {
   for (const k of COLOR_KEYS) if (S.isHexColor(props[k])) props[k] = (props[k] as string).toLowerCase();
 }
-/** Built-in geo shape kinds (basic, flowchart, BPMN). Pack shapes use `<packId>/<shapeId>`. */
 /** True for a built-in or loaded shape kind. */
 export const hasGeoKind = (id: string): boolean => Shapes.hasShape(id);
 
+/** Built-in geo shape kinds (basic, flowchart, BPMN). Pack shapes use `<packId>/<shapeId>`. */
 export const GEO_KINDS: readonly string[] = [...new Set(Shapes.listCategories().filter((c) => !c.pack).flatMap((c) => c.shapes))];
 
 export interface ShapeKind { id: string; label: string; categories: string[]; w: number; h: number }
