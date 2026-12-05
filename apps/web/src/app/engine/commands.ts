@@ -4,7 +4,7 @@
  * frames, templates, CSV, links and clipboard helpers.
  */
 import {
-  createShapeId, DEFAULT_PAGE_ID, isShape, ShapeId,
+  createShapeId, DEFAULT_PAGE_ID, invertIds, isShape, sameKindIds, ShapeId,
   type AnyRecord, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
 import type { RecordPatch } from "../store";
@@ -65,6 +65,44 @@ export function ungroup(editor: Editor) {
   const patches = editor.selectedShapes().filter((s) => groupIdOf(s)).map((s) => [s.id, { meta: { groupId: null } }] as const);
   if (patches.length) editor.store.updateMany(patches);
   editor.emitUi();
+}
+
+// ---------------------------------------------------------------------
+// Selection queries (results are "not ordered": no click order)
+// ---------------------------------------------------------------------
+const selectable = (editor: Editor) => editor.store.shapes().filter((s) => !s.isLocked && !editor.isHidden(s));
+
+/** Mod+Shift+A: every unlocked, visible shape that is not selected. */
+export function invertSelection(editor: Editor) {
+  const ids = invertIds(selectable(editor).map((s) => s.id), editor.selection);
+  editor.setTool("select");
+  editor.setSelection(ids);
+}
+
+/** Mod+Alt+A: unlocked, visible shapes of the same kind as the selection. No-op when nothing is selected. */
+export function selectSameType(editor: Editor) {
+  if (!editor.selection.size) return;
+  const seeds = editor.selectedShapes();
+  const ids = sameKindIds([...selectable(editor), ...seeds], seeds.map((s) => s.id)).filter((id) => {
+    const s = editor.store.getShape(id);
+    return !!s && !s.isLocked;
+  });
+  editor.setTool("select");
+  editor.setSelection(expandGroups(editor, ids));
+}
+
+export function hasFrameSelected(editor: Editor): boolean {
+  return editor.selectedShapes().some((s) => s.type === "frame");
+}
+
+/** Direct children of the selected frames (unlocked, visible), groups expanded. */
+export function selectFrameContents(editor: Editor) {
+  const frames = editor.selectedShapes().filter((s) => s.type === "frame");
+  if (!frames.length) return;
+  const ok = new Set(selectable(editor).map((s) => s.id));
+  const ids = frames.flatMap((f) => editor.childrenOf(f.id)).filter((id) => ok.has(id));
+  editor.setTool("select");
+  editor.setSelection(expandGroups(editor, ids).filter((id) => ok.has(id)));
 }
 
 // ---------------------------------------------------------------------
@@ -502,7 +540,7 @@ let mac: boolean | null = null;
 export function setMacForTests(v: boolean | null) {
   mac = v;
 }
-const isMacNow = () =>
+export const isMacNow = (): boolean =>
   mac ?? (typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent));
 
 export function modLabel(): string {
@@ -536,6 +574,13 @@ export function handleCommandKey(editor: Editor, e: KeyboardEvent): boolean {
   };
   const has = editor.selection.size > 0;
   if (mod) {
+    // "A" by key (AZERTY keeps working); Mac Option+A types "å", so the Alt variant also accepts the code.
+    const isA = e.key.toLowerCase() === "a" || (e.altKey && code === "KeyA");
+    if (isA && !(e.altKey && e.shiftKey)) {
+      if (e.altKey) return run(() => selectSameType(editor));
+      if (e.shiftKey) return run(() => invertSelection(editor));
+      return run(() => editor.selectAll());
+    }
     if (e.altKey && e.shiftKey && code === "KeyC") return has ? run(() => void copyLink(editor)) : false;
     if (e.altKey && !e.shiftKey && code === "KeyC") return has ? run(() => copyStyle(editor)) : false;
     if (e.altKey && !e.shiftKey && code === "KeyV") return run(() => pasteStyle(editor));
