@@ -151,7 +151,7 @@ function Seg<T extends string>({ label, value, options, onPick }: {
 const dashIcon = (id: string) => (
   <svg width="40" height="12" viewBox="0 0 40 12" aria-hidden="true">
     <line x1="3" y1="6" x2="37" y2="6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"
-      strokeDasharray={id === "dashed" ? "6 5" : id === "dotted" ? "0.1 5" : undefined} />
+      strokeDasharray={id === "dashed" ? "6 5" : id === "dotted" ? "0.1 5" : id === "dashdot" ? "6 3.5 0.1 3.5" : undefined} />
   </svg>
 );
 const DASH_OPTS = DASHES.map((d) => ({ ...d, icon: dashIcon(d.id) }));

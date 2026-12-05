@@ -4,11 +4,12 @@ import { glass } from "./glass";
 import { dark } from "./dark";
 import { amorphous } from "./amorphous";
 import { rendered3d } from "./3d";
+import { paper } from "./paper";
 
 export { classic };
 
 /** The theme library, in picker order. */
-export const THEMES: readonly BoardTheme[] = [classic, glass, dark, amorphous, rendered3d];
+export const THEMES: readonly BoardTheme[] = [classic, glass, dark, amorphous, rendered3d, paper];
 export const DEFAULT_THEME_ID = "classic";
 
 /** Theme by id; unknown or missing ids give the default theme. */

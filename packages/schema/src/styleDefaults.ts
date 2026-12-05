@@ -17,7 +17,7 @@ type FontName = (typeof FONTS)[number];
 type SizeName = "s" | "m" | "l" | "xl";
 type AlignName = "start" | "middle" | "end";
 type FillName = "none" | "semi" | "solid" | "white";
-type DashName = "solid" | "dashed" | "dotted";
+type DashName = "solid" | "dashed" | "dotted" | "dashdot";
 type KindName = "straight" | "elbow" | "curved";
 type HeadName = "none" | "arrow" | "dot";
 

@@ -4,9 +4,10 @@ import type { Box, Vec } from "./camera";
 import { shapeParts, trace } from "@open-board/shapes";
 import { headFrom, polylineMid } from "./arrows";
 import { boxCenter } from "./geom";
-import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
+import { frameLabelBox, frameLabelPx, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
 import { autoFitText, fitText, layoutText, measure, type TextLayout } from "./text";
-import { cssFont, fontSizeOf, isAutoFit, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
+import { cssFont, fontSizeOf, FRAME_TITLE, isAutoFit, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
+import { decimate, opsToD, roughActive, roughPath, roundedRectD, type RoughSource } from "./rough";
 import { drawEmoji, drawGif } from "./media";
 import { iconColor, iconImage } from "./iconImages";
 import {
@@ -31,6 +32,47 @@ export interface RenderEnv {
   stillMedia?: boolean;
   /** Frosted glass backdrop blur (Glass theme). Off while dragging a crowded board. Default on. */
   frost?: boolean;
+  /** Export: draw zoom-gated effects (rough strokes) regardless of zoom. */
+  exporting?: boolean;
+}
+
+// ---------- hand-drawn (rough) outlines ----------
+/** Cache key and source for a shape's rough outline (local coords), or null to keep plain strokes. */
+export interface RoughSpec { key: string; src: () => RoughSource }
+
+/** Rough outline of a rectangular surface (sticky, frame, rectangle geo). */
+export function rectRough(kind: string, id: string, w: number, h: number, radius: number): RoughSpec {
+  return { key: `${kind}|${id}|${w}|${h}|${radius}`, src: () => ({ d: roundedRectD(w, h, radius) }) };
+}
+
+/** Rough outline for a geo shape's body (mirrors geoSurfacePath without wobble); null for layered shapes. */
+export function geoRough(s: ShapeOf<"geo">): RoughSpec | null {
+  const parts = geoParts(s);
+  if (parts.def.layered) return null;
+  const { w, h, geo } = s.props;
+  if (geo === "rectangle") return rectRough("geo", s.id, w, h, ACTIVE_THEME.geo.radius ?? 0);
+  return { key: `geo|${s.id}|${geo}|${w}|${h}|${s.props.flipX ? 1 : 0}${s.props.flipY ? 1 : 0}`, src: () => ({ d: opsToD(geoParts(s).body) }) };
+}
+
+/** Rough shaft for an arrow route (local coords: relative to route[0]). */
+export function arrowRough(s: ShapeOf<"arrow">, route: Vec[]): RoughSpec {
+  const o = route[0]!;
+  const curve = s.props.kind === "curved";
+  const pts = (curve ? decimate(route) : route).map((p) => ({ x: Math.round((p.x - o.x) * 2) / 2, y: Math.round((p.y - o.y) * 2) / 2 }));
+  return { key: `arrow|${s.id}|${curve ? "c" : "l"}|${pts.map((p) => `${p.x},${p.y}`).join(";")}`, src: () => ({ points: pts, curve }) };
+}
+
+/** Stroke a rough outline at (x, y). */
+function strokeRough(ctx: CanvasRenderingContext2D, id: string, spec: RoughSpec, x: number, y: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.stroke(roughPath(spec.key, id, spec.src));
+  ctx.restore();
+}
+
+/** Alpha multiplier for a dash style ("dashed" is faint on themes that set line.faintDash). */
+export function dashAlpha(dash: string): number {
+  return dash === "dashed" ? ACTIVE_THEME.line.faintDash ?? 1 : 1;
 }
 
 // ---------- shared layout helpers (also used by SVG export and the text editor) ----------
@@ -140,13 +182,14 @@ export function geoColors(s: ShapeOf<"geo">) {
   if (parts.def.open || parts.text.y >= s.props.h) return { fill: parts.def.open ? null : fillPaint(s.props.fill, fw), stroke: s.props.color === "white" ? OUTLINE : sw.solid, text: INK };
   const fill = fillPaint(s.props.fill, fw);
   const stroke = s.props.color === "white" ? OUTLINE : sw.solid;
-  const text = s.props.fill === "solid" ? readableOn(geoVisibleFill(s, fw.solid)) : s.props.fill === "white" ? readableOn(geoVisibleFill(s, PALETTE.white.semi)) : INK;
+  const text = s.props.fill === "solid" ? (geoGlassAlpha(s) === null && fw.solidText) || readableOn(geoVisibleFill(s, fw.solid)) : s.props.fill === "white" ? readableOn(geoVisibleFill(s, PALETTE.white.semi)) : INK;
   return { fill, stroke, text };
 }
 
 export function dashArray(dash: string, w: number): number[] {
   if (dash === "dashed") return [w * 3, w * 2.5];
   if (dash === "dotted") return [0.01, w * 2.5];
+  if (dash === "dashdot") return [w * 3, w * 2, 0.01, w * 2];
   return [];
 }
 
@@ -325,7 +368,7 @@ export function traceGeo(ctx: CanvasRenderingContext2D | Path2D, s: ShapeOf<"geo
 }
 
 /** Draw a geo shape's outline, details and ink (shared by canvas render and PNG export). */
-function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number, frost: boolean) {
+function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number, frost: boolean, rough = false) {
   const c = geoColors(s);
   const sw = geoStrokeWidth(s);
   const parts = geoParts(s);
@@ -337,11 +380,14 @@ function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number, f
   const dash = def.dash ?? s.props.dash;
   const fill = def.open ? null : c.fill;
   const glassAlpha = geoGlassAlpha(s);
-  const strokeBody = (path?: Path2D) => {
-    const stroke = () => (path ? ctx.stroke(path) : ctx.stroke());
+  const strokeBody = (path?: Path2D, spec?: RoughSpec | null) => {
+    const stroke = () => (spec ? strokeRough(ctx, s.id, spec, s.x, s.y) : path ? ctx.stroke(path) : ctx.stroke());
     if (sw > 0) {
       if (dash !== "solid" && z > 0.25) ctx.setLineDash(dashArray(dash, sw));
+      const a = ctx.globalAlpha;
+      ctx.globalAlpha = a * dashAlpha(dash);
       stroke();
+      ctx.globalAlpha = a;
       ctx.setLineDash([]);
     } else if (!fill && z > 0.2) {
       // No border and no fill: a faint outline so the shape stays findable.
@@ -382,7 +428,7 @@ function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number, f
     ctx.beginPath();
     ctx.lineWidth = sw;
     ctx.strokeStyle = c.stroke;
-    strokeBody(path);
+    strokeBody(path, rough && sw > 0 ? geoRough(s) : null);
   }
   // Details on a solid fill would vanish in the border color; use a readable one.
   const detail = s.props.fill === "solid" && fill ? readableOn(geoVisibleFill(s, fill)) : c.stroke;
@@ -470,6 +516,7 @@ function lineShadow(ctx: CanvasRenderingContext2D, z: number) {
 
 export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: RenderEnv) {
   const g = env.geom(s);
+  const rough = roughActive(env.zoom, env.exporting);
   ctx.save();
   ctx.globalAlpha = s.opacity * (env.faded?.has(s.id) ? 0.3 : 1);
   withRotation(ctx, g.box, g.rotation);
@@ -485,8 +532,11 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       const border = tok.border === undefined ? (s.props.color === "white" ? OUTLINE : null) : tok.border;
       if (border) {
         ctx.strokeStyle = border;
-        ctx.lineWidth = 1 / z;
-        ctx.stroke(path);
+        ctx.lineWidth = tok.borderWidth ?? 1 / z;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        if (rough) strokeRough(ctx, s.id, rectRough("sticky", s.id, w, h, tok.radius ?? 0), x, y);
+        else ctx.stroke(path);
       }
       if (env.editingId !== s.id && s.props.text && z * 200 > 24) {
         const inner = { x: x + STICKY_PADDING, y: y + STICKY_PADDING, w: w - STICKY_PADDING * 2, h: h - STICKY_PADDING * 2 };
@@ -507,7 +557,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       break;
     }
     case "geo": {
-      paintGeo(ctx, s, z, env.frost !== false);
+      paintGeo(ctx, s, z, env.frost !== false, rough);
       if (s.props.text && env.editingId !== s.id) {
         const paint = textPaint(s);
         drawLines(ctx, geoLayout(s), geoTextBox(s), s.props.align, paint.color, z, true, textStyleOf(s.props, "geo"), paint.highlight);
@@ -527,10 +577,16 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       if (s.props.dash !== "solid" && z > 0.25) ctx.setLineDash(dashArray(s.props.dash, sw));
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      for (let i = 1; i < route.length; i++) ctx.lineTo(route[i]!.x, route[i]!.y);
-      ctx.stroke();
+      const alpha = ctx.globalAlpha;
+      ctx.globalAlpha = alpha * dashAlpha(s.props.dash);
+      if (rough) strokeRough(ctx, s.id, arrowRough(s, route), a.x, a.y);
+      else {
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        for (let i = 1; i < route.length; i++) ctx.lineTo(route[i]!.x, route[i]!.y);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = alpha;
       ctx.setLineDash([]);
       const head = (tip: Vec, from: Vec, kind: string) => {
         if (kind === "arrow") {
@@ -616,12 +672,14 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       const path = rectSurfacePath({ x, y, w, h }, tok, s.id);
       fillSurface(ctx, path, { x, y, w, h }, FRAME_BG, tok, z, { frost: env.frost !== false });
       ctx.strokeStyle = FRAME_BORDER;
-      ctx.lineWidth = 1 / z;
-      ctx.stroke(path);
+      ctx.lineWidth = tok.borderWidth ?? 1 / z;
+      if (rough) strokeRough(ctx, s.id, rectRough("frame", s.id, w, h, tok.radius ?? 0), x, y);
+      else ctx.stroke(path);
       if (env.editingId !== s.id) {
         const lb = frameLabelBox(s, z);
-        ctx.font = cssFont(FRAME_LABEL_PX / z, PLAIN);
-        setLetterSpacing(ctx, PLAIN.letterSpacing * (FRAME_LABEL_PX / z));
+        const fpx = frameLabelPx(z);
+        ctx.font = cssFont(fpx, FRAME_TITLE);
+        setLetterSpacing(ctx, FRAME_TITLE.letterSpacing * fpx);
         ctx.fillStyle = FRAME_LABEL;
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
@@ -629,7 +687,13 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
         ctx.beginPath();
         ctx.rect(lb.x, lb.y, lb.w, lb.h);
         ctx.clip();
-        ctx.fillText(s.props.name || "Frame", lb.x, lb.y + lb.h / 2);
+        const name = s.props.name || "Frame";
+        ctx.fillText(name, lb.x, lb.y + lb.h / 2);
+        if (FRAME_TITLE.underline) {
+          // Heading underline, like notes.
+          const tw = Math.min(lb.w, measure(name, fpx, FRAME_TITLE));
+          ctx.fillRect(lb.x, lb.y + lb.h / 2 + fpx * 0.45, tw, Math.max(1.5 / z, fpx * 0.08));
+        }
         ctx.restore();
         setLetterSpacing(ctx, 0);
       }

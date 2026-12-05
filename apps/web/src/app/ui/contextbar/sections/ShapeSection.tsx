@@ -31,6 +31,7 @@ const DASHES = [
   { id: "solid", label: "Solid" },
   { id: "dashed", label: "Dashed" },
   { id: "dotted", label: "Dotted" },
+  { id: "dashdot", label: "Dash-dot" },
 ] as const;
 const WIDTHS = [1, 2, 4, 6, 8, 12];
 
@@ -101,7 +102,7 @@ export function ShapeSection({ editor, sel }: SectionProps) {
                   <button key={d.id} type="button" aria-pressed={sel.dash === d.id} aria-label={d.label} title={d.label} onClick={() => editor.setProps({ dash: d.id }, ["geo"])}>
                     <svg width="40" height="12" viewBox="0 0 40 12" aria-hidden="true">
                       <line x1="3" y1="6" x2="37" y2="6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"
-                        strokeDasharray={d.id === "dashed" ? "6 5" : d.id === "dotted" ? "0.1 5" : undefined} />
+                        strokeDasharray={d.id === "dashed" ? "6 5" : d.id === "dotted" ? "0.1 5" : d.id === "dashdot" ? "6 3.5 0.1 3.5" : undefined} />
                     </svg>
                   </button>
                 ))}

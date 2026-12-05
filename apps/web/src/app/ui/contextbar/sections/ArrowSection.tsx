@@ -20,6 +20,7 @@ export const DASHES = [
   { id: "solid", label: "Solid" },
   { id: "dashed", label: "Dashed" },
   { id: "dotted", label: "Dotted" },
+  { id: "dashdot", label: "Dash-dot" },
 ] as const;
 export const SIZES: Array<{ id: SizeName; label: string }> = [
   { id: "s", label: "Thin" },
@@ -103,7 +104,7 @@ export function ArrowSection(props: SectionProps) {
               <button key={d.id} type="button" aria-pressed={sel.dash === d.id} aria-label={d.label} title={d.label} onClick={() => editor.setStyle("dash", d.id)}>
                 <svg width="40" height="12" viewBox="0 0 40 12" aria-hidden="true">
                   <line x1="3" y1="6" x2="37" y2="6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"
-                    strokeDasharray={d.id === "dashed" ? "6 5" : d.id === "dotted" ? "0.1 5" : undefined} />
+                    strokeDasharray={d.id === "dashed" ? "6 5" : d.id === "dotted" ? "0.1 5" : d.id === "dashdot" ? "6 3.5 0.1 3.5" : undefined} />
                 </svg>
               </button>
             ))}
