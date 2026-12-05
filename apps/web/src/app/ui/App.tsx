@@ -263,10 +263,9 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       const list = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
       const first = list.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("#"));
       const ref = first ? embedRefFromText(first) : null;
-      if (ref) {
-        e.preventDefault();
-        editor.insertEmbed(ref, at);
-      }
+      // dragover accepted the link, so always claim the drop: otherwise Firefox navigates the tab to it.
+      if (ref || e.dataTransfer.types.includes("text/uri-list")) e.preventDefault();
+      if (ref) editor.insertEmbed(ref, at);
       return;
     }
     e.preventDefault();
