@@ -135,7 +135,8 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   refreshClosed?: boolean;
   /**
    * Participant ops beyond one plain answer (add with generated id, remove, like). Used by MCP
-   * respond_activity instead of `respond`. Returns extra output fields; throws with a message.
+   * respond_activity instead of `respond` / `retract` (with or without itemId, so the kind's
+   * guards always apply). Returns extra output fields; throws with a message.
    */
   respondOp?(
     engage: EngageDoc,
@@ -144,7 +145,13 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
     input: unknown,
     who: { name?: string; color?: string },
     now: number,
+    itemId?: string,
   ): Record<string, unknown>;
+  /**
+   * Extra check of the board snapshot's `data` (record schema): false makes `parseRecord`
+   * reject the activity record, e.g. a peer's snapshot over the kind's size cap.
+   */
+  snapshotOk?(data: unknown): boolean;
   /**
    * Uncapped results straight from the engage doc (every item, moderation flags), for export,
    * CSV, review and MCP when a live session is at hand. Null when not published.
@@ -200,6 +207,13 @@ export function isStorableDef(v: unknown): v is StoredDef {
   if (jsonLength(v) > MAX_DEF_BYTES) return false;
   const k = getKind(v.kind);
   return k ? k.def.safeParse(v).success : true;
+}
+
+/** Record-schema check of a stored snapshot's data against the kind's `snapshotOk` (true when none). */
+export function isStorableResults(def: unknown, data: unknown): boolean {
+  if (data === null || data === undefined || !isPlainObject(def) || typeof def.kind !== "string") return true;
+  const k = getKind(def.kind);
+  return !k?.snapshotOk || k.snapshotOk(data);
 }
 
 /** Snapshot data for a def: parsed by the kind, or null. */

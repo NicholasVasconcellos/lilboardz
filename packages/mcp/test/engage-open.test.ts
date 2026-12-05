@@ -9,7 +9,8 @@ import { connectClient, runKindContract } from './engage-harness.js';
 
 runKindContract(openKind, {
   def: { kind: 'open', title: 'What slowed us down?', maxPerPerson: 3 },
-  badResponses: [null, { text: '' }, { text: 'a\nb' }, { pick: 1 }],
+  // Text goes through cleanAnswer ("a\nb" is accepted as "a b"); these stay invalid.
+  badResponses: [null, { text: '' }, { text: '\u0007' }, { pick: 1 }, { text: 'x', extra: 1 }],
   // The harness gives every participant the same item id; duplicate ids count once.
   expectResults: (r) => expect(r.total).toBe(1),
 });
@@ -54,6 +55,29 @@ describe('open-ended via MCP', () => {
     expect((await alice('respond_activity', { id, response: { text: '\u0007' } })).error).toMatch(/invalid_input/);
     await alice('respond_activity', { id, response: { text: 'Flaky tests' } });
     expect((await alice('respond_activity', { id, response: { text: 'third' } })).error).toMatch(/invalid_input.*only 2/);
+  });
+
+  it('respond with itemId keeps the guards: limit, duplicate, reused id; retract of a hidden answer fails', async () => {
+    const { alice, card } = await ctx();
+    const id = await card({ maxPerPerson: 2 });
+    expect((await alice('respond_activity', { id, response: { text: 'one' }, itemId: 'itemAAA1' })).data).toMatchObject({ answerId: 'itemAAA1', remaining: 1 });
+    expect((await alice('respond_activity', { id, response: { text: 'ONE' }, itemId: 'itemAAA2' })).error).toMatch(/invalid_input.*already/);
+    expect((await alice('respond_activity', { id, response: { text: 'other' }, itemId: 'itemAAA1' })).error).toMatch(/invalid_input.*bad answer id/);
+    await alice('respond_activity', { id, response: { text: 'two' }, itemId: 'itemAAA2' });
+    expect((await alice('respond_activity', { id, response: { text: 'three' }, itemId: 'itemAAA3' })).error).toMatch(/invalid_input.*only 2/);
+    await alice('activity', { id, action: 'kind_op', payload: { op: 'hide_answer', answerId: 'itemAAA1' } });
+    expect((await alice('respond_activity', { id, retract: true, itemId: 'itemAAA1' })).error).toMatch(/invalid_input.*hidden/);
+    expect((await alice('respond_activity', { id, retract: true, itemId: 'itemAAA2' })).data).toMatchObject({ yourAnswers: 1 });
+  });
+
+  it('live results and rows agree while answers are hidden from the audience', async () => {
+    const { alice, card, phones } = await ctx();
+    const id = await card();
+    openSend(phones(), id, 'p1', 'visible to facilitator');
+    await alice('activity', { id, action: 'hide_results' });
+    const r = await alice('get_activity_results', { id });
+    expect(r.data.results.answers.map((a: any) => a.text)).toEqual(['visible to facilitator']);
+    expect(r.data.rows).toEqual([{ text: 'visible to facilitator' }]);
   });
 
   it('remove own works, another person\'s fails; like counts, own and likes-off fail', async () => {

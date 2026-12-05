@@ -422,9 +422,14 @@ export const openKind: ActivityKind<OpenDef, OpenResponse, OpenResults> = {
     },
   },
   fullResults: openFull,
-  respondOp(engage, id, pkey, input, who, now) {
+  // The bridge never writes more than MAX_OPEN_SNAPSHOT_ANSWERS; a bigger snapshot is a peer's (4.2).
+  snapshotOk: (data) => {
+    const a = (data as { answers?: unknown } | null)?.answers;
+    return !Array.isArray(a) || a.length <= MAX_OPEN_SNAPSHOT_ANSWERS;
+  },
+  respondOp(engage, id, pkey, input, who, now, itemId) {
     const p = OpenRespondInput.parse(input);
-    if ("text" in p) return { ...openSend(engage, id, pkey, p.text, who, { now }) };
+    if ("text" in p) return { ...openSend(engage, id, pkey, p.text, who, { now, itemId }) };
     if ("remove" in p) {
       openRemove(engage, id, pkey, p.remove);
       return { removed: p.remove, yourAnswers: openMine(engage, id, pkey).length };

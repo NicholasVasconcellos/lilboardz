@@ -25,7 +25,7 @@ export * from "./engage/types";
 export * from "./engage/registry";
 export * from "./engage/csv";
 import "./engage/kinds";
-import { isStorableDef } from "./engage/registry";
+import { isStorableDef, isStorableResults } from "./engage/registry";
 import { StoredSnapshot, type StoredDef } from "./engage/types";
 
 // No runtime code generation: the app's CSP forbids eval/new Function, and
@@ -211,7 +211,9 @@ export const ShapeRecord = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("icon"), props: IconProps }),
   z.object({ ...base, type: z.literal("emoji"), props: EmojiProps }),
   z.object({ ...base, type: z.literal("gif"), props: GifProps }),
-  z.object({ ...base, type: z.literal("activity"), props: ActivityProps, results: StoredSnapshot.nullable().optional() }),
+  z
+    .object({ ...base, type: z.literal("activity"), props: ActivityProps, results: StoredSnapshot.nullable().optional() })
+    .refine((r) => isStorableResults(r.props.def, r.results?.data), "activity results over the kind's snapshot cap"),
   z.object({ ...base, type: z.literal("joincard"), props: JoinCardProps }),
 ]);
 export type ShapeRecord = z.infer<typeof ShapeRecord>;

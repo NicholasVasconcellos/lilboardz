@@ -333,6 +333,19 @@ describe("open: two-doc sync", () => {
     expect(() => rig.bridge()).not.toThrow();
     expect(data(rig).total).toBe(0);
   });
+  it("parseRecord rejects a snapshot with more than 100 answers (4.2)", () => {
+    const rig = live();
+    openSend(rig.parts[0]!, rig.cardId, rig.keys[0]!, "x");
+    rig.bridge();
+    const rec = rig.record() as any;
+    const answer = (i: number) => ({ id: `ans${i}`, text: `a${i}`, at: 1, likes: 0 });
+    const withN = (n: number) => ({
+      ...rec,
+      results: { ...rec.results, data: { total: n, hidden: 0, respondents: 1, more: 0, answers: Array.from({ length: n }, (_, i) => answer(i)) } },
+    });
+    expect(parseRecord(withN(MAX_OPEN_SNAPSHOT_ANSWERS))).not.toBeNull();
+    expect(parseRecord(withN(MAX_OPEN_SNAPSHOT_ANSWERS + 1))).toBeNull();
+  });
   it("two bridges write equal results", () => {
     const rig = live();
     openSend(rig.parts[0]!, rig.cardId, rig.keys[0]!, "x");
@@ -340,5 +353,23 @@ describe("open: two-doc sync", () => {
     const a = JSON.stringify(rig.record()!.results);
     expect(rig.bridge("B")).toEqual([]);
     expect(JSON.stringify(rig.record()!.results)).toBe(a);
+  });
+});
+
+describe("open: performance (plan 9)", () => {
+  it("aggregates 1000 answers with likes in under 50 ms", () => {
+    const entries: ResponseEntry<R>[] = [];
+    for (let i = 0; i < 1000; i++) entries.push(ans(`p${i % 400}`, `id${i}`, `answer number ${i} `.repeat(8).trim(), 1000 + i));
+    const extra = Array.from({ length: 400 }, (_, p) => like(`p${p}`, Array.from({ length: 50 }, (_, j) => `id${(p * 7 + j * 13) % 1000}`)));
+    const d = def({ maxPerPerson: 10, likes: true, sort: "top" });
+    aggregate(d, entries, ctx({ extra, full: true })); // warm up
+    let best = Infinity;
+    for (let run = 0; run < 3; run++) {
+      const t0 = performance.now();
+      aggregate(d, entries, ctx({ extra }));
+      aggregate(d, entries, ctx({ extra, full: true }));
+      best = Math.min(best, (performance.now() - t0) / 2);
+    }
+    expect(best).toBeLessThan(50);
   });
 });

@@ -1059,11 +1059,13 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     if (!engage || !pub || pub.state !== 'open') throw new BoardError('invalid_input', 'activity is not open');
     const kind = getKind(parseDef(pub.def)?.kind);
     let extra: Record<string, unknown> = {};
-    if (retract) engage.retract(id, ctx.me.key, itemId);
+    const who = { name: ctx.me.name, color: ctx.me.color };
+    // Kinds with respondOp: every write goes through the kind's guards (limit, duplicate, hidden).
+    if (retract && kind?.respondOp && itemId !== undefined) extra = kind.respondOp(engage, id, ctx.me.key, { remove: itemId }, who, Date.now());
+    else if (retract) engage.retract(id, ctx.me.key, itemId);
     else {
       if (response === undefined) throw new BoardError('invalid_input', 'response is required');
-      const who = { name: ctx.me.name, color: ctx.me.color };
-      if (kind?.respondOp && itemId === undefined) extra = kind.respondOp(engage, id, ctx.me.key, response, who, Date.now());
+      if (kind?.respondOp) extra = kind.respondOp(engage, id, ctx.me.key, response, who, Date.now(), itemId);
       else engage.respond(id, ctx.me.key, response, who, { itemId });
     }
     ctx.bridge();
@@ -1096,6 +1098,8 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
       out.results = Array.isArray(r.answers)
         ? { ...r, answers: r.answers.slice(0, limit ?? 100).map((a) => (mine.has(a.id) ? { ...a, yours: true } : a)), more: Math.max(0, r.answers.length - (limit ?? 100)) }
         : full;
+      // Rows from the same live results (the board snapshot may be capped or masked).
+      out.rows = resultsOf(raw, { data: full } as ActivitySnapshot).rows;
     }
     if (includeResponses) {
       const engage = ctx.engage;
