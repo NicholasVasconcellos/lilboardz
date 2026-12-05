@@ -15,6 +15,7 @@ import type { COLORS, FONTS } from "./index";
 
 type ColorName = (typeof COLORS)[number];
 type FontName = (typeof FONTS)[number];
+type DashName = "solid" | "dashed" | "dotted" | "dashdot";
 
 /** Theme ids as stored in board meta. Unknown ids fall back to the default theme. */
 export const ThemeId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
@@ -29,6 +30,8 @@ export interface Swatch {
   note: string;
   /** Text on the sticky note. */
   noteText: string;
+  /** Text on a solid fill of this color (default: whichever of dark/white contrasts more). */
+  solidText?: string;
 }
 
 /** Drop shadow. x/y/blur in page px (scaled with zoom). Skipped when zoomed far out. */
@@ -43,10 +46,21 @@ export type BackgroundToken =
   | { kind: "blobs"; color: string; blobs: { x: number; y: number; r: number; color: string }[] };
 
 export interface GridToken {
-  kind: "dots" | "lines" | "none";
+  /** "ruled": horizontal lines only, like notebook paper. */
+  kind: "dots" | "lines" | "ruled" | "none";
   color: string;
   /** Base cell size in page px (default 24). */
   size?: number;
+  /** Vertical margin line at a fixed screen x (CSS px), like a notebook's. Hidden with the grid. */
+  margin?: { x: number; color: string };
+}
+
+/** Hand-drawn (rough.js) outlines and arrow shafts. Fills stay clean. */
+export interface RoughToken {
+  /** 0 = straight; ~0.5 = neat hand-drawn; 1+ = sketchy. */
+  roughness: number;
+  /** How much lines bow out (0 = none). */
+  bowing: number;
 }
 
 /**
@@ -75,6 +89,17 @@ export interface SurfaceToken {
   wobble?: number;
   /** Override border color for the surface (null = no border). Omit to keep the object's own. */
   border?: string | null;
+  /** Border width in page px for stickies and frames (omit: a hairline). */
+  borderWidth?: number;
+}
+
+/** Frame names styled as headings (font slot, weight, underline, size multiplier). */
+export interface FrameTitleToken {
+  font: FontName;
+  weight: number;
+  underline?: boolean;
+  /** Multiplier on the default frame label size (default 1). */
+  scale?: number;
 }
 
 /** App chrome (toolbars, panels, menus). Applied as CSS custom properties on :root. */
@@ -115,9 +140,9 @@ export type Typography = Record<"sticky" | "geo" | "text" | "label", TypeToken>;
 /** Props new objects get, and that "apply to all objects" writes. Only listed keys change. */
 export interface ThemeDefaults {
   sticky: { color: ColorName; font?: FontName };
-  geo: { color: ColorName; fill: "none" | "semi" | "solid" | "white"; fillColor?: ColorName; dash: "solid" | "dashed" | "dotted"; font?: FontName; strokeWidth?: number };
+  geo: { color: ColorName; fill: "none" | "semi" | "solid" | "white"; fillColor?: ColorName; dash: DashName; font?: FontName; strokeWidth?: number };
   text: { color: ColorName; font?: FontName };
-  arrow: { color: ColorName; dash: "solid" | "dashed" | "dotted"; kind: "straight" | "elbow" | "curved" };
+  arrow: { color: ColorName; dash: DashName; kind: "straight" | "elbow" | "curved" };
   draw: { color: ColorName };
 }
 
@@ -131,7 +156,10 @@ export interface BoardTheme {
   canvas: { background: BackgroundToken; grid: GridToken };
   /** Every named color. Keep all 12 keys. */
   palette: Record<ColorName, Swatch>;
-  /** CSS font stacks per font slot. System fonts only (CSP blocks font downloads). */
+  /**
+   * CSS font stacks per font slot. System fonts, or webfonts self-hosted under
+   * apps/web (CSP allows font-src 'self' only) with @font-face in the theme's CSS.
+   */
   fonts: Record<FontName, string>;
   /** Font slot, weight, tracking and line height per kind of text. */
   typography: Typography;
@@ -145,9 +173,11 @@ export interface BoardTheme {
   };
   sticky: SurfaceToken;
   geo: SurfaceToken;
-  frame: SurfaceToken & { fill: string; border: string; label: string };
-  /** Arrows and freehand. */
-  line: { shadow?: ShadowToken | null };
+  frame: SurfaceToken & { fill: string; border: string; label: string; title?: FrameTitleToken };
+  /** Arrows and freehand. `faintDash`: alpha (0..1) for "dashed" strokes (arrows and shape borders). */
+  line: { shadow?: ShadowToken | null; faintDash?: number };
+  /** Hand-drawn outlines and arrows (omit for clean vector lines). */
+  rough?: RoughToken;
   /** On-canvas UI: selection, handles, snap guides. */
   canvasUi: { selection: string; handleFill: string; snapGuide: string };
   ui: UiToken;
@@ -170,7 +200,10 @@ const surface = z.object({
   }).nullable().optional(),
   wobble: z.number().min(0).optional(),
   border: color.nullable().optional(),
+  borderWidth: z.number().min(0).max(20).optional(),
 });
+const fontSlot = z.enum(["sans", "serif", "mono", "hand"]);
+const dash = z.enum(["solid", "dashed", "dotted", "dashdot"]);
 const typeToken = z.object({
   font: z.enum(["sans", "serif", "mono", "hand"]),
   weight: z.number().int().min(100).max(900),
@@ -178,7 +211,7 @@ const typeToken = z.object({
   letterSpacing: z.number().min(-0.03).max(0.03),
   lineHeight: z.number().min(1).max(2),
 });
-const swatch = z.object({ solid: color, semi: color, note: color, noteText: color });
+const swatch = z.object({ solid: color, semi: color, note: color, noteText: color, solidText: color.optional() });
 
 /** Runtime check for theme files (used in tests). */
 export const BoardThemeSchema = z.object({
@@ -192,7 +225,12 @@ export const BoardThemeSchema = z.object({
       z.object({ kind: z.literal("linear"), angle: z.number(), stops: z.array(z.tuple([z.number().min(0).max(1), color])).min(2) }),
       z.object({ kind: z.literal("blobs"), color, blobs: z.array(z.object({ x: z.number(), y: z.number(), r: z.number().positive(), color })).max(12) }),
     ]),
-    grid: z.object({ kind: z.enum(["dots", "lines", "none"]), color, size: z.number().positive().optional() }),
+    grid: z.object({
+      kind: z.enum(["dots", "lines", "ruled", "none"]),
+      color,
+      size: z.number().positive().optional(),
+      margin: z.object({ x: z.number().min(0).max(400), color }).optional(),
+    }),
   }),
   palette: z.object({
     yellow: swatch, orange: swatch, red: swatch, pink: swatch, violet: swatch, blue: swatch,
@@ -203,8 +241,12 @@ export const BoardThemeSchema = z.object({
   ink: z.object({ text: color, labelBg: color, outline: color.optional() }),
   sticky: surface,
   geo: surface,
-  frame: surface.extend({ fill: color, border: color, label: color }),
-  line: z.object({ shadow: shadow.nullable().optional() }),
+  frame: surface.extend({
+    fill: color, border: color, label: color,
+    title: z.object({ font: fontSlot, weight: z.number().int().min(100).max(900), underline: z.boolean().optional(), scale: z.number().min(0.5).max(3).optional() }).optional(),
+  }),
+  line: z.object({ shadow: shadow.nullable().optional(), faintDash: z.number().min(0).max(1).optional() }),
+  rough: z.object({ roughness: z.number().min(0).max(3), bowing: z.number().min(0).max(5) }).optional(),
   canvasUi: z.object({ selection: color, handleFill: color, snapGuide: color }),
   ui: z.object({
     bg: color, panel: color, line: color, ink: color, muted: color, accent: color, accentSoft: color,
@@ -212,9 +254,9 @@ export const BoardThemeSchema = z.object({
   }),
   defaults: z.object({
     sticky: z.object({ color: z.string(), font: z.string().optional() }),
-    geo: z.object({ color: z.string(), fill: z.enum(["none", "semi", "solid", "white"]), fillColor: z.string().optional(), dash: z.enum(["solid", "dashed", "dotted"]), font: z.string().optional(), strokeWidth: z.number().optional() }),
+    geo: z.object({ color: z.string(), fill: z.enum(["none", "semi", "solid", "white"]), fillColor: z.string().optional(), dash, font: z.string().optional(), strokeWidth: z.number().optional() }),
     text: z.object({ color: z.string(), font: z.string().optional() }),
-    arrow: z.object({ color: z.string(), dash: z.enum(["solid", "dashed", "dotted"]), kind: z.enum(["straight", "elbow", "curved"]) }),
+    arrow: z.object({ color: z.string(), dash, kind: z.enum(["straight", "elbow", "curved"]) }),
     draw: z.object({ color: z.string() }),
   }),
 });

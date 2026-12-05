@@ -100,3 +100,26 @@ describe('themes (MCP parity with the theme picker)', () => {
     expect(api.get(b!).props).not.toHaveProperty('fontSize');
   });
 });
+
+describe('paper theme and dash-dot (MCP parity)', () => {
+  it('paper is listed, settable and gives new shapes its defaults', () => {
+    const api = fresh();
+    expect(api.themes().map((t) => t.id)).toContain('paper');
+    api.setTheme('paper');
+    expect(api.theme()).toBe('paper');
+    const [g, s, t] = api.create([{ type: 'geo' }, { type: 'sticky' }, { type: 'geo', x: 400 }]);
+    expect(api.get(g!).props).toMatchObject({ color: 'black', fill: 'solid', fillColor: 'blue', dash: 'solid' });
+    expect(api.get(s!).props).toMatchObject({ color: 'yellow' });
+    const arrow = api.connect(g!, t!, {});
+    expect(api.get(arrow).props).toMatchObject({ kind: 'curved', color: 'black' });
+  });
+
+  it('accepts dash-dot on shapes and arrows, rejects unknown dashes', () => {
+    const api = fresh();
+    const [a, b] = api.create([{ type: 'geo', props: { dash: 'dashdot' } }, { type: 'geo', x: 400 }]);
+    expect(api.get(a!).props).toMatchObject({ dash: 'dashdot' });
+    const arrow = api.connect(a!, b!, { dash: 'dashdot' });
+    expect(api.get(arrow).props).toMatchObject({ dash: 'dashdot' });
+    expect(() => api.update({ id: arrow, props: { dash: 'wavy' } })).toThrow();
+  });
+});

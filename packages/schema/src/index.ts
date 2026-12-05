@@ -47,7 +47,7 @@ export const Color = z.union([z.enum(COLORS), z.string().regex(HEX_COLOR_RE, "ex
 export const Size = z.enum(["s", "m", "l", "xl"]);
 export const Align = z.enum(["start", "middle", "end"]);
 export const Fill = z.enum(["none", "semi", "solid", "white"]);
-export const Dash = z.enum(["solid", "dashed", "dotted"]);
+export const Dash = z.enum(["solid", "dashed", "dotted", "dashdot"]);
 /**
  * Shape kind id (see @open-board/shapes). Open-ended so new built-ins and shape packs
  * (`<packId>/<shapeId>`) don't need a schema change; clients draw unknown ids as rectangles.

@@ -15,7 +15,7 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 // props (all optional; size:'s'|'m'|'l'|'xl'; align:'start'|'middle'|'end'):
 //  sticky {text,color='yellow'(paper),size,align,w=200,h=200,...TextStyle}
 //  text   {text,color,size,align,w,autoSize,...TextStyle}
-//  geo    {geo:GeoKind,text,color(border),fill:'none'|'semi'|'solid'|'white',fillColor?:Color,strokeWidth?:0-40(0=no border),dash:'solid'|'dashed'|'dotted',size,align,w,h(default: the kind's natural size),flipX?,flipY?:boolean(mirrored),...TextStyle}
+//  geo    {geo:GeoKind,text,color(border),fill:'none'|'semi'|'solid'|'white',fillColor?:Color,strokeWidth?:0-40(0=no border),dash:'solid'|'dashed'|'dotted'|'dashdot',size,align,w,h(default: the kind's natural size),flipX?,flipY?:boolean(mirrored),...TextStyle}
 //  TextStyle (optional, whole shape; omit font = theme font, omit fontSize = auto-fit to the sticky/shape, null clears): {font:'sans'|'serif'|'mono'|'hand',fontSize:4-400,bold,italic,underline,strike:boolean,textColor:Color,highlight:Color,link:'https://…'|'mailto:…'}
 // GeoKind: basic ${BASIC}
 //   flowchart ${FLOWCHART}
