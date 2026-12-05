@@ -102,4 +102,23 @@ describe("pin on the board host", () => {
       vi.useRealTimers();
     }
   });
+  it("a capture that throws is not retried on every change", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = mk();
+      t.setDef({ source: { type: "shapes", ids: [t.cardId] } });
+      vi.mocked(captureShapes).mockRejectedValue(new Error("boom"));
+      const stop = watchPendingCaptures(t.editor, () => 0);
+      await vi.advanceTimersByTimeAsync(10);
+      await flush();
+      expect(captureShapes).toHaveBeenCalledTimes(1);
+      t.setDef({ maxPins: 2 });
+      await vi.advanceTimersByTimeAsync(10);
+      await flush();
+      expect(captureShapes).toHaveBeenCalledTimes(1);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

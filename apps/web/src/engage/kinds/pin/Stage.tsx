@@ -43,6 +43,8 @@ export interface StageProps {
   others?: number[];
   /** Heat grid (PIN_GRID^2) drawn instead of `others` when set. */
   heat?: number[] | null;
+  /** The picture failed to decode in the browser. */
+  onImgError?(): void;
 }
 
 const same = (a: PinPoint, b: PinPoint) => a.x === b.x && a.y === b.y;
@@ -219,7 +221,7 @@ export function PinStage(p: StageProps) {
         onWheel={wheel}
       >
         <div className="ob-pin-layer" style={{ transform: `translate(${pct(view.tx)}, ${pct(view.ty)}) scale(${view.s})` }}>
-          {p.src && <img className="ob-pin-img" src={p.src} alt="" draggable={false} />}
+          {p.src && <img className="ob-pin-img" src={p.src} alt="" draggable={false} onError={p.onImgError} />}
           <svg className="ob-pin-over" viewBox={`0 0 1000 ${vbH}`} preserveAspectRatio="none" aria-hidden="true">
             {p.heat &&
               p.heat.map((c, i) =>

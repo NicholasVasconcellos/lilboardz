@@ -19,6 +19,7 @@ export const MSG = {
   type: "Use a JPEG, PNG, WebP or GIF picture.",
   decode: "This picture can't be read.",
   capture: "This area can't be captured.",
+  upload: "This picture can't be uploaded. Try another file.",
   empty: "There is nothing to capture here.",
   tooSmall: "This picture is too small.",
 } as const;

@@ -12,7 +12,7 @@ vi.mock("./image", async (orig) => ({
   decodeUpload: vi.fn(async () => ({ ok: true, src: { width: 400, height: 300 } })),
   storePicture: vi.fn(),
 }));
-import { storePicture } from "./image";
+import { MSG, storePicture } from "./image";
 
 const PNG = fakePng(400, 300, 2000);
 const REF = { ...(refFor(PNG) as object), alt: "" } as PinImageRef;
@@ -72,6 +72,14 @@ describe("pin editor", () => {
     await flush();
     await flush();
     expect(m.onChange).toHaveBeenLastCalledWith(expect.objectContaining({ maxPins: 5, title: "Edited meanwhile", image: { ...REF, alt: "Floor plan" } }));
+    m.unmount();
+  });
+  it("an unexpected upload failure says upload, not capture", async () => {
+    vi.mocked(storePicture).mockRejectedValueOnce(new Error("boom"));
+    const m = mount(base);
+    await upload(m.host);
+    expect(m.host.querySelector('[role="alert"]')!.textContent).toBe(MSG.upload);
+    expect(m.onChange).not.toHaveBeenCalled();
     m.unmount();
   });
   it("the board budget error shows", async () => {

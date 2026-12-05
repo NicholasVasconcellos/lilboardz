@@ -72,7 +72,7 @@ export function PinEditor({ def: raw, onChange, ctx }: { def: PinDef; onChange(d
     onChange({ ...cur, image: { ...ref, alt: cur.image?.alt || cleanText(name, MAX_PIN_ALT) }, source });
   };
 
-  const run = async (work: () => Promise<{ ref: MediaRef | string; source: PinDef["source"]; name: string } | string>) => {
+  const run = async (work: () => Promise<{ ref: MediaRef | string; source: PinDef["source"]; name: string } | string>, failed: string = MSG.capture) => {
     setError(null);
     setBusy(true);
     try {
@@ -82,7 +82,7 @@ export function PinEditor({ def: raw, onChange, ctx }: { def: PinDef; onChange(d
       else if (typeof r.ref === "string") setError(r.ref);
       else setPicture(r.ref, r.source, r.name);
     } catch {
-      if (alive.current) setError(MSG.capture);
+      if (alive.current) setError(failed);
     } finally {
       if (alive.current) setBusy(false);
     }
@@ -127,7 +127,7 @@ export function PinEditor({ def: raw, onChange, ctx }: { def: PinDef; onChange(d
         const ref = await storePicture(doc, d.src);
         (d.src as { close?: () => void }).close?.();
         return { ref, source: { type: "upload" }, name: f.name.replace(/\.[a-z0-9]+$/i, "") };
-      }),
+      }, MSG.upload),
     );
   const remove = () => guarded(() => onChange({ ...def, image: null, source: null }));
 

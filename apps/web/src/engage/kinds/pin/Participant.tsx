@@ -9,6 +9,7 @@ import {
 import type { EngageMediaSource, KindJoinUI, ParticipantProps } from "../types";
 import { usePicture } from "./joinMedia";
 import { PinStage } from "./Stage";
+import { useState } from "react";
 import "./pin.css";
 
 export const JOIN_COPY = {
@@ -26,10 +27,16 @@ export const JOIN_COPY = {
 /** Above this many other pins the results show a heatmap. */
 export const HEAT_OVER = 150;
 
-function Picture({ def, media, children }: { def: PinDef; media?: EngageMediaSource; children: (src: string) => React.ReactNode }) {
+function Picture({ def, media, children }: { def: PinDef; media?: EngageMediaSource; children: (src: string, onBad: () => void) => React.ReactNode }) {
   const pic = usePicture(media, def.image);
-  if (pic.state === "ready") return <>{children(pic.url)}</>;
-  const text = pic.state === "bad" ? JOIN_COPY.bad : pic.state === "slow" ? JOIN_COPY.slow : JOIN_COPY.loading;
+  // Bytes that pass the checks can still fail to decode in this browser: show "can't be shown".
+  const [failed, setFailed] = useState<string | null>(null);
+  const broken = pic.state === "ready" && failed === pic.url;
+  if (pic.state === "ready" && !broken) {
+    const url = pic.url;
+    return <>{children(url, () => setFailed(url))}</>;
+  }
+  const text = pic.state === "bad" || broken ? JOIN_COPY.bad : pic.state === "slow" ? JOIN_COPY.slow : JOIN_COPY.loading;
   return (
     <div className="ob-pin-wait" role="status" style={{ aspectRatio: def.image ? String(def.image.w / def.image.h) : "4 / 3" }}>
       {text}
@@ -50,9 +57,10 @@ export function PinParticipant({ def: raw, value, onChange, disabled, media }: P
     <div className="ob-col">
       <p className="ob-join-line">{def.maxPins === 1 ? JOIN_COPY.hint1 : JOIN_COPY.hintN(def.maxPins)}</p>
       <Picture def={def} media={media}>
-        {(src) => (
+        {(src, onBad) => (
           <PinStage
             src={src}
+            onImgError={onBad}
             alt={def.image?.alt ?? ""}
             aspect={def.image ? def.image.w / def.image.h : 4 / 3}
             pins={pins}
@@ -87,8 +95,8 @@ export function PinParticipantResults({ def: raw, results, media, mine }: { def:
   return (
     <div className="ob-col">
       <Picture def={def} media={media}>
-        {(src) => (
-          <PinStage src={src} alt={def.image?.alt ?? ""} aspect={def.image ? def.image.w / def.image.h : 4 / 3} pins={own} maxPins={def.maxPins} readOnly others={s.points} heat={heat} areas={def.correct} />
+        {(src, onBad) => (
+          <PinStage src={src} onImgError={onBad} alt={def.image?.alt ?? ""} aspect={def.image ? def.image.w / def.image.h : 4 / 3} pins={own} maxPins={def.maxPins} readOnly others={s.points} heat={heat} areas={def.correct} />
         )}
       </Picture>
       <p className="ob-join-line">{s.respondents === 1 ? "1 person" : `${s.respondents} people`} · {s.pins === 1 ? "1 pin" : `${s.pins} pins`}</p>

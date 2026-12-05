@@ -46,14 +46,18 @@ export async function capturePending(editor: Editor, id: string): Promise<boolea
 /** Watch the store for pending pin cards. Returns stop. */
 export function watchPendingCaptures(editor: Editor, random: () => number = Math.random): () => void {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Cards whose capture threw in this tab: not retried on every store change. */
+  const failed = new Set<string>();
   let stopped = false;
   const scan = () => {
     if (stopped) return;
     for (const s of editor.store.shapes()) {
-      if (s.type !== "activity" || timers.has(s.id) || !pendingDef(editor, s.id)) continue;
+      if (s.type !== "activity" || timers.has(s.id) || failed.has(s.id) || !pendingDef(editor, s.id)) continue;
       timers.set(s.id, setTimeout(() => {
         if (stopped) return;
-        void capturePending(editor, s.id).finally(() => timers.delete(s.id));
+        void capturePending(editor, s.id)
+          .catch(() => void failed.add(s.id))
+          .finally(() => timers.delete(s.id));
       }, Math.floor(random() * PENDING_JITTER_MS)));
     }
   };

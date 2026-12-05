@@ -74,6 +74,13 @@ describe("pin join", () => {
     expect(m.text()).toContain(JOIN_COPY.bad);
     expect(m.host.querySelector("img")).toBeNull();
   });
+  it("a picture the browser can't decode: can't be shown", () => {
+    const m = mount();
+    const img = m.host.querySelector<HTMLImageElement>(".ob-pin-img")!;
+    m.act(() => void img.dispatchEvent(new Event("error")));
+    expect(m.text()).toContain(JOIN_COPY.bad);
+    expect(m.host.querySelector("img")).toBeNull();
+  });
   it("tap places a pin; a drag does not; second tap moves it with 1 pin", () => {
     const m = mount();
     stubRect(stage(m));

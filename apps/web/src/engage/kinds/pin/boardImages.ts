@@ -37,13 +37,14 @@ export function attachPinMedia(h: PinBoardHost): () => void {
   host = h;
   doc = h.doc;
   const map = boardMedia(h.doc);
+  const off = onPinImageLoaded(() => h.render());
   const onMap = () => {
-    // A picture arrived or changed: drop failed or stale entries and redraw.
+    // A picture arrived or was removed: drop stale entries, then redraw the canvas and tell the
+    // editor form (listeners include h.render).
     for (const [id, e] of cache) if (!map.has(id)) drop(id, e);
-    h.render();
+    listeners.forEach((l) => l());
   };
   map.observe(onMap);
-  const off = onPinImageLoaded(() => h.render());
   return () => {
     map.unobserve(onMap);
     off();

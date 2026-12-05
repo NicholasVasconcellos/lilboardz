@@ -73,6 +73,14 @@ describe("pin card", () => {
       vi.unstubAllGlobals();
     }
   });
+  it("bytes arriving later notify picture listeners (the editor form)", () => {
+    const doc = withBoard(false);
+    let n = 0;
+    const off = onPinImageLoaded(() => n++);
+    boardMedia(doc).set(REF.id, PNG);
+    expect(n).toBe(1);
+    off();
+  });
   it("picture box keeps the aspect ratio (contain)", () => {
     expect(pictureBox(def(), { x: 0, y: 0, w: 400, h: 300 })).toEqual({ x: 0, y: 50, w: 400, h: 200 });
     const tall = def({ image: { ...REF, w: 100, h: 400 } });
