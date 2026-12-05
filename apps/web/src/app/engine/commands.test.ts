@@ -317,6 +317,17 @@ describe("connect", () => {
     expect(ends(ed, made[0]!)).toMatchObject({ start: { id: id(2), at: { x: 1, y: 0.5 } }, end: { id: id(3), at: { x: 0, y: 0.5 } } });
   });
 
+  it("a lone selected member of a group keeps its own box and rotation", () => {
+    const ed = ready(geo(1, 0, 0), geo(2, 0, 300), geo(3, 600, 0));
+    ed.setSelection([id(1), id(2)]);
+    cmd.group(ed);
+    ed.store.update(id(1), { rotation: Math.PI / 2 });
+    ed.setSelection([id(1), id(3)]);
+    const node = cmd.connectNodes(ed).find((n) => n.id === id(1));
+    expect(node?.rotation).toBeCloseTo(Math.PI / 2);
+    expect(node?.members.map((m) => m.id)).toEqual([id(1)]);
+  });
+
   it("a single selected group connects its members", () => {
     const ed = ready(geo(1, 0, 0), geo(2, 300, 0));
     ed.setSelection([id(1), id(2)]);
