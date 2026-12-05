@@ -57,7 +57,8 @@ export interface KindEditorUI<D = any> {
   icon: React.ReactNode;
   description: string;
   /** Fields below the common ones. */
-  Editor: React.FC<{ def: D; onChange(def: D): void }>;
+  /** `locked`: the activity has answers; only fields safe for existing answers may change. */
+  Editor: React.FC<{ def: D; onChange(def: D): void; locked?: boolean }>;
 }
 
 /** A tiny keyed registry. register() returns unregister. */

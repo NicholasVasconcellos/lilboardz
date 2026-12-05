@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { z } from 'zod';
 import type { Client } from '@modelcontextprotocol/client';
 import { CollabDoc, COLLAB_MAP } from '@open-board/schema/collab';
-import { CommonDef, EngageDoc, MAX_RESPONDENTS, RESPONSES_MAP, registerKind, isolateKinds, getKind, type ActivityKind } from '@open-board/schema/engage';
+import { CommonDef, EngageDoc, MAX_RESPONDENTS, RESPONSES_MAP, registerKind, isolateKinds, getKind, listKinds, type ActivityKind } from '@open-board/schema/engage';
 import { testKind } from '@open-board/schema/engage/testkind';
 import { MemoryBackend } from '../src/board/backend.js';
 import { BoardService } from '../src/session.js';
@@ -147,7 +147,7 @@ describe('engage tools', () => {
       expect(join).toMatchObject({ name: 'Join instructions', w: 360, h: 420 });
     });
 
-    it('with an empty registry says no kinds are available', async () => {
+    it('a kind this server does not have is refused', async () => {
       for (const u of unregister) u();
       const restore = isolateKinds();
       try {

@@ -1,0 +1,41 @@
+/* 100 points (join page and participant panel). --ob-* tokens only; 44 px targets. */
+.ob-points { display: flex; flex-direction: column; gap: 12px; }
+.ob-points-budget {
+  position: sticky; top: 0; z-index: 1; padding: 8px 0;
+  background: var(--ob-bg); color: var(--ob-ink);
+}
+.ob-points-budget-text { font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
+.ob-points-track {
+  height: 8px; margin-top: 6px; border-radius: 4px; overflow: hidden;
+  background: var(--ob-line);
+}
+.ob-points-fill {
+  height: 100%; border-radius: 4px;
+  background: var(--ob-points-c, var(--ob-accent));
+  transition: width 120ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) { .ob-points-fill { transition: none; } }
+.ob-points-sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+.ob-points-items, .ob-points-ranking { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.ob-points-item-head { display: flex; align-items: center; gap: 8px; color: var(--ob-ink); }
+.ob-points-dot {
+  flex: none; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--ob-points-c, var(--ob-accent));
+}
+.ob-points-item-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.ob-points-item-value { font-variant-numeric: tabular-nums; font-weight: 700; }
+.ob-points-controls { display: flex; align-items: center; gap: 8px; }
+.ob-points-step {
+  flex: none; width: 44px; height: 44px;
+  border: 1px solid var(--ob-line); border-radius: var(--ob-radius, 12px);
+  background: var(--ob-panel); color: var(--ob-ink);
+  font: inherit; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer;
+  touch-action: manipulation;
+}
+.ob-points-step:disabled { opacity: 0.55; cursor: not-allowed; }
+.ob-points-range { flex: 1; min-width: 0; min-height: 44px; accent-color: var(--ob-accent); }
+.ob-points-step:focus-visible, .ob-points-range:focus-visible { outline: 3px solid var(--ob-accent); outline-offset: 2px; }
+.ob-points-help { color: var(--ob-muted); }

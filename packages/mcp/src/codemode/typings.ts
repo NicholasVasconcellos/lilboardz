@@ -32,6 +32,7 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 //  icon   {svg:'<svg viewBox=...>…</svg>' (cleaned; currentColor follows color),name,color,fill?:'none'|'semi'|'solid'|'white'(background box, default none),fillColor?:Color(default white),strokeColor?:Color(box outline),w=64,h=64} — for pack shapes use the add_pack_shapes tool
 type ActivityDef={kind:string,title:string,anonymous?:boolean/*default true*/,hideResults?:boolean,presenterCanAnswer?:boolean,...}; // kinds and examples: create_activity tool
 // ranking: {kind:'ranking',title,items:string[]/*2-10 unique texts; ids are generated*/,allowPartial?:boolean/*default false*/,shuffle?:boolean/*default true*/}; results {voters,rows:{id,sum2/*2x position sum: avg = sum2/(2*voters)*/,ranked,dist,rank}[]} best first; prefer activityResults(id).rows[].text 'N. item (avg x.x)'
+//  points (100 points): {kind:'points',title,items:(string|{text,color?})[]/*2..10*/,total?:number/*10..1000, default 100*/,step?:1|5|10|25|50|100/*default 10*/,mustSpendAll?:boolean}; results {respondents,total,unspentAvg,items:{id,sum,avg,givers}[]} in def order
 type Activity={id:string,kind:string,title:string,state:'draft'|'open'|'closed',hidden:boolean,revision:number,respondents:number};
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {
