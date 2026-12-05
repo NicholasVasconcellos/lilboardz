@@ -4,7 +4,13 @@
  */
 import { audioPlan } from "./capture";
 
-export type RecState = { status: "idle" } | { status: "recording"; startedAt: number };
+/** Mic in a recording: not asked for, capturing, or asked for but denied/unavailable. */
+export type MicState = "off" | "on" | "blocked";
+export type RecState =
+  | { status: "idle" }
+  /** Waiting on the browser: screen picker or mic prompt. */
+  | { status: "starting" }
+  | { status: "recording"; startedAt: number; mic: MicState };
 
 const TYPES = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
 
@@ -18,6 +24,7 @@ export class ScreenRecorder {
   private rec: MediaRecorder | null = null;
   private streams: MediaStream[] = [];
   private audio: AudioContext | null = null;
+  private meter: { analyser: AnalyserNode; buf: Uint8Array<ArrayBuffer> } | null = null;
 
   constructor(private readonly save: (blob: Blob, ext: string) => void) {}
 
@@ -47,6 +54,7 @@ export class ScreenRecorder {
     if (this.rec || this.starting || this.destroyed) return;
     this.starting = true;
     this.abortStart = false;
+    this.set({ status: "starting" });
     const got: MediaStream[] = [];
     let audio: AudioContext | null = null;
     const release = () => {
@@ -83,6 +91,19 @@ export class ScreenRecorder {
         for (const s of audioSources) audio.createMediaStreamSource(s).connect(dest);
         tracks.push(...dest.stream.getAudioTracks());
       }
+      const micOn = !!mic && mic.getAudioTracks().length > 0;
+      let meter: typeof this.meter = null;
+      if (micOn && typeof AudioContext !== "undefined") {
+        try {
+          audio ??= new AudioContext();
+          const analyser = audio.createAnalyser();
+          analyser.fftSize = 512;
+          audio.createMediaStreamSource(mic!).connect(analyser);
+          meter = { analyser, buf: new Uint8Array(analyser.fftSize) };
+        } catch {
+          meter = null; // The level meter is optional.
+        }
+      }
       const stream = new MediaStream(tracks);
       const mimeType = TYPES.find((t) => MediaRecorder.isTypeSupported(t));
       const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
@@ -97,16 +118,28 @@ export class ScreenRecorder {
       // Started: from here on cleanup() owns the streams.
       this.streams = got;
       this.audio = audio;
+      this.meter = meter;
       this.rec = rec;
       // The browser's own "Stop sharing" button ends the recording too.
       display.getVideoTracks()[0]?.addEventListener("ended", () => this.stop());
-      this.set({ status: "recording", startedAt: Date.now() });
+      this.set({ status: "recording", startedAt: Date.now(), mic: !plan.mic ? "off" : micOn ? "on" : "blocked" });
     } catch (e) {
       release();
       throw e;
     } finally {
       this.starting = false;
+      if (this.state.status === "starting") this.set({ status: "idle" });
     }
+  }
+
+  /** Mic input level, 0..1 (0 when no mic is recording). */
+  micLevel(): number {
+    const m = this.meter;
+    if (!m) return 0;
+    m.analyser.getByteTimeDomainData(m.buf);
+    let sum = 0;
+    for (const v of m.buf) sum += ((v - 128) / 128) ** 2;
+    return Math.min(1, Math.sqrt(sum / m.buf.length) * 4);
   }
 
   stop() {
@@ -120,6 +153,7 @@ export class ScreenRecorder {
     this.streams = [];
     void this.audio?.close().catch(() => {});
     this.audio = null;
+    this.meter = null;
     this.rec = null;
     if (this.state.status !== "idle") this.set({ status: "idle" });
   }
@@ -129,4 +163,24 @@ export class ScreenRecorder {
     this.stop();
     this.listeners.clear();
   }
+}
+
+/** Can this page ask for screen capture? False inside a frame that doesn't allow it (e.g. an embedded preview). */
+export function captureAllowed(): boolean {
+  const d = document as Document & { permissionsPolicy?: { allowsFeature(f: string): boolean }; featurePolicy?: { allowsFeature(f: string): boolean } };
+  const policy = d.permissionsPolicy ?? d.featurePolicy;
+  try {
+    return policy ? policy.allowsFeature("display-capture") : true;
+  } catch {
+    return true;
+  }
+}
+
+/** What to tell the user when start() fails. Never silent: a cancelled picker says so too. */
+export function startErrorMessage(e: unknown, allowed = captureAllowed()): string {
+  const name = (e as { name?: string } | null)?.name;
+  if (!allowed) return "Recording is blocked on this page. Open the board in its own browser tab to record.";
+  if (name === "NotAllowedError") return "Recording didn't start: screen sharing was cancelled or blocked by the browser.";
+  if (name === "NotFoundError" || name === "NotSupportedError") return "Recording isn't supported in this browser.";
+  return "Couldn't start recording.";
 }

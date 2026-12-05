@@ -1,3 +1,5 @@
+import { RecordingBar } from "./collab/RecordingBar";
+import type { ScreenRecorder } from "./collab/recorder";
 import { useEffect, useRef, useState } from "react";
 import type { Editor, GeoKind, ToolId } from "../engine/editor";
 import { EmojiPicker } from "./EmojiPicker";
@@ -34,7 +36,7 @@ export function keepCanvasFocus(e: { preventDefault(): void; target: EventTarget
   e.preventDefault();
 }
 
-export function Toolbar({ editor }: { editor: Editor }) {
+export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: ScreenRecorder }) {
   const shapesOpen = useShapesPanelOpen();
   const ui = useUi(editor);
   const [picker, setPicker] = useState(false);
@@ -57,6 +59,7 @@ export function Toolbar({ editor }: { editor: Editor }) {
     // Mouse clicks don't move focus off the canvas, so single-key shortcuts
     // keep working; keyboard users still tab into the buttons.
     <div className="ob-toolbar-wrap" ref={wrapRef} onMouseDown={keepCanvasFocus}>
+      {recorder && <RecordingBar recorder={recorder} />}
       {picker && (
         <EmojiPicker
           onClose={() => closePicker()}
