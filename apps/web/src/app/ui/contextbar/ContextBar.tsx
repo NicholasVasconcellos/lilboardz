@@ -3,12 +3,18 @@
  * that fit what's selected. Sections live in ./sections and are built from
  * ./parts. Position updates per frame by writing styles directly (no React
  * re-render per frame).
+ *
+ * The move handle at the start of the bar drags it anywhere on screen. A
+ * dragged bar stays put while anything is selected and goes back to
+ * following the selection once the selection is cleared (or on double-click
+ * of the handle).
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Editor, SelectionStyle } from "../../engine/editor";
 import { useUi } from "../useEditor";
 import { keepCanvasFocus } from "../Toolbar";
 import { PopoverContext } from "./parts";
+import { CbIcon } from "./icons";
 import { IconSection } from "./sections/IconSection";
 import { ArrowSection } from "./sections/ArrowSection";
 import { CommonSection } from "./sections/CommonSection";
@@ -24,12 +30,25 @@ export interface SectionProps {
 const GAP = 40; // room for link/comment badges above the shape
 /** Keep clear of the top bar. */
 const TOP_SAFE = 64;
+/** Keyboard nudge for the move handle, in screen px (Shift: x4). */
+const NUDGE = 16;
+
+/** Keep a bar of size w x h fully inside a vw x vh view (8px margin). */
+export function clampToView(x: number, y: number, w: number, h: number, vw: number, vh: number) {
+  return {
+    x: Math.max(8, Math.min(vw - w - 8, x)),
+    y: Math.max(8, Math.min(vh - h - 8, y)),
+  };
+}
 
 export function ContextBar({ editor }: { editor: Editor }) {
   const ui = useUi(editor);
   const sel = ui.selectionStyle;
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<string | null>(null);
+  /** Where the user dropped the bar (screen px), or null to follow the selection. */
+  const pinned = useRef<{ x: number; y: number } | null>(null);
+  const drag = useRef<{ id: number; dx: number; dy: number } | null>(null);
 
   // Close popovers when the selection changes kind.
   const selKey = sel ? `${ui.selectionCount}|${sel.types.join(",")}` : "";
@@ -45,6 +64,7 @@ export function ContextBar({ editor }: { editor: Editor }) {
     const el = ref.current;
     if (!el) return;
     const b = editor.selectionScreenBounds();
+    if (!b) pinned.current = null; // selection cleared: follow the next one
     if (!b || editor.isInteracting) {
       el.style.visibility = "hidden";
       return;
@@ -54,6 +74,12 @@ export function ContextBar({ editor }: { editor: Editor }) {
     const vh = stage?.clientHeight ?? window.innerHeight;
     const w = el.offsetWidth;
     const h = el.offsetHeight;
+    if (pinned.current) {
+      const p = clampToView(pinned.current.x, pinned.current.y, w, h, vw, vh);
+      el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
+      el.style.visibility = "visible";
+      return;
+    }
     let x = b.x + b.w / 2 - w / 2;
     x = Math.max(8, Math.min(vw - w - 8, x));
     let y = b.y - h - GAP;
@@ -75,6 +101,53 @@ export function ContextBar({ editor }: { editor: Editor }) {
     window.addEventListener("pointerdown", on, true);
     return () => window.removeEventListener("pointerdown", on, true);
   }, [open]);
+
+  /** Current top-left of the bar in stage px. */
+  const current = () => {
+    const el = ref.current!;
+    const r = el.getBoundingClientRect();
+    const s = (el.offsetParent as HTMLElement | null)?.getBoundingClientRect();
+    return { x: r.left - (s?.left ?? 0), y: r.top - (s?.top ?? 0) };
+  };
+  const onGripDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const c = current();
+    const s = (ref.current!.offsetParent as HTMLElement | null)?.getBoundingClientRect();
+    drag.current = { id: e.pointerId, dx: e.clientX - (s?.left ?? 0) - c.x, dy: e.clientY - (s?.top ?? 0) - c.y };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setOpen(null);
+  };
+  const onGripMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    const s = (ref.current!.offsetParent as HTMLElement | null)?.getBoundingClientRect();
+    pinned.current = { x: e.clientX - (s?.left ?? 0) - d.dx, y: e.clientY - (s?.top ?? 0) - d.dy };
+    place();
+  };
+  const onGripUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (drag.current?.id !== e.pointerId) return;
+    drag.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+  const onGripKey = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    const step = e.shiftKey ? NUDGE * 4 : NUDGE;
+    const delta: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+    if (e.key === "Home") {
+      pinned.current = null;
+    } else if (delta[e.key]) {
+      const [dx, dy] = delta[e.key]!;
+      const p = pinned.current ?? current();
+      pinned.current = { x: p.x + dx, y: p.y + dy };
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+    place();
+  };
+  const resetPin = () => {
+    pinned.current = null;
+    place();
+  };
 
   useLayoutEffect(place);
   useTextShortcuts(editor);
@@ -103,6 +176,20 @@ export function ContextBar({ editor }: { editor: Editor }) {
         onMouseDown={keepCanvasFocus}
         onPointerDown={(e) => e.stopPropagation()}
       >
+        <button
+          type="button"
+          className="ob-cb-grip"
+          aria-label="Move toolbar"
+          title="Drag to move · double-click to snap back"
+          onPointerDown={onGripDown}
+          onPointerMove={onGripMove}
+          onPointerUp={onGripUp}
+          onPointerCancel={onGripUp}
+          onDoubleClick={resetPin}
+          onKeyDown={onGripKey}
+        >
+          <CbIcon name="move" size={16} />
+        </button>
         {sections}
       </div>
     </PopoverContext.Provider>

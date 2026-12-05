@@ -276,6 +276,14 @@ body {
   max-width: calc(100vw - 16px); flex-wrap: wrap;
   will-change: transform;
 }
+.ob-cb-grip {
+  display: inline-flex; align-items: center; justify-content: center; align-self: stretch;
+  width: 22px; min-height: 36px; padding: 0; margin-right: 2px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--ob-muted); opacity: 0.7;
+  cursor: grab; touch-action: none;
+}
+.ob-cb-grip:hover, .ob-cb-grip:focus-visible { opacity: 1; background: var(--ob-hover); }
+.ob-cb-grip:active { cursor: grabbing; }
 .ob-cb-group { display: flex; align-items: center; gap: 2px; padding: 0 4px; }
 .ob-cb-group + .ob-cb-group { border-left: 1px solid var(--ob-line); }
 .ob-cb-btn {
