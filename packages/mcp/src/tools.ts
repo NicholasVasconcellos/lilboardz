@@ -429,6 +429,24 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     return ok(result);
   }));
 
+  server.registerTool('add_shape_at_arrow_end', {
+    title: 'Add shape at arrow end',
+    description: "Add a shape at a loose (unattached) end of an arrow and attach the arrow to it, like the app's + on an arrow end. Copies the shape at the other end (sticky or geo, no text) unless type/geo is given; otherwise the default shape. terminal: start|end (default: the loose end, end first). Optional text, props. Skips occupied spots along the arrow's direction. Returns { id, terminal }.",
+    inputSchema: z.object({
+      boardId, arrowId: z.string(),
+      terminal: z.enum(['start', 'end']).optional(),
+      type: z.enum(['geo', 'sticky']).optional(),
+      geo: z.string().max(64).optional(),
+      text: z.string().max(10_000).optional(),
+      props: z.record(z.string(), z.unknown()).optional(),
+    }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, guarded('add_shape_at_arrow_end', async ({ boardId, arrowId, terminal, type, geo, text, props }) => {
+    const { result } = await svc.write(p, boardId, (api) => api.addShapeAtArrowEnd(arrowId, { terminal, type, geo, text, props }));
+    return ok(result);
+  }));
+
   server.registerTool('build_flow', {
     title: 'Build flow',
     description: "Add a run of connected shapes from one sticky or geo shape in one change (the app's fast build). Each step: dir (top|right|bottom|left), optional text, props. By default each step continues from the shape the previous step made (a chain). branch: true makes the current shape a fork point: this and later steps all attach to it, stacked. from: 'start' or an earlier step index jumps back to that shape and clears the fork. Returns { nodes, arrows } in step order.",

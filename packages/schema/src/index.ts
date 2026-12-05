@@ -25,6 +25,7 @@ export * from "./keymap";
 export * from "./connect";
 export * from "./select";
 export * from "./placement";
+export * from "./arrowEnd";
 
 // No runtime code generation: the app's CSP forbids eval/new Function, and
 // zod's JIT probe would otherwise log a CSP violation on every page load.

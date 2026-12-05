@@ -763,6 +763,18 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
       () => editor.quickCreate(dot.id, dot.dir, { mode: e[POINTER_MODS.branchFromDot] ? "fork" : "chain" }),
     );
   }
+  const plus = editor.arrowAddAt(e.screen, e.pointerType === "touch");
+  if (plus) {
+    // Click: add a shape at this loose arrow end. Drag: move the end, as with its handle.
+    return new PointingInteraction(
+      editor, e,
+      () => {
+        editor.setSelection([plus.id]);
+        return new ArrowHandleInteraction(editor, plus.id, plus.terminal);
+      },
+      () => { editor.arrowAddShape(plus.id, plus.terminal); },
+    );
+  }
   const handle = editor.handleAt(e.screen, e.pointerType === "touch");
   if (handle) {
     const make = (): Interaction => {

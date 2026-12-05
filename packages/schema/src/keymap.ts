@@ -263,7 +263,10 @@ const R3_TEXT_COMMANDS = [
   // Shift is ignored for "/" and "#" ("#" is Shift+3 on US layouts, "/" Shift+7 on German): matched by typed character.
   { id: "create.command", label: "Insert from a text command", group: "Text commands", scope: "board", keys: ["/", "#"], match: "key", host: "ui", repeat: false, tags: ["slash", "hash", "template", "swimlane", "kanban", "table", "flow"], mcpTool: "run_board_command" },
 ] as const satisfies readonly KeyBinding[]; // plan 09
-const R3_ARROW_ADD = [] as const satisfies readonly KeyBinding[]; // plan 10
+const R3_ARROW_ADD = [ // plan 10
+  { id: "build.arrowAddShape", label: "Add a shape at the loose end of the arrow", group: "Fast build", scope: "board", keys: ["mod+enter"], repeat: false, when: "1 arrow with a loose end selected", mcpTool: "add_shape_at_arrow_end", tags: ["arrow", "plus", "next", "flow"] },
+  { id: "build.arrowAddClick", label: "Add a shape at a loose arrow end", group: "Fast build", scope: "board", gesture: "click the + on an arrow end", dispatch: false, mcpTool: "add_shape_at_arrow_end", tags: ["arrow", "plus", "next", "flow"] },
+] as const satisfies readonly KeyBinding[];
 const R3_TUTORIAL = [] as const satisfies readonly KeyBinding[]; // plan 11
 
 export const KEYMAP = [

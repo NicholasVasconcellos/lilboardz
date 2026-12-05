@@ -24,6 +24,19 @@ describe('code mode through the service (worker + staging)', () => {
     expect(new BoardStore(doc).shapes().length).toBe(7);
   });
 
+  it('board.addAtArrowEnd works from a script', async () => {
+    const { svc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const [s] = board.create({ type: 'geo', x: 9000, y: 9000, props: { geo: 'ellipse' } });
+      const [a] = board.create({ type: 'arrow', x: 9100, y: 9200, props: { start: { x: 0, y: 0 }, end: { x: 0, y: 300 } } });
+      const n = board.addAtArrowEnd(a, { text: 'after' });
+      const c = board.connections(n.id);
+      return { terminal: n.terminal, geo: board.get(n.id).props.geo, linked: c.length, s: typeof s };
+    `);
+    expect(r.ok).toBe(true);
+    expect(r.result).toEqual({ terminal: 'end', geo: 'rectangle', linked: 1, s: 'string' });
+  });
+
   it('board.flow() is available in code mode', async () => {
     const { svc } = ctx;
     const r = await svc.script(principal(), 'b1', `

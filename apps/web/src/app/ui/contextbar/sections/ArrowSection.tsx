@@ -3,6 +3,7 @@ import type { Arrowhead, ArrowKind } from "../../../engine/editor";
 import { PALETTE, swatch, type SizeName } from "../../../engine/theme";
 import type { SectionProps } from "../ContextBar";
 import { Icon } from "../../icons";
+import { kbd } from "../../../engine/keymap";
 import { CbIcon } from "../icons";
 import { BarButton, BarGroup, ColorDot, ColorGrid, Popover, PopLabel, usePopover } from "../parts";
 
@@ -68,8 +69,20 @@ export function ArrowSection(props: SectionProps) {
   const { editor, sel } = props;
   const color = sel.color ? swatch(sel.color).solid : null;
   const typePop = usePopover("arrow-type");
+  // "+" on a loose end, as a button: one unlocked arrow with an end not attached to a shape.
+  const only = editor.selection.size === 1 ? [...editor.selection][0]! : null;
+  const free = only ? editor.arrowFreeEnd(only) : null;
+  const addLabel = `Add shape at ${free === "start" ? "start" : "end"}`;
+  const key = kbd("build.arrowAddShape");
   return (
     <>
+      {only && free && (
+        <BarGroup label="Add">
+          <BarButton tour="arrow-add" label={key ? `${addLabel} (${key})` : addLabel} onClick={() => editor.arrowAddShape(only, free)}>
+            <Icon name="plus" size={20} />
+          </BarButton>
+        </BarGroup>
+      )}
       <BarGroup label="Arrowheads">
         <HeadPicker {...props} end="start" value={sel.arrowheadStart} />
         <BarButton label="Reverse direction" onClick={() => editor.reverseArrows()}>

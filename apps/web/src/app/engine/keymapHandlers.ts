@@ -144,6 +144,13 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "build.branch.up": flow("top", true),
     "build.branch.down": flow("bottom", true),
 
+    // ---- Arrow "+" (plan 10): falls through unless one arrow with a loose end is selected ----
+    "build.arrowAddShape": () => {
+      const [only] = editor.selection;
+      if (editor.selection.size !== 1 || !only || editor.tool !== "select" || editor.interaction) return false;
+      if (!editor.arrowAddShape(only)) return false;
+    },
+
     // ---- View ----
     "view.zoomIn": () => editor.zoomStep(1),
     "view.zoomOut": () => editor.zoomStep(-1),

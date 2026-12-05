@@ -348,3 +348,34 @@ describe('web embeds', () => {
     expect(() => api.update({ id: w!, props: { bogus: 1 } })).toThrow();
   });
 });
+
+describe('bindTerminal', () => {
+  const arrowAt = (api: BoardApi) => api.create({ type: 'arrow', x: 0, y: 0, props: { start: { x: 0, y: 0 }, end: { x: 200, y: 0 } } })[0]!;
+  const storeOf = (api: BoardApi) => (api as unknown as { store: BoardStore }).store;
+
+  it('attaches a loose end with a precise anchor', () => {
+    const { api } = fresh();
+    const a = arrowAt(api);
+    const [g] = api.create({ type: 'geo', x: 200, y: -30, props: { w: 100, h: 60 } });
+    const id = storeOf(api).bindTerminal(a, 'end', g!, { x: 0, y: 0.5 });
+    const b = storeOf(api).bindings().find((x) => x.id === id)!;
+    expect(b).toMatchObject({ fromId: a, toId: g, terminal: 'end', normalizedAnchor: { x: 0, y: 0.5 }, isPrecise: true });
+    expect(parseRecord({ ...b })).toBeTruthy();
+  });
+
+  it('rejects a bound terminal, a locked arrow, a non-arrow, an arrow target and a missing shape', () => {
+    const { api } = fresh();
+    const a = arrowAt(api);
+    const other = arrowAt(api);
+    const [g] = api.create({ type: 'geo', x: 200, y: -30 });
+    const s = storeOf(api);
+    s.bindTerminal(a, 'end', g!, { x: 0, y: 0.5 });
+    expect(() => s.bindTerminal(a, 'end', g!, { x: 0, y: 0.5 })).toThrow(/already connected/);
+    expect(() => s.bindTerminal(g!, 'end', g!, { x: 0, y: 0.5 })).toThrow(/not an arrow/);
+    expect(() => s.bindTerminal(a, 'start', other, { x: 0, y: 0.5 })).toThrow(/cannot attach to an arrow/);
+    expect(() => s.bindTerminal(a, 'start', 'shape:nope', { x: 0, y: 0.5 })).toThrow(/not found/);
+    expect(() => s.bindTerminal(a, 'middle' as never, g!, { x: 0, y: 0.5 })).toThrow(/terminal must be/);
+    api.update({ id: other, isLocked: true });
+    expect(() => s.bindTerminal(other, 'start', g!, { x: 0, y: 0.5 })).toThrow(/locked/);
+  });
+});
