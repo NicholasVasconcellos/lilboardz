@@ -337,6 +337,20 @@ body {
 }
 .ob-cb-cell:hover { background: var(--ob-hover); }
 .ob-cb-cell[aria-pressed="true"] { background: var(--ob-accent-soft); color: var(--ob-accent); }
+/* "More shapes": search on top, one scroll area of labeled sections. */
+.ob-cb-search {
+  width: 100%; height: 34px; padding: 0 10px; box-sizing: border-box;
+  border: 1px solid var(--ob-line); border-radius: 9px; background: var(--ob-bg, transparent); color: var(--ob-ink); font: inherit;
+}
+.ob-cb-search:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 1px; }
+.ob-cb-shapes-scroll { max-height: min(440px, 55vh); min-height: 0; flex: 0 1 auto; overflow-y: auto; margin: 0 -4px; padding: 0 4px; overscroll-behavior: contain; }
+.ob-cb-shapes-section + .ob-cb-shapes-section { margin-top: 10px; }
+.ob-cb-shapes-head {
+  position: sticky; top: 0; margin: 0 0 4px; padding: 4px 2px;
+  background: var(--ob-panel); color: var(--ob-muted); font-size: 12px; font-weight: 600; letter-spacing: .02em;
+}
+.ob-cb-grid-wide { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
+.ob-cb-shapes-empty { margin: 16px 0; text-align: center; color: var(--ob-muted); font-size: 13px; }
 .ob-cb-hr { border: 0; border-top: 1px solid var(--ob-line); margin: 2px 0; width: 100%; }
 .ob-cb-item {
   display: flex; align-items: center; gap: 10px; width: 100%;
