@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import * as S from '@open-board/schema';
+import * as Shapes from '@open-board/shapes';
 
 export const RECORDS_KEY = S.ROOT_MAP;
 export const META_KEY = S.META_MAP;
@@ -14,7 +15,29 @@ export const parseBoardIcon = S.parseBoardIcon;
 export const parseBoardName = S.parseBoardName;
 export const DEFAULT_PAGE = S.DEFAULT_PAGE_ID;
 export const COLORS = S.COLORS;
-export const GEO_KINDS = S.Geo.options;
+/** Built-in geo shape kinds (basic, flowchart, BPMN). Pack shapes use `<packId>/<shapeId>`. */
+export const GEO_KINDS: readonly string[] = [...new Set(Shapes.listCategories().filter((c) => !c.pack).flatMap((c) => c.shapes))];
+
+export interface ShapeKind { id: string; label: string; categories: string[]; w: number; h: number }
+/** Built-in shape kinds for models, optionally filtered by search words and/or category id. */
+export function shapeKinds(q: { query?: string; category?: string } = {}): ShapeKind[] {
+  const cats = Shapes.listCategories().filter((c) => !c.pack);
+  const allowed = q.query?.trim() ? new Set(Shapes.searchShapes(q.query).map((d) => d.id)) : null;
+  const out = new Map<string, ShapeKind>();
+  for (const c of cats) {
+    if (q.category && c.id !== q.category) continue;
+    for (const id of c.shapes) {
+      if (allowed && !allowed.has(id)) continue;
+      const known = out.get(id);
+      if (known) { known.categories.push(c.id); continue; }
+      const d = Shapes.getShapeDef(id);
+      const [w, h] = d.size ?? [160, 100];
+      out.set(id, { id, label: d.label, categories: [c.id], w, h });
+    }
+  }
+  return [...out.values()];
+}
+export const SHAPE_CATEGORIES = Shapes.listCategories().filter((c) => !c.pack).map((c) => c.id);
 
 /** Stricter than the app (+-1e7) so float32 renderers stay precise. */
 export const WORLD_LIMIT = 1_000_000;
@@ -50,6 +73,10 @@ const PROPS: Record<ShapeType, z.ZodObject<z.ZodRawShape>> = {
 
 /** MCP-side tightening on top of the shared schema. */
 function tighten(type: ShapeType, props: Record<string, unknown>) {
+  // Pack shapes (`pack/shape`) may not be loaded here; plain ids must be real built-ins (catches typos).
+  if (type === 'geo' && typeof props.geo === 'string' && !props.geo.includes('/') && !Shapes.hasShape(props.geo)) {
+    throw new z.ZodError([{ code: 'custom', path: ['geo'], message: `unknown shape kind "${props.geo}"; see list_shape_kinds`, input: props.geo }]);
+  }
   for (const k of ['text', 'name'] as const) {
     if (typeof props[k] === 'string' && (props[k] as string).length > MAX_TEXT) throw new z.ZodError([{ code: 'custom', path: [k], message: `max ${MAX_TEXT} characters`, input: props[k] }]);
   }
@@ -71,7 +98,13 @@ function normalizeDraw(props: Record<string, unknown>) {
 }
 
 export function parseProps(type: ShapeType, input: unknown): Record<string, unknown> {
-  const raw = { ...DEFAULTS[type], ...(isPlainObject(input) ? input : {}) };
+  const given = isPlainObject(input) ? input : {};
+  const raw = { ...DEFAULTS[type], ...given };
+  // Each geo kind has its own natural size (circle 140x140, terminator 180x80, ...).
+  if (type === 'geo' && typeof given.geo === 'string' && Shapes.hasShape(given.geo)) {
+    const size = Shapes.getShapeDef(given.geo).size;
+    if (size) { if (given.w === undefined) raw.w = size[0]; if (given.h === undefined) raw.h = size[1]; }
+  }
   if (type === 'draw') normalizeDraw(raw);
   const out = PROPS[type].strict().parse(raw) as Record<string, unknown>;
   tighten(type, out);

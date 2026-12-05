@@ -3,7 +3,7 @@
 Lets AI assistants read and edit Lil Boardz boards through the [Model Context Protocol](https://modelcontextprotocol.io).
 Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Code Copilot, Codex, Windsurf and any other MCP client.
 
-- **33 tools**: `list_boards`, `rename_board`, `star_board`, `list_spaces`, `create_space`, `rename_space`, `delete_space`, `move_board_to_space`, `get_board_summary`, `find_shapes`, `get_shape`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `add_next_shape`, `organize_shapes`, `list_comments`, `add_comment`, `reply_comment`, `resolve_comment`, `delete_comment`, `update_board`, `run_board_script`, `undo_last_change`, plus live-session tools:
+- **34 tools**: `list_boards`, `rename_board`, `star_board`, `list_spaces`, `create_space`, `rename_space`, `delete_space`, `move_board_to_space`, `get_board_summary`, `find_shapes`, `get_shape`, `list_shape_kinds`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `add_next_shape`, `organize_shapes`, `list_comments`, `add_comment`, `reply_comment`, `resolve_comment`, `delete_comment`, `update_board`, `run_board_script`, `undo_last_change`, plus live-session tools:
   - `get_session`: timer (with time left), presentation (current frame, slide n of total), vote (results, voter count, the AI's own ballot), `privateMode` `{active, by?, startedAt?}`, `privateHiddenCount` (shapes made in the current private session, any author), `boardNote` `{text, by, at}` and recent chat (`chatLimit`, default 20, max 100).
   - `send_chat_message` `{text}` and `send_reaction` `{emoji}` (👍 ❤️ 🔥 🤯 🎉 👋; 🎉 or `"celebrate"` throws confetti).
   - `timer` `{action: start|pause|resume|add|stop, minutes?}`.
@@ -14,6 +14,7 @@ Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Co
 
   Session actions appear live for everyone as from the AI assistant (`OPENBOARD_AI_NAME` sets the name). They need `board:write` and editor access, and `undo_last_change` does not revert them. They are not available in code mode.
 
+- Geo shapes cover basic, flowchart and BPMN kinds (`list_shape_kinds`).
 - Per-device app preferences (mouse or trackpad, snapping, grid, minimap, alerts, reduced motion, high contrast) live in the browser's localStorage, not on the board, so there is nothing for an agent to read or change.
 - **Code mode** (`run_board_script`): the model writes one short JavaScript program that chains many board calls and returns only what it needs. That uses far fewer tokens than dozens of tool calls. Scripts run in a QuickJS WebAssembly sandbox in a worker thread, against a staged copy of the board. Their changes save as one atomic edit, or not at all.
 - **Undo**: every AI change can be reverted with `undo_last_change`.

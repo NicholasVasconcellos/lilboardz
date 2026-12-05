@@ -90,6 +90,7 @@ function BoardRow({ board, current, spaces, editor }: { board: LibraryBoard; cur
         <InlineEdit value={board.name} label="Board name" onDone={rename} />
       ) : (
         <a className="ob-side-link" href={`#${board.id}`} title={name}>
+          <span className="ob-side-board-icon" aria-hidden="true">{board.icon || "▢"}</span>
           <span className="ob-side-board-name">{name}</span>
         </a>
       )}

@@ -8,7 +8,7 @@ import type { BoardService } from './session.js';
 import type { Principal } from './auth/principal.js';
 import { SCOPES } from './auth/principal.js';
 import { BoardError } from './errors.js';
-import { BOARD_ICONS, MAX_BOARD_NAME, ShapeTypeEnum, SHAPE_TYPES } from './schema.js';
+import { BOARD_ICONS, MAX_BOARD_NAME, ShapeTypeEnum, SHAPE_TYPES, SHAPE_CATEGORIES, shapeKinds } from './schema.js';
 import { zodMessage } from './codemode/sandbox.js';
 import { BOARD_API_DTS } from './codemode/typings.js';
 import { boardIdFromLink } from './board/webrtc.js';
@@ -267,6 +267,16 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     inputSchema: z.object({ boardId, id: z.string() }),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, guarded('get_shape', async ({ boardId, id }) => ok(capped(await svc.read(p, boardId, (api) => ({ shape: api.get(id), connections: api.connections(id).slice(0, 100) }))))));
+
+  server.registerTool('list_shape_kinds', {
+    title: 'List shape kinds',
+    description: `Shape kinds for geo shapes (props.geo): basic shapes, flowchart and BPMN, with labels and default sizes. Filter by search words or category (${SHAPE_CATEGORIES.join(', ')}).`,
+    inputSchema: z.object({
+      query: z.string().max(200).optional().describe('Search words, e.g. "database" or "decision"'),
+      category: z.enum(SHAPE_CATEGORIES as [string, ...string[]]).optional(),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, guarded('list_shape_kinds', async (q) => ok({ kinds: shapeKinds(q) })));
 
   server.registerTool('create_shapes', {
     title: 'Create shapes',
