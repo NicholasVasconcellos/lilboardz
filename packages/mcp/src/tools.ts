@@ -329,7 +329,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('create_shapes', {
     title: 'Create shapes',
-    description: `Create up to 500 shapes (${SHAPE_TYPES.join(', ')}). All or nothing. Returns new ids. Props per type are listed in run_board_script. Colors: a palette name (follows the board theme) or any custom '#rrggbb'. Use type 'node' for a plain box when the kind doesn't matter: it follows the board theme (list_themes → defaults.node).`,
+    description: `Create up to 500 shapes (${SHAPE_TYPES.join(', ')}). All or nothing. Returns new ids. Props per type are listed in run_board_script. Colors: a palette name (follows the board theme) or any custom '#rrggbb'. Use type 'node' for a plain box when the kind doesn't matter: it follows the board theme (list_themes → defaults.node). Embeds: pass props.url (video, Figma, doc or any https link).`,
     inputSchema: z.object({ boardId, shapes: z.array(shapeInput).min(1).max(500) }),
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },

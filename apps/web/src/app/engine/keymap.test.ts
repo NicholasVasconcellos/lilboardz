@@ -419,7 +419,7 @@ const rel = (p: string) => relative(APP_DIR, p).split("\\").join("/");
 describe("keymap source rules", () => {
   it("no stray key listeners", () => {
     const allow = new Set([
-      "engine/editor.ts", "engine/textEditor.ts", "ui/Shortcuts.tsx", "ui/Toolbar.tsx", "ui/Comments.tsx", "ui/Sidebar.tsx",
+      "engine/editor.ts", "engine/textEditor.ts", "engine/embedLayer.ts", "ui/Shortcuts.tsx", "ui/Toolbar.tsx", "ui/Comments.tsx", "ui/Sidebar.tsx",
       "ui/ThemePicker.tsx", "ui/Collab.tsx", "ui/ContextMenu.tsx", "ui/MenuList.tsx", "ui/collab/CollabBar.tsx",
       "ui/collab/useSession.ts", "ui/contextbar/eyedropper.ts", "ui/contextbar/parts.tsx",
     ]);

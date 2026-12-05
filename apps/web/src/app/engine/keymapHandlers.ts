@@ -53,10 +53,12 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "edit.editText": () => {
       const [only] = editor.selection;
       if (editor.selection.size !== 1 || !only) return false;
-      editor.textEditor.start(only, true);
+      if (editor.store.getShape(only)?.type === "embed") editor.activateEmbed(only);
+      else editor.textEditor.start(only, true);
     },
     "edit.escape": () => {
-      if (editor.interaction) editor.cancelInteraction();
+      if (editor.embeds.activeId) editor.closeEmbed();
+      else if (editor.interaction) editor.cancelInteraction();
       else if (editor.selection.size) editor.setSelection([]);
       else if (editor.tool !== "select") editor.setTool("select");
     },

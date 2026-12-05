@@ -9,7 +9,7 @@ Shared rules and cross-plan ownership: [BRIEF.md](BRIEF.md). Research notes: [re
 | 03 | Connect selected shapes (L) / group button | [03](03-connect-or-group.md) | 1 | 01, 02 (click order) |
 | 04 | Theme hover effects + theme default node | [04](04-theme-hover-default.md) | 1 | default-styles thread |
 | 05 | Auto-align: tidy up, auto-layout, Arrange menu | [05](05-auto-align.md) | 1 | 01 |
-| 06 | GIF embed (assumed reading of "embed gi") | [06](06-gif-embed.md) | 1 | 04 motion helper |
+| 06 | Web embeds (YouTube, Figma, Loom, any URL) | [06](06-web-embeds.md) | 1 | none |
 | 07 | Flow play-through animation | [07](07-flow-playthrough.md) | 2 | 01, 04 motion helper |
 | 08 | Fast build mode (Alt+Arrow / branch) | [08](08-fast-build.md) | 2 | 01, 03 |
 | 09 | Text commands (#swimlane etc.) | [09](09-text-commands.md) | 2 | 01 |

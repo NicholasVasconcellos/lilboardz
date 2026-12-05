@@ -290,3 +290,61 @@ describe('board info (name and icon)', () => {
     expect(() => again.create({ type: 'icon', props: { svg: small, name: 'y', w: 64, h: 64 } })).not.toThrow();
   }, 30_000);
 });
+
+describe('web embeds', () => {
+  it('embed shapes from a URL', () => {
+    const YT = 'dQw4w9WgXcQ';
+    const { doc, api } = fresh();
+    const raw = (id: string) => (doc.getMap('records').get(id) as Y.Map<unknown>).toJSON();
+
+    // create with props.url stores a provider source and default title and size, and no url key
+    const [v] = api.create({ type: 'embed', x: 10, props: { url: `https://www.youtube.com/watch?v=${YT}&t=30s` } });
+    expect(api.get(v!).props).toEqual({ w: 640, h: 360, title: 'YouTube video', source: { provider: 'youtube', id: YT, start: 30 } });
+    expect(JSON.stringify(raw(v!).props)).not.toContain('"url"');
+    expect(parseRecord({ id: v, ...raw(v!) })).not.toBeNull();
+
+    // a generic https url is stored as a web source
+    const [w] = api.create({ type: 'embed', props: { url: 'https://example.com/docs' } });
+    expect(api.get(w!).props).toEqual({ w: 640, h: 480, title: 'example.com', source: { provider: 'web', url: 'https://example.com/docs' } });
+
+    // explicit title, w and h win
+    const [t] = api.create({ type: 'embed', props: { url: `https://youtu.be/${YT}`, title: 'Demo', w: 320, h: 180 } });
+    expect(api.get(t!).props).toMatchObject({ title: 'Demo', w: 320, h: 180 });
+
+    // only one side given: the other follows the provider's ratio
+    const [ow] = api.create({ type: 'embed', props: { url: `https://youtu.be/${YT}`, w: 320 } });
+    expect(api.get(ow!).props).toMatchObject({ w: 320, h: 180 });
+    const [oh] = api.create({ type: 'embed', props: { url: 'https://example.org/page', h: 300 } });
+    expect(api.get(oh!).props).toMatchObject({ w: 400, h: 300 });
+
+    // http, localhost, IP and javascript: urls are rejected with a clear message
+    for (const url of ['http://example.com/', 'https://localhost/x', 'https://10.0.0.1/', 'javascript:alert(1)', 42]) {
+      expect(() => api.create({ type: 'embed', props: { url } }), String(url)).toThrow(/url must be an https page link/);
+    }
+
+    // url and source together are rejected; neither is rejected
+    expect(() => api.create({ type: 'embed', props: { url: `https://youtu.be/${YT}`, source: { provider: 'youtube', id: YT } } })).toThrow(/not both/);
+    expect(() => api.create({ type: 'embed', props: {} })).toThrow();
+    expect(() => api.create({ type: 'embed', props: { source: { provider: 'web', url: 'javascript:alert(1)' } } })).toThrow();
+
+    // update with props.url swaps the source and resets the title unless one is passed
+    api.update({ id: v!, props: { url: 'https://www.figma.com/design/AbCdEf0123456789XyZ012/x?node-id=1-2' } });
+    expect(api.get(v!).props).toEqual({ w: 640, h: 360, title: 'Figma design', source: { provider: 'figma', kind: 'design', key: 'AbCdEf0123456789XyZ012', node: '1-2' } });
+    api.update({ id: v!, props: { url: 'https://vimeo.com/123456', title: 'Kept' } });
+    expect(api.get(v!).props).toMatchObject({ title: 'Kept', source: { provider: 'vimeo', id: '123456' } });
+    api.update({ id: v!, props: { title: 'Renamed' } });
+    expect(api.get(v!).props).toMatchObject({ title: 'Renamed', source: { provider: 'vimeo', id: '123456' } });
+    expect(JSON.stringify(raw(v!).props)).not.toContain('"url"');
+
+    // find by title or site name returns the embed with its link
+    expect(api.find({ text: 'Demo' }).shapes[0]).toMatchObject({ id: t, type: 'embed', text: 'Demo · youtube.com', link: `https://www.youtube.com/watch?v=${YT}` });
+    expect(api.find({ text: 'example.com' }).shapes.map((s) => s.id)).toEqual([w]);
+
+    // embeds never rotate (the app ignores rotation for them)
+    expect(() => api.rotate([w!], 90)).toThrow(/nothing to turn/);
+
+    // url on a non-embed type is still rejected
+    expect(() => api.create({ type: 'sticky', props: { url: 'https://example.com/' } })).toThrow();
+    expect(() => api.update({ id: w!, props: { bogus: 1 } })).toThrow();
+  });
+});

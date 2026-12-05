@@ -1,5 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { ShapeOf } from "@open-board/schema";
+import { parseEmbedUrl, ROOT_MAP, type ShapeOf } from "@open-board/schema";
+import * as Y from "yjs";
+import { canRotate, keepsAspect } from "./shapes";
 import { BoardStore } from "../store";
 import { Editor, INDEX_SOFT_MAX, type PointerInfo } from "./editor";
 import { getTheme } from "@open-board/schema";
@@ -545,6 +547,178 @@ describe("pack shape placement", () => {
     ed.armIcon(icon);
     ed.setTool("select");
     expect(ed.pendingIcon).toBeNull();
+  });
+});
+
+describe("web embeds", () => {
+  const YT = "dQw4w9WgXcQ";
+  const ytRef = () => parseEmbedUrl(`https://www.youtube.com/watch?v=${YT}`)!;
+  const big = () => {
+    const ed = mk();
+    ed.width = 1200;
+    ed.height = 800;
+    ed.setCamera({ x: 0, y: 0, z: 1 });
+    return ed;
+  };
+  const paste = (ed: Editor, text: string) =>
+    (ed as unknown as { onPaste: (e: unknown) => void }).onPaste({ clipboardData: { getData: (t: string) => (t === "text/plain" ? text : "") }, preventDefault() {} });
+  const key = (ed: Editor, k: string) => ed.overlayCanvas.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+  const dbl = (ed: Editor, p: Vec) => (ed as unknown as { onDoubleClick: (i: PointerInfo) => void }).onDoubleClick(ptr(p.x, p.y));
+  const embeds = (ed: Editor) => ed.store.shapes().filter((s) => s.type === "embed");
+
+  it("insertEmbed makes an embed shape at the viewport center, selected, tool = select", () => {
+    const ed = big();
+    ed.setTool("draw");
+    const s = ed.insertEmbed(ytRef())!;
+    expect(s.type).toBe("embed");
+    const c = { x: s.x + (s.props as { w: number }).w / 2, y: s.y + (s.props as { h: number }).h / 2 };
+    expect(c.x).toBeCloseTo(600);
+    expect(c.y).toBeCloseTo(400);
+    expect(s.props).toMatchObject({ w: 480, h: 270, title: "YouTube video", source: { provider: "youtube", id: YT } });
+    expect(ed.tool).toBe("select");
+    expect([...ed.selection]).toEqual([s.id]);
+  });
+
+  it("insertEmbed at a point centers it there and keeps the provider ratio", () => {
+    const ed = big();
+    ed.setCamera({ x: 0, y: 0, z: 2 });
+    const s = ed.insertEmbed(parseEmbedUrl(`https://www.youtube.com/shorts/${YT}`)!, { x: 50, y: 60 }) as ShapeOf<"embed">;
+    expect(s.props.w).toBe(240);
+    expect(s.props.h).toBe(Math.round((240 * 480) / 270));
+    expect(s.x + s.props.w / 2).toBeCloseTo(50);
+    expect(s.y + s.props.h / 2).toBeCloseTo(60);
+  });
+
+  it("pasting a YouTube link makes an embed, not a sticky", () => {
+    const ed = big();
+    paste(ed, `https://youtu.be/${YT}`);
+    expect(embeds(ed)).toHaveLength(1);
+    expect(ed.store.shapes().filter((s) => s.type === "sticky")).toHaveLength(0);
+    expect(JSON.stringify(embeds(ed)[0]!.props)).not.toContain("youtu.be");
+  });
+
+  it("pasting two links still makes stickies", () => {
+    const ed = big();
+    paste(ed, `https://youtu.be/${YT}\nhttps://example.com/`);
+    expect(embeds(ed)).toHaveLength(0);
+    expect(ed.store.shapes().filter((s) => s.type === "sticky")).toHaveLength(2);
+  });
+
+  it("one undo removes a pasted embed", () => {
+    const ed = big();
+    paste(ed, "https://example.com/");
+    expect(embeds(ed)).toHaveLength(1);
+    ed.undo();
+    expect(ed.store.shapes()).toHaveLength(0);
+  });
+
+  it("double-click and Enter open the embed; Escape closes it", () => {
+    const ed = big();
+    const s = ed.insertEmbed(ytRef())!;
+    dbl(ed, { x: s.x + 10, y: s.y + 10 });
+    expect(ed.activeEmbedId).toBe(s.id);
+    expect(document.querySelectorAll("iframe")).toHaveLength(1);
+    key(ed, "Escape");
+    expect(ed.activeEmbedId).toBeNull();
+    expect([...ed.selection]).toEqual([s.id]);
+    key(ed, "Enter");
+    expect(ed.activeEmbedId).toBe(s.id);
+    // Escape on the bar closes too.
+    ed.embeds.root.querySelector("button")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(ed.activeEmbedId).toBeNull();
+    expect(document.querySelectorAll("iframe")).toHaveLength(0);
+  });
+
+  it("double-click opens a locked embed", () => {
+    const ed = big();
+    const s = ed.insertEmbed(ytRef())!;
+    ed.store.update(s.id, { isLocked: true });
+    dbl(ed, { x: s.x + 10, y: s.y + 10 });
+    expect(ed.activeEmbedId).toBe(s.id);
+  });
+
+  it("pointer down on the canvas closes the open embed", () => {
+    const ed = big();
+    const s = ed.insertEmbed(ytRef())!;
+    ed.activateEmbed(s.id);
+    expect(ed.activeEmbedId).toBe(s.id);
+    ed.overlayCanvas.dispatchEvent(new MouseEvent("pointerdown", { button: 0, clientX: 5, clientY: 5 }));
+    expect(ed.activeEmbedId).toBeNull();
+  });
+
+  it("changing the selection closes the open embed", () => {
+    const ed = big();
+    const s = ed.insertEmbed(ytRef())!;
+    ed.store.put([sticky("shape:aaaaaa01", "a0", 2000)]);
+    ed.activateEmbed(s.id);
+    ed.setSelection([s.id]);
+    expect(ed.activeEmbedId).toBe(s.id);
+    ed.setSelection(["shape:aaaaaa01"]);
+    expect(ed.activeEmbedId).toBeNull();
+    ed.setSelection([s.id]);
+    ed.activateEmbed(s.id);
+    ed.setTool("draw");
+    expect(ed.activeEmbedId).toBeNull();
+  });
+
+  it("a remote source change closes the embed and never reopens it", () => {
+    const ed = big();
+    const s = ed.insertEmbed(ytRef()) as ShapeOf<"embed">;
+    ed.activateEmbed(s.id);
+    const m = ed.store.doc.getMap(ROOT_MAP).get(s.id) as Y.Map<unknown>;
+    ed.store.doc.transact(() => m.set("props", { ...s.props, source: { provider: "youtube", id: "aaaaaaaaaaa" } }), "remote");
+    expect(ed.activeEmbedId).toBeNull();
+    expect((ed as unknown as { toastMsg: string | null }).toastMsg).toBe("This embed was changed.");
+    ed.store.doc.transact(() => m.set("props", s.props), "remote");
+    expect(ed.activeEmbedId).toBeNull();
+    expect(document.querySelectorAll("iframe")).toHaveLength(0);
+  });
+
+  it("embedToNote swaps the card for a sticky with the page URL in one undo step", () => {
+    const ed = big();
+    const s = ed.insertEmbed(ytRef(), { x: 100, y: 100 })!;
+    ed.embedToNote(s.id);
+    const all = ed.store.shapes();
+    expect(all).toHaveLength(1);
+    const note = all[0] as ShapeOf<"sticky">;
+    expect(note.type).toBe("sticky");
+    expect(note.props.text).toBe(`https://www.youtube.com/watch?v=${YT}`);
+    expect(note.x + note.props.w / 2).toBeCloseTo(100);
+    expect([...ed.selection]).toEqual([note.id]);
+    ed.undo();
+    expect(ed.store.shapes().map((r) => r.id)).toEqual([s.id]);
+  });
+
+  it("openEmbedInTab opens the page URL with noopener", () => {
+    const ed = big();
+    const s = ed.insertEmbed(ytRef())!;
+    const calls: unknown[][] = [];
+    const orig = window.open;
+    window.open = ((...a: unknown[]) => (calls.push(a), null)) as typeof window.open;
+    try {
+      ed.openEmbedInTab(s.id);
+    } finally {
+      window.open = orig;
+    }
+    expect(calls).toEqual([[`https://www.youtube.com/watch?v=${YT}`, "_blank", "noopener,noreferrer"]]);
+  });
+
+  it("video embeds keep their aspect on resize; web embeds do not", () => {
+    const ed = big();
+    const v = ed.insertEmbed(ytRef())!;
+    const w = ed.insertEmbed(parseEmbedUrl("https://example.com/")!)!;
+    expect(keepsAspect(v)).toBe(true);
+    expect(keepsAspect(w)).toBe(false);
+  });
+
+  it("embeds cannot rotate", () => {
+    const ed = big();
+    const v = ed.insertEmbed(ytRef())!;
+    expect(canRotate(v)).toBe(false);
+    expect(ed.geom({ ...v, rotation: 1 }).rotation).toBe(0);
+    // Rotate commands skip embeds, like frames, so no hidden rotation is stored.
+    ed.rotateSelection(90);
+    expect(ed.store.getShape(v.id)!.rotation).toBe(0);
   });
 });
 

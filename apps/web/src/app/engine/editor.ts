@@ -5,8 +5,8 @@ import { getShapeDef, hasShape } from "@open-board/shapes";
  * `getUi()/subscribeUi()` (discrete state) and never re-renders per frame.
  */
 import {
-  createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape, parseRecord, sanitizeSvg,
-  type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
+  createBindingId, createShapeId, DEFAULT_PAGE_ID, embedOpenUrl, isShape, parseRecord, sanitizeSvg,
+  type AnyRecord, type EmbedRef, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
 import { onIconLoaded } from "./iconImages";
 import type { BoardStore, RecordPatch, StoreChange, UndoStep } from "../store";
@@ -31,8 +31,10 @@ import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, geoStrokeDefau
 import { beginGlassFrame, drawGrid, paintBackgroundCached, withAlpha } from "./effects";
 import { defaultNodeOf, getTheme, resolveNodeDefaults, themeNodeLayer, themePatch, type BoardTheme, type DefaultNode, type DefaultNodeType, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
+import { EmbedLayer } from "./embedLayer";
+import { EMBED_ANY_URL } from "../../config";
 import * as tools from "./tools";
-import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
+import { embedRefFromText, readClipboardEvent, writeClipboardEvent } from "./clipboard";
 import { expandGroups } from "./commands";
 import { KeymapDispatcher, isTypingTarget } from "./keymap";
 import { engineHandlers } from "./keymapHandlers";
@@ -104,6 +106,8 @@ export interface UiState {
   selectionOrdered: boolean;
   selectionStyle: SelectionStyle | null;
   editingId: string | null;
+  /** Embed shown live right now (this viewer only). */
+  embedOpenId: string | null;
   canUndo: boolean;
   canRedo: boolean;
   isEmpty: boolean;
@@ -245,6 +249,8 @@ export class Editor {
   private sceneCtx: CanvasRenderingContext2D;
   private overlayCtx: CanvasRenderingContext2D;
   readonly textEditor: TextEditor;
+  /** The one live web embed (per viewer, never stored). */
+  readonly embeds: EmbedLayer;
   /** All board-level keyboard shortcuts go through this (see keymap.ts). */
   readonly keymap: KeymapDispatcher;
   private dirtyScene = true;
@@ -287,6 +293,7 @@ export class Editor {
     this.keymap = new KeymapDispatcher(this);
     this.keymap.registerAll(engineHandlers(this));
     this.textEditor = new TextEditor(this, container);
+    this.embeds = new EmbedLayer(this, container);
     this.syncTheme(false);
     this.ui = this.computeUi();
 
@@ -440,6 +447,7 @@ export class Editor {
       selectionOrdered: this.selectionOrdered,
       selectionStyle: this.selectionStyle(),
       editingId: this.textEditor?.editingId ?? null,
+      embedOpenId: this.embeds?.activeId ?? null,
       canUndo: this.store.canUndo(),
       canRedo: this.store.canRedo(),
       isEmpty: this.spatial.size === 0,
@@ -712,6 +720,11 @@ export class Editor {
       // Someone else changed the text being edited: merge it into the textarea.
       if (!c.local) this.textEditor.remoteChanged();
       this.textEditor.sync();
+    }
+    if (this.embeds.activeId && touched.has(this.embeds.activeId)) {
+      this.embeds.sync();
+      // Someone else changed the open embed: it closes and never reopens by itself.
+      if (!this.embeds.activeId && this.embeds.stoppedByChange && !c.local) this.toast("This embed was changed.");
     }
     this.requestRender();
     this.emitUi();
@@ -1159,6 +1172,7 @@ export class Editor {
     this.dirtyOverlay = true;
     this.schedule();
     this.textEditor.sync();
+    this.embeds.sync();
     for (const l of this.cameraListeners) l(this.camera);
     if (!opts.follow) for (const l of this.userCameraListeners) l();
   }
@@ -1621,6 +1635,8 @@ export class Editor {
   }
 
   private commitSelection(next: Set<string>, picked: Set<string>) {
+    const open = this.embeds.activeId;
+    if (open && !(next.size === 1 && next.has(open))) this.embeds.stop({ focus: false });
     const was = this.selectionOrdered;
     const cur = [...this.selection];
     const same = next.size === cur.length && [...next].every((id, i) => cur[i] === id);
@@ -1663,6 +1679,7 @@ export class Editor {
     this.toolPristine = false;
     if (this.interaction) this.cancelInteraction();
     this.textEditor.stop();
+    if (this.embeds.activeId) this.embeds.stop({ focus: false });
     this.tool = tool;
     this.quickId = null;
     this.quickHover = null;
@@ -1838,6 +1855,75 @@ export class Editor {
     const href = safeLinkHref((s.props as Record<string, unknown>).link);
     if (!href) return this.toast("This link can't be opened.");
     window.open(href, "_blank", "noopener,noreferrer");
+  }
+
+  /** Open an embed's normal page in a new tab. */
+  openEmbedInTab(id: string) {
+    const s = this.store.getShape(id);
+    let href: string | null = null;
+    if (s?.type === "embed") {
+      try {
+        href = safeLinkHref(embedOpenUrl(s.props.source));
+      } catch {
+        href = null;
+      }
+    }
+    if (!href) return this.toast("This link can't be opened.");
+    window.open(href, "_blank", "noopener,noreferrer");
+  }
+
+  /** Show an embed live over its card (only one at a time). Never writes to the board. */
+  activateEmbed(id: string) {
+    const s = this.store.getShape(id);
+    if (!s || s.type !== "embed") return;
+    if (!this.embeds.canEmbed(id)) {
+      if (s.props.source.provider === "web" && !EMBED_ANY_URL) return this.openEmbedInTab(id);
+      return this.toast("This link can't be embedded.");
+    }
+    const z = this.camera.z;
+    const p = this.pageToScreen({ x: s.x, y: s.y });
+    const w = s.props.w * z;
+    const h = s.props.h * z;
+    if (w < 320 || h < 180 || p.x < 0 || p.y < 0 || p.x + w > this.width || p.y + h > this.height) {
+      // Too small or partly off screen: bring the card into view first.
+      const box = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
+      this.setCamera(fitBounds(box, this.width, this.height, 64, Math.max(z, 320 / s.props.w, 180 / s.props.h)));
+    }
+    if (!this.embeds.start(id)) this.toast("This link can't be embedded.");
+  }
+
+  closeEmbed() {
+    this.embeds.stop();
+  }
+
+  get activeEmbedId(): string | null {
+    return this.embeds.activeId;
+  }
+
+  /** Replace an embed card with a sticky holding its page URL (one undo step). */
+  embedToNote(id: string) {
+    const s = this.store.getShape(id);
+    if (!s || s.type !== "embed" || s.isLocked) return;
+    let url: string;
+    try {
+      url = embedOpenUrl(s.props.source);
+    } catch {
+      return;
+    }
+    if (this.embeds.activeId === id) this.embeds.stop({ focus: false });
+    const c = boxCenter(this.geom(s).box);
+    const note: ShapeOf<"sticky"> = {
+      ...this.baseShape(c.x - STICKY_SIZE / 2, c.y - STICKY_SIZE / 2),
+      type: "sticky",
+      parentId: s.parentId,
+      props: { w: STICKY_SIZE, h: STICKY_SIZE, color: this.styles.stickyColor, size: "m", align: "middle", text: url },
+    };
+    // One transaction = one undo step. Delete first so a board at MAX_RECORDS still has room for the note.
+    this.store.transact(() => {
+      this.deleteShapes([id]);
+      this.store.put([note]);
+    });
+    if (this.store.getShape(note.id)) this.setSelection([note.id]);
   }
 
   /** Ask the context toolbar to open a panel for the selection. */
@@ -2048,6 +2134,28 @@ export class Editor {
         props: { w, h, emoji: item.emoji, sticker: item.kind === "sticker" },
       };
     }
+    const parsed = parseRecord(s);
+    if (!parsed || !isShape(parsed)) return null;
+    const frame = this.frameAt(c, new Set());
+    if (frame) parsed.parentId = frame.id;
+    this.store.put([parsed]);
+    this.setTool("select");
+    this.setSelection([parsed.id]);
+    return parsed;
+  }
+
+  /**
+   * Place a web embed card from a parsed link at the viewport center (or `at`),
+   * about 480 screen px wide, select it and switch to Select.
+   */
+  insertEmbed(ref: EmbedRef, at?: Vec): ShapeRecord | null {
+    const c = at ?? boxCenter(this.viewport);
+    const w = Math.round(Math.min(4000, Math.max(160, 480 / this.camera.z)));
+    const h = Math.max(1, Math.round((w * ref.h) / ref.w));
+    const s: ShapeOf<"embed"> = {
+      ...this.baseShape(c.x - w / 2, c.y - h / 2), type: "embed",
+      props: { w, h, title: ref.title.slice(0, 200), source: ref.source },
+    };
     const parsed = parseRecord(s);
     if (!parsed || !isShape(parsed)) return null;
     const frame = this.frameAt(c, new Set());
@@ -2306,6 +2414,7 @@ export class Editor {
     e.preventDefault();
     this.overlayCanvas.focus({ preventScroll: true });
     if (this.textEditor.editingId) this.textEditor.stop();
+    if (this.embeds.activeId) this.embeds.stop({ focus: false });
     const info = this.pointerInfo(e);
     this.pointers.set(e.pointerId, info.screen);
     this.lastPointer = info.screen;
@@ -2433,6 +2542,12 @@ export class Editor {
   }
 
   private onDoubleClick(info: PointerInfo) {
+    const top = this.getShapeAt(info.page, { includeLocked: true });
+    if (top?.type === "embed") {
+      this.setSelection([top.id]);
+      this.activateEmbed(top.id);
+      return;
+    }
     const hit = this.getShapeAt(info.page);
     if (hit) {
       if (hit.type === "sticky" || hit.type === "text" || hit.type === "geo" || hit.type === "frame" || hit.type === "arrow") {
@@ -2562,7 +2677,11 @@ export class Editor {
     e.preventDefault();
     if (res.kind === "records") this.pasteRecords(res.records);
     else if (/^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(res.text) && this.pasteSvg(res.text)) return;
-    else this.pasteLines(res.text);
+    else {
+      const ref = embedRefFromText(res.text);
+      if (ref) return void this.insertEmbed(ref);
+      this.pasteLines(res.text);
+    }
   };
 
   destroy() {
@@ -2572,6 +2691,7 @@ export class Editor {
     clearTimeout(this.toastTimer);
     if (this.gifTimer) clearTimeout(this.gifTimer);
     this.textEditor.destroy();
+    this.embeds.destroy();
     for (const d of this.disposers) d();
     this.sceneCanvas.remove();
     this.overlayCanvas.remove();

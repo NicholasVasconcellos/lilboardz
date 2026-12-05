@@ -13,7 +13,7 @@ import {
 } from '@open-board/schema';
 import { DEFAULT_PAGE } from '../schema.js';
 import { MAX_CONNECT_NODES, orderNodes, planConnections, type ExistingLink } from '@open-board/schema';
-import { DEFAULT_THEME_ID, kindKey, anchorDirection, cardinal, defaultNodeOf, elbowLayout, getTheme, resolveNodeDefaults, themeNodeLayer, THEMES, themePatch, type BoardTheme, type DefaultNode, type ThemeDefaults, type Typography } from '@open-board/schema';
+import { DEFAULT_THEME_ID, kindKey, anchorDirection, embedOpenUrl, embedSiteName, cardinal, defaultNodeOf, elbowLayout, getTheme, resolveNodeDefaults, themeNodeLayer, THEMES, themePatch, type BoardTheme, type DefaultNode, type ThemeDefaults, type Typography } from '@open-board/schema';
 
 export interface ThemeInfo {
   id: string; name: string; description: string; mode: string; current: boolean; defaults: ThemeDefaults;
@@ -847,8 +847,8 @@ export class BoardApi {
 
   /** Shapes rotate/flip change: frames and locked shapes are skipped; at least one must remain. */
   private turnable(ids: string[]): ShapeRecord[] {
-    const list = this.uniqueIds(ids, 1).map((id) => this.get(id)).filter((s) => !s.isLocked && s.type !== 'frame');
-    if (!list.length) throw new BoardError('invalid_input', 'nothing to turn: frames and locked shapes don\'t rotate or flip');
+    const list = this.uniqueIds(ids, 1).map((id) => this.get(id)).filter((s) => !s.isLocked && s.type !== 'frame' && s.type !== 'embed');
+    if (!list.length) throw new BoardError('invalid_input', 'nothing to turn: frames, embeds and locked shapes don\'t rotate or flip');
     return list;
   }
 
@@ -881,6 +881,10 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (text) o.text = text.length > 280 ? text.slice(0, 280) + '…' : text;
   if (typeof p.emoji === 'string') o.emoji = p.emoji;
   if (s.type === 'gif' && typeof p.alt === 'string' && p.alt) o.text = p.alt;
+  if (s.type === 'embed') {
+    o.text = [s.props.title, embedSiteName(s.props.source)].filter(Boolean).join(' · ');
+    o.link = embedOpenUrl(s.props.source);
+  }
   if (typeof p.color === 'string') o.color = p.color;
   if (typeof p.geo === 'string') o.geo = p.geo;
   if (s.type === 'frame' || s.type === 'icon') o.name = String(p.name ?? '');
@@ -888,7 +892,7 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (s.type === 'icon' && typeof p.fill === 'string' && p.fill !== 'none') o.fill = p.fill;
   if (!s.parentId.startsWith('page:')) o.parentId = s.parentId;
   if (s.isLocked) o.locked = true;
-  if (s.rotation && s.type !== 'arrow' && s.type !== 'frame') o.rotation = Math.round((normRad(s.rotation) / DEG) * 100) / 100;
+  if (s.rotation && s.type !== 'arrow' && s.type !== 'frame' && s.type !== 'embed') o.rotation = Math.round((normRad(s.rotation) / DEG) * 100) / 100;
   if (p.flipX === true) o.flipX = true;
   if (p.flipY === true) o.flipY = true;
   const g = groupOf(s);
@@ -956,7 +960,8 @@ function union(list: Bounds[]): Bounds {
 }
 function searchText(s: ShapeRecord): string {
   const p = s.props as Record<string, unknown>;
-  return [p.text, p.name, p.emoji, p.alt].filter((v) => typeof v === 'string').join(' ');
+  const embed = s.type === 'embed' ? [s.props.title, embedSiteName(s.props.source)] : [];
+  return [p.text, p.name, p.emoji, p.alt, ...embed].filter((v) => typeof v === 'string').join(' ');
 }
 function intersects(a: Bounds, b: Bounds) {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
