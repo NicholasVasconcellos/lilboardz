@@ -11,6 +11,7 @@ import { SCOPES } from './auth/principal.js';
 import { BoardError } from './errors.js';
 import { BOARD_ICONS, MAX_BOARD_NAME, ShapeTypeEnum, SHAPE_TYPES, SHAPE_CATEGORIES, shapeKinds } from './schema.js';
 import { THEMES } from '@open-board/schema';
+import { KEY_GROUPS, searchKeymap, type KeyPlatform } from '@open-board/schema/keymap';
 import { zodMessage } from './codemode/sandbox.js';
 import { BOARD_API_DTS } from './codemode/typings.js';
 import { boardIdFromLink } from './board/webrtc.js';
@@ -33,7 +34,7 @@ const INSTRUCTIONS = `Lil Boardz: read and edit collaborative whiteboards.
 Start with list_boards, then get_board_summary. Organize boards with star_board, spaces (list_spaces, create_space, move_board_to_space) and rename_board. Use find_shapes to look things up (paged, compact). list_comments shows comment threads; add_comment pins feedback to a shape; move_comment moves a thread you started. Themes: list_themes, set_board_theme (board look + defaults for new shapes), apply_theme_to_shapes; type:'node' creates the theme's default node. Text: omit props.font to use the theme's font (set one to override; null restores the theme font); omit props.fontSize so sticky and shape text auto-fits its box (a number fixes the size; null returns to auto-fit).
 For many edits in one go, prefer run_board_script: one script, one atomic change, far fewer tokens.
 For icons (UML, Kubernetes, brand logos, general icons) use search_pack_shapes then add_pack_shapes; import_shape_pack adds your own SVG set.
-Every change you make can be reverted with undo_last_change. ${UNTRUSTED_NOTE}
+Every change you make can be reverted with undo_last_change. list_shortcuts lists the app's keys and gestures for explaining manual steps. ${UNTRUSTED_NOTE}
 Live session: get_session shows the timer, presentation, vote, poll, private mode, board note and recent chat. Use send_chat_message,
 send_reaction, timer, voting, poll, presentation, private_mode and set_board_note to facilitate. Session actions are seen live by everyone and are not undoable.`;
 
@@ -311,6 +312,20 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, guarded('list_shape_kinds', async (q) => ok({ kinds: shapeKinds(q) })));
+
+  server.registerTool('list_shortcuts', {
+    title: 'List keyboard shortcuts',
+    description: 'Keyboard shortcuts and mouse/touch gestures of the board app, for telling people how to do something by hand. Filter by search words or group. Rows with mcpTool name the tool that does the same for you. Keys are the defaults; people can change some on their own device.',
+    inputSchema: z.object({
+      query: z.string().max(200).optional().describe('Search words, e.g. "group", "undo" or "ctrl g"'),
+      group: z.enum(KEY_GROUPS).optional(),
+      platform: z.enum(['mac', 'windows', 'linux']).optional().describe('Key names for this OS (default windows)'),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, guarded('list_shortcuts', async ({ query, group, platform }) => {
+    const p: KeyPlatform = platform === 'mac' ? 'mac' : 'other';
+    return ok({ platform: platform ?? 'windows', shortcuts: searchKeymap(query ?? '', p, { group }) });
+  }));
 
   server.registerTool('create_shapes', {
     title: 'Create shapes',
