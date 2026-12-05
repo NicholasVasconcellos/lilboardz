@@ -180,8 +180,10 @@ function Rows({ type, d, set }: { type: StyleType; d: ResolvedStyleDefaults; set
         <>
           <Row label="Note color"><ColorGrid kind="note" value={s.color} onPick={(c) => c && set({ color: c })} /></Row>
           <Row label="Size">
-            <div className="ob-cb-row">
+            <div className="ob-ds-pair">
+              <span aria-hidden="true">W</span>
               <Stepper label="Width" value={s.w} min={40} max={2000} step={10} onChange={(v) => set({ w: v })} />
+              <span aria-hidden="true">H</span>
               <Stepper label="Height" value={s.h} min={40} max={2000} step={10} onChange={(v) => set({ h: v })} />
             </div>
           </Row>
@@ -209,15 +211,17 @@ function Rows({ type, d, set }: { type: StyleType; d: ResolvedStyleDefaults; set
               onPick={(c) => set(c ? { color: c, ...(noBorder ? { strokeWidth: null } : {}) } : { strokeWidth: 0 })} />
           </Row>
           <Row label="Border style">
-            <div className="ob-cb-row">
+            <div className="ob-ds-pair">
               <Seg label="Border style" value={g.dash} options={DASH_OPTS} onPick={(v) => set({ dash: v })} />
               <Stepper label="Border width" value={g.strokeWidth ?? null} min={0} max={40} onChange={(v) => set({ strokeWidth: v })}
                 auto={2} onAuto={() => set({ strokeWidth: null })} />
             </div>
           </Row>
           <Row label="Size">
-            <div className="ob-cb-row">
+            <div className="ob-ds-pair">
+              <span aria-hidden="true">W</span>
               <Stepper label="Width" value={w} min={20} max={4000} step={10} onChange={(v) => set({ w: v, h })} />
+              <span aria-hidden="true">H</span>
               <Stepper label="Height" value={h} min={20} max={4000} step={10} onChange={(v) => set({ w, h: v })} />
             </div>
           </Row>

@@ -653,6 +653,8 @@ body {
 .ob-ds-tabs { flex-wrap: wrap; }
 .ob-ds-rows { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 8px; }
 .ob-ds-row { display: flex; flex-direction: column; gap: 6px; }
+.ob-ds-pair { display: flex; align-items: center; gap: 8px; }
+.ob-ds-pair > span { font-size: 12px; color: var(--ob-muted); }
 .ob-ds .ob-cb-seg button:disabled, .ob-ds .ob-pill:disabled { opacity: 0.5; cursor: default; }
 .ob-dialog h2 { margin: 0; font-size: 18px; }
 .ob-kb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
