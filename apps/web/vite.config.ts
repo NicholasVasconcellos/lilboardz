@@ -58,6 +58,7 @@ export default defineConfig({
         selfHosted: resolve(__dirname, "self-hosted-whiteboard/index.html"),
         brainstorming: resolve(__dirname, "brainstorming/index.html"),
         retrospective: resolve(__dirname, "retrospective/index.html"),
+        shortcuts: resolve(__dirname, "shortcuts/index.html"),
       },
     },
   },
