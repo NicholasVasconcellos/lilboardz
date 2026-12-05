@@ -17,10 +17,10 @@ export const amorphous: BoardTheme = {
       kind: "blobs",
       color: "#fbf4ea",
       blobs: [
-        { x: 0.08, y: 0.12, r: 0.42, color: "rgba(255, 184, 150, 0.45)" },
-        { x: 0.88, y: 0.18, r: 0.38, color: "rgba(196, 170, 238, 0.40)" },
-        { x: 0.72, y: 0.92, r: 0.46, color: "rgba(160, 214, 190, 0.40)" },
-        { x: 0.18, y: 0.86, r: 0.34, color: "rgba(255, 214, 140, 0.38)" },
+        { x: 0.08, y: 0.12, r: 0.42, color: "rgba(255, 176, 140, 0.55)" },
+        { x: 0.88, y: 0.18, r: 0.38, color: "rgba(190, 160, 240, 0.50)" },
+        { x: 0.72, y: 0.92, r: 0.46, color: "rgba(150, 212, 186, 0.50)" },
+        { x: 0.18, y: 0.86, r: 0.34, color: "rgba(255, 208, 130, 0.48)" },
         { x: 0.50, y: 0.48, r: 0.30, color: "rgba(255, 196, 214, 0.22)" },
       ],
     },
@@ -45,7 +45,7 @@ export const amorphous: BoardTheme = {
     serif: `"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif`,
     hand: `"Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", cursive`,
   },
-  ink: { text: "#2e2430", labelBg: "#fbf4ea" },
+  ink: { text: "#2e2430", labelBg: "rgba(251, 244, 234, 0.85)" },
   sticky: {
     radius: 28,
     wobble: 5,
