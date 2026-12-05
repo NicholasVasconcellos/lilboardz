@@ -99,10 +99,22 @@ export function Popover({
     el.style.removeProperty("bottom");
     el.style.removeProperty("top");
     el.style.removeProperty("left");
+    el.style.removeProperty("max-height");
+    el.style.removeProperty("overflow-y");
     const r = el.getBoundingClientRect();
     if (r.bottom > window.innerHeight - 8) {
-      el.style.top = "auto";
-      el.style.bottom = "calc(100% + 10px)";
+      // Too tall for below: flip up if there's more room there, and cap height to the room left.
+      const below = window.innerHeight - 8 - r.top;
+      const above = (el.parentElement?.getBoundingClientRect().top ?? r.top) - 10 - 8;
+      if (above > below) {
+        el.style.top = "auto";
+        el.style.bottom = "calc(100% + 10px)";
+      }
+      const room = Math.max(above, below);
+      if (r.height > room) {
+        el.style.maxHeight = `${Math.max(160, room)}px`;
+        el.style.overflowY = "auto";
+      }
     }
     if (r.right > window.innerWidth - 8) el.style.left = `${-4 - (r.right - window.innerWidth + 8)}px`;
   });

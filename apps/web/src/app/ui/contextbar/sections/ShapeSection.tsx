@@ -1,12 +1,13 @@
 /** Shape kind picker, fill and border controls. */
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { GeoKind } from "../../../engine/editor";
 import { PALETTE, STROKE_WIDTH, type ColorName, type SizeName } from "../../../engine/theme";
 import type { SectionProps } from "../ContextBar";
 import { CbIcon } from "../icons";
 import { BarGroup, ColorDot, ColorGrid, MenuItem, Popover, PopLabel, Stepper, usePopover } from "../parts";
 import { ShapeGlyph } from "../ShapeGlyph";
-import { getShapeDef, listCategories } from "@open-board/shapes";
+import { getShapeDef, onShapesChanged, registryVersion } from "@open-board/shapes";
+import { shapePickerSections } from "../shapePickerSections";
 
 type Kind = "text" | "sticky" | "sticky-wide" | GeoKind;
 
@@ -24,12 +25,6 @@ const MAIN: Array<{ id: Kind; label: string }> = [
   { id: "star", label: "Star" },
   { id: "hexagon", label: "Hexagon" },
 ];
-/** Every other registered shape kind (basic, flowchart, BPMN, loaded packs). */
-const more_ = (): Array<{ id: Kind; label: string }> => {
-  const main = new Set(MAIN.map((k) => k.id));
-  const ids = [...new Set(listCategories().flatMap((c) => c.shapes))].filter((id) => !main.has(id));
-  return ids.map((id) => ({ id, label: getShapeDef(id).label }));
-};
 const labelOf = (k: Kind) => MAIN.find((m) => m.id === k)?.label ?? getShapeDef(k).label;
 
 const DASHES = [
@@ -132,8 +127,16 @@ export function ShapeSection({ editor, sel }: SectionProps) {
 
 function ShapePicker({ current, onPick }: { current: Kind | null; onPick: (k: Kind) => void }) {
   const [more, setMore] = useState(false);
+  const [query, setQuery] = useState("");
   const pop = usePopover("shape");
-  const cell = (k: { id: Kind; label: string }) => (
+  const search = useRef<HTMLInputElement>(null);
+  const version = useSyncExternalStore(onShapesChanged, registryVersion);
+  const sections = useMemo(() => (more ? shapePickerSections(MAIN, query) : []), [more, query, version]);
+  useEffect(() => {
+    if (more && pop.isOpen) search.current?.focus();
+    if (!pop.isOpen) setQuery("");
+  }, [more, pop.isOpen]);
+  const cell = (k: { id: string; label: string }) => (
     <button
       key={k.id}
       type="button"
@@ -142,7 +145,7 @@ function ShapePicker({ current, onPick }: { current: Kind | null; onPick: (k: Ki
       aria-label={k.label}
       title={k.label}
       onClick={() => {
-        onPick(k.id);
+        onPick(k.id as Kind);
         pop.close();
       }}
     >
@@ -159,10 +162,32 @@ function ShapePicker({ current, onPick }: { current: Kind | null; onPick: (k: Ki
           <CbIcon name="chevron" size={14} />
         </>
       }
-      width={212}
+      width={more ? 420 : 212}
     >
-      <div className="ob-cb-grid" role="group" aria-label="Shapes">{MAIN.map(cell)}</div>
-      {more && <div className="ob-cb-grid" role="group" aria-label="More shapes" style={{ maxHeight: 260, overflowY: "auto" }}>{more_().map(cell)}</div>}
+      {more ? (
+        <>
+          <input
+            ref={search}
+            className="ob-cb-search"
+            type="search"
+            placeholder="Search shapes"
+            aria-label="Search shapes"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <div className="ob-cb-shapes-scroll">
+            {sections.map((s) => (
+              <section key={s.id} className="ob-cb-shapes-section">
+                <h3 className="ob-cb-shapes-head">{s.label}</h3>
+                <div className="ob-cb-grid ob-cb-grid-wide" role="group" aria-label={s.label}>{s.items.map(cell)}</div>
+              </section>
+            ))}
+            {!sections.length && <p className="ob-cb-shapes-empty">No shapes match "{query}"</p>}
+          </div>
+        </>
+      ) : (
+        <div className="ob-cb-grid" role="group" aria-label="Shapes">{MAIN.map(cell)}</div>
+      )}
       <hr className="ob-cb-hr" />
       <MenuItem label={more ? "Fewer shapes" : "More shapes"} onClick={() => setMore(!more)} />
     </Popover>
