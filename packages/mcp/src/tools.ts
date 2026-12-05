@@ -278,7 +278,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('find_shapes', {
     title: 'Find shapes',
-    description: `Search shapes by type, frame, text or area. Returns compact rows {id,type,x,y,w,h,text?,color?}, paged (limit<=500, then pass nextOffset). ${UNTRUSTED_NOTE}`,
+    description: `Search shapes by type, frame, group, text, area or kind (sameAs). Use excludeIds for "everything except". Returns compact rows {id,type,x,y,w,h,text?,color?}, paged (limit<=500, then pass nextOffset). ${UNTRUSTED_NOTE}`,
     inputSchema: z.object({
       boardId,
       type: z.union([ShapeTypeEnum, z.array(ShapeTypeEnum)]).optional(),
@@ -286,6 +286,9 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
       text: z.string().max(200).optional().describe('Case-insensitive substring'),
       within: box.optional().describe('Only shapes intersecting this box'),
       ids: z.array(z.string()).max(500).optional(),
+      groupId: z.string().max(300).optional().describe('Only members of this group (groupId from rows)'),
+      sameAs: z.string().max(300).optional().describe('Only shapes of the same kind as this shape id (type; for geo also the geo kind)'),
+      excludeIds: z.array(z.string()).max(500).optional().describe('Leave these ids out'),
       limit: z.number().int().min(1).max(500).optional(),
       offset: z.number().int().min(0).optional(),
     }),
