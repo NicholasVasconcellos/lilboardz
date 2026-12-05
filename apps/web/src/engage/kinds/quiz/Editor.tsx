@@ -27,17 +27,21 @@ export function QuizEditor({ def: raw, onChange, locked = false }: KindEditorPro
     reveal: raw.reveal ?? "manual",
   };
   const [rows, setRows] = useState<string[]>(() => def.options.map((o) => o.text));
+  /** Correct marks for `rows`; kept here so they survive while a row is empty and `def` is not updated. */
+  const [marks, setMarks] = useState<number[]>(def.correct);
   const [secs, setSecs] = useState(String(def.timeLimitSec ?? DEFAULT_QUIZ_SECONDS));
   const uid = useId();
 
   useEffect(() => {
     setRows((r) => (r.map(clean).join("\u0000") === def.options.map((o) => o.text).join("\u0000") ? r : def.options.map((o) => o.text)));
+    setMarks(def.correct);
     if (def.timeLimitSec !== null) setSecs(String(def.timeLimitSec));
   }, [raw]);
 
   /** Every row is kept (empty ones too, as ""), so positions and correct marks stay aligned. */
-  const commit = (next: string[], correct = def.correct) => {
+  const commit = (next: string[], correct = marks) => {
     setRows(next);
+    setMarks(correct);
     if (locked) return;
     const options = next.slice(0, MAX_QUIZ_OPTIONS).map((t) => ({ text: clean(t) }));
     // QuizDef needs 2+ non-empty option texts; while a row is empty the stored def keeps the old text.
@@ -47,16 +51,15 @@ export function QuizEditor({ def: raw, onChange, locked = false }: KindEditorPro
   };
   const toggleCorrect = (i: number) => {
     if (locked) return;
-    const c = def.correct.includes(i) ? def.correct.filter((x) => x !== i) : [...def.correct, i].sort((a, b) => a - b);
-    onChange({ ...def, correct: c });
+    commit(rows, marks.includes(i) ? marks.filter((x) => x !== i) : [...marks, i].sort((a, b) => a - b));
   };
   const remove = (i: number) => {
     const next = rows.filter((_, j) => j !== i);
-    const c = def.correct.filter((x) => x !== i).map((x) => (x > i ? x - 1 : x));
+    const c = marks.filter((x) => x !== i).map((x) => (x > i ? x - 1 : x));
     commit(next, c);
   };
   const set = (patch: Partial<QuizDef>) => onChange({ ...def, ...patch });
-  const why = quizReady({ ...def, options: rows.map((t) => ({ text: clean(t) })) });
+  const why = quizReady({ ...def, options: rows.map((t) => ({ text: clean(t) })), correct: marks });
   const timed = def.timeLimitSec !== null;
 
   return (
@@ -76,7 +79,7 @@ export function QuizEditor({ def: raw, onChange, locked = false }: KindEditorPro
               onChange={(e) => commit(rows.map((x, j) => (j === i ? e.target.value : x)))}
             />
             <label className="ob-check ob-quiz-correct">
-              <input type="checkbox" checked={def.correct.includes(i)} disabled={locked} onChange={() => toggleCorrect(i)} /> Correct
+              <input type="checkbox" checked={marks.includes(i)} disabled={locked} onChange={() => toggleCorrect(i)} /> Correct
             </label>
             {rows.length > MIN_QUIZ_OPTIONS && (
               <button type="button" className="ob-btn ob-btn-sm" aria-label={`Remove answer ${quizLetter(i)}`} disabled={locked} onClick={() => remove(i)}>

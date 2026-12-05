@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QuizDef, type QuizDef as Def } from "@open-board/schema/engage";
-import { click, render } from "../../../test/render";
+import { click, render, type } from "../../../test/render";
 import { editorKinds } from "../editor";
 import { QuizEditor, clampSeconds, quizEditor } from "./Editor";
 
@@ -36,6 +36,15 @@ describe("QuizEditor", () => {
     click(m.checks()[1]!);
     expect(m.def().correct).toEqual([]);
     expect(m.host.textContent).toContain("Mark a correct answer");
+  });
+  it("keeps correct marks on the right answer while a row is empty", () => {
+    const m = mount(QuizDef.parse({ kind: "quiz", title: "Q", options: [{ text: "A" }, { text: "B" }, { text: "C" }], correct: [2] }));
+    click([...m.host.querySelectorAll("button")].find((b) => b.textContent === "+ Add answer"));
+    click(m.host.querySelector('[aria-label="Remove answer A"]'));
+    expect(m.checks().map((c) => c.checked)).toEqual([false, true, false]);
+    type(m.host.querySelector('[aria-label="Answer C"]'), "D");
+    expect(m.def().options.map((o) => o.text)).toEqual(["B", "C", "D"]);
+    expect(m.def().correct).toEqual([1]);
   });
   it("caps at 6 answers", () => {
     const m = mount();
