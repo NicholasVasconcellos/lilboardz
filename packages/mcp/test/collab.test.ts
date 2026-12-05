@@ -34,7 +34,7 @@ describe('collaboration tools', () => {
     const { svc } = setup();
     await connect(svc, principal());
     const names = (await open[0]!.listTools()).tools.map((t) => t.name);
-    expect(names.slice(-8)).toEqual(['get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'presentation', 'private_mode', 'set_board_note']);
+    expect(names.slice(-9)).toEqual(['get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
     expect(names[0]).toBe('list_boards');
   });
 
@@ -114,6 +114,30 @@ describe('collaboration tools', () => {
     expect((await alice('voting', { action: 'clear' })).data.vote).toBeNull();
     expect(collab.vote()).toBeNull();
     expect(collab.ballotsOf()).toEqual([]);
+  });
+
+  it('capture_view: presented frame, explicit frame, whole board', async () => {
+    const { alice, svc } = await board();
+    const { result: [frame, inside, outside] } = await svc.write(principal('alice'), 'b1', (api) => api.create([
+      { type: 'frame', x: 0, y: 0, props: { name: 'Slide', w: 400, h: 300 } },
+      { type: 'sticky', x: 50, y: 50, props: { text: 'in' } },
+      { type: 'sticky', x: 2000, y: 2000, props: { text: 'out' } },
+    ]));
+    const whole = (await alice('capture_view')).data;
+    expect(whole.frame).toBeNull();
+    expect(whole.total).toBe(3);
+    expect(whole.bounds).toBeTruthy();
+
+    await alice('presentation', { action: 'start' });
+    const shown = (await alice('capture_view')).data;
+    expect(shown.frame).toEqual({ id: frame, name: 'Slide' });
+    const ids = shown.shapes.map((s: any) => s.id);
+    expect(ids).toContain(inside);
+    expect(ids).not.toContain(outside);
+
+    expect((await alice('capture_view', { frameId: frame, limit: 1 })).data.shapes).toHaveLength(1);
+    expect((await alice('capture_view', { frameId: inside })).error).toMatch(/not_found/);
+    expect((await alice('capture_view', { frameId: 'shape:nope' })).error).toMatch(/not_found/);
   });
 
   it('presentation: frames in reading order, next/prev clamp, goto, stop', async () => {
