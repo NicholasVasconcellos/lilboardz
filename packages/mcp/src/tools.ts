@@ -144,7 +144,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('update_shapes', {
     title: 'Update shapes',
-    description: 'Move, restyle, re-parent, reorder or edit text of up to 500 shapes. Only listed fields change. Locked shapes must be unlocked first (isLocked:false).',
+    description: 'Move, restyle, re-parent, reorder or edit text of up to 500 shapes. Only listed fields change. Arrows: props.kind (straight|elbow|curved), bend (curve offset or elbow shift, px), arrowheadStart/End; swap the two heads to reverse. Locked shapes must be unlocked first (isLocked:false).',
     inputSchema: z.object({ boardId, updates: z.array(shapePatch).min(1).max(500) }),
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -173,6 +173,22 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
   }, guarded('connect_shapes', async ({ boardId, fromId, toId, props }) => {
     const { result } = await svc.write(p, boardId, (api) => api.connect(fromId, toId, props));
     return ok({ id: result });
+  }));
+
+  server.registerTool('add_next_shape', {
+    title: 'Add next shape',
+    description: 'Add a copy of a sticky or geo shape beside it (top|right|bottom|left), joined by a bound arrow, like the app\'s hover dots. Optional text, props (override style), arrow (arrow props). Returns { id, arrow }.',
+    inputSchema: z.object({
+      boardId, fromId: z.string(), dir: z.enum(['top', 'right', 'bottom', 'left']),
+      text: z.string().max(10_000).optional(),
+      props: z.record(z.string(), z.unknown()).optional(),
+      arrow: z.record(z.string(), z.unknown()).optional(),
+    }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, guarded('add_next_shape', async ({ boardId, fromId, dir, text, props, arrow }) => {
+    const { result } = await svc.write(p, boardId, (api) => api.next(fromId, dir, { text, props, arrow }));
+    return ok(result);
   }));
 
   server.registerTool('run_board_script', {

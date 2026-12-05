@@ -62,6 +62,32 @@ describe('BoardApi', () => {
     expect([...doc.getMap('records').keys()].some((k) => k.startsWith('binding:') && (doc.getMap('records').get(k) as Y.Map<unknown>).get('toId') === a)).toBe(false);
   });
 
+  it('arrow options: kind/bend/heads validate, reverse swaps heads', () => {
+    const { api } = fresh();
+    const [a, b] = api.create([{ type: 'geo' }, { type: 'geo', x: 400 }]);
+    const arrow = api.connect(a!, b!, { kind: 'elbow', bend: 20, dash: 'dashed' });
+    expect(api.get(arrow).props).toMatchObject({ kind: 'elbow', bend: 20, arrowheadStart: 'none', arrowheadEnd: 'arrow' });
+    api.update({ id: arrow, props: { kind: 'curved', arrowheadStart: 'dot' } });
+    api.reverse(arrow);
+    expect(api.get(arrow).props).toMatchObject({ kind: 'curved', arrowheadStart: 'arrow', arrowheadEnd: 'dot' });
+    expect(() => api.update({ id: arrow, props: { kind: 'zigzag' } })).toThrow();
+    expect(() => api.reverse(a!)).toThrow(/not an arrow/);
+  });
+
+  it('next() adds a styled copy beside the shape, bound by an arrow, skipping occupied spots', () => {
+    const { api } = fresh();
+    const [a] = api.create({ type: 'geo', x: 0, y: 0, props: { w: 100, h: 50, color: 'blue', fill: 'solid', text: 'A' } });
+    api.create({ type: 'sticky', x: 180, y: 0 }); // blocks the first spot to the right
+    const { id, arrow } = api.next(a!, 'right', { text: 'B' });
+    const s = api.get(id);
+    expect(s).toMatchObject({ type: 'geo', x: 540, y: 0 }); // 180 and 360 overlap the 200px sticky
+    expect(s.props).toMatchObject({ w: 100, h: 50, color: 'blue', fill: 'solid', text: 'B' });
+    expect(api.connections(a)).toEqual([{ id: arrow, from: a, to: id }]);
+    expect(api.get(api.next(a!, 'top').id)).toMatchObject({ x: 0, y: -130 });
+    expect(() => api.next(arrow, 'left')).toThrow();
+    expect(() => api.next(a!, 'up' as never)).toThrow();
+  });
+
   it('locked shapes cannot be edited or deleted until unlocked', () => {
     const { api } = fresh();
     const [id] = api.create({ type: 'sticky', isLocked: true });

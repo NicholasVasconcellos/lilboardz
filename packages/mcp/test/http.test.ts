@@ -91,7 +91,7 @@ describe('HTTP transport', () => {
   it('modern client: lists tools and edits a board end to end', async () => {
     const c = await client(await token());
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'get_board_summary', 'find_shapes', 'get_shape', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'run_board_script', 'undo_last_change']);
+    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'get_board_summary', 'find_shapes', 'get_shape', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'add_next_shape', 'run_board_script', 'undo_last_change']);
     expect(tools.find((t) => t.name === 'find_shapes')?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === 'delete_shapes')?.annotations?.destructiveHint).toBe(true);
 

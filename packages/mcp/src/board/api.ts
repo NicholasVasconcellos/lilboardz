@@ -36,6 +36,12 @@ export interface FindQuery {
   offset?: number;
 }
 
+export type NextDir = 'top' | 'right' | 'bottom' | 'left';
+const NEXT_STEP: Record<string, [number, number]> = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] };
+/** Same gap the app's quick-create uses. */
+const NEXT_GAP = 80;
+const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
 export class BoardApi {
   writes = 0;
   deletes = 0;
@@ -146,6 +152,41 @@ export class BoardApi {
     const a = this.store.connect(fromId, toId, props);
     this.changed.add(a.id);
     return a.id;
+  }
+
+  /** Flip arrows' direction by swapping their start and end heads (same as the app's Reverse button). */
+  reverse(ids: string | string[]): string[] {
+    const list = (Array.isArray(ids) ? ids : [ids]).map(String);
+    const arrows = list.map((id) => this.get(id));
+    for (const a of arrows) if (a.type !== 'arrow') throw new BoardError('invalid_input', `${a.id} is not an arrow`);
+    return this.update(arrows.map((a) => {
+      const p = a.props as Record<string, unknown>;
+      return { id: a.id, props: { arrowheadStart: p.arrowheadEnd, arrowheadEnd: p.arrowheadStart } };
+    }));
+  }
+
+  /**
+   * Add a copy of a sticky or shape beside it, joined by a bound arrow (the app's hover dots).
+   * Skips over occupied spots in that direction. Returns the new shape and arrow ids.
+   */
+  next(fromId: string, dir: NextDir, opts: { text?: string; props?: Record<string, unknown>; arrow?: Record<string, unknown> } = {}): { id: string; arrow: string } {
+    const src = this.get(String(fromId));
+    if (src.type !== 'sticky' && src.type !== 'geo') throw new BoardError('invalid_input', 'next() works on stickies and geo shapes');
+    const step = NEXT_STEP[dir];
+    if (!step) throw new BoardError('invalid_input', "dir must be 'top', 'right', 'bottom' or 'left'");
+    const b = bounds(src);
+    const dx = step[0] * (b.w + NEXT_GAP), dy = step[1] * (b.h + NEXT_GAP);
+    let box = { x: b.x + dx, y: b.y + dy, w: b.w, h: b.h };
+    for (let i = 0; i < 10; i++) {
+      const blocked = this.store.shapes().some((o) => o.id !== src.id && o.type !== 'arrow' && o.type !== 'frame' && overlaps(bounds(o), box));
+      if (!blocked) break;
+      box = { ...box, x: box.x + dx, y: box.y + dy };
+    }
+    const props = { ...(src.props as Record<string, unknown>), text: opts.text ?? '', ...(opts.props ?? {}) };
+    const parentId = src.parentId.startsWith('page:') ? undefined : src.parentId;
+    const [id] = this.create({ type: src.type, x: box.x, y: box.y, parentId, props });
+    const arrow = this.connect(src.id, id!, opts.arrow ?? {});
+    return { id: id!, arrow };
   }
 
   /** Bulk-create stickies in a grid. One sticky per text. */
