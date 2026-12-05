@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 // Relative source import (not "@open-board/schema"): Vite bundles local files
 // into the config, while a workspace package would be loaded by bare Node.
 import { parseSignalingUrls } from "../../packages/schema/src/room";
+import { EMBED_FRAME_HOSTS } from "../../packages/schema/src/embedHosts";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**
@@ -24,7 +25,9 @@ function csp(): string {
     "font-src 'self'",
     `connect-src 'self' https://api.giphy.com ${signaling.join(" ")}`,
     "worker-src 'self' blob:",
-    "frame-src 'none'",
+    // Web embeds (src/app/engine/embedLayer.ts). Any https site may be framed, because users can embed any URL;
+    // the gates are parseRecord (EmbedSource) and the iframe sandbox. VITE_EMBED_ANY_URL=false allows only built-in providers.
+    `frame-src ${process.env.VITE_EMBED_ANY_URL === "false" ? EMBED_FRAME_HOSTS.map((h) => `https://${h}`).join(" ") : "https:"}`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
