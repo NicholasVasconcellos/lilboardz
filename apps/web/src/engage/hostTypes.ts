@@ -22,6 +22,8 @@ export interface EngageActivityView {
   /** Frame (slide) the card sits in, if any. */
   parentFrame: string | null;
   results: ActivitySnapshot | null;
+  /** Why Start is disabled ("Mark a correct answer"), from the kind's `ready`; null when ready. */
+  notReady?: string | null;
 }
 
 export interface EngageView {

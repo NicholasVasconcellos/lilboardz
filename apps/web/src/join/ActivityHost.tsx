@@ -5,7 +5,7 @@
  * The kind's `Participant` component never writes to the doc: it reports a value with
  * `onChange`, and this component owns Send. Everything is rendered as React text nodes.
  */
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import { randomId } from "@open-board/schema";
 import { getKind } from "@open-board/schema/engage";
 import { joinKinds } from "../engage/kinds/join";
@@ -55,7 +55,51 @@ function screenOf(cur: CurrentActivity, known: boolean, answered: boolean, editi
   return answered && !editing ? "J6" : "J5";
 }
 
-function ActivityBody({ client, view, heading, onChangeName, footer, onScreen, cur }: ActivityHostProps & { cur: CurrentActivity }) {
+function ActivityBody(props: ActivityHostProps & { cur: CurrentActivity }) {
+  const ui = joinKinds.get(props.cur.kind);
+  if (ui?.Screen && props.cur.def) return <ScreenBody {...props} />;
+  return <GenericBody {...props} />;
+}
+
+/** Kinds with their own screens (quiz, leaderboard). */
+function ScreenBody({ client, view, heading, footer, onScreen, cur }: ActivityHostProps & { cur: CurrentActivity }) {
+  const Screen = joinKinds.get(cur.kind)!.Screen!;
+  const [screen, setScreen] = useState<ActivityScreen>(cur.state === "closed" ? "J7" : "J5");
+  const report = useCallback(
+    (s: "J5" | "J6" | "J7") => {
+      setScreen(s);
+      onScreen?.(s);
+    },
+    [onScreen],
+  );
+  return (
+    <>
+      <Screen
+        def={cur.def}
+        activityId={cur.id}
+        state={cur.state}
+        hidden={cur.hidden}
+        revision={cur.revision}
+        openedAt={cur.openedAt}
+        revealed={cur.revealed}
+        late={cur.late}
+        mine={view.mine}
+        results={view.results?.data ?? null}
+        name={view.name}
+        participantKey={client.key}
+        online={view.online}
+        hostSeen={view.hostSeen}
+        engage={client.engage}
+        send={(d) => client.send(d)}
+        heading={heading}
+        onScreen={report}
+      />
+      {footer?.(screen)}
+    </>
+  );
+}
+
+function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cur }: ActivityHostProps & { cur: CurrentActivity }) {
   const ui = joinKinds.get(cur.kind);
   const def = cur.def;
   const known = !!def && !!ui;

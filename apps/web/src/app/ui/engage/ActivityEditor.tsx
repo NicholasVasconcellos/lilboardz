@@ -67,6 +67,7 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
 
   const title = draft ?? String(def.title ?? "");
   const cleaned = cleanText(title, MAX_ACTIVITY_TITLE);
+  const hidden = (k: "anonymous" | "hideResults" | "presenterCanAnswer") => !!ui?.hideCommon?.includes(k);
   const flag = (k: "anonymous" | "hideResults" | "presenterCanAnswer", dflt: boolean) => (def[k] === undefined ? dflt : def[k] === true);
 
   return (
@@ -75,7 +76,7 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
         <p className="ob-pop-help">This activity needs a newer version of the app.</p>
       ) : (
         <>
-          <label className="ob-pop-label" htmlFor="ob-engage-q">Question</label>
+          <label className="ob-pop-label" htmlFor="ob-engage-q">{ui?.titleLabel ?? "Question"}</label>
           <textarea
             id="ob-engage-q"
             className="ob-input ob-engage-q"
@@ -100,23 +101,31 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
             }}
           />
           {!cleaned && (
-            <p id="ob-engage-q-err" className="ob-engage-error" role="alert">Add a question</p>
+            <p id="ob-engage-q-err" className="ob-engage-error" role="alert">{ui?.titleLabel ? `Add a ${ui.titleLabel.toLowerCase()}` : "Add a question"}</p>
           )}
           {ui && (
             <KindFields onFocus={fieldFocus} onBlur={fieldBlur}>
               <ui.Editor def={def} locked={!!a && (a.state === "open" || a.respondents > 0)} onChange={(next: StoredDef) => write({ ...next, kind: def.kind }, true)} />
             </KindFields>
           )}
-          <label className="ob-check">
-            <input type="checkbox" checked={flag("anonymous", true)} onChange={(e) => write({ ...def, anonymous: e.target.checked }, false)} /> Anonymous answers
-          </label>
-          <p className="ob-pop-help">Names are not saved with answers. Each device still has a random id in the session data.</p>
-          <label className="ob-check">
-            <input type="checkbox" checked={flag("hideResults", false)} onChange={(e) => write({ ...def, hideResults: e.target.checked }, false)} /> Hide results until I show them
-          </label>
-          <label className="ob-check">
-            <input type="checkbox" checked={flag("presenterCanAnswer", false)} onChange={(e) => write({ ...def, presenterCanAnswer: e.target.checked }, false)} /> I can answer too
-          </label>
+          {!hidden("anonymous") && (
+            <>
+              <label className="ob-check">
+                <input type="checkbox" checked={flag("anonymous", true)} onChange={(e) => write({ ...def, anonymous: e.target.checked }, false)} /> Anonymous answers
+              </label>
+              <p className="ob-pop-help">Names are not saved with answers. Each device still has a random id in the session data.</p>
+            </>
+          )}
+          {!hidden("hideResults") && (
+            <label className="ob-check">
+              <input type="checkbox" checked={flag("hideResults", false)} onChange={(e) => write({ ...def, hideResults: e.target.checked }, false)} /> Hide results until I show them
+            </label>
+          )}
+          {!hidden("presenterCanAnswer") && (
+            <label className="ob-check">
+              <input type="checkbox" checked={flag("presenterCanAnswer", false)} onChange={(e) => write({ ...def, presenterCanAnswer: e.target.checked }, false)} /> I can answer too
+            </label>
+          )}
           {a?.state === "closed" && a.respondents > 0 && (
             <p className="ob-engage-warn" role="note">
               This activity has answers. Changes to the question do not change answers already given. Reset to start clean.

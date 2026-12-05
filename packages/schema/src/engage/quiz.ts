@@ -436,6 +436,7 @@ export const quizKind: ActivityKind<QuizDef, QuizAnswer, QuizResults> = {
       options: [{ text: "Answer 1" }, { text: "Answer 2" }, { text: "Answer 3" }, { text: "Answer 4" }],
       correct: [0],
     }),
+  ready: quizReady,
   check: (def, data) => (data.option < def.options.length ? true : `option must be 0 to ${def.options.length - 1}`),
   toPublic: redactQuiz,
   stamp: (def, pub, input, arrival, now, sweep) => stampQuiz(def, pub, input, arrival, now, sweep),
@@ -502,3 +503,25 @@ export const leaderboardKind: ActivityKind<LeaderboardDef, never, LeaderboardRes
     responses: [],
   },
 };
+
+/** A stamp value read from the engage doc for the current revision, or null. */
+export function readStampValue(v: unknown, revision: number): ResponseEnvelope<QuizStamp> | null {
+  const env = ResponseEnvelope.safeParse(v);
+  if (!env.success || env.data.rev !== revision) return null;
+  const data = QuizStamp.safeParse(env.data.data);
+  return data.success ? ({ ...env.data, data: data.data } as ResponseEnvelope<QuizStamp>) : null;
+}
+
+/** Feedback line after the reveal, for one player. */
+export function quizFeedback(
+  def: Pick<QuizDef, "options" | "correct">,
+  o: { answered: boolean; stamped: { option: number } | null; points: number },
+): { tone: "right" | "wrong" | "none"; text: string } {
+  const names = def.correct.map((i) => def.options[i]?.text ?? "").filter(Boolean);
+  const correctText =
+    def.correct.length > 1 ? `Correct answers: ${def.correct.map(quizLetter).join(", ")}` : `Correct answer: ${names[0] ?? ""}`;
+  if (o.stamped && def.correct.includes(o.stamped.option)) return { tone: "right", text: `Correct! +${formatScore(o.points)} points` };
+  if (o.stamped) return { tone: "wrong", text: `Not quite. ${correctText}` };
+  if (o.answered) return { tone: "none", text: `Your answer arrived after time ran out. ${correctText}` };
+  return { tone: "none", text: `No answer. ${correctText}` };
+}

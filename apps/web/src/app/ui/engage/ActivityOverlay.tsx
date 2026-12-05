@@ -161,6 +161,20 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onSessionStarted, canAnswe
     editor.setSelection([r.frameId]);
   };
   const edit = () => onEdit(a.id);
+  const kindDef = getKind(a.kind);
+  const no = (c: "reset" | "hide" | "reopen") => !!kindDef?.noControls?.includes(c);
+  const notReady = a.notReady ?? null;
+  // Kinds that can't reopen (quiz) run again from scratch: clear answers, then start.
+  const runAgain = () =>
+    ask({
+      message: "Run it again? All answers and points of this run are cleared.",
+      confirm: "Clear and start",
+      danger: true,
+      onConfirm: () => {
+        host.reset(a.id);
+        doStart();
+      },
+    });
   const canReveal = a.state === "closed" && !!getKind(a.kind)?.toPublic && !a.results?.revealed;
 
   const items: MenuItem[] = [];
@@ -176,7 +190,7 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onSessionStarted, canAnswe
   } else {
     items.push(
       { kind: "action", label: "Edit", onSelect: edit },
-      { kind: "action", label: "Reset", onSelect: reset },
+      ...(no("reset") ? [] : [{ kind: "action" as const, label: "Reset", onSelect: reset }]),
       { kind: "action", label: "Export to stickies", onSelect: stickies },
       { kind: "action", label: "Download CSV", onSelect: csv },
     );
@@ -188,17 +202,36 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onSessionStarted, canAnswe
     <div className="ob-engage-bar" role="group" aria-label={`Activity: ${title}`} onPointerDown={(e) => e.stopPropagation()}>
       {a.state === "draft" && (
         <>
-          <button className="ob-pill ob-pill-sm ob-pill-primary" aria-label={`Start activity: ${title}`} disabled={!title || unknown} onClick={start}>Start</button>
+          <button
+            className="ob-pill ob-pill-sm ob-pill-primary"
+            aria-label={`Start activity: ${title}`}
+            title={notReady ?? undefined}
+            disabled={!title || unknown || !!notReady}
+            onClick={start}
+          >
+            Start
+          </button>
           <button className="ob-pill ob-pill-sm" aria-label={`Edit activity: ${title}`} onClick={edit}>Edit</button>
         </>
       )}
       {a.state === "open" && (
         <button className="ob-pill ob-pill-sm ob-pill-primary" aria-label={`Stop activity: ${title}`} onClick={() => host.stop(a.id)}>Stop</button>
       )}
-      {a.state === "closed" && (
+      {a.state === "closed" && !no("reopen") && (
         <button className="ob-pill ob-pill-sm ob-pill-primary" aria-label={`Reopen activity: ${title}`} disabled={!title || unknown} onClick={start}>Reopen</button>
       )}
-      {a.state !== "draft" && (
+      {a.state === "closed" && no("reopen") && !canReveal && (
+        <button
+          className="ob-pill ob-pill-sm ob-pill-primary"
+          aria-label={`Run again: ${title}`}
+          title={notReady ?? undefined}
+          disabled={!title || unknown || !!notReady}
+          onClick={a.oldSession ? start : runAgain}
+        >
+          Run again
+        </button>
+      )}
+      {a.state !== "draft" && !no("hide") && (
         <button
           className="ob-pill ob-pill-sm"
           aria-pressed={a.hidden}

@@ -137,6 +137,8 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   revealOnClose?(def: D): boolean;
   /** MCP only: fill fields a participant device measures (quiz elapsed time) before validation. */
   fillResponse?(def: D, data: unknown, ctx: { openedAt: number; now: number }): unknown;
+  /** Why this def can't start yet ("Mark a correct answer"), or null. Defs that parse but aren't ready. */
+  ready?(def: D): string | null;
   /** Facilitator controls this kind does not support (UI hides them, MCP refuses them). */
   noControls?: ReadonlyArray<"reset" | "hide" | "reopen">;
   /** Results computed from other activities on the board (leaderboard); used instead of aggregate. */

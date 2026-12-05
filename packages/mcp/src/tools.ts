@@ -1005,7 +1005,10 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
       const def = (card.props as { def: Record<string, unknown> }).def as { kind: string } & Record<string, unknown>;
       const kind = getKind(def.kind);
       if (action === 'start') {
-        if (!parseDef(def)) throw new BoardError('invalid_input', 'this card\'s definition is not valid here (unknown kind or bad fields); edit it first');
+        const parsed = parseDef(def);
+        if (!parsed) throw new BoardError('invalid_input', 'this card\'s definition is not valid here (unknown kind or bad fields); edit it first');
+        const why = kind?.ready?.(parsed);
+        if (why) throw new BoardError('invalid_input', `not ready to start: ${why}`);
         const engage = ctx.engage ?? await ctx.start(ctx.board().info().name);
         const snap = readSnapshot(card.results);
         if (snap && snap.session !== ctx.link?.sessionId) ctx.setResults(id, null);
