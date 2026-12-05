@@ -176,3 +176,6 @@ export const DEFAULT_PAGE_ID = "page:main";
  */
 export const MAX_RECORDS = 20_000;
 export const MAX_TOTAL_POINTS = 500_000;
+
+export * from "./theme";
+export { THEMES, DEFAULT_THEME_ID, getTheme, isThemeId, themePatch, type ThemePatchOptions } from "./themes";
