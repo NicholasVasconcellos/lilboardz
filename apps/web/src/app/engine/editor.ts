@@ -4,6 +4,7 @@ import { getShapeDef, hasShape } from "@open-board/shapes";
  * spatial index and rendering. React chrome talks to it through
  * `getUi()/subscribeUi()` (discrete state) and never re-renders per frame.
  */
+import { onCardFrame } from "../../engage/kinds/frame";
 import {
   createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape, parseRecord, sanitizeSvg,
   type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
@@ -275,6 +276,7 @@ export class Editor {
       this.emitUi();
     }));
     this.disposers.push(onMediaReady(() => this.requestRender()));
+    this.disposers.push(onCardFrame(() => this.requestRender()));
     this.disposers.push(store.subscribeRejected((n) => {
       this.toast(n === 1 ? "One item couldn't be saved." : `${n} items couldn't be saved.`);
     }));

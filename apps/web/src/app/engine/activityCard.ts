@@ -169,8 +169,8 @@ function layoutActivity(box: Box, title: string): ActivityLayout {
   };
 }
 
-const cardEnv = (b: Box, zoom: number): CardEnv => ({
-  ...b, zoom, ink: INK, accent: ACCENT, muted: FRAME_LABEL,
+const cardEnv = (b: Box, zoom: number, id?: string, animate?: boolean): CardEnv => ({
+  ...b, zoom, id, animate, ink: INK, accent: ACCENT, muted: FRAME_LABEL,
   font: (px, b2) => cssFont(px, b2 ? bold() : regular()),
 });
 
@@ -240,6 +240,8 @@ export interface CardDrawOpts {
   zoom: number;
   engage: EngageCardContext;
   frost?: boolean;
+  /** Live canvas: kind drawers may animate. */
+  animate?: boolean;
 }
 
 export function drawActivity(ctx: CanvasRenderingContext2D, s: ShapeOf<"activity">, o: CardDrawOpts) {
@@ -271,7 +273,7 @@ export function drawActivity(ctx: CanvasRenderingContext2D, s: ShapeOf<"activity
       ctx.rect(b.x, b.y, b.w, b.h);
       ctx.clip();
       try {
-        m.body.ui.drawCard(ctx, m.body.def, m.body.data, cardEnv(b, o.zoom));
+        m.body.ui.drawCard(ctx, m.body.def, m.body.data, cardEnv(b, o.zoom, s.id, o.animate));
       } catch {
         /* a kind's drawer must never break the board */
       }

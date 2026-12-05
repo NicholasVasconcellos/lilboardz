@@ -28,6 +28,10 @@ export interface CardEnv {
   w: number;
   h: number;
   zoom: number;
+  /** Card shape id (per-card state such as tweens). Absent in exports. */
+  id?: string;
+  /** True on the live canvas: drawers may animate (and call requestCardFrame). False in exports. */
+  animate?: boolean;
   ink: string;
   accent: string;
   muted: string;
@@ -49,7 +53,7 @@ export interface KindEditorUI<D = any> {
   icon: React.ReactNode;
   description: string;
   /** Fields below the common ones. */
-  Editor: React.FC<{ def: D; onChange(def: D): void }>;
+  Editor: React.FC<{ def: D; onChange(def: D): void; results?: unknown }>;
 }
 
 /** A tiny keyed registry. register() returns unregister. */
