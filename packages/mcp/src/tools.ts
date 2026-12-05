@@ -348,13 +348,33 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
   ]);
   server.registerTool('connect_shapes', {
     title: 'Connect shapes',
-    description: 'Draw a connector arrow bound to two shapes. Each end attaches at a fixed point that stays put as shapes move: fromSide/toSide = top|right|bottom|left (side midpoint), auto (default: side facing the other shape), or {x,y} 0..1 of the shape box (projected onto its outline). Optional props: text (label), arrowheadStart, arrowheadEnd (none|arrow|dot), kind (straight|elbow|curved), color, dash, bend.',
-    inputSchema: z.object({ boardId, fromId: z.string(), toId: z.string(), props: z.record(z.string(), z.unknown()).optional(), fromSide: anchorInput.optional(), toSide: anchorInput.optional() }),
+    description: 'Draw a connector arrow bound to two shapes. Each end attaches at a fixed point that stays put as shapes move: fromSide/toSide = top|right|bottom|left (side midpoint), auto (default: side facing the other shape), or {x,y} 0..1 of the shape box (projected onto its outline). Optional props: text (label), arrowheadStart, arrowheadEnd (none|arrow|dot), kind (straight|elbow|curved), color, dash, bend. skipExisting: true returns the existing connector (existing: true) instead of adding a second one.',
+    inputSchema: z.object({ boardId, fromId: z.string(), toId: z.string(), props: z.record(z.string(), z.unknown()).optional(), fromSide: anchorInput.optional(), toSide: anchorInput.optional(), skipExisting: z.boolean().optional() }),
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, guarded('connect_shapes', async ({ boardId, fromId, toId, props, fromSide, toSide }) => {
-    const { result } = await svc.write(p, boardId, (api) => api.connect(fromId, toId, props, { from: fromSide, to: toSide }));
-    return ok({ id: result });
+  }, guarded('connect_shapes', async ({ boardId, fromId, toId, props, fromSide, toSide, skipExisting }) => {
+    const { result } = await svc.write(p, boardId, (api) => {
+      const existing = skipExisting ? api.linkBetween(fromId, toId) : undefined;
+      return existing ? { id: existing, existing: true as const } : { id: api.connect(fromId, toId, props, { from: fromSide, to: toSide }) };
+    });
+    return ok(result);
+  }));
+
+  server.registerTool('connect_sequence', {
+    title: 'Connect shapes in sequence',
+    description: 'Chain 2-100 shapes with bound connector arrows: ids[0] -> ids[1] -> … Each end attaches at the side midpoint facing the next shape. order: given (default) or auto (reading order: left-to-right, or top-to-bottom when stacked). Pairs that already have a connector in either direction are skipped unless skipExisting is false. Optional props apply to every arrow (same as connect_shapes). Returns the new arrow ids and the skipped pairs.',
+    inputSchema: z.object({
+      boardId,
+      ids: z.array(z.string()).min(2).max(100),
+      order: z.enum(['given', 'auto']).optional(),
+      skipExisting: z.boolean().optional(),
+      props: z.record(z.string(), z.unknown()).optional(),
+    }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, guarded('connect_sequence', async ({ boardId, ids, order, skipExisting, props }) => {
+    const { result } = await svc.write(p, boardId, (api) => api.connectSequence(ids, { order, skipExisting, props }));
+    return ok(result);
   }));
 
   server.registerTool('set_connection_anchor', {
