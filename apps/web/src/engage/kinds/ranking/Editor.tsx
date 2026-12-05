@@ -3,7 +3,7 @@
  * remove and up/down, plus the partial and shuffle toggles. Item ids never change on rename
  * or reorder. Only valid defs are written; invalid rows show an inline error.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { cleanText } from "@open-board/schema/collab";
 import { MAX_RANK_ITEM_TEXT, MAX_RANK_ITEMS, MIN_RANK_ITEMS, newRankItem, type RankingDef, type RankItem } from "@open-board/schema/engage";
 import type { KindEditorUI } from "../types";
@@ -47,6 +47,7 @@ export function RankingEditor({ def, onChange }: { def: RankingDef; onChange(def
   const emitted = useRef(JSON.stringify(def.items));
   const focusId = useRef<string | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
+  const uid = useId();
 
   // Another tab, MCP or undo changed the items: show them.
   useEffect(() => {
@@ -127,11 +128,11 @@ export function RankingEditor({ def, onChange }: { def: RankingDef; onChange(def
   const full = rows.length >= MAX_RANK_ITEMS;
   return (
     <div className="ob-col ob-rank-editor">
-      <span className="ob-pop-label" id="ob-rank-items">{RANK_EDITOR_COPY.items}</span>
-      <ol className="ob-rank-edit-list" ref={listRef} aria-labelledby="ob-rank-items">
+      <span className="ob-pop-label" id={`${uid}-items`}>{RANK_EDITOR_COPY.items}</span>
+      <ol className="ob-rank-edit-list" ref={listRef} aria-labelledby={`${uid}-items`}>
         {rows.map((r, i) => {
           const err = errors.get(r.id);
-          const errId = `ob-rank-err-${r.id}`;
+          const errId = `${uid}-err-${r.id}`;
           return (
             <li key={r.id} className="ob-rank-edit-row">
               <div className="ob-rank-edit-line">

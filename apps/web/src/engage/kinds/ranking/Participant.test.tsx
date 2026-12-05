@@ -258,14 +258,14 @@ describe("RankingResultsList", () => {
   it("consensus order with avg, ties and the answered count", () => {
     const r = render(<RankingResultsList def={def} results={res([["A", "B", "C"], ["B", "A", "C"], ["B"]])} />);
     mounted.push(r);
-    const rows = [...r.host.querySelectorAll("li")].map((li) => li.getAttribute("aria-label"));
+    const rows = [...r.host.querySelectorAll("li")].map((li) => li.querySelector(".ob-rank-sr")?.textContent);
     expect(rows).toEqual(["1. Team size, average position 1.3", "2. Budget, average position 1.8", "3. Scope, average position 2.8"]);
     expect(r.host.textContent).toContain("avg 1.3");
     expect(r.host.textContent).toContain("3 answered");
     const tie = render(<RankingResultsList def={def} results={res([["A", "B", "C"], ["A", "C", "B"]])} />);
     mounted.push(tie);
     expect([...tie.host.querySelectorAll(".ob-rank-badge")].map((b) => b.textContent)).toEqual(["1", "2=", "2="]);
-    expect(tie.host.querySelectorAll("li")[1]!.getAttribute("aria-label")).toContain(", tied");
+    expect(tie.host.querySelectorAll("li")[1]!.querySelector(".ob-rank-sr")?.textContent).toContain(", tied");
   });
   it("no voters: definition order and no numbers", () => {
     const r = render(<RankingResultsList def={def} results={res([])} />);

@@ -42,7 +42,8 @@ export function RankingResultsList({ def, results }: { def: RankingDef; results:
           const avg = r.avg === null ? null : formatAvg(r.avg);
           const a11y = r.rank === null ? r.text : `${r.rank}. ${r.text}, average position ${avg}${r.tied ? ", tied" : ""}`;
           return (
-            <li key={r.id} data-rank-id={r.id} className="ob-rank-res-row" aria-label={a11y}>
+            <li key={r.id} data-rank-id={r.id} className="ob-rank-res-row">
+              <span className="ob-rank-sr">{a11y}</span>
               <span className="ob-rank-badge" aria-hidden="true">{view.ranked ? rankLabel(r) || "·" : "·"}</span>
               <span className="ob-rank-res-main" aria-hidden="true">
                 <span className="ob-rank-text">{r.text}</span>
