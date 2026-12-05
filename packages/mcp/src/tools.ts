@@ -8,14 +8,15 @@ import { McpServer, type CallToolResult, type ScopeChallengeHandler } from '@mod
 import type { BoardService, EngageContext } from './session.js';
 import {
   MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, getKind, listKinds, parseDef, publishedFor, readSnapshot, cardState,
-  type ActivityKind, type ActivitySnapshot,
+  QA_MAX_TEXT, QA_MAX_QUESTIONS, QA_OPS, qaAsk, qaVote, qaWithdraw, qaLive, qaList,
+  type ActivityKind, type ActivitySnapshot, type EngageDoc,
 } from '@open-board/schema/engage';
 import { resultsOf, type ActivityView } from './board/api.js';
 import type { Principal } from './auth/principal.js';
 import { SCOPES } from './auth/principal.js';
 import { BoardError } from './errors.js';
 import { BOARD_ICONS, MAX_BOARD_NAME, ShapeTypeEnum, SHAPE_TYPES, SHAPE_CATEGORIES, shapeKinds } from './schema.js';
-import { THEMES, cleanText } from '@open-board/schema';
+import { THEMES, cleanText, KEY } from '@open-board/schema';
 import { zodMessage } from './codemode/sandbox.js';
 import { BOARD_API_DTS } from './codemode/typings.js';
 import { boardIdFromLink } from './board/webrtc.js';
@@ -217,7 +218,9 @@ function engageSessionView(ctx: EngageContext) {
 }
 
 const kindLine = (k: ActivityKind) => `${k.kind} (${k.label}), e.g. ${JSON.stringify(k.examples.def)}`;
-const responseLine = (k: ActivityKind) => `${k.kind}: ${k.examples.responses.slice(0, 3).map((r) => JSON.stringify(r)).join(' or ')}${k.keys === 'multi' ? ' (one per itemId)' : ''}`;
+const QA_RESPONSE_HELP = `qa: {"action":"ask","text":"...","anonymous"?:true} (returns questionId and status live or pending; up to maxPerPerson open questions, ${QA_MAX_QUESTIONS} per Q&A) or {"action":"upvote","questionId":"...","on"?:false} (one vote per person, not on your own) or {"action":"withdraw","questionId":"..."}`;
+const responseLine = (k: ActivityKind) => k.kind === 'qa' ? QA_RESPONSE_HELP : `${k.kind}: ${k.examples.responses.slice(0, 3).map((r) => JSON.stringify(r)).join(' or ')}${k.keys === 'multi' ? ' (one per itemId)' : ''}`;
+const QA_OP_HELP = `For qa cards: payload { op: ${QA_OPS.join(' | ')}, questionId } (approve, hide, answer, restore, highlight need questionId; next shows the top live question; answer_next marks the shown one answered and shows the next; stamp_live before turning moderation on keeps live questions live). Works after stop too; returns the questions.`;
 
 /** def input for create_activity, built from the registered kinds (plan 01, 6.1). */
 function defInput(kinds: ActivityKind[]): z.ZodType {
@@ -227,6 +230,39 @@ function defInput(kinds: ActivityKind[]): z.ZodType {
   return z.discriminatedUnion('kind', kinds.map(member) as unknown as [z.ZodObject<{ kind: z.ZodLiteral<string> }>, ...z.ZodObject<{ kind: z.ZodLiteral<string> }>[]]);
 }
 
+
+// ---------------- Q&A (plan 09) ----------------
+
+export const QA_MCP_QUESTIONS = 100;
+const QaRespondInput = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('ask'), text: z.string().min(1).max(QA_MAX_TEXT), anonymous: z.boolean().optional() }),
+  z.object({ action: z.literal('upvote'), questionId: z.string().regex(KEY), on: z.boolean().optional() }),
+  z.object({ action: z.literal('withdraw'), questionId: z.string().regex(KEY) }),
+]);
+
+/** respond_activity for `qa`: ask, upvote (on:false removes) or withdraw, as this principal. */
+function qaRespond(engage: EngageDoc, id: string, me: Author, response: unknown) {
+  const r = QaRespondInput.safeParse(response);
+  if (!r.success) throw new BoardError('invalid_input', 'qa response is { action: "ask", text, anonymous? } | { action: "upvote", questionId, on? } | { action: "withdraw", questionId }');
+  const a = r.data;
+  if (a.action === 'ask') return qaAsk(engage, id, me.key, a.text, { name: me.name, color: me.color }, { anonymous: a.anonymous });
+  if (a.action === 'upvote') return { questionId: a.questionId, ...qaVote(engage, id, me.key, a.questionId, a.on ?? true) };
+  qaWithdraw(engage, id, me.key, a.questionId);
+  return { withdrawn: true };
+}
+
+/** Every question for a board member: pending first, then the card's sort; no participant keys. */
+function qaQuestionsView(engage: EngageDoc, id: string, boardDef: unknown, meKey: string) {
+  const s = qaLive(engage, id, boardDef);
+  if (!s) return [];
+  const order = [...qaList(s, 'pending', s.def.sort), ...qaList(s, 'live', s.def.sort), ...qaList(s, 'answered', s.def.sort), ...qaList(s, 'hidden', s.def.sort)];
+  return order.slice(0, QA_MCP_QUESTIONS).map((q) => ({
+    id: q.id, text: q.text, votes: q.votes, status: q.status, at: q.at,
+    ...(q.name ? { name: q.name } : {}),
+    ...(q.id === s.current ? { current: true } : {}),
+    ...(q.author === meKey ? { yours: true } : {}),
+  }));
+}
 
 export function buildServer(svc: BoardService, p: Principal): McpServer {
   const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
@@ -942,7 +978,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('create_activity', {
     title: 'Create activity',
-    description: `Add an audience activity card (a draft) to the board. Start it with the activity tool; people answer on their phones. ${kindHelp} Common fields: title (required), anonymous (default true: no names stored), hideResults (start with results hidden), presenterCanAnswer. Without x, y it goes inside frameId or to the right of the board's content.`,
+    description: `Add an audience activity card (a draft) to the board. Start it with the activity tool; people answer on their phones. ${kindHelp} Common fields: title (required), anonymous (default true: no names stored), hideResults (start with results hidden), presenterCanAnswer. qa (Q&A): stays open in the background while other activities run; moderation (hold questions for approval), upvotes, sort top|recent, maxPerPerson 1-10, maxLength 50-300. Without x, y it goes inside frameId or to the right of the board's content.`,
     inputSchema: z.object({
       boardId,
       def: defInput(kinds).describe('Activity definition; kind selects the activity type'),
@@ -960,7 +996,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('activity', {
     title: 'Run activity',
-    description: `Control an activity card by its shape id. start (starts a session first when none is live and returns joinUrl; reopens a stopped card of this session; clears results from an earlier session; stops any other running card), stop, hide_results, show_results (what the audience sees; you still read results), reset (stopped cards only: clears all answers, back to draft; cannot be undone), export_stickies (results as a frame of stickies right of the card; undoable), reveal (kinds with hidden answers, e.g. quiz: show them), kind_op (kind-specific facilitator op: payload { op, ... }).`,
+    description: `Control an activity card by its shape id. start (starts a session first when none is live and returns joinUrl; reopens a stopped card of this session; clears results from an earlier session; stops any other running card), stop, hide_results, show_results (what the audience sees; you still read results), reset (stopped cards only: clears all answers, back to draft; cannot be undone), export_stickies (results as a frame of stickies right of the card; undoable), reveal (kinds with hidden answers, e.g. quiz: show them), kind_op (kind-specific facilitator op: payload { op, ... }). ${QA_OP_HELP}`,
     inputSchema: z.object({
       boardId,
       id: z.string().max(80).describe('Activity card shape id'),
@@ -1028,10 +1064,13 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
           if (!kind?.kindAction) throw new BoardError('invalid_input', 'this activity kind has no extra actions');
           if (!payload) throw new BoardError('invalid_input', 'kind_op needs payload { op, ... }');
           if (!engage || !pub) throw new BoardError('invalid_input', 'start the activity first');
-          engage.kindAction(id, payload, def);
+          asInput(() => engage.kindAction(id, payload, def));
           break;
       }
       ctx.bridge();
+      if (action === 'kind_op' && def.kind === 'qa' && engage) {
+        return { activity: activityViewOf(ctx, id), ...resultsOf(def, ctx.liveSnapshot(id)), questions: qaQuestionsView(engage, id, def, ctx.me.key), note: UNTRUSTED_NOTE };
+      }
       return { activity: activityViewOf(ctx, id) };
     }));
   }));
@@ -1053,6 +1092,13 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     const engage = ctx.engage;
     const pub = engage?.activity(id);
     if (!engage || !pub || pub.state !== 'open') throw new BoardError('invalid_input', 'activity is not open');
+    // qa: { action: ask | upvote | withdraw }. A raw { t: "q", text } with itemId takes the generic path.
+    const isQaAction = typeof response === 'object' && response !== null && 'action' in response;
+    if ((card.props as { def: { kind?: unknown } }).def.kind === 'qa' && !retract && isQaAction) {
+      const out = asInput(() => qaRespond(engage, id, ctx.me, response));
+      ctx.bridge();
+      return out;
+    }
     if (retract) engage.retract(id, ctx.me.key, itemId);
     else {
       if (response === undefined) throw new BoardError('invalid_input', 'response is required');
@@ -1065,7 +1111,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('get_activity_results', {
     title: 'Activity results',
-    description: `An activity card's definition, results and result rows (also when results are hidden from the audience; hidden says so). includeResponses: raw answers too, only for activities that are not anonymous and while the session is live, with pseudonymous participants (p1, p2, ...). ${UNTRUSTED_NOTE}`,
+    description: `An activity card's definition, results and result rows (also when results are hidden from the audience; hidden says so). includeResponses: raw answers too, only for activities that are not anonymous and while the session is live, with pseudonymous participants (p1, p2, ...). qa cards in a live session also return questions (every status, pending first, at most 100, yours:true on your own, current:true on the shown one). ${UNTRUSTED_NOTE}`,
     inputSchema: z.object({
       boardId,
       id: z.string().max(80).describe('Activity card shape id'),
@@ -1094,6 +1140,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
         });
       }
     }
+    if (def?.kind === 'qa' && ctx.engage?.activity(id)) out.questions = qaQuestionsView(ctx.engage, id, raw, ctx.me.key);
     out.note = UNTRUSTED_NOTE;
     return out;
   })))));

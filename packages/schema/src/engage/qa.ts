@@ -474,6 +474,7 @@ export const qaKind: ActivityKind<QaDef, QaQuestionData, QaResults> = {
   kindAction: { schema: QaOp, apply: applyOp },
   background: () => true,
   reservedKeys: [QA_UP],
+  size: { w: QA_CARD_W, h: QA_CARD_H },
   examples: {
     def: {
       kind: "qa", title: "Questions?", anonymous: true, hideResults: false, presenterCanAnswer: false,

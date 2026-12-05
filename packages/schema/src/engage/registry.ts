@@ -127,6 +127,8 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   background?(def: D): boolean;
   /** First key segments this kind writes besides participant keys (for example "stamp", "up"). */
   reservedKeys?: readonly string[];
+  /** New card size, when not ACTIVITY_DEFAULT_W x ACTIVITY_DEFAULT_H. */
+  size?: { w: number; h: number };
 }
 
 const registry = new Map<string, ActivityKind>();
