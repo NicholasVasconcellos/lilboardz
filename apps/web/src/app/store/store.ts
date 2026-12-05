@@ -138,7 +138,7 @@ export class BoardStore {
   getName(): string {
     return parseBoardName(this.meta.get("name"));
   }
-  /** Emoji shown before the board title ("" = none). */
+  /** Icon id shown before the board title ("" = none). Legacy emoji read as their id. */
   getIcon(): BoardIcon | "" {
     return parseBoardIcon(this.meta.get("icon"));
   }

@@ -60,7 +60,7 @@ declare const board: {
   resolveComment(threadId:string,resolved?:boolean/*default true*/): string;
   deleteComment(id:string): string[];     // thread (with replies) or one reply
   info(): {name:string,icon:string};
-  setInfo(p:{name?:string,icon?:string/*emoji from update_board's list, '' removes*/}): {name:string,icon:string};
+  setInfo(p:{name?:string,icon?:string/*icon id from update_board's list, '' removes*/}): {name:string,icon:string};
   // Themes restyle the whole board (colors, fonts, effects). New shapes get the theme's defaults.
   themes(): {id,name,description,mode,current:boolean,defaults}[];
   theme(): string;                        // current theme id

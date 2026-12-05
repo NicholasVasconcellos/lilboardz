@@ -22,7 +22,7 @@ const name = z.string().max(MAX_LIBRARY_NAME);
 export const LibraryBoard = z.object({
   id: BoardKey,
   name,
-  /** Cached board icon (one of BOARD_ICONS) or "". */
+  /** Cached board icon id (one of BOARD_ICONS) or "". Older libraries may hold emoji; reads map them to ids. */
   icon: z.string().max(16).default(""),
   starred: z.boolean(),
   spaceId: SpaceId.nullable(),

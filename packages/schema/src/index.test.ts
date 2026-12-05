@@ -26,10 +26,29 @@ describe("randomId", () => {
 
 import { BOARD_ICONS, MAX_BOARD_NAME, parseBoardIcon, parseBoardName } from "./index";
 describe("board meta", () => {
-  it("accepts only listed icons", () => {
-    expect(parseBoardIcon(BOARD_ICONS[0])).toBe(BOARD_ICONS[0]);
-    expect(parseBoardIcon("<img>")).toBe("");
-    expect(parseBoardIcon(42)).toBe("");
+  it("accepts only listed icon ids", () => {
+    for (const id of BOARD_ICONS) {
+      expect(id).toMatch(/^[a-z]{2,16}$/);
+      expect(parseBoardIcon(id)).toBe(id);
+    }
+    expect(new Set(BOARD_ICONS).size).toBe(40);
+    for (const bad of ["<img>", 42, "constructor", "toString", "__proto__", "Rocket", "", null, undefined]) {
+      expect(parseBoardIcon(bad), String(bad)).toBe("");
+    }
+  });
+  it("maps emoji stored by older versions to ids", () => {
+    const legacy = [
+      "💡", "🧠", "🎯", "🚀", "📌", "📝", "📋", "📊", "📈", "🗺️",
+      "🧩", "🛠️", "⚙️", "🔍", "🧪", "🎨", "✏️", "📚", "🗂️", "📅",
+      "✅", "⭐", "🔥", "🌱", "🌍", "🏠", "💬", "🤝", "❤️", "🎉",
+      "🐛", "🔒", "💰", "🛒", "🎵", "🎮", "☕", "🍕", "⚡", "🌈",
+    ];
+    const ids = legacy.map((e) => parseBoardIcon(e));
+    expect(ids).toEqual([...BOARD_ICONS]);
+    expect(new Set(ids).size).toBe(40);
+    for (const e of legacy) expect(parseBoardIcon(e.replace(/\uFE0F/g, "")), e).toBe(parseBoardIcon(e));
+    expect(parseBoardIcon("❤")).toBe("heart");
+    expect(parseBoardIcon("⭐\uFE0F")).toBe("star");
   });
   it("caps names", () => {
     expect(parseBoardName("x".repeat(MAX_BOARD_NAME + 5))).toHaveLength(MAX_BOARD_NAME);
