@@ -179,7 +179,7 @@ function Row({ r, me }: { r: LeaderboardRow; me: boolean }) {
 }
 
 export function LeaderboardScreen(p: KindScreenProps<LeaderboardDef, LeaderboardResults>) {
-  useEffect(() => p.onScreen?.("J6"), []);
+  useEffect(() => p.onScreen?.(p.state === "closed" ? "J7" : "J6"), [p.state]);
   const res = p.results;
   const rows = res?.rows ?? [];
   const top = rows.slice(0, LEADERBOARD_TOP);

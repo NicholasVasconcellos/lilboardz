@@ -446,7 +446,7 @@ z.object({ kind: z.literal("leaderboard"), title: z.string().max(MAX_ACTIVITY_TI
 - `activity`: action enum gains `reveal` (quiz only, must be stopped; otherwise `invalid_input`). `reset`,
   `hide_results`, `show_results` on a leaderboard return `invalid_input`.
 - `respond_activity` data for quiz: `{ option: number, elapsedMs?: number }`. `elapsedMs` defaults to
-  `now - openedAt` clamped to the limit. The agent's `Author.name` is the nickname. A second answer returns
+  `now - openedAt` (not clamped to the limit, so a late answer stays late and is never stamped). The agent's `Author.name` is the nickname. A second answer returns
   `invalid_input: "already answered"`. Leaderboard: `invalid_input`.
 - `get_activity_results` output:
 

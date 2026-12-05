@@ -75,6 +75,8 @@ function ScreenBody({ client, view, heading, footer, onScreen, cur }: ActivityHo
   return (
     <>
       <Screen
+        // A new open phase (reopen without a revision bump) restarts the kind's clock and state.
+        key={cur.openedAt}
         def={cur.def}
         activityId={cur.id}
         state={cur.state}
