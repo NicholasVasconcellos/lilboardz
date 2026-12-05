@@ -480,3 +480,31 @@ describe("arrows touch the drawn edge in every theme", () => {
     }
   }
 });
+
+describe("pack shape placement", () => {
+  const icon = { id: "box", name: "Box", svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24"/></svg>', w: 24, h: 24, recolor: true };
+  it("arming shows a ghost and adds nothing until the board is clicked", () => {
+    const ed = mk();
+    ed.armIcon(icon, "test-pack");
+    expect(ed.tool).toBe("icon");
+    ed.placeAt = { x: 100, y: 100 };
+    const g = ed.placePreview()!;
+    expect(g.type).toBe("icon");
+    expect(g.opacity).toBeLessThan(1);
+    expect(g.x + (g.type === "icon" ? g.props.w : 0) / 2).toBeCloseTo(100, 0);
+    expect(ed.store.shapes()).toHaveLength(0);
+
+    const s = ed.insertIcon(icon, "test-pack", { x: 100, y: 100 })!;
+    expect(ed.store.getShape(s.id)?.type).toBe("icon");
+    expect(ed.tool).toBe("select");
+    expect(ed.pendingIcon).toBeNull();
+    expect(ed.placePreview()).toBeNull();
+  });
+
+  it("switching tools drops the armed shape", () => {
+    const ed = mk();
+    ed.armIcon(icon);
+    ed.setTool("select");
+    expect(ed.pendingIcon).toBeNull();
+  });
+});
