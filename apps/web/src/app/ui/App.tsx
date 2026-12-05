@@ -4,8 +4,11 @@ import { BoardStore } from "../store";
 import { newBoardId, readBoardIdFromHash } from "../../sync/room";
 import { Editor } from "../engine/editor";
 import { exportPng, exportSvg } from "../engine/export";
+import { focusItem, readItemParam, toCsv } from "../engine/commands";
+import { ContextMenu, type ContextActions } from "./ContextMenu";
 import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, safeFileName, serializeBoard } from "../engine/file";
 import { StyleBar } from "./StyleBar";
+import { ContextBar } from "./contextbar/ContextBar";
 import { Toolbar } from "./Toolbar";
 import { TopBar, type MenuActions } from "./TopBar";
 import { FollowBanner } from "./Collab";
@@ -69,6 +72,15 @@ function Board({ boardId }: { boardId: string }) {
         if (pending.overLimit) ed.toast(`This file is too big. ${pending.overLimit} items were left out.`);
       });
     }
+    // Item links: /app/?item=<shapeId>#<boardId> selects and shows that item.
+    const item = readItemParam(location.search);
+    if (item) {
+      void store.whenLoaded.then(() => {
+        if (disposed) return;
+        if (!focusItem(ed, item)) ed.toast("That item isn't on this board anymore.");
+        history.replaceState(null, "", `${location.pathname}${location.hash}`);
+      });
+    }
     if (import.meta.env.DEV) Object.assign(window, { __editor: ed, __live: sync });
     return () => {
       disposed = true;
@@ -120,6 +132,17 @@ function Board({ boardId }: { boardId: string }) {
     };
   }, [editor]);
 
+  const contextActions = useMemo<ContextActions | null>(() => {
+    if (!editor) return null;
+    return {
+      exportCsv: () => {
+        const ids = editor.selection.size ? [...editor.selection] : null;
+        const csv = toCsv(editor, ids);
+        downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `${safeFileName(editor.store.getName())}.csv`);
+      },
+    };
+  }, [editor]);
+
   // Ctrl/Cmd+S saves the native file.
   useEffect(() => {
     if (!actions) return;
@@ -141,9 +164,11 @@ function Board({ boardId }: { boardId: string }) {
           <TopBar editor={editor} actions={actions} live={live} />
           <FollowBanner live={live} />
           <StyleBar editor={editor} />
+          <ContextBar editor={editor} />
           <Toolbar editor={editor} />
           <CommentsLayer editor={editor} live={live} comments={comments} />
           <EmptyState editor={editor} onOpen={actions.openFile} />
+          {contextActions && <ContextMenu editor={editor} actions={contextActions} />}
           <Toast editor={editor} />
         </>
       )}

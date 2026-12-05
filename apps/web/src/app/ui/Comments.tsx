@@ -51,7 +51,7 @@ function useAuthor(live: LiveSync): CommentAuthor {
 
 function Avatar({ author, size = 28 }: { author: Pick<CommentAuthor, "name" | "color">; size?: number }) {
   return (
-    <span className="ob-cm-avatar" style={{ background: author.color, width: size, height: size, fontSize: size * 0.42 }} aria-hidden="true">
+    <span className="ob-cmt-avatar" style={{ background: author.color, width: size, height: size, fontSize: size * 0.42 }} aria-hidden="true">
       {initials(author.name)}
     </span>
   );
@@ -61,7 +61,7 @@ function RichText({ text, names }: { text: string; names: readonly string[] }) {
   return (
     <>
       {splitMentions(text, names).map((part, i) =>
-        part.mention ? <span key={i} className="ob-cm-mention">{part.text}</span> : <span key={i}>{part.text}</span>,
+        part.mention ? <span key={i} className="ob-cmt-mention">{part.text}</span> : <span key={i}>{part.text}</span>,
       )}
     </>
   );
@@ -155,14 +155,14 @@ function Composer({
   };
 
   return (
-    <div className="ob-cm-composer">
+    <div className="ob-cmt-composer">
       {image && (
-        <div className="ob-cm-attach">
+        <div className="ob-cmt-attach">
           <img src={image} alt="Attached picture" />
-          <button className="ob-cm-x" aria-label="Remove picture" onClick={() => setImage(null)}>×</button>
+          <button className="ob-cmt-x" aria-label="Remove picture" onClick={() => setImage(null)}>×</button>
         </div>
       )}
-      <div className="ob-cm-row">
+      <div className="ob-cmt-row">
         <textarea
           ref={ta}
           rows={1}
@@ -207,24 +207,24 @@ function Composer({
             }
           }}
         />
-        <button className="ob-cm-icon" title="Add picture" aria-label="Add picture" onClick={() => file.current?.click()}>
+        <button className="ob-cmt-icon" title="Add picture" aria-label="Add picture" onClick={() => file.current?.click()}>
           <Icon name="image" size={20} />
         </button>
         <button
-          className="ob-cm-icon" title="Add emoji" aria-label="Add emoji" aria-expanded={emojiOpen}
+          className="ob-cmt-icon" title="Add emoji" aria-label="Add emoji" aria-expanded={emojiOpen}
           onClick={() => setEmojiOpen((o) => !o)}
         >
           <Icon name="emoji" size={20} />
         </button>
-        <button className="ob-cm-send" aria-label="Send" title="Send · Enter" disabled={!canSend} onClick={send}>
+        <button className="ob-cmt-send" aria-label="Send" title="Send · Enter" disabled={!canSend} onClick={send}>
           <Icon name="send" size={20} />
         </button>
       </div>
       {mention && matches.length > 0 && (
-        <div className="ob-cm-pop ob-cm-mentions" role="listbox" aria-label="Mention someone">
+        <div className="ob-cmt-pop ob-cmt-mentions" role="listbox" aria-label="Mention someone">
           {matches.map((n, i) => (
             <button
-              key={n} role="option" aria-selected={i === active} className="ob-cm-opt"
+              key={n} role="option" aria-selected={i === active} className="ob-cmt-opt"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => pickMention(n)}
             >
@@ -234,9 +234,9 @@ function Composer({
         </div>
       )}
       {emojiOpen && (
-        <div className="ob-cm-pop ob-cm-emojis" role="group" aria-label="Emoji">
+        <div className="ob-cmt-pop ob-cmt-emojis" role="group" aria-label="Emoji">
           {EMOJIS.map((em) => (
-            <button key={em} className="ob-cm-emoji" aria-label={em} onMouseDown={(e) => e.preventDefault()} onClick={() => insertAtCaret(em)}>
+            <button key={em} className="ob-cmt-emoji" aria-label={em} onMouseDown={(e) => e.preventDefault()} onClick={() => insertAtCaret(em)}>
               {em}
             </button>
           ))}
@@ -262,19 +262,19 @@ function CommentItem({
 }: { c: CommentEntry; me: CommentAuthor; names: readonly string[]; onDelete(): void }) {
   const [big, setBig] = useState(false);
   return (
-    <div className="ob-cm-item">
+    <div className="ob-cmt-item">
       <Avatar author={c.author} />
-      <div className="ob-cm-body">
-        <div className="ob-cm-meta">
-          <span className="ob-cm-name">{c.author.name}</span>
-          <span className="ob-cm-time" title={new Date(c.createdAt).toLocaleString()}>{timeAgo(c.createdAt)}</span>
+      <div className="ob-cmt-body">
+        <div className="ob-cmt-meta">
+          <span className="ob-cmt-name">{c.author.name}</span>
+          <span className="ob-cmt-time" title={new Date(c.createdAt).toLocaleString()}>{timeAgo(c.createdAt)}</span>
           {c.author.id === me.id && (
-            <button className="ob-cm-link" onClick={onDelete} aria-label="Delete comment">Delete</button>
+            <button className="ob-cmt-link" onClick={onDelete} aria-label="Delete comment">Delete</button>
           )}
         </div>
-        {c.text && <div className="ob-cm-text"><RichText text={c.text} names={names} /></div>}
+        {c.text && <div className="ob-cmt-text"><RichText text={c.text} names={names} /></div>}
         {c.image && (
-          <button className={`ob-cm-img${big ? " is-big" : ""}`} onClick={() => setBig((b) => !b)} aria-label={big ? "Shrink picture" : "Enlarge picture"}>
+          <button className={`ob-cmt-img${big ? " is-big" : ""}`} onClick={() => setBig((b) => !b)} aria-label={big ? "Shrink picture" : "Enlarge picture"}>
             <img src={c.image} alt="" />
           </button>
         )}
@@ -299,11 +299,11 @@ function ThreadCard({
     if (el) el.scrollTop = el.scrollHeight;
   }, [thread.comments.length]);
   return (
-    <div className="ob-island ob-cm-card" role="dialog" aria-label="Comment thread" onPointerDown={(e) => e.stopPropagation()}>
-      <div className="ob-cm-head">
-        <span className="ob-cm-title">{thread.resolved ? "Resolved" : "Comment"}</span>
+    <div className="ob-island ob-cmt-card" role="dialog" aria-label="Comment thread" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="ob-cmt-head">
+        <span className="ob-cmt-title">{thread.resolved ? "Resolved" : "Comment"}</span>
         <button
-          className="ob-cm-icon" aria-pressed={thread.resolved}
+          className="ob-cmt-icon" aria-pressed={thread.resolved}
           title={thread.resolved ? "Reopen" : "Resolve"} aria-label={thread.resolved ? "Reopen thread" : "Resolve thread"}
           onClick={() => {
             comments.setResolved(thread.id, !thread.resolved);
@@ -313,15 +313,15 @@ function ThreadCard({
           <Icon name="check" size={20} />
         </button>
         {thread.author.id === me.id && (
-          <button className="ob-cm-icon" title="Delete thread" aria-label="Delete thread" onClick={() => comments.deleteThread(thread.id)}>
+          <button className="ob-cmt-icon" title="Delete thread" aria-label="Delete thread" onClick={() => comments.deleteThread(thread.id)}>
             <Icon name="trash" size={20} />
           </button>
         )}
-        <button className="ob-cm-icon" title="Close · Esc" aria-label="Close" onClick={onClose}>
+        <button className="ob-cmt-icon" title="Close · Esc" aria-label="Close" onClick={onClose}>
           <Icon name="close" size={20} />
         </button>
       </div>
-      <div className="ob-cm-list" ref={listRef}>
+      <div className="ob-cmt-list" ref={listRef}>
         {thread.comments.map((c) => (
           <CommentItem key={c.id} c={c} me={me} names={names} onDelete={() => comments.deleteComment(c.id)} />
         ))}
@@ -379,6 +379,20 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
     if (ui.tool === "comment") setVisible(true);
     else setDraft(null);
   }, [ui.tool, setVisible]);
+
+  useEffect(
+    () =>
+      editor.subscribeCommentShape((id) => {
+        const s = editor.store.getShape(id);
+        if (!s) return;
+        const anchor = { id, nx: 1, ny: 0 };
+        const p = editor.commentAnchorPoint(anchor) ?? { x: s.x, y: s.y };
+        setVisible(true);
+        setOpenId(null);
+        setDraft({ x: p.x, y: p.y, anchor });
+      }),
+    [editor, setVisible],
+  );
 
   useEffect(
     () =>
@@ -465,13 +479,13 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
 
   return (
     <>
-      <div className="ob-cm-layer" ref={layer}>
+      <div className="ob-cmt-layer" ref={layer}>
         {shown.map((t) => {
           const first = t.comments[0]!;
           return (
-            <div key={t.id} data-pin={t.id} className={`ob-cm-anchor${t.id === openId ? " is-open" : ""}`}>
+            <div key={t.id} data-pin={t.id} className={`ob-cmt-anchor${t.id === openId ? " is-open" : ""}`}>
               <button
-                className={`ob-cm-pin${t.resolved ? " is-resolved" : ""}`}
+                className={`ob-cmt-pin${t.resolved ? " is-resolved" : ""}`}
                 aria-label={`Comment by ${first.author.name}${t.comments.length > 1 ? `, ${t.comments.length - 1} replies` : ""}`}
                 aria-expanded={t.id === openId}
                 onPointerDown={(e) => e.stopPropagation()}
@@ -481,7 +495,7 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
                 }}
               >
                 <Avatar author={first.author} />
-                {t.comments.length > 1 && <span className="ob-cm-count">{t.comments.length}</span>}
+                {t.comments.length > 1 && <span className="ob-cmt-count">{t.comments.length}</span>}
               </button>
               {t.id === openId && (
                 <ThreadCard thread={t} me={me} names={names} comments={comments} onClose={() => setOpenId(null)} onError={toast} />
@@ -490,9 +504,9 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
           );
         })}
         {draft && (
-          <div data-pin="draft" className="ob-cm-anchor is-open">
-            <span className="ob-cm-pin is-draft"><Avatar author={me} /></span>
-            <div className="ob-island ob-cm-card ob-cm-draft" role="dialog" aria-label="New comment" onPointerDown={(e) => e.stopPropagation()}>
+          <div data-pin="draft" className="ob-cmt-anchor is-open">
+            <span className="ob-cmt-pin is-draft"><Avatar author={me} /></span>
+            <div className="ob-island ob-cmt-card ob-cmt-draft" role="dialog" aria-label="New comment" onPointerDown={(e) => e.stopPropagation()}>
               <Composer
                 placeholder="Comment or @mention"
                 names={names}
@@ -511,51 +525,51 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
       </div>
 
       <button
-        className="ob-island ob-cm-toggle ob-btn"
+        className="ob-island ob-cmt-toggle ob-btn"
         aria-pressed={panel}
         title="Comments"
         aria-label={`Comments${openCount ? `, ${openCount} open` : ""}`}
         onClick={() => setPanel((p) => !p)}
       >
         <Icon name="comment" />
-        {openCount > 0 && <span className="ob-cm-badge">{openCount > 99 ? "99+" : openCount}</span>}
+        {openCount > 0 && <span className="ob-cmt-badge">{openCount > 99 ? "99+" : openCount}</span>}
       </button>
 
       {panel && (
-        <aside className="ob-island ob-cm-panel" aria-label="Comments">
-          <div className="ob-cm-head">
-            <span className="ob-cm-title">Comments</span>
-            <button className="ob-cm-icon" title="Close" aria-label="Close comments" onClick={() => setPanel(false)}>
+        <aside className="ob-island ob-cmt-panel" aria-label="Comments">
+          <div className="ob-cmt-head">
+            <span className="ob-cmt-title">Comments</span>
+            <button className="ob-cmt-icon" title="Close" aria-label="Close comments" onClick={() => setPanel(false)}>
               <Icon name="close" size={20} />
             </button>
           </div>
-          <div className="ob-cm-tabs" role="tablist">
+          <div className="ob-cmt-tabs" role="tablist">
             <button role="tab" aria-selected={!showResolved} onClick={() => setShowResolved(false)}>Open</button>
             <button role="tab" aria-selected={showResolved} onClick={() => setShowResolved(true)}>Resolved</button>
           </div>
-          <label className="ob-cm-check">
+          <label className="ob-cmt-check">
             <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />
             Show comments on board <kbd>Shift+C</kbd>
           </label>
-          <div className="ob-cm-plist">
+          <div className="ob-cmt-plist">
             {listed.length === 0 && (
-              <p className="ob-cm-empty">
+              <p className="ob-cmt-empty">
                 {showResolved ? "No resolved comments." : "No comments yet. Pick the comment tool (C) and click anywhere."}
               </p>
             )}
             {listed.map((t) => {
               const first = t.comments[0]!;
               return (
-                <button key={t.id} className="ob-cm-prow" onClick={() => focusThread(t)}>
+                <button key={t.id} className="ob-cmt-prow" onClick={() => focusThread(t)}>
                   <Avatar author={first.author} size={24} />
-                  <span className="ob-cm-pbody">
-                    <span className="ob-cm-meta">
-                      <span className="ob-cm-name">{first.author.name}</span>
-                      <span className="ob-cm-time">{timeAgo(first.createdAt)}</span>
+                  <span className="ob-cmt-pbody">
+                    <span className="ob-cmt-meta">
+                      <span className="ob-cmt-name">{first.author.name}</span>
+                      <span className="ob-cmt-time">{timeAgo(first.createdAt)}</span>
                     </span>
-                    <span className="ob-cm-snip">{first.text || "Picture"}</span>
+                    <span className="ob-cmt-snip">{first.text || "Picture"}</span>
                     {t.comments.length > 1 && (
-                      <span className="ob-cm-replies">{t.comments.length - 1} {t.comments.length === 2 ? "reply" : "replies"}</span>
+                      <span className="ob-cmt-replies">{t.comments.length - 1} {t.comments.length === 2 ? "reply" : "replies"}</span>
                     )}
                   </span>
                 </button>

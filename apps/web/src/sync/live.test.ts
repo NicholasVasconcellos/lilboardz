@@ -4,7 +4,7 @@ import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protoc
 import { MAX_RECORDS, MAX_TOTAL_POINTS, type ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../app/store";
 import { Editor, type Interaction, type PointerInfo } from "../app/engine/editor";
-import { ResizeInteraction, RotateInteraction, TranslateInteraction } from "../app/engine/tools";
+import { ResizeInteraction, TranslateInteraction } from "../app/engine/tools";
 import { parseBoardFile } from "../app/engine/file";
 import { LiveSync } from "./live";
 import { bindPresence } from "./bind";
@@ -438,7 +438,6 @@ describe("editing while others edit", () => {
       // Typed as the Interaction interface so every up() takes a pointer.
       () => new TranslateInteraction(ed, ptr(10, 10)),
       () => new ResizeInteraction(ed, "se"),
-      () => new RotateInteraction(ed, ptr(10, 10)),
     ]) {
       a.put([sticky("shape:aaaaaa01", "x"), sticky("shape:aaaaaa02", "y", 300)]);
       ed.setSelection(["shape:aaaaaa01", "shape:aaaaaa02"]);

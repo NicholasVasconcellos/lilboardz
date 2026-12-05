@@ -14,12 +14,14 @@ describe('code mode through the service (worker + staging)', () => {
       const ids = board.stickies(['went well', 'to improve', 'actions'], { parentId: f, color: 'green' });
       board.connect(ids[0], ids[1], { text: 'then' });
       board.arrange(ids, { cols: 3 });
+      const n = board.next(ids[2], 'right', { text: 'follow-up' });
+      board.reverse(n.arrow);
       return { frame: f, n: board.find({ parentId: f }).total };
     `);
     expect(r.ok).toBe(true);
     expect(r.saved).toBe(true);
-    expect((r.result as { n: number }).n).toBe(3);
-    expect(new BoardStore(doc).shapes().length).toBe(5);
+    expect((r.result as { n: number }).n).toBe(4);
+    expect(new BoardStore(doc).shapes().length).toBe(7);
   });
 
   it('a throwing script saves nothing', async () => {

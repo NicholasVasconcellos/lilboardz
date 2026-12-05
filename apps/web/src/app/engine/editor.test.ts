@@ -118,3 +118,95 @@ describe("z-order keys", () => {
     expect(ed.getUi().toast).toMatch(/couldn't be saved/);
   });
 });
+
+describe("quick-create", () => {
+  const geo = (id: string, x = 0): ShapeOf<"geo"> => ({
+    id, type: "geo", parentId: "page:main", index: "a0", x, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 100, h: 60, geo: "rectangle", color: "black", fill: "white", dash: "solid", size: "m", align: "middle", text: "hi" },
+  });
+
+  it("adds an empty copy beside the shape, joined by a bound arrow, in one undo step", () => {
+    const ed = mk();
+    ed.store.put([geo("shape:aaaaaa01")]);
+    const before = ed.store.undoManager.undoStack.length;
+    const id = ed.quickCreate("shape:aaaaaa01", "right")!;
+    const s = ed.store.getShape(id)!;
+    expect(s.type).toBe("geo");
+    expect(s.x).toBe(180);
+    expect(s.y).toBe(0);
+    expect((s.props as { text: string }).text).toBe("");
+    expect((s.props as { fill: string }).fill).toBe("white");
+    const arrow = ed.store.shapes().find((x) => x.type === "arrow")!;
+    const ends = ed.bindingsOf(arrow.id).map((b) => [b.terminal, b.toId]).sort();
+    expect(ends).toEqual([["end", id], ["start", "shape:aaaaaa01"]]);
+    expect([...ed.selection]).toEqual([id]);
+    ed.textEditor.stop();
+    expect(ed.store.undoManager.undoStack.length).toBe(before + 1);
+    ed.undo();
+    expect(ed.store.shapes().length).toBe(1);
+  });
+
+  it("skips past shapes already in the way", () => {
+    const ed = mk();
+    ed.store.put([geo("shape:aaaaaa01"), geo("shape:aaaaaa02", 180)]);
+    const box = ed.quickBox(ed.store.getShape("shape:aaaaaa01")!, "right");
+    expect(box.x).toBe(360);
+    const up = ed.quickBox(ed.store.getShape("shape:aaaaaa01")!, "top");
+    expect(up).toEqual({ x: 0, y: -140, w: 100, h: 60 });
+  });
+
+  it("shows dots for a single selected shape and none for text", () => {
+    const ed = mk();
+    expect(ed.tool).toBe("geo"); // boards open in the Shape tool
+    ed.setTool("select");
+    ed.store.put([geo("shape:aaaaaa01")]);
+    ed.setSelection(["shape:aaaaaa01"]);
+    expect(ed.quickTarget()?.id).toBe("shape:aaaaaa01");
+    expect(ed.handles().some((h) => (h.id as string) === "rotate")).toBe(false);
+    ed.setTool("geo");
+    expect(ed.quickTarget()).toBeNull();
+  });
+});
+
+describe("context toolbar commands", () => {
+  it("setProps writes text styling and undefined clears it", () => {
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa1", "a1")]);
+    ed.setSelection(["shape:aaaaaa1"]);
+    ed.setProps({ bold: true, font: "serif", textColor: "red" }, ["sticky", "text", "geo"]);
+    let p = ed.store.getShape("shape:aaaaaa1")!.props as Record<string, unknown>;
+    expect(p).toMatchObject({ bold: true, font: "serif", textColor: "red" });
+    ed.setProps({ textColor: undefined });
+    p = ed.store.getShape("shape:aaaaaa1")!.props as Record<string, unknown>;
+    expect("textColor" in p).toBe(false);
+  });
+
+  it("convertSelection keeps id, text and style; sticky -> star -> text", () => {
+    const ed = mk();
+    const s = sticky("shape:aaaaaa2", "a1");
+    s.props.text = "hello";
+    ed.store.put([{ ...s, props: { ...s.props, bold: true } }]);
+    ed.setSelection([s.id]);
+    ed.convertSelection("star");
+    let r = ed.store.getShape(s.id)!;
+    expect(r.type).toBe("geo");
+    expect(r.props).toMatchObject({ geo: "star", text: "hello", bold: true });
+    ed.convertSelection("text");
+    r = ed.store.getShape(s.id)!;
+    expect(r.type).toBe("text");
+    expect(r.props).toMatchObject({ text: "hello", bold: true });
+  });
+
+  it("locked shapes are selectable by click but not moved, and setProps skips them", () => {
+    const ed = mk();
+    ed.store.put([{ ...sticky("shape:aaaaaa3", "a1"), isLocked: true }]);
+    expect(ed.getShapeAt({ x: 100, y: 100 })).toBeNull();
+    expect(ed.getShapeAt({ x: 100, y: 100 }, { includeLocked: true })?.id).toBe("shape:aaaaaa3");
+    ed.setSelection(["shape:aaaaaa3"]);
+    ed.setProps({ bold: true });
+    expect((ed.store.getShape("shape:aaaaaa3")!.props as Record<string, unknown>).bold).toBeUndefined();
+    ed.setLocked(false);
+    expect(ed.store.getShape("shape:aaaaaa3")!.isLocked).toBe(false);
+  });
+
+});

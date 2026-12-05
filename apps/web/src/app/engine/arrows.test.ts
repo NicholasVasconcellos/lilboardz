@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrowRoute, polylineMid } from "./arrows";
+import { arrowRoute, bendFromDrag, polylineMid } from "./arrows";
 
 const a = { x: 0, y: 0 };
 const b = { x: 100, y: 40 };
@@ -27,5 +27,20 @@ describe("arrowRoute", () => {
 describe("polylineMid", () => {
   it("finds the halfway point by length", () => {
     expect(polylineMid([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }])).toEqual({ x: 10, y: 0 });
+  });
+});
+
+describe("bendFromDrag", () => {
+  it("curves a straight arrow through the dragged point, snaps back near the chord", () => {
+    const r = bendFromDrag("straight", { x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 30 });
+    expect(r).toEqual({ kind: "curved", bend: 30 });
+    const route = arrowRoute(r.kind, { x: 0, y: 0 }, { x: 100, y: 0 }, r.bend);
+    expect(route[16]!.y).toBeCloseTo(30);
+    expect(bendFromDrag("curved", { x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 2 })).toEqual({ kind: "straight", bend: 0 });
+  });
+  it("slides an elbow's middle segment", () => {
+    const r = bendFromDrag("elbow", { x: 0, y: 0 }, { x: 100, y: 40 }, { x: 70, y: 10 });
+    expect(r).toEqual({ kind: "elbow", bend: 20 });
+    expect(arrowRoute("elbow", { x: 0, y: 0 }, { x: 100, y: 40 }, 20)[1]).toEqual({ x: 70, y: 0 });
   });
 });

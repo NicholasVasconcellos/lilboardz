@@ -5,10 +5,11 @@ import type { Box, Vec } from "./camera";
 import type { Editor } from "./editor";
 import { boxCenter } from "./geom";
 import {
-  arrowHeadPoints, dashArray, drawOutline, drawShape, geoColors, geoLayout, stickyLayout, textX,
+  arrowHeadPoints, dashArray, drawOutline, drawShape, geoColors, geoLayout, geoStrokeWidth, stickyLayout, textPaint, textX,
 } from "./render";
-import { textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
+import { geoPoints, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
 import { layoutText, type TextLayout } from "./text";
+import { PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import {
   FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, PALETTE, STICKY_PADDING, STROKE_WIDTH,
 } from "./theme";
@@ -44,7 +45,7 @@ export async function exportPng(editor: Editor, ids?: Iterable<string> | null): 
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(scale, 0, 0, scale, -b.x * scale, -b.y * scale);
-  const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>() };
+  const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false };
   for (const s of shapes) drawShape(ctx, s, env);
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
 }
@@ -60,7 +61,7 @@ export const esc = (s: string) =>
     .replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
 const n = (v: number) => (Math.round(v * 100) / 100).toString();
 
-function svgText(l: TextLayout, box: Box, align: string, color: string, vCenter: boolean): string {
+function svgText(l: TextLayout, box: Box, align: string, color: string, vCenter: boolean, st: TextStyle = PLAIN): string {
   if (!l.lines.length) return "";
   const top = vCenter ? box.y + (box.h - l.height) / 2 : box.y;
   const t = textX(align, box.x, box.w);
@@ -68,7 +69,10 @@ function svgText(l: TextLayout, box: Box, align: string, color: string, vCenter:
   const spans = l.lines
     .map((line, i) => `<tspan x="${n(t.x)}" y="${n(top + i * l.lineHeight + l.lineHeight / 2)}">${esc(line) || " "}</tspan>`)
     .join("");
-  return `<text font-size="${n(l.fontSize)}" fill="${color}" text-anchor="${anchor}" dominant-baseline="central" xml:space="preserve">${spans}</text>`;
+  const deco = [st.underline && "underline", st.strike && "line-through"].filter(Boolean).join(" ");
+  const style = (st.key ? ` font-family="${esc(st.family)}"` : "") + (st.bold ? ` font-weight="700"` : "")
+    + (st.italic ? ` font-style="italic"` : "") + (deco ? ` text-decoration="${deco}"` : "");
+  return `<text font-size="${n(l.fontSize)}"${style} fill="${color}" text-anchor="${anchor}" dominant-baseline="central" xml:space="preserve">${spans}</text>`;
 }
 
 function rotAttr(g: ShapeGeom): string {
@@ -85,6 +89,8 @@ function dashAttr(dash: string, w: number): string {
 function geoPath(s: Extract<ShapeRecord, { type: "geo" }>): string {
   const { x, y } = s;
   const { w, h } = s.props;
+  const pts = geoPoints(s.props.geo, { x, y, w, h });
+  if (pts) return `<polygon points="${pts.map((p) => `${n(p.x)},${n(p.y)}`).join(" ")}"`;
   switch (s.props.geo) {
     case "ellipse":
       return `<ellipse cx="${n(x + w / 2)}" cy="${n(y + h / 2)}" rx="${n(w / 2)}" ry="${n(h / 2)}"`;
@@ -112,20 +118,20 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       const inner = { x: x + STICKY_PADDING, y: y + STICKY_PADDING, w: w - STICKY_PADDING * 2, h: h - STICKY_PADDING * 2 };
       return `${open}<rect x="${n(x + 2)}" y="${n(y + 5)}" width="${n(w)}" height="${n(h)}" fill="rgba(40,32,10,0.10)"/>`
         + `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="${sw.note}"${s.props.color === "white" ? ' stroke="#d8d5cc"' : ""}/>`
-        + (s.props.text ? svgText(stickyLayout(s), inner, s.props.align, sw.noteText, true) : "")
+        + (s.props.text ? svgText(stickyLayout(s), inner, s.props.align, textPaint(s).color, true, textStyleOf(s.props)) : "")
         + `</g>`;
     }
     case "text": {
       const b = g.box;
-      const c = PALETTE[s.props.color].solid;
-      return `${open}${svgText(textLayoutFor(s), { x: b.x + TEXT_PAD, y: b.y + TEXT_PAD, w: b.w - TEXT_PAD * 2, h: b.h }, s.props.align, c, false)}</g>`;
+      const c = textPaint(s).color;
+      return `${open}${svgText(textLayoutFor(s), { x: b.x + TEXT_PAD, y: b.y + TEXT_PAD, w: b.w - TEXT_PAD * 2, h: b.h }, s.props.align, c, false, textStyleOf(s.props))}</g>`;
     }
     case "geo": {
       const c = geoColors(s);
-      const w = STROKE_WIDTH[s.props.size];
+      const w = geoStrokeWidth(s);
       const inner = { x: s.x + GEO_PADDING, y: s.y + GEO_PADDING, w: s.props.w - GEO_PADDING * 2, h: s.props.h - GEO_PADDING * 2 };
-      return `${open}${geoPath(s)} fill="${c.fill ?? "none"}" stroke="${c.stroke}" stroke-width="${n(w)}" stroke-linejoin="round" stroke-linecap="round"${dashAttr(s.props.dash, w)}/>`
-        + (s.props.text ? svgText(geoLayout(s), inner, s.props.align, c.text, true) : "")
+      return `${open}${geoPath(s)} fill="${c.fill ?? "none"}" stroke="${w > 0 ? c.stroke : "none"}" stroke-width="${n(w)}" stroke-linejoin="round" stroke-linecap="round"${dashAttr(s.props.dash, w)}/>`
+        + (s.props.text ? svgText(geoLayout(s), inner, s.props.align, textPaint(s).color, true, textStyleOf(s.props)) : "")
         + `</g>`;
     }
     case "arrow": {
