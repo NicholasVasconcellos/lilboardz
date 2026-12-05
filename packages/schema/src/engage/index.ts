@@ -8,6 +8,7 @@ export * from "./export";
 export * from "./aggregate";
 export * from "./doc";
 export * from "./bridge";
+export * from "./ranking";
 export * from "./points";
 export * from "./scale";
 import "./kinds";
