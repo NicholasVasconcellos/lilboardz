@@ -46,6 +46,12 @@ export function ShapesPanel({ editor }: { editor: Editor }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [adding, setAdding] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const panelPick = useSyncExternalStore(editor.subscribeUi, () => editor.panelPick);
+
+  // A shape picked here and then placed on the board closes the panel.
+  useEffect(() => editor.onPlaced(() => {
+    if (editor.panelPick) setShapesPanelOpen(false);
+  }), [editor]);
 
   useEffect(() => {
     if (isOpen) searchRef.current?.focus();
@@ -70,6 +76,7 @@ export function ShapesPanel({ editor }: { editor: Editor }) {
       editor.setStyle("color", apply.color);
       editor.setStyle("fill", apply.fill);
     }
+    editor.setPanelPick(`geo:${geo}`);
   };
   const place = (geo: string) => editor.createGeo(geo, editor.viewCenter(), colorOpts);
 
@@ -86,6 +93,7 @@ export function ShapesPanel({ editor }: { editor: Editor }) {
           e.dataTransfer.setData(SHAPE_DRAG_TYPE, JSON.stringify({ geo: id, ...colorOpts }));
           e.dataTransfer.effectAllowed = "copy";
         }}
+        aria-pressed={panelPick === `geo:${id}`}
         onClick={() => pick(id)}
         onDoubleClick={() => place(id)}
         onKeyDown={(e) => {
