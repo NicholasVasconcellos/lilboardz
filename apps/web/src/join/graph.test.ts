@@ -102,13 +102,13 @@ describe("join page html", () => {
   const html = readFileSync(resolve(web, "join/index.html"), "utf8");
 
   it("has noindex and no inline script", () => {
-    expect(html).toMatch(/<meta name="robots" content="noindex"\s*\/?>/);
-    const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
+    // Parse with the DOM (jsdom), not a regex.
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    expect(doc.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe("noindex");
+    const scripts = [...doc.querySelectorAll("script")];
     expect(scripts.length).toBe(1);
-    for (const [, attrs, body] of scripts) {
-      expect(attrs).toMatch(/\bsrc="\/src\/join\/main\.tsx"/);
-      expect(body!.trim()).toBe("");
-    }
+    expect(scripts[0]!.getAttribute("src")).toBe("/src/join/main.tsx");
+    expect(scripts[0]!.textContent!.trim()).toBe("");
   });
 
   it("the landing page still has no module script", () => {
