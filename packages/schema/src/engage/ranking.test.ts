@@ -75,6 +75,12 @@ describe("rankingDefFromInput", () => {
     expect(RankingInput.safeParse(input({ items: ["x", "X"] })).success).toBe(false);
     expect(RankingInput.safeParse(input({ items: ["\u0001", "b"] })).success).toBe(false);
   });
+  it("keeps given ids, generates the rest, refuses duplicate ids", () => {
+    const d = rankingDefFromInput(input({ items: [{ id: "keep01", text: "a" }, "b", { text: "c" }] }));
+    expect(d.items[0]).toEqual({ id: "keep01", text: "a" });
+    expect(new Set(d.items.map((i) => i.id)).size).toBe(3);
+    expect(RankingInput.safeParse(input({ items: [{ id: "x1", text: "a" }, { id: "x1", text: "b" }] })).success).toBe(false);
+  });
 });
 
 describe("aggregateRanking", () => {
@@ -171,7 +177,7 @@ describe("display helpers", () => {
   });
   it("exportRows: numbering, ties, plain when no voters, removed/new items", () => {
     expect(rankingExportRows(def, res).map((r) => r.text)).toEqual(["1. Item B (avg 1.3)", "2. Item A (avg 1.8)", "3. Item C (avg 2.8)"]);
-    expect(rankingExportRows(def, res)[0]!.value).toBe(1.3);
+    expect(rankingExportRows(def, res)[0]!.value).toBeUndefined();
     const tie = mkDef(["A", "B", "C"]);
     const t = aggregateRanking(tie, ballots([["A", "B", "C"], ["A", "C", "B"]]));
     expect(rankingExportRows(tie, t).map((r) => r.text)).toEqual(["1. Item A (avg 1.0)", "2=. Item B (avg 2.5)", "2=. Item C (avg 2.5)"]);

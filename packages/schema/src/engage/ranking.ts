@@ -73,10 +73,10 @@ export const RankingInput = z
     kind: z.literal("ranking"),
     title: z.string().min(1).max(MAX_ACTIVITY_TITLE),
     items: z
-      .array(z.string().max(MAX_RANK_ITEM_TEXT))
+      .array(z.union([z.string().max(MAX_RANK_ITEM_TEXT), z.object({ id: itemId.optional(), text: z.string().max(MAX_RANK_ITEM_TEXT) })]))
       .min(MIN_RANK_ITEMS)
       .max(MAX_RANK_ITEMS)
-      .describe("Items to rank, 2-10, each unique"),
+      .describe("Items to rank, 2-10 unique texts (ids are generated). {id,text} objects keep their ids."),
     allowPartial: z.boolean().optional().describe("Default false: participants must rank every item"),
     shuffle: z.boolean().optional().describe("Default true: each participant sees the unranked items in a different order"),
     anonymous: z.boolean().optional(),
@@ -84,10 +84,14 @@ export const RankingInput = z
     presenterCanAnswer: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
-    const problem = itemTextsProblem(v.items);
+    const problem = itemTextsProblem(v.items.map(textOf));
     if (problem) ctx.addIssue({ code: "custom", path: ["items"], message: problem });
+    const ids = v.items.flatMap((i) => (typeof i === "string" || !i.id ? [] : [i.id]));
+    if (!uniqueIds(ids)) ctx.addIssue({ code: "custom", path: ["items"], message: "duplicate item id" });
   });
 export type RankingInput = z.infer<typeof RankingInput>;
+
+const textOf = (i: string | { text: string }) => (typeof i === "string" ? i : i.text);
 
 /** Clean item texts and drop empty ones. */
 export const cleanItemTexts = (texts: readonly string[]) =>
@@ -109,27 +113,31 @@ export function itemTextsProblem(texts: readonly string[]): string | null {
 
 export const newRankItem = (text: string): RankItem => ({ id: randomId(RANK_ITEM_ID_LEN), text });
 
-/** Unique fresh ids for a list of texts. */
-function itemsFor(texts: string[]): RankItem[] {
-  const out: RankItem[] = [];
-  const used = new Set<string>();
-  for (const text of texts) {
+/** Items with unique ids: given ids are kept, the rest are fresh. */
+function itemsFor(entries: ReadonlyArray<string | { id?: string; text: string }>): RankItem[] {
+  const used = new Set(entries.flatMap((e) => (typeof e === "string" || !e.id ? [] : [e.id])));
+  return entries.map((e) => {
+    if (typeof e !== "string" && e.id) return { id: e.id, text: e.text };
+    const text = textOf(e);
     let it = newRankItem(text);
     while (used.has(it.id)) it = newRankItem(text);
     used.add(it.id);
-    out.push(it);
-  }
-  return out;
+    return it;
+  });
 }
 
 /** MCP input to a def: clean texts, generate ids, fill defaults. Throws when the texts are unusable. */
 export function rankingDefFromInput(input: RankingInput): RankingDef {
-  const problem = itemTextsProblem(input.items);
+  const problem = itemTextsProblem(input.items.map(textOf));
   if (problem) throw new Error(problem);
+  const kept = input.items
+    .map((i) => (typeof i === "string" ? { text: i } : i))
+    .map((i) => ({ ...i, text: cleanText(i.text, MAX_RANK_ITEM_TEXT) }))
+    .filter((i) => i.text.length > 0);
   return RankingDef.parse({
     kind: "ranking",
     title: cleanText(input.title, MAX_ACTIVITY_TITLE),
-    items: itemsFor(cleanItemTexts(input.items)),
+    items: itemsFor(kept),
     allowPartial: input.allowPartial ?? false,
     shuffle: input.shuffle ?? true,
     anonymous: input.anonymous ?? true,
@@ -277,7 +285,7 @@ export function rankingExportRows(def: RankingDef, results: RankingResults): Exp
   return v.rows.map((r) =>
     r.rank === null || r.avg === null
       ? { text: r.text }
-      : { text: `${rankLabel(r)}. ${r.text} (avg ${formatAvg(r.avg)})`, value: Math.round(r.avg * 10) / 10 },
+      : { text: `${rankLabel(r)}. ${r.text} (avg ${formatAvg(r.avg)})` },
   );
 }
 

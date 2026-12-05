@@ -146,6 +146,16 @@ export function getKind(kind: unknown): ActivityKind | undefined {
   return typeof kind === "string" ? registry.get(kind) : undefined;
 }
 
+/** Tests only: unregister every kind (production ones too). Returns a function that restores them. */
+export function isolateKinds(): () => void {
+  const saved = [...registry.values()];
+  registry.clear();
+  return () => {
+    registry.clear();
+    for (const k of saved) registry.set(k.kind, k);
+  };
+}
+
 /** Registration order. */
 export function listKinds(): ActivityKind[] {
   return [...registry.values()];
