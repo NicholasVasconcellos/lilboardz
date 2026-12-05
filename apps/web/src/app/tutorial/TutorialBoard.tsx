@@ -171,7 +171,7 @@ export default function TutorialBoard({ tour }: { tour: string }) {
           <ContextMenu editor={editor} actions={contextActions} />
           <Toast editor={editor} />
           {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} focusSeq={shortcuts.seq} customize={shortcuts.customize} onClose={() => setShortcuts(false)} />}
-          <CommandBarHost editor={editor} />
+          <CommandBarHost editor={editor} persistRecent={false} />
           {!lessonId && (
             <LessonPicker lessons={lessons} progress={progress} onStart={start} onReset={() => tutorialProgress.reset()} onExit={closeTour} />
           )}

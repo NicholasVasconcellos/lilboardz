@@ -1,6 +1,6 @@
 import { getShapeDef } from "@open-board/shapes";
 import { ShapeIcon } from "./ShapeIcon";
-import { keepCanvasFocus } from "./Toolbar";
+import { keepCanvasFocus } from "./canvasFocus";
 import type { Arrowhead, ArrowKind, DashKind, Editor, FillKind, GeoKind } from "../engine/editor";
 import { COLOR_ORDER, PALETTE, swatch, type ColorName, type SizeName } from "../engine/theme";
 import type { NamedColor } from "@open-board/schema";

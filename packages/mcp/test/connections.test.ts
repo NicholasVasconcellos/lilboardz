@@ -154,6 +154,22 @@ describe('addShapeAtArrowEnd', () => {
     expect(s.props).toMatchObject({ color: 'green', text: '' });
   });
 
+  it("loose arrow: the theme's default node (sticky theme, shape theme), geo when the theme names none", () => {
+    const { api } = fresh();
+    api.setTheme('amorphous');
+    const st = api.addShapeAtArrowEnd(looseArrow(api));
+    expect(api.get(st.id).type).toBe('sticky');
+    expect(api.get(st.id).type).toBe(api.defaultNode().type);
+    // An explicit type still wins.
+    expect(api.get(api.addShapeAtArrowEnd(looseArrow(api, { x: 0, y: 400 }), { type: 'geo' }).id).type).toBe('geo');
+    api.setTheme('3d');
+    const g = api.addShapeAtArrowEnd(looseArrow(api, { x: 0, y: -400 }));
+    expect(api.get(g.id)).toMatchObject({ type: 'geo', props: { geo: 'rounded' } });
+    api.setTheme('classic');
+    const c = api.addShapeAtArrowEnd(looseArrow(api, { x: -400, y: 0 }));
+    expect(api.get(c.id)).toMatchObject({ type: 'geo', props: { geo: 'rectangle' } });
+  });
+
   it('honours terminal, type, geo, text and props', () => {
     const { api } = fresh();
     const a = looseArrow(api);

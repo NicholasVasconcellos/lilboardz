@@ -132,7 +132,7 @@ export type NextDir = 'top' | 'right' | 'bottom' | 'left';
 export interface ArrowEndShapeOptions {
   /** Which loose end. Default: 'end' if loose, else 'start'. */
   terminal?: 'start' | 'end';
-  /** Shape kind. Default: a copy of the shape at the other end, else geo. */
+  /** Shape kind. Default: a copy of the shape at the other end, else the theme's default node, else geo. */
   type?: 'geo' | 'sticky';
   geo?: string;
   text?: string;
@@ -473,10 +473,10 @@ export class BoardApi {
   }
 
   /** What a new node is on this board (the app's double-click): theme default, sticky when the theme has none. */
-  defaultNode(): DefaultNode {
+  defaultNode(fallback: 'sticky' | 'geo' = 'sticky'): DefaultNode {
     const t = getTheme(this.store.themeId());
     // default-styles: the board's geo.geo layer plugs in after the theme layer.
-    return defaultNodeOf(resolveNodeDefaults(themeNodeLayer(t)), 'sticky', hasGeoKind);
+    return defaultNodeOf(resolveNodeDefaults(themeNodeLayer(t)), fallback, hasGeoKind);
   }
 
   /** Board theme id. */
@@ -691,7 +691,7 @@ export class BoardApi {
   /**
    * Add a shape at a loose (unattached) arrow end and attach the arrow to it (the app's "+" on an
    * arrow end). Copies the shape at the other end (geo or sticky, no text) unless type/geo is given;
-   * otherwise a default geo. Skips occupied spots along the arrow's direction.
+   * otherwise the board's default node (theme), else a default geo. Skips occupied spots along the arrow's direction.
    */
   addShapeAtArrowEnd(arrowId: string, opts: ArrowEndShapeOptions = {}): { id: string; terminal: 'start' | 'end' } {
     this.assertWritable();
@@ -711,9 +711,12 @@ export class BoardApi {
     const otherId = ends.bound[terminal === 'end' ? 'start' : 'end'];
     const other = otherId ? this.store.get(otherId) : undefined;
     const copy = !o.type && o.geo === undefined && (other?.type === 'geo' || other?.type === 'sticky') ? other : undefined;
-    const type: 'geo' | 'sticky' = copy ? (copy.type as 'geo' | 'sticky') : o.type ?? 'geo';
+    // Nothing to copy and no type/kind given: the board's default node (theme), geo when the theme names none (same as the app).
+    const node = !copy && !o.type && o.geo === undefined ? this.defaultNode('geo') : null;
+    const type: 'geo' | 'sticky' = copy ? (copy.type as 'geo' | 'sticky') : o.type ?? node?.type ?? 'geo';
     let props: Record<string, unknown> = {
       ...(copy ? (copy.props as Record<string, unknown>) : {}),
+      ...(node?.type === 'geo' ? { geo: node.geo } : {}),
       ...(o.geo !== undefined ? { geo: o.geo } : {}),
       ...(o.props ?? {}),
       text: o.text ?? '',

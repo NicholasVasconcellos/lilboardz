@@ -458,7 +458,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('add_shape_at_arrow_end', {
     title: 'Add shape at arrow end',
-    description: "Add a shape at a loose (unattached) end of an arrow and attach the arrow to it, like the app's + on an arrow end. Copies the shape at the other end (sticky or geo, no text) unless type/geo is given; otherwise the default shape. terminal: start|end (default: the loose end, end first). Optional text, props. Skips occupied spots along the arrow's direction. Returns { id, terminal }.",
+    description: "Add a shape at a loose (unattached) end of an arrow and attach the arrow to it, like the app's + on an arrow end. Copies the shape at the other end (sticky or geo, no text) unless type/geo is given; otherwise the board theme's default node (sticky or shape), else a rectangle. terminal: start|end (default: the loose end, end first). Optional text, props. Skips occupied spots along the arrow's direction. Returns { id, terminal }.",
     inputSchema: z.object({
       boardId, arrowId: z.string(),
       terminal: z.enum(['start', 'end']).optional(),

@@ -1364,6 +1364,16 @@ describe("fast build", () => {
     expect(ends(ed).map(([f]) => f)).toEqual([A, A]);
   });
 
+  it("dot ghost and click use the fork spot with Shift or from the session's fork shape", () => {
+    const ed = mk();
+    ready(ed);
+    expect(ed.quickMode(A, false)).toBe("chain");
+    expect(ed.quickMode(A, true)).toBe("fork");
+    ed.quickCreate(A, "right", { mode: "fork" });
+    expect(ed.quickMode(A, false)).toBe("fork");
+    expect(ed.quickMode(ed.flow!.current, false)).toBe("chain");
+  });
+
   it("a plain hover dot click starts a chain session", () => {
     const ed = mk();
     ready(ed);

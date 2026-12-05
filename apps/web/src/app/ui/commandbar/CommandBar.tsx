@@ -18,9 +18,11 @@ export interface CommandBarProps {
   /** Page point the result is centred on. */
   anchor: Vec;
   onClose(): void;
+  /** Save run commands to this browser's recents. Default true; false on the tutorial practice board. */
+  persistRecent?: boolean;
 }
 
-export function CommandBar({ editor, anchor, onClose }: CommandBarProps) {
+export function CommandBar({ editor, anchor, onClose, persistRecent = true }: CommandBarProps) {
   const [uid] = useState(() => `ob-cmd-${++seq}`);
   const recent = useRef(loadRecent());
   const [state, setState] = useState<BarState>(() => initBar(recent.current));
@@ -46,11 +48,11 @@ export function CommandBar({ editor, anchor, onClose }: CommandBarProps) {
       const r = runCommandLine(editor, effect.line, anchor);
       if (!r.ok) setRunError(r.message);
       else {
-        pushRecent(r.command);
+        if (persistRecent) pushRecent(r.command);
         closeRef.current();
       }
     }
-  }, [editor, anchor]);
+  }, [editor, anchor, persistRecent]);
 
   // Focus the input on open; give focus back to the board on close.
   useEffect(() => {

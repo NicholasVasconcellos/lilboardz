@@ -9,7 +9,7 @@ import {
   type AnyRecord, type EmbedRef, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
 import { buildGraph, edgeOf, flowOrder, graphEdges, sources, type Graph, type GraphSource } from "@open-board/schema";
-import { FlowPlayer, type FlowSpeed } from "./flowPlay";
+import { FLOW, FlowPlayer, type FlowSpeed } from "./flowPlay";
 import { drawFlowOverlay } from "./flowDraw";
 import { onIconLoaded } from "./iconImages";
 import type { BoardStore, RecordPatch, StoreChange, UndoStep } from "../store";
@@ -32,7 +32,7 @@ import { drawHover, hoverAlpha, hoverPaint } from "./hover";
 import { WheelDetector, wheelAction } from "../prefs/wheel";
 import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, geoStrokeDefault, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
 import { beginGlassFrame, drawGrid, paintBackgroundCached, withAlpha } from "./effects";
-import { OPPOSITE_SIDE, PLACE_GAP, placeNext, placeReach, slotNeighbor, type PlaceMode } from "@open-board/schema";
+import { OPPOSITE_SIDE, placeNext, placeReach, slotNeighbor, type PlaceMode } from "@open-board/schema";
 import { arrowEndAim, arrowEndBox, arrowEndReach, arrowEndSide, boxAtArrowEnd, sideMidpoint } from "@open-board/schema";
 import { defaultNodeOf, getTheme, resolveNodeDefaults, themeNodeLayer, themePatch, type BoardTheme, type DefaultNode, type DefaultNodeType, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
@@ -42,6 +42,7 @@ import * as tools from "./tools";
 import { embedRefFromText, readClipboardEvent, writeClipboardEvent } from "./clipboard";
 import { expandGroups } from "./commands";
 import { KeymapDispatcher, isTypingTarget } from "./keymap";
+import { POINTER_MODS } from "@open-board/schema/keymap";
 import { engineHandlers } from "./keymapHandlers";
 import { isMacSecondaryClick, toggleMod } from "./modifiers";
 import { isMac } from "./platform";
@@ -177,8 +178,8 @@ export type QuickDir = "top" | "right" | "bottom" | "left";
 const QUICK_DOT_OFFSET = 22;
 /** Screen px from a loose arrow tip to its "+" (outside the end handle). */
 const ARROW_ADD_OFFSET = 22;
-/** Page units between a shape and the one quick-create makes. */
-export const QUICK_GAP = PLACE_GAP;
+/** Id of the arrow "+" plan record (hover ghost). Never written to the store. */
+const ARROW_ADD_PREVIEW_ID = "shape:arrow-add-preview";
 
 /** A fast build run (see Editor.flowNext). Local UI state; never stored. */
 export interface FlowSession {
@@ -250,6 +251,7 @@ export class Editor {
   }
   setHidden(fn: ((s: ShapeRecord) => boolean) | null) {
     this.hidden = fn;
+    this.graphVersion++;
     if (fn) {
       const keep = [...this.selection].filter((id) => {
         const s = this.store.getShape(id);
@@ -372,6 +374,7 @@ export class Editor {
     this.reduceMotion = motionOff(this.prefs);
     this.disposers.push(onMotionChange(() => {
       this.reduceMotion = motionOff(this.prefs);
+      if (this.playback) this.playback.reduced = this.reduceMotion;
       this.requestRender(false);
     }, this.prefs));
     let grid = this.prefs.get().grid;
@@ -505,7 +508,7 @@ export class Editor {
       themeId: ACTIVE_THEME.id,
       updatesOpen: this.updatesOpen,
       playback: this.flowUi(),
-      canPlayFlow: this.selection.size > 0 && this.selection.size <= FLOW_MAX_SELECTION && this.flowStartIds().length > 0,
+      canPlayFlow: this.canPlayFlowSelection(),
       flow: this.flow ? (this.flow.fork ? "fork" : "chain") : null,
     };
   }
@@ -520,9 +523,29 @@ export class Editor {
   private flowTap: Vec | null = null;
   private flowScopeOff: (() => void) | null = null;
 
+  /** Bumped when the arrow graph may have changed (bindings, arrows, nesting, hidden). */
+  private graphVersion = 0;
+  private canPlayCache: { key: string; version: number; ok: boolean } | null = null;
+
+  /** "Play flow from here" is possible for the selection. Cached by selection + graph version (runs on every emitUi). */
+  private canPlayFlowSelection(): boolean {
+    const n = this.selection.size;
+    if (!n || n > FLOW_MAX_SELECTION) return false;
+    const key = [...this.selection].join(",");
+    const c = this.canPlayCache;
+    if (c && c.key === key && c.version === this.graphVersion) return c.ok;
+    const ok = this.flowStartIds().length > 0;
+    this.canPlayCache = { key, version: this.graphVersion, ok };
+    return ok;
+  }
+
   private graphSource(): GraphSource {
+    const store = this.store;
     return {
-      bindings: this.store.bindings(),
+      // Lazy: only the full graph reads every binding.
+      get bindings() {
+        return store.bindings();
+      },
       arrow: (id) => {
         const s = this.store.getShape(id);
         return s && s.type === "arrow" && !this.isHidden(s) ? s.props : undefined;
@@ -566,7 +589,10 @@ export class Editor {
       return from ? [from] : [];
     }
     if (only?.type === "frame") {
-      return sources(this.flowGraph(), (id) => this.store.getShape(id)?.parentId === only.id);
+      // Everything nested in the frame (swimlanes: frames in frames), not the frame itself.
+      const inside = this.withDescendants([only.id]);
+      inside.delete(only.id);
+      return sources(this.flowGraph(), (id) => inside.has(id));
     }
     return shapes.filter((s) => s.type !== "arrow" && this.flowsOut(s.id, src)).map((s) => s.id).sort();
   }
@@ -600,6 +626,8 @@ export class Editor {
   stopFlow() {
     if (!this.playback) return;
     this.playback = null;
+    if (this.flowTimer) clearTimeout(this.flowTimer);
+    this.flowTimer = 0;
     this.flowTap = null;
     this.flowScopeOff?.();
     this.flowScopeOff = null;
@@ -685,7 +713,7 @@ export class Editor {
   private tickFlow() {
     const f = this.playback;
     if (!f) return;
-    const r = f.tick(performance.now());
+    const r = f.tick(performance.now(), this.flowMaxDt);
     if (r.finished) {
       this.stopFlow();
       return;
@@ -913,6 +941,17 @@ export class Editor {
     return geom;
   }
 
+  /** An update that can change the arrow graph: an arrow (heads), nesting, or meta (hidden). Moves alone can't. */
+  private graphTouched(c: StoreChange): boolean {
+    for (const id of c.updated) {
+      const p = c.prev.get(id), n = this.store.get(id);
+      if (!p || !n || !isShape(p) || !isShape(n)) return true;
+      if (n.type === "arrow" || p.type !== n.type || p.parentId !== n.parentId) return true;
+      if (p.meta !== n.meta && JSON.stringify(p.meta) !== JSON.stringify(n.meta)) return true;
+    }
+    return false;
+  }
+
   private onStoreChange = (c: StoreChange) => {
     let bindingsChanged = false;
     const touched = new Set<string>();
@@ -926,6 +965,7 @@ export class Editor {
       } else touched.add(id);
     }
     if (bindingsChanged) this.rebuildBindings();
+    if (bindingsChanged || c.added.size || c.removed.size || this.graphTouched(c)) this.graphVersion++;
     // Arrows bound to changed shapes move with them.
     for (const id of [...touched]) for (const a of this.arrowsBoundTo(id)) touched.add(a);
     for (const id of touched) {
@@ -935,6 +975,8 @@ export class Editor {
       else {
         this.spatial.remove(id);
         this.picked.delete(id);
+        if (this.arrowAddId === id) this.arrowAddId = null;
+        if (this.arrowAddHover?.id === id) this.arrowAddHover = null;
         if (this.selection.delete(id)) this.emitUi();
         this.faded.delete(id);
       }
@@ -1262,6 +1304,8 @@ export class Editor {
   quickId: string | null = null;
   /** Dot under the pointer: its ghost shape is previewed. */
   quickHover: QuickDir | null = null;
+  /** Branch modifier held at the last hover (quick ghost shows the fork spot). */
+  private quickBranch = false;
 
   /** Page point under a hovering mouse/pen while a box tool is on: a ghost of the shape is drawn there. */
   placeAt: Vec | null = null;
@@ -1575,10 +1619,16 @@ export class Editor {
     if (dx || dy) this.setCamera(panBy(this.camera, dx, dy));
   }
 
+  /** Dot click mode: fork with the branch modifier (Shift), or from the shape a fast build branch forks at. */
+  quickMode(id: string, branch: boolean): PlaceMode {
+    return branch || this.flow?.fork === id ? "fork" : "chain";
+  }
+
   /** Update hover state for dots; true if the pointer is on a dot. */
   private updateQuickHover(info: PointerInfo, hoverShape: string | null): boolean {
     const dot = this.quickDotAt(info.screen);
-    const prevId = this.quickId, prevDir = this.quickHover;
+    const prevId = this.quickId, prevDir = this.quickHover, prevBranch = this.quickBranch;
+    this.quickBranch = !!info[POINTER_MODS.branchFromDot];
     if (dot) {
       this.quickId = dot.id;
       this.quickHover = dot.dir;
@@ -1594,7 +1644,7 @@ export class Editor {
         if (!near || p.x < near.x || p.y < near.y || p.x > near.x + near.w || p.y > near.y + near.h) this.quickId = null;
       }
     }
-    if (prevId !== this.quickId || prevDir !== this.quickHover) this.requestRender(false);
+    if (prevId !== this.quickId || prevDir !== this.quickHover || (this.quickHover && prevBranch !== this.quickBranch)) this.requestRender(false);
     return !!dot;
   }
 
@@ -1630,8 +1680,7 @@ export class Editor {
     }
     if (!s && this.arrowAddId) {
       const h = this.store.getShape(this.arrowAddId);
-      if (!h) this.arrowAddId = null;
-      else if (this.freeEnds(h).length) s = h;
+      if (h && this.freeEnds(h).length) s = h;
     }
     if (s?.type !== "arrow") return null;
     const [a, b] = this.geom(s).outline as [Vec, Vec];
@@ -1687,8 +1736,10 @@ export class Editor {
     const other = this.bindingsOf(arrowId).find((b) => b.terminal !== terminal);
     const src = other ? this.store.getShape(other.toId) : null;
     const copy = src && (src.type === "geo" || src.type === "sticky") ? src : null;
+    // Loose arrow: the board's default node (theme), geo when the theme names none.
+    const node = copy ? null : this.defaultNode("geo");
     const size = copy ? { w: copy.props.w, h: copy.props.h } : (() => {
-      const d = tools.defaultBox(this, "geo", { x: 0, y: 0 });
+      const d = tools.defaultBox(this, node!.type, { x: 0, y: 0 });
       return { w: d.w, h: d.h };
     })();
     const { tip, aim } = this.arrowEndInfo(arrow, terminal);
@@ -1701,10 +1752,14 @@ export class Editor {
       occupied.push(this.geom(o).bounds);
     }
     const box = arrowEndBox(tip, side, size, occupied);
-    const base = this.baseShape(box.x, box.y);
-    const shape = copy
-      ? ({ ...base, type: copy.type, props: { ...copy.props, text: "" } } as ShapeRecord)
-      : tools.buildBoxShape(this, "geo", box, false, base);
+    // Preview record (fixed id, no index): arrowAddShape allocates the real id and index.
+    const base = { id: ARROW_ADD_PREVIEW_ID, parentId: DEFAULT_PAGE_ID, index: "a0", x: box.x, y: box.y, rotation: 0, opacity: 1, isLocked: false, meta: {} };
+    let shape: ShapeRecord;
+    if (copy) shape = { ...base, type: copy.type, props: { ...copy.props, text: "" } } as ShapeRecord;
+    else {
+      shape = tools.buildBoxShape(this, node!.type, box, false, base);
+      if (node!.type === "geo" && shape.type === "geo") shape = { ...shape, props: { ...shape.props, geo: node!.geo } };
+    }
     const frame = this.frameAt(boxCenter(box), new Set());
     if (frame) shape.parentId = frame.id;
     const contact = sideMidpoint(box, OPPOSITE_SIDE[side]);
@@ -1718,7 +1773,8 @@ export class Editor {
     const plan = this.arrowAddPlan(arrowId, t);
     if (!plan) return null;
     const arrow = this.store.getShape(arrowId) as ShapeOf<"arrow">;
-    const { shape, side, contact } = plan;
+    const { side, contact } = plan;
+    const shape = { ...plan.shape, id: createShapeId(), index: this.indexAbove(1)[0]! } as ShapeRecord;
     const binding = this.makeBinding(arrowId, t, shape.id, EDGE_MIDPOINTS[OPPOSITE_SIDE[side]]);
     // Keep the stored end at the contact, so the arrow stays put if the binding is removed later.
     const rel = { x: contact.x - arrow.x, y: contact.y - arrow.y };
@@ -1883,9 +1939,30 @@ export class Editor {
       // After the flags reset: a request from inside renderOverlay would be wiped.
       if (this.hoverFading) this.requestRender(false);
       // Keep the play-through clock running (paused players stop the loop).
-      if (this.playback?.playing) this.schedule();
+      if (this.playback?.playing) this.scheduleFlow();
       for (const l of this.frameListeners) l();
     });
+  }
+
+  private flowTimer: ReturnType<typeof setTimeout> | 0 = 0;
+  /** Largest clock step the next flow tick may take (raised while sleeping through a still step). */
+  private flowMaxDt: number = FLOW.MAX_DT_MS;
+
+  /** Next play-through tick: every frame while it animates; under reduced motion, sleep until the next change. */
+  private scheduleFlow() {
+    if (this.flowTimer) clearTimeout(this.flowTimer);
+    this.flowTimer = 0;
+    const wait = this.playback?.idleMs() ?? 0;
+    if (wait <= FLOW.MAX_DT_MS) {
+      this.flowMaxDt = FLOW.MAX_DT_MS;
+      this.schedule();
+      return;
+    }
+    this.flowMaxDt = wait;
+    this.flowTimer = setTimeout(() => {
+      this.flowTimer = 0;
+      this.schedule();
+    }, wait);
   }
 
   private frameListeners = new Set<() => void>();
@@ -1956,7 +2033,7 @@ export class Editor {
     }
   }
 
-  /** The shape whose hover effect is drawn now, or null. One place for the skip rules (flow play-through adds its highlight check here). */
+  /** The shape whose hover effect is drawn now, or null. One place for the skip rules. */
   private hoverTarget(): ShapeRecord | null {
     const id = this.hoverId;
     if (!id || this.tool !== "select" || this.selection.has(id) || this.isInteracting || this.faded.has(id) || this.textEditor.editingId === id) return null;
@@ -2241,7 +2318,7 @@ export class Editor {
     ctx.save();
     if (this.quickHover) {
       // Ghost of the shape a click would add, with its arrow.
-      const box = this.quickBox(s, this.quickHover);
+      const box = this.quickBox(s, this.quickHover, this.quickMode(s.id, this.quickBranch));
       const a = this.pageToScreen(boxCenter(this.geom(s).box));
       const tl = this.pageToScreen({ x: box.x, y: box.y });
       const w = box.w * this.camera.z, h = box.h * this.camera.z;
@@ -3467,6 +3544,7 @@ export class Editor {
     cancelAnimationFrame(this.frame);
     clearTimeout(this.toastTimer);
     if (this.gifTimer) clearTimeout(this.gifTimer);
+    if (this.flowTimer) clearTimeout(this.flowTimer);
     this.textEditor.destroy();
     this.embeds.destroy();
     for (const d of this.disposers) d();

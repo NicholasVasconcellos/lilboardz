@@ -133,6 +133,55 @@ describe("flow play-through", () => {
     expect(ed.flowStartIds()).toEqual([id("1")]);
   });
 
+  it("a frame's play starts at sources in nested frames too (swimlanes)", () => {
+    const ed = mk();
+    chain(ed);
+    const fr = (n: string, parentId: string): ShapeOf<"frame"> => ({
+      id: `shape:frame0000${n}`, type: "frame", parentId, index: `Z${n}`, x: -100, y: -100, rotation: 0, opacity: 1, isLocked: false, meta: {},
+      props: { w: 900, h: 300, name: n },
+    });
+    const outer = fr("1", "page:main"), lane = fr("2", outer.id);
+    ed.store.put([outer, lane]);
+    for (const n of ["1", "2", "3"]) ed.store.update(id(n), { parentId: lane.id });
+    ed.setSelection([outer.id]);
+    expect(ed.flowStartIds()).toEqual([id("1")]);
+  });
+
+  it("canPlayFlow follows binding changes (cached by selection + graph version)", async () => {
+    const ed = mk();
+    chain(ed);
+    ed.setSelection([id("2")]);
+    await tick();
+    expect(ed.getUi().canPlayFlow).toBe(true);
+    ed.store.delete([aid("2")]);
+    await tick();
+    expect(ed.getUi().canPlayFlow).toBe(false);
+  });
+
+  it("computing canPlayFlow for a shape does not scan every binding", async () => {
+    const ed = mk();
+    chain(ed);
+    const spy = vi.spyOn(ed.store, "bindings");
+    ed.setSelection([id("1")]);
+    await tick();
+    expect(ed.getUi().canPlayFlow).toBe(true);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("turning reduced motion on mid-play applies to the running player", () => {
+    const ed = mk();
+    chain(ed);
+    ed.setSelection([id("1")]);
+    ed.playFlow();
+    expect(ed.playback!.reduced).toBe(false);
+    try {
+      ed.prefs.set({ reducedMotion: true });
+      expect(ed.playback!.reduced).toBe(true);
+    } finally {
+      ed.prefs.set({ reducedMotion: false });
+    }
+  });
+
   it("playFlow with nothing selected starts at the board's sources", () => {
     const ed = mk();
     chain(ed);

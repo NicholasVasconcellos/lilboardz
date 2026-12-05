@@ -20,7 +20,7 @@ const TEXT_COMMANDS_SECTION = {
 };
 
 /** Opens the text command bar from "/" or "#" on the board, or from the main menu. */
-export function CommandBarHost({ editor }: { editor: Editor }) {
+export function CommandBarHost({ editor, persistRecent = true }: { editor: Editor; persistRecent?: boolean }) {
   const [anchor, setAnchor] = useState<Vec | null>(null);
 
   useAction(editor, "create.command", () => {
@@ -48,5 +48,5 @@ export function CommandBarHost({ editor }: { editor: Editor }) {
   }, [anchor]);
 
   if (!anchor) return null;
-  return <CommandBar editor={editor} anchor={anchor} onClose={() => setAnchor(null)} />;
+  return <CommandBar editor={editor} anchor={anchor} onClose={() => setAnchor(null)} persistRecent={persistRecent} />;
 }

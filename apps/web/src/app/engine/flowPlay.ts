@@ -3,7 +3,6 @@
  * Pure: no DOM, time is passed in. The editor ticks it once per animation frame.
  */
 import type { FlowOrder, FlowStep } from "@open-board/schema";
-import { FLOW_DIM_ALPHA } from "./render";
 
 export type FlowSpeed = 0.5 | 1 | 2;
 export const FLOW = {
@@ -14,7 +13,6 @@ export const FLOW = {
   END_HOLD_MS: 1500,
   FADE_MS: 300,
   MAX_DT_MS: 100,
-  DIM_ALPHA: FLOW_DIM_ALPHA,
 } as const;
 
 /** travel/pulse 0..1 for the current step; alpha 1..0 during the end fade. */
@@ -92,12 +90,26 @@ export class FlowPlayer {
     this.phase = "step";
   }
 
-  /** Advance the clock. dt = min(now - last, MAX_DT_MS) * speed, only while playing. */
-  tick(now: number): FlowTick {
+  /**
+   * Wall-clock ms until the next visible change while nothing animates (reduced motion:
+   * a step or the end hold just waits). 0 = animating now, or not playing.
+   */
+  idleMs(): number {
+    if (!this.playing || !this.reduced) return 0;
+    const left = this.phase === "step" ? this.dur() - this.t : this.phase === "hold" ? FLOW.END_HOLD_MS - this.t : 0;
+    return Math.max(0, left / this.speed);
+  }
+
+  /**
+   * Advance the clock. dt = min(now - last, maxDt) * speed, only while playing.
+   * maxDt (default MAX_DT_MS) guards against jumps after a stalled frame; a caller that slept
+   * for idleMs() passes that instead.
+   */
+  tick(now: number, maxDt: number = FLOW.MAX_DT_MS): FlowTick {
     const raw = now - this.last;
     this.last = now;
     if (!this.playing || this.phase === "done") return { stepChanged: false, changed: false, finished: false };
-    const dt = Math.max(0, Math.min(raw, FLOW.MAX_DT_MS)) * this.speed;
+    const dt = Math.max(0, Math.min(raw, Math.max(maxDt, FLOW.MAX_DT_MS))) * this.speed;
     let stepChanged = false;
     let changed = false;
     if (this.phase === "step") {
