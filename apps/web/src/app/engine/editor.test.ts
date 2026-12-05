@@ -904,3 +904,383 @@ describe("theme default node", () => {
     expect(s.props.strokeWidth).toBe(2);
   });
 });
+
+describe("fast build", () => {
+  const geo = (id: string, x = 0, y = 0, extra: Partial<ShapeOf<"geo">> = {}): ShapeOf<"geo"> => ({
+    id, type: "geo", parentId: "page:main", index: "a0", x, y, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 100, h: 60, geo: "rectangle", color: "black", fill: "white", dash: "solid", size: "m", align: "middle", text: "hi" },
+    ...extra,
+  });
+  const A = "shape:aaaaaa01";
+  const KEYS = { right: "ArrowRight", left: "ArrowLeft", top: "ArrowUp", bottom: "ArrowDown" } as const;
+  /** Key on the canvas (board scope, through the window listener). */
+  const canvasKey = (ed: Editor, key: string, o: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true, ...o });
+    ed.overlayCanvas.dispatchEvent(e);
+    return e;
+  };
+  /** Key in the label textarea (text scope). */
+  const editKey = (ed: Editor, key: string, o: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true, ...o });
+    ed.textEditor.el.dispatchEvent(e);
+    return e;
+  };
+  const alt = (ed: Editor, dir: keyof typeof KEYS, shift = false, where: "canvas" | "edit" = "edit") =>
+    (where === "canvas" ? canvasKey : editKey)(ed, KEYS[dir], { altKey: true, shiftKey: shift });
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const arrows = (ed: Editor) => ed.store.shapes().filter((s) => s.type === "arrow");
+  const nonArrows = (ed: Editor) => ed.store.shapes().filter((s) => s.type !== "arrow");
+  const ends = (ed: Editor) =>
+    arrows(ed).map((a) => {
+      const b = ed.bindingsOf(a.id);
+      return [b.find((x) => x.terminal === "start")!.toId, b.find((x) => x.terminal === "end")!.toId];
+    });
+  const ready = (ed: Editor, ...shapes: ShapeOf<"geo">[]) => {
+    ed.setTool("select");
+    ed.store.put(shapes.length ? shapes : [geo(A)]);
+    ed.setSelection([shapes[0]?.id ?? A]);
+  };
+  const type = (ed: Editor, text: string) => {
+    ed.textEditor.el.value = text;
+    ed.textEditor.el.dispatchEvent(new Event("input"));
+  };
+
+  it("Alt+ArrowRight on a selected shape adds a connected shape and opens text edit", async () => {
+    const ed = mk();
+    ready(ed);
+    const e = alt(ed, "right", false, "canvas");
+    expect(e.defaultPrevented).toBe(true);
+    const id = ed.textEditor.editingId!;
+    expect(id).not.toBe(A);
+    expect(ed.store.getShape(id)).toMatchObject({ x: 180, y: 0 });
+    const a = arrows(ed)[0]!;
+    const bs = ed.bindingsOf(a.id);
+    expect(bs.find((b) => b.terminal === "start")).toMatchObject({ toId: A, normalizedAnchor: { x: 1, y: 0.5 } });
+    expect(bs.find((b) => b.terminal === "end")).toMatchObject({ toId: id, normalizedAnchor: { x: 0, y: 0.5 } });
+    await tick();
+    expect(ed.getUi().flow).toBe("chain");
+  });
+
+  it("board full mid-write leaves no half-made shape or arrow and keeps the selection", () => {
+    const ed = mk();
+    ready(ed);
+    // Room for the shape and the arrow, not the bindings.
+    const store = ed.store as unknown as { fits: (r: { id: string }) => boolean };
+    const fits = vi.spyOn(store, "fits").mockImplementation((r) => !r.id.startsWith("binding:"));
+    const before = ed.store.shapes().length;
+    const steps = ed.store.undoManager.undoStack.length;
+    const e = alt(ed, "right", false, "canvas");
+    fits.mockRestore();
+    expect(e.defaultPrevented).toBe(true);
+    expect(ed.store.shapes().length).toBe(before);
+    expect(ed.store.bindings()).toHaveLength(0);
+    expect(ed.store.undoManager.undoStack.length).toBe(steps);
+    expect(ed.store.undoManager.redoStack.length).toBe(0);
+    expect(ed.textEditor.editingId).toBeNull();
+    expect([...ed.selection]).toEqual([A]);
+    expect(ed.flow).toBeNull();
+  });
+
+  it("board full while connecting to a neighbour leaves no half-made arrow and still moves into it", () => {
+    const ed = mk();
+    const B = "shape:aaaaaa02";
+    ready(ed, geo(A), geo(B, 200, 0));
+    const store = ed.store as unknown as { fits: (r: { id: string }) => boolean };
+    const fits = vi.spyOn(store, "fits").mockImplementation((r) => !r.id.startsWith("binding:"));
+    const steps = ed.store.undoManager.undoStack.length;
+    alt(ed, "right", false, "canvas");
+    fits.mockRestore();
+    expect(arrows(ed)).toHaveLength(0);
+    expect(ed.store.bindings()).toHaveLength(0);
+    expect(ed.store.undoManager.undoStack.length).toBe(steps);
+    expect(ed.store.undoManager.redoStack.length).toBe(0);
+    expect(ed.textEditor.editingId).toBe(B);
+    expect(ed.flow).toMatchObject({ current: B, step: null });
+  });
+
+  it("Tab during an IME composition does not add a shape", () => {
+    const ed = mk();
+    ready(ed);
+    alt(ed, "right", false, "canvas");
+    const b = ed.textEditor.editingId!;
+    ed.textEditor.el.dispatchEvent(new CompositionEvent("compositionstart"));
+    editKey(ed, "Tab");
+    alt(ed, "right");
+    expect(ed.textEditor.editingId).toBe(b);
+    expect(arrows(ed)).toHaveLength(1);
+    ed.textEditor.el.dispatchEvent(new CompositionEvent("compositionend"));
+  });
+
+  it("repeated Alt+Arrow in the textarea chains A→B→C", () => {
+    const ed = mk();
+    ready(ed);
+    alt(ed, "right", false, "canvas");
+    const b = ed.textEditor.editingId!;
+    alt(ed, "right");
+    const c = ed.textEditor.editingId!;
+    expect(ed.store.getShape(c)!.x).toBe(360);
+    expect(ends(ed)).toEqual([[A, b], [b, c]]);
+  });
+
+  it("Alt+Shift+ArrowDown then Alt+ArrowRight twice fans three arrows out of the fork shape without overlap", async () => {
+    const ed = mk();
+    ready(ed);
+    alt(ed, "bottom", true, "canvas");
+    alt(ed, "right");
+    alt(ed, "right");
+    expect(ends(ed).map(([from]) => from)).toEqual([A, A, A]);
+    const kids = nonArrows(ed).filter((s) => s.id !== A).map((s) => ed.geom(s).bounds);
+    expect(kids).toHaveLength(3);
+    for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) {
+      const p = kids[i]!, q = kids[j]!;
+      expect(p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h).toBe(false);
+    }
+    await tick();
+    expect(ed.getUi().flow).toBe("fork");
+  });
+
+  it("Tab repeats the last direction and Shift+Tab goes the opposite way during a session", () => {
+    const ed = mk();
+    ready(ed);
+    alt(ed, "bottom", false, "canvas");
+    const b = ed.textEditor.editingId!;
+    const t = editKey(ed, "Tab");
+    expect(t.defaultPrevented).toBe(true);
+    const c = ed.textEditor.editingId!;
+    expect(ed.store.getShape(c)).toMatchObject({ x: 0, y: 280 });
+    // Shift+Tab goes back up: B is in the slot, so it moves into B (no new shape).
+    editKey(ed, "Tab", { shiftKey: true });
+    expect(ed.textEditor.editingId).toBe(b);
+    expect(nonArrows(ed)).toHaveLength(3);
+  });
+
+  it("Tab on a sticky outside a session still adds a plain note with no arrow", () => {
+    const ed = mk();
+    ed.setTool("select");
+    ed.store.put([sticky("shape:sticky01", "a0")]);
+    ed.textEditor.start("shape:sticky01");
+    editKey(ed, "Tab");
+    expect(ed.store.shapes().filter((s) => s.type === "sticky")).toHaveLength(2);
+    expect(arrows(ed)).toHaveLength(0);
+    expect(ed.flow).toBeNull();
+  });
+
+  it("Option+Arrow in the textarea outside a session is left alone", () => {
+    const ed = mk();
+    ready(ed);
+    ed.textEditor.start(A);
+    const e = alt(ed, "right");
+    expect(e.defaultPrevented).toBe(false);
+    expect(ed.store.shapes()).toHaveLength(1);
+  });
+
+  it("Esc on an empty new shape removes shape, arrow and bindings, adds no undo entry and selects the previous shape", () => {
+    const ed = mk();
+    ready(ed);
+    const before = ed.store.undoManager.undoStack.length;
+    alt(ed, "right", false, "canvas");
+    editKey(ed, "Escape");
+    expect(ed.store.shapes().map((s) => s.id)).toEqual([A]);
+    expect(ed.store.bindings()).toHaveLength(0);
+    expect(ed.store.undoManager.undoStack.length).toBe(before);
+    expect([...ed.selection]).toEqual([A]);
+    expect(ed.flow).toBeNull();
+    expect(ed.textEditor.editingId).toBeNull();
+  });
+
+  it("Esc on the second empty new shape rolls back only that one; the first keeps its text and undo step", () => {
+    const ed = mk();
+    ready(ed);
+    const before = ed.store.undoManager.undoStack.length;
+    alt(ed, "right", false, "canvas");
+    const b = ed.textEditor.editingId!;
+    type(ed, "x");
+    alt(ed, "right");
+    type(ed, "y");
+    type(ed, "");
+    editKey(ed, "Escape");
+    expect(nonArrows(ed).map((s) => s.id).sort()).toEqual([A, b].sort());
+    expect(ends(ed)).toEqual([[A, b]]);
+    expect(ed.store.getShape(b)?.props).toMatchObject({ text: "x" });
+    expect(ed.store.undoManager.undoStack.length).toBe(before + 1);
+    expect(ed.store.undoManager.redoStack.length).toBe(0);
+    expect([...ed.selection]).toEqual([b]);
+  });
+
+  it("Esc with text keeps the shape and ends the session", () => {
+    const ed = mk();
+    ready(ed);
+    alt(ed, "right", false, "canvas");
+    const b = ed.textEditor.editingId!;
+    type(ed, "Step 2");
+    editKey(ed, "Escape");
+    expect(ed.store.getShape(b)).toBeTruthy();
+    expect(ed.flow).toBeNull();
+    expect([...ed.selection]).toEqual([b]);
+  });
+
+  it("Alt+Arrow past an empty new shape keeps it", () => {
+    const ed = mk();
+    ready(ed);
+    alt(ed, "right", false, "canvas");
+    const b = ed.textEditor.editingId!;
+    alt(ed, "right");
+    editKey(ed, "Escape"); // removes C only
+    expect(ed.store.getShape(b)).toBeTruthy();
+    expect([...ed.selection]).toEqual([b]);
+  });
+
+  it("stopping the edit (pointer down on the canvas) ends the session", () => {
+    const ed = mk();
+    ready(ed, geo(A), geo("shape:aaaaaa02", 0, 400));
+    alt(ed, "bottom", true, "canvas"); // fork at A
+    ed.textEditor.stop(); // what pointer down does first
+    expect(ed.flow).toBeNull();
+    ed.setSelection(["shape:aaaaaa02"]);
+    alt(ed, "right", false, "canvas");
+    expect(ends(ed).at(-1)![0]).toBe("shape:aaaaaa02");
+  });
+
+  it("three creates make three undo steps", () => {
+    const ed = mk();
+    ready(ed);
+    const before = ed.store.undoManager.undoStack.length;
+    alt(ed, "right", false, "canvas");
+    alt(ed, "right");
+    alt(ed, "right");
+    ed.textEditor.stop();
+    expect(ed.store.undoManager.undoStack.length).toBe(before + 3);
+    ed.undo();
+    expect(nonArrows(ed)).toHaveLength(3);
+  });
+
+  it("Alt+Arrow with nothing selected does nothing and does not preventDefault", () => {
+    const ed = mk();
+    ed.setTool("select");
+    ed.store.put([geo(A)]);
+    const e = alt(ed, "left", false, "canvas");
+    expect(e.defaultPrevented).toBe(false);
+    expect(ed.store.shapes()).toHaveLength(1);
+  });
+
+  it("Alt+Arrow on a locked shape toasts and creates nothing", async () => {
+    const ed = mk();
+    ed.setTool("select");
+    ed.store.put([geo(A, 0, 0, { isLocked: true })]);
+    ed.setSelection([A]);
+    const e = alt(ed, "right", false, "canvas");
+    expect(e.defaultPrevented).toBe(true);
+    expect(ed.store.shapes()).toHaveLength(1);
+    await tick();
+    expect(ed.getUi().toast).toMatch(/locked/);
+  });
+
+  it("Alt+Arrow on an arrow or multi-selection creates nothing but prevents default", () => {
+    const ed = mk();
+    ready(ed, geo(A), geo("shape:aaaaaa02", 0, 400));
+    ed.setSelection([A, "shape:aaaaaa02"]);
+    expect(alt(ed, "right", false, "canvas").defaultPrevented).toBe(true);
+    expect(ed.store.shapes()).toHaveLength(2);
+  });
+
+  it("Alt+Arrow connects to the single eligible shape already in the slot instead of creating", () => {
+    const ed = mk();
+    ready(ed, geo(A), geo("shape:aaaaaa02", 200, 0));
+    alt(ed, "right", false, "canvas");
+    expect(nonArrows(ed)).toHaveLength(2);
+    expect(ends(ed)).toEqual([[A, "shape:aaaaaa02"]]);
+    expect(ed.textEditor.editingId).toBe("shape:aaaaaa02");
+    // Esc never removes an existing shape.
+    editKey(ed, "Escape");
+    expect(ed.store.getShape("shape:aaaaaa02")).toBeTruthy();
+  });
+
+  it("does not add a second arrow when they are already joined", () => {
+    const ed = mk();
+    ready(ed, geo(A), geo("shape:aaaaaa02", 200, 0));
+    alt(ed, "right", false, "canvas");
+    ed.textEditor.stop();
+    ed.setSelection([A]);
+    alt(ed, "right", false, "canvas");
+    expect(arrows(ed)).toHaveLength(1);
+  });
+
+  it("does not move into a shape hidden from this user (private mode)", () => {
+    const ed = mk();
+    ready(ed, geo(A), geo("shape:aaaaaa02", 200, 0, { meta: { secret: true } }));
+    ed.setHidden((s) => s.meta.secret === true);
+    alt(ed, "right", false, "canvas");
+    expect(ed.textEditor.editingId).not.toBe("shape:aaaaaa02");
+    expect(nonArrows(ed)).toHaveLength(3);
+  });
+
+  it("creates past the slot when two shapes sit in it", () => {
+    const ed = mk();
+    ready(ed, geo(A), geo("shape:aaaaaa02", 180, -40, { props: { ...geo(A).props, w: 40, h: 40 } }), geo("shape:aaaaaa03", 240, 40, { props: { ...geo(A).props, w: 40, h: 40 } }));
+    alt(ed, "right", false, "canvas");
+    expect(nonArrows(ed)).toHaveLength(4);
+  });
+
+  it("new arrows use the current arrow style, not hard-coded black", () => {
+    const ed = mk();
+    ready(ed);
+    Object.assign(ed.styles, { kind: "elbow", color: "blue" });
+    alt(ed, "right", false, "canvas");
+    expect(arrows(ed)[0]!.props).toMatchObject({ kind: "elbow", color: "blue" });
+  });
+
+  it("Shift+click on a hover dot starts a fork session", () => {
+    const ed = mk();
+    ready(ed);
+    ed.quickCreate(A, "right", { mode: "fork" });
+    expect(ed.flow?.fork).toBe(A);
+    ed.flowNext("right");
+    expect(ends(ed).map(([f]) => f)).toEqual([A, A]);
+  });
+
+  it("a plain hover dot click starts a chain session", () => {
+    const ed = mk();
+    ready(ed);
+    const b = ed.quickCreate(A, "right")!;
+    expect(ed.flow).toMatchObject({ fork: null, current: b, prev: A });
+  });
+
+  it("remote deletion of the fork shape ends the session", () => {
+    const ed = mk();
+    ready(ed);
+    alt(ed, "bottom", true, "canvas");
+    ed.store.delete([A]);
+    expect(ed.flow).toBeNull();
+  });
+
+  it("ensureVisible pans only when the box is off screen", () => {
+    const ed = mk();
+    ed.width = 800;
+    ed.height = 600;
+    ed.setCamera({ x: 0, y: 0, z: 1 });
+    ed.ensureVisible({ x: 100, y: 100, w: 100, h: 60 });
+    expect(ed.camera).toMatchObject({ x: 0, y: 0 });
+    ed.ensureVisible({ x: 900, y: 100, w: 100, h: 60 });
+    expect(ed.camera.x).toBe(800 - 48 - 1000);
+    expect(ed.camera.y).toBe(0);
+  });
+
+  it("plain and Shift arrows still nudge", () => {
+    const ed = mk();
+    ready(ed);
+    canvasKey(ed, "ArrowRight");
+    canvasKey(ed, "ArrowDown", { shiftKey: true });
+    expect(ed.store.getShape(A)).toMatchObject({ x: 1, y: 10 });
+    expect(ed.store.shapes()).toHaveLength(1);
+  });
+
+  it("Cmd/Ctrl+Enter commits the text and ends the session", () => {
+    const ed = mk();
+    ready(ed);
+    alt(ed, "right", false, "canvas");
+    const b = ed.textEditor.editingId!;
+    editKey(ed, "Enter", { ctrlKey: true });
+    expect(ed.flow).toBeNull();
+    expect(ed.store.getShape(b)).toBeTruthy();
+  });
+});

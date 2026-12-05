@@ -19,7 +19,7 @@ import { auditBoardId } from './audit.js';
 import { defaultSize } from './packs.js';
 import { ColorInput } from './schema.js';
 import { bounds } from './board/store.js';
-import { summarize, themeInfo, type BoardApi } from './board/api.js';
+import { MAX_FLOW_STEPS, summarize, themeInfo, type BoardApi } from './board/api.js';
 import {
   CELEBRATE, MAX_CHAT, MAX_CHAT_TEXT, MAX_NOTE_TEXT, PRIVATE_META_KEY, PrivateTag, MAX_VOTE_TITLE, MAX_VOTES_PER_PERSON, MAX_TIMER_MS, REACTION_EMOJIS,
   MAX_POLL_MS, MAX_POLL_OPTION, MAX_POLL_OPTIONS, MAX_POLL_QUESTION, MIN_POLL_MS, MIN_POLL_OPTIONS,
@@ -408,17 +408,39 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('add_next_shape', {
     title: 'Add next shape',
-    description: 'Add a copy of a sticky or geo shape beside it (top|right|bottom|left), joined by a bound arrow, like the app\'s hover dots. Optional text, props (override style), arrow (arrow props). Returns { id, arrow }.',
+    description: 'Add a copy of a sticky or geo shape beside it (top|right|bottom|left), joined by a bound arrow, like the app\'s hover dots. Optional text, props (override style), arrow (arrow props). mode \'fork\': further shapes from the same fromId stack beside the first instead of stepping past it (the app\'s Branch). Returns { id, arrow }.',
     inputSchema: z.object({
       boardId, fromId: z.string(), dir: z.enum(['top', 'right', 'bottom', 'left']),
       text: z.string().max(10_000).optional(),
       props: z.record(z.string(), z.unknown()).optional(),
       arrow: z.record(z.string(), z.unknown()).optional(),
+      mode: z.enum(['chain', 'fork']).optional(),
     }),
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, guarded('add_next_shape', async ({ boardId, fromId, dir, text, props, arrow }) => {
-    const { result } = await svc.write(p, boardId, (api) => api.next(fromId, dir, { text, props, arrow }));
+  }, guarded('add_next_shape', async ({ boardId, fromId, dir, text, props, arrow, mode }) => {
+    const { result } = await svc.write(p, boardId, (api) => api.next(fromId, dir, { text, props, arrow, mode }));
+    return ok(result);
+  }));
+
+  server.registerTool('build_flow', {
+    title: 'Build flow',
+    description: "Add a run of connected shapes from one sticky or geo shape in one change (the app's fast build). Each step: dir (top|right|bottom|left), optional text, props. By default each step continues from the shape the previous step made (a chain). branch: true makes the current shape a fork point: this and later steps all attach to it, stacked. from: 'start' or an earlier step index jumps back to that shape and clears the fork. Returns { nodes, arrows } in step order.",
+    inputSchema: z.object({
+      boardId, fromId: z.string(),
+      steps: z.array(z.object({
+        dir: z.enum(['top', 'right', 'bottom', 'left']),
+        text: z.string().max(10_000).optional(),
+        branch: z.boolean().optional(),
+        from: z.union([z.literal('start'), z.number().int().min(0)]).optional(),
+        props: z.record(z.string(), z.unknown()).optional(),
+      })).min(1).max(MAX_FLOW_STEPS),
+      arrow: z.record(z.string(), z.unknown()).optional(),
+    }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, guarded('build_flow', async ({ boardId, fromId, steps, arrow }) => {
+    const { result } = await svc.write(p, boardId, (api) => api.flow(fromId, steps, { arrow }));
     return ok(result);
   }));
 

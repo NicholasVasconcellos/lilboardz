@@ -25,8 +25,8 @@ export type KeyScope =
 
 export const KEY_GROUPS = [
   "Tools", "Select & edit", "Arrange", "Text", "View", "File", "Collaborate",
-  "Mouse & trackpad", "Touch", "Menus & panels",
-] as const; // other plans append: "Fast build" (08), "Text commands" (09)
+  "Mouse & trackpad", "Touch", "Menus & panels", "Fast build",
+] as const; // other plans append: "Text commands" (09)
 export type KeyGroup = (typeof KEY_GROUPS)[number];
 
 /**
@@ -45,6 +45,7 @@ export const POINTER_MODS = {
   straightLine: "shift", // tools.ts draw
   fineRotate: "shift", // tools.ts rotate
   noBind: "mod", // tools.ts arrow create / handle drag
+  branchFromDot: "shift", // tools.ts hover dot click (plan 08)
 } as const satisfies Record<string, PointerModKey>;
 export type PointerModKey = "shift" | "alt" | "mod" | "toggle";
 export type PointerMod = keyof typeof POINTER_MODS;
@@ -242,7 +243,22 @@ const R3_AUTO_ALIGN = [ // plan 05
 ] as const satisfies readonly KeyBinding[];
 const R3_GIF = [] as const satisfies readonly KeyBinding[]; // plan 06
 const R3_FLOW = [] as const satisfies readonly KeyBinding[]; // plan 07
-const R3_FAST_BUILD = [] as const satisfies readonly KeyBinding[]; // plan 08
+const R3_FAST_BUILD = [
+  { id: "build.next", label: "Add a connected shape in that direction", group: "Fast build", scope: ["board", "text"], keys: ["alt+right", "alt+left", "alt+up", "alt+down"], dispatch: false, when: "1 shape or sticky selected, or while fast building", mcpTool: "build_flow", tags: ["flow", "chain", "next", "diagram"] },
+  { id: "build.branch", label: "Branch: add shapes from this one", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+right", "alt+shift+left", "alt+shift+up", "alt+shift+down"], dispatch: false, when: "1 shape or sticky selected, or while fast building", mcpTool: "build_flow", tags: ["fork", "flow", "diagram"] },
+  { id: "build.branchDot", label: "Branch from a shape", group: "Fast build", scope: "board", gesture: "click a hover dot", pointerMod: "branchFromDot", dispatch: false, tags: ["fork", "flow"] },
+  { id: "build.repeat", label: "Add another in the same or opposite direction", group: "Fast build", scope: "text", keys: ["tab", "shift+tab"], dispatch: false, when: "while fast building", tags: ["flow", "repeat"] },
+  { id: "build.end", label: "Finish (removes an empty new shape)", group: "Fast build", scope: "text", keys: ["escape"], dispatch: false, when: "while fast building", tags: ["done", "stop"] },
+  { id: "build.next.right", label: "Add a connected shape right", group: "Fast build", scope: ["board", "text"], keys: ["alt+right"], listed: false },
+  { id: "build.next.left", label: "Add a connected shape left", group: "Fast build", scope: ["board", "text"], keys: ["alt+left"], listed: false },
+  { id: "build.next.up", label: "Add a connected shape up", group: "Fast build", scope: ["board", "text"], keys: ["alt+up"], listed: false },
+  { id: "build.next.down", label: "Add a connected shape down", group: "Fast build", scope: ["board", "text"], keys: ["alt+down"], listed: false },
+  { id: "build.branch.right", label: "Branch right", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+right"], listed: false },
+  { id: "build.branch.left", label: "Branch left", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+left"], listed: false },
+  { id: "build.branch.up", label: "Branch up", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+up"], listed: false },
+  { id: "build.branch.down", label: "Branch down", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+down"], listed: false },
+  // Reserved: mod+arrows for future "select the neighbour" navigation.
+] as const satisfies readonly KeyBinding[]; // plan 08
 const R3_TEXT_COMMANDS = [] as const satisfies readonly KeyBinding[]; // plan 09
 const R3_ARROW_ADD = [] as const satisfies readonly KeyBinding[]; // plan 10
 const R3_TUTORIAL = [] as const satisfies readonly KeyBinding[]; // plan 11
