@@ -1,7 +1,7 @@
 /**
  * Motion helpers for customizing the bottom toolbar: drop-slot maths and FLIP animations.
  */
-import { prefs } from "../prefs/prefs";
+import { motionOff } from "../prefs/motion";
 
 /** Spring-ish ease with a little overshoot. */
 export const SPRING = "cubic-bezier(.34,1.56,.64,1)";
@@ -24,15 +24,6 @@ export function slideFor(k: number, from: number | null, to: number | null): num
   if (from < k && k <= to) return -1;
   if (to <= k && k < from) return 1;
   return 0;
-}
-
-export function motionOff(): boolean {
-  if (prefs.get().reducedMotion) return true;
-  try {
-    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
 }
 
 const ATTR = "data-tb-id";
