@@ -18,9 +18,11 @@ function csp(): string {
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    // GIPHY: GIF previews (img) and board GIFs (looping MP4 video). See src/app/emoji/giphy.ts.
+    "img-src 'self' data: blob: https://*.giphy.com",
+    "media-src 'self' https://i.giphy.com",
     "font-src 'self'",
-    `connect-src 'self' ${signaling.join(" ")}`,
+    `connect-src 'self' https://api.giphy.com ${signaling.join(" ")}`,
     "worker-src 'self' blob:",
     "frame-src 'none'",
     "object-src 'none'",

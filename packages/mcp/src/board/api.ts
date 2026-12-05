@@ -20,7 +20,7 @@ export const DEFAULT_LIMITS: Limits = { maxWrites: 2000, maxDeletes: 200, maxFin
 /** Compact shape view: what the model usually needs, in few tokens. */
 export interface ShapeSummary {
   id: string; type: string; x: number; y: number; w: number; h: number;
-  text?: string; color?: string; parentId?: string; geo?: string; name?: string;
+  text?: string; emoji?: string; color?: string; parentId?: string; geo?: string; name?: string;
   locked?: true;
 }
 
@@ -192,6 +192,8 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   const o: ShapeSummary = { id: s.id, type: s.type, ...b };
   const text = String(p.text ?? '');
   if (text) o.text = text.length > 280 ? text.slice(0, 280) + '…' : text;
+  if (typeof p.emoji === 'string') o.emoji = p.emoji;
+  if (s.type === 'gif' && typeof p.alt === 'string' && p.alt) o.text = p.alt;
   if (typeof p.color === 'string') o.color = p.color;
   if (typeof p.geo === 'string') o.geo = p.geo;
   if (s.type === 'frame') o.name = String(p.name ?? '');
@@ -202,7 +204,7 @@ export function summarize(s: ShapeRecord): ShapeSummary {
 
 function searchText(s: ShapeRecord): string {
   const p = s.props as Record<string, unknown>;
-  return [p.text, p.name].filter((v) => typeof v === 'string').join(' ');
+  return [p.text, p.name, p.emoji, p.alt].filter((v) => typeof v === 'string').join(' ');
 }
 function intersects(a: Bounds, b: Bounds) {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;

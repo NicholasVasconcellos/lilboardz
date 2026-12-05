@@ -19,7 +19,7 @@ export const MAX_SHAPES_PER_BOARD = S.MAX_RECORDS;
 export const MAX_TOTAL_POINTS = S.MAX_TOTAL_POINTS;
 export const MAX_DOC_BYTES = 20 * 1024 * 1024;
 
-export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame'] as const satisfies readonly S.ShapeType[];
+export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame', 'emoji', 'gif'] as const satisfies readonly S.ShapeType[];
 export type ShapeType = (typeof SHAPE_TYPES)[number];
 export const ShapeTypeEnum = z.enum(SHAPE_TYPES);
 export type ShapeRecord = S.ShapeRecord;
@@ -35,10 +35,12 @@ const DEFAULTS: Record<ShapeType, Record<string, unknown>> = {
   arrow: { start: { x: 0, y: 0 }, end: { x: 100, y: 0 }, bend: 0, color: 'black', dash: 'solid', size: 'm', arrowheadStart: 'none', arrowheadEnd: 'arrow', text: '' },
   draw: { color: 'black', size: 'm', isHighlighter: false, isComplete: true },
   frame: { w: 800, h: 600, name: 'Frame' },
+  emoji: { w: 96, h: 96, sticker: false },
+  gif: { w: 240, h: 180, provider: 'giphy', alt: '' },
 };
 
 const PROPS: Record<ShapeType, z.ZodObject<z.ZodRawShape>> = {
-  sticky: S.StickyProps, text: S.TextProps, geo: S.GeoProps, arrow: S.ArrowProps, draw: S.DrawProps, frame: S.FrameProps,
+  sticky: S.StickyProps, text: S.TextProps, geo: S.GeoProps, arrow: S.ArrowProps, draw: S.DrawProps, frame: S.FrameProps, emoji: S.EmojiProps, gif: S.GifProps,
 };
 
 /** MCP-side tightening on top of the shared schema. */

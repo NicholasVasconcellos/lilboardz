@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from "react";
 import type { Editor, GeoKind, ToolId } from "../engine/editor";
+import { EmojiPicker } from "./EmojiPicker";
 import { Icon } from "./icons";
 import { useUi } from "./useEditor";
 
@@ -31,10 +33,38 @@ export function keepCanvasFocus(e: { preventDefault(): void; target: EventTarget
 
 export function Toolbar({ editor }: { editor: Editor }) {
   const ui = useUi(editor);
+  const [picker, setPicker] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const pickerBtn = useRef<HTMLButtonElement>(null);
+  const closePicker = (refocus = true) => {
+    setPicker(false);
+    if (refocus) pickerBtn.current?.focus();
+  };
+  // Click anywhere outside closes the picker.
+  useEffect(() => {
+    if (!picker) return;
+    const on = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setPicker(false);
+    };
+    document.addEventListener("pointerdown", on, true);
+    return () => document.removeEventListener("pointerdown", on, true);
+  }, [picker]);
   return (
     // Mouse clicks don't move focus off the canvas, so single-key shortcuts
     // keep working; keyboard users still tab into the buttons.
-    <div className="ob-toolbar-wrap" onMouseDown={keepCanvasFocus}>
+    <div className="ob-toolbar-wrap" ref={wrapRef} onMouseDown={keepCanvasFocus}>
+      {picker && (
+        <EmojiPicker
+          onClose={() => closePicker()}
+          onPick={(item, { keepOpen }) => {
+            editor.insertMedia(item);
+            if (!keepOpen) {
+              setPicker(false);
+              editor.focus();
+            }
+          }}
+        />
+      )}
       {ui.tool === "geo" && (
         <div className="ob-island ob-subbar" role="toolbar" aria-label="Shapes">
           {GEOS.map((g) => (
@@ -64,6 +94,18 @@ export function Toolbar({ editor }: { editor: Editor }) {
             <Icon name={t.id === "geo" ? ui.styles.geo : t.icon} />
           </button>
         ))}
+        <button
+          ref={pickerBtn}
+          className="ob-btn"
+          aria-pressed={picker}
+          aria-haspopup="dialog"
+          aria-expanded={picker}
+          title="Emoji, stickers & GIFs"
+          aria-label="Emoji, stickers and GIFs"
+          onClick={() => (picker ? closePicker(false) : setPicker(true))}
+        >
+          <Icon name="emoji" />
+        </button>
       </div>
     </div>
   );
