@@ -2,7 +2,7 @@
  * BoardStore: one Y.Doc per board, laid out as described in @open-board/schema.
  *
  *   doc.getMap(ROOT_MAP): id -> Y.Map of flat record fields (props/meta whole JSON)
- *   doc.getMap(META_MAP): { schemaVersion, name }
+ *   doc.getMap(META_MAP): { schemaVersion, name, theme? }
  *
  * Every record read from the doc goes through parseRecord; invalid records are
  * ignored (kept out of the cache). Local writes use LOCAL_ORIGIN so only they
@@ -11,8 +11,8 @@
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import {
-  MAX_RECORDS, MAX_TOTAL_POINTS, META_MAP, ROOT_MAP, SCHEMA_VERSION, isShape, parseRecord,
-  type AnyRecord, type BindingRecord, type ShapeRecord,
+  MAX_BOARD_NAME, MAX_RECORDS, MAX_TOTAL_POINTS, META_MAP, ROOT_MAP, SCHEMA_VERSION, THEME_META_KEY, ThemeId, isShape, parseRecord,
+  parseBoardIcon, parseBoardName, type AnyRecord, type BoardIcon, type BindingRecord, type ShapeRecord,
 } from "@open-board/schema";
 
 export const LOCAL_ORIGIN = Symbol("open-board-local");
@@ -40,7 +40,7 @@ export interface StoreOptions {
   doc?: Y.Doc;
 }
 
-export const MAX_NAME = 200;
+export const MAX_NAME = MAX_BOARD_NAME;
 
 /**
  * A multi-write undo step (a drag, a text edit). Writes passed `{ merge: step }`
@@ -134,11 +134,34 @@ export class BoardStore {
 
   // ---------- meta ----------
   getName(): string {
-    const n = this.meta.get("name");
-    return typeof n === "string" ? n.slice(0, MAX_NAME) : "";
+    return parseBoardName(this.meta.get("name"));
+  }
+  /** Emoji shown before the board title ("" = none). */
+  getIcon(): BoardIcon | "" {
+    return parseBoardIcon(this.meta.get("icon"));
+  }
+  setIcon(icon: BoardIcon | "") {
+    this.transact(() => {
+      if (icon) this.meta.set("icon", icon);
+      else this.meta.delete("icon");
+    });
   }
   setName(name: string) {
     this.transact(() => this.meta.set("name", name.slice(0, MAX_NAME)));
+  }
+  /** Board theme id (raw; resolve with getTheme, unknown ids mean the default). */
+  getThemeId(): string | undefined {
+    const t = this.meta.get(THEME_META_KEY);
+    return ThemeId.safeParse(t).success ? (t as string) : undefined;
+  }
+  /** Theme for a brand-new board: not an undo step. */
+  initThemeId(id: string) {
+    if (!ThemeId.safeParse(id).success) return;
+    this.doc.transact(() => this.meta.set(THEME_META_KEY, id), INIT_ORIGIN);
+  }
+  setThemeId(id: string) {
+    if (!ThemeId.safeParse(id).success) return;
+    this.transact(() => this.meta.set(THEME_META_KEY, id));
   }
   subscribeMeta(l: () => void) {
     this.metaListeners.add(l);

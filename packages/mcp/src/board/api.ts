@@ -3,10 +3,28 @@
  * Synchronous on purpose: a whole script runs against a staged copy of the doc and
  * commits as one change, or not at all.
  */
-import { BoardStore, bounds, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
+import { BoardStore, bounds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
-import { MAX_COMMENTS, parseComments, SHAPE_TYPES, createShapeId, type ShapeRecord, type ShapeType } from '../schema.js';
-import { randomId } from '@open-board/schema';
+import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, type ShapeRecord, type ShapeType } from '../schema.js';
+import type { CommentAuthor } from '@open-board/schema';
+import { DEFAULT_THEME_ID, getTheme, THEMES, themePatch, type ThemeDefaults } from '@open-board/schema';
+
+export interface ThemeInfo { id: string; name: string; description: string; mode: string; current: boolean; defaults: ThemeDefaults }
+
+/** Fill props the caller left out with the theme's defaults for that type. */
+function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
+  const def = (d as unknown as Record<string, Record<string, unknown> | undefined>)[i.type];
+  if (!def) return i;
+  const props = { ...(i.props ?? {}) } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(def)) {
+    if (v === undefined || k in props) continue;
+    if (k === 'font' && v === 'sans') continue;
+    if (k === 'fillColor' && 'color' in props) continue;
+    props[k] = v;
+  }
+  return { ...i, props };
+}
+import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 
 export interface Limits {
   /** Max created + updated shapes per call or script. */
@@ -21,8 +39,10 @@ export const DEFAULT_LIMITS: Limits = { maxWrites: 2000, maxDeletes: 200, maxFin
 /** Compact shape view: what the model usually needs, in few tokens. */
 export interface ShapeSummary {
   id: string; type: string; x: number; y: number; w: number; h: number;
-  text?: string; color?: string; parentId?: string; geo?: string; name?: string;
-  locked?: true; groupId?: string; link?: string; comments?: number;
+  text?: string; emoji?: string; color?: string; parentId?: string; geo?: string; name?: string;
+  locked?: true; groupId?: string; link?: string;
+  /** Open comment threads pinned to this shape. */
+  comments?: number;
 }
 
 export type AlignKind = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
@@ -44,6 +64,8 @@ const NEXT_STEP: Record<string, [number, number]> = { top: [0, -1], right: [1, 0
 /** Same gap the app's quick-create uses. */
 const NEXT_GAP = 80;
 const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/** Marker in `changed` for a board name/icon change (not a record id). */
+export const BOARD_META_ID = 'board:meta';
 
 export class BoardApi {
   writes = 0;
@@ -51,7 +73,14 @@ export class BoardApi {
   /** Set once a limit is hit. A poisoned run must never be committed, even if the caller caught the error. */
   poisoned = false;
   readonly changed = new Set<string>();
-  constructor(readonly store: BoardStore, readonly readonly: boolean, readonly limits: Limits = DEFAULT_LIMITS) {}
+  readonly commentStore: CommentsStore;
+  constructor(
+    readonly store: BoardStore, readonly readonly: boolean, readonly limits: Limits = DEFAULT_LIMITS,
+    /** Who new comments are from. */
+    readonly author: CommentAuthor = agentAuthor('anonymous'),
+  ) {
+    this.commentStore = new CommentsStore(store.doc);
+  }
 
   // ---------------- reads ----------------
 
@@ -70,6 +99,7 @@ export class BoardApi {
       children: this.store.children(f.id).length,
     }));
     return {
+      ...this.store.info(),
       shapeCount: shapes.length,
       counts,
       bounds: shapes.length ? round({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }) : null,
@@ -93,7 +123,15 @@ export class BoardApi {
       if (q.within && !intersects(bounds(s), q.within)) return false;
       return true;
     });
-    const page = hits.slice(offset, offset + limit).map(summarize);
+    // Open comment threads pinned to each shape.
+    const counts = new Map<string, number>();
+    for (const t of this.commentStore.threads()) if (t.anchor && !t.resolved) counts.set(t.anchor.id, (counts.get(t.anchor.id) ?? 0) + 1);
+    const page = hits.slice(offset, offset + limit).map((s) => {
+      const o = summarize(s);
+      const n = counts.get(s.id);
+      if (n) o.comments = n;
+      return o;
+    });
     return { shapes: page, total: hits.length, nextOffset: offset + limit < hits.length ? offset + limit : null };
   }
 
@@ -122,12 +160,138 @@ export class BoardApi {
     return out.slice(0, this.limits.maxFind);
   }
 
+  /** Comment threads, oldest first. Default: open threads only. Pictures are not returned (hasImage flag). */
+  comments(q: CommentQuery = {}): { threads: ThreadView[]; total: number; nextOffset: number | null } {
+    const status = q.status ?? 'open';
+    if (!['open', 'resolved', 'all'].includes(status)) throw new BoardError('invalid_input', 'status must be open, resolved or all');
+    const needle = q.text?.toLowerCase();
+    const limit = Math.min(Math.max(1, q.limit ?? 50), this.limits.maxFind);
+    const offset = Math.max(0, q.offset ?? 0);
+    const hits = this.commentStore.threads().filter((t) => {
+      if (status === 'open' && t.resolved) return false;
+      if (status === 'resolved' && !t.resolved) return false;
+      if (q.shapeId && t.anchor?.id !== q.shapeId) return false;
+      if (needle && !t.comments.some((c) => c.text.toLowerCase().includes(needle))) return false;
+      return true;
+    });
+    return { threads: hits.slice(offset, offset + limit).map((t) => viewThread(t)), total: hits.length, nextOffset: offset + limit < hits.length ? offset + limit : null };
+  }
+
+  /** Board name and icon. */
+  info(): BoardInfo {
+    return this.store.info();
+  }
+
   // ---------------- writes ----------------
+
+  /** Start a comment thread pinned to a shape (top-right corner, moves with it) or at a board point. */
+  comment(input: { text: string; shapeId?: string; x?: number; y?: number }): string {
+    this.spend(1);
+    let pos: { x: number; y: number; anchor: { id: string; nx: number; ny: number } | null };
+    if (input.shapeId) {
+      const b = bounds(this.get(input.shapeId));
+      pos = { x: b.x + b.w, y: b.y, anchor: { id: input.shapeId, nx: 1, ny: 0 } };
+    } else {
+      const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= WORLD_LIMIT;
+      if (!ok(input.x) || !ok(input.y)) throw new BoardError('invalid_input', 'give shapeId, or x and y');
+      pos = { x: input.x, y: input.y, anchor: null };
+    }
+    const { threadId, commentId } = this.commentStore.createThread(pos, this.author, input.text);
+    this.changed.add(threadId).add(commentId);
+    return threadId;
+  }
+
+  reply(threadId: string, text: string): string {
+    this.spend(1);
+    const id = this.commentStore.reply(String(threadId), this.author, text);
+    this.changed.add(id);
+    return id;
+  }
+
+  resolveComment(threadId: string, resolved = true): string {
+    this.spend(1);
+    this.commentStore.setResolved(String(threadId), resolved !== false);
+    this.changed.add(String(threadId));
+    return String(threadId);
+  }
+
+  /** Delete a thread (with its replies) or a single reply. */
+  deleteComment(id: string): string[] {
+    this.assertWritable();
+    const t = String(id);
+    const n = t.startsWith('thread:') ? 1 + this.commentStore.thread(t).comments.length : 1;
+    if (this.deletes + n > this.limits.maxDeletes) {
+      this.poisoned = true;
+      throw new BoardError('limit_exceeded', `more than ${this.limits.maxDeletes} deletions in one call`);
+    }
+    const gone = this.commentStore.delete(t);
+    this.deletes += gone.length;
+    for (const k of gone) this.changed.add(k);
+    return gone;
+  }
+
+  /** Rename the board and/or set its icon ("" removes the icon). */
+  setInfo(patch: { name?: string; icon?: string }): BoardInfo {
+    this.spend(1);
+    if (this.store.setInfo(patch ?? {})) this.changed.add(BOARD_META_ID);
+    return this.store.info();
+  }
 
   create(input: ShapeInput | ShapeInput[]): string[] {
     const list = Array.isArray(input) ? input : [input];
     this.spend(list.length);
-    return list.map((i) => { const s = this.store.create(i); this.changed.add(s.id); return s.id; });
+    const theme = this.themedDefaults();
+    return list.map((i) => {
+      const s = this.store.create(theme ? withThemeDefaults(i, theme) : i);
+      this.changed.add(s.id);
+      return s.id;
+    });
+  }
+
+  // ---------------- themes ----------------
+
+  /** The theme library, with the board's current theme marked. */
+  themes(): ThemeInfo[] {
+    const cur = this.store.themeId();
+    return THEMES.map((t) => ({ id: t.id, name: t.name, description: t.description, mode: t.mode, current: t.id === cur, defaults: t.defaults }));
+  }
+
+  /** Board theme id. */
+  theme(): string {
+    return this.store.themeId();
+  }
+
+  /**
+   * Set the board theme: everyone sees the new look and new shapes get its defaults.
+   * applyToAll also restyles existing shapes (colors only with colors:true).
+   */
+  setTheme(id: string, opts: { applyToAll?: boolean; colors?: boolean } = {}): { theme: string; restyled: string[] } {
+    this.spend(1);
+    if (this.store.setThemeId(String(id))) this.changed.add(BOARD_META_ID);
+    const restyled = opts.applyToAll ? this.applyTheme({ colors: opts.colors }) : [];
+    return { theme: this.store.themeId(), restyled };
+  }
+
+  /** Restyle shapes (all, or ids) to the board theme's defaults. Locked shapes are skipped. Returns changed ids. */
+  applyTheme(opts: { ids?: string[]; colors?: boolean } = {}): string[] {
+    this.assertWritable();
+    const theme = getTheme(this.store.themeId());
+    const shapes = opts.ids ? opts.ids.map((id) => this.get(String(id))) : this.store.shapes();
+    const patches: ShapePatch[] = [];
+    for (const s of shapes) {
+      if (s.isLocked) continue;
+      const p = themePatch(s as { type: string; props: Record<string, unknown> }, theme, { colors: opts.colors === true });
+      if (!p) continue;
+      for (const k of Object.keys(p)) if (p[k] === undefined) p[k] = null; // null clears an optional prop
+      patches.push({ id: s.id, props: p });
+    }
+    return patches.length ? this.update(patches) : [];
+  }
+
+  /** Theme defaults for new shapes, or null on the default theme (keeps classic creation unchanged). */
+  private themedDefaults(): ThemeDefaults | null {
+    const id = this.store.themeId();
+    return id === DEFAULT_THEME_ID ? null : getTheme(id).defaults;
   }
 
   update(patch: ShapePatch | ShapePatch[]): string[] {
@@ -190,36 +354,6 @@ export class BoardApi {
     const [id] = this.create({ type: src.type, x: box.x, y: box.y, parentId, props });
     const arrow = this.connect(src.id, id!, opts.arrow ?? {});
     return { id: id!, arrow };
-  }
-
-  /** Comments on a shape, oldest first. Comment text is user content. */
-  comments(id: string): Array<{ id: string; text: string; author: string; at: string }> {
-    return parseComments(this.get(id).meta).map((c) => ({ id: c.id, text: c.text, author: c.author, at: new Date(c.at).toISOString() }));
-  }
-
-  /** Add a comment to a shape; returns the comment id. */
-  comment(id: string, text: string, author = 'AI agent'): string {
-    this.spend(1);
-    const t = String(text ?? '').trim();
-    if (!t) throw new BoardError('invalid_input', 'comment text is empty');
-    if (t.length > 2000) throw new BoardError('invalid_input', 'comments are limited to 2000 characters');
-    const list = parseComments(this.get(id).meta);
-    if (list.length >= MAX_COMMENTS) throw new BoardError('limit_exceeded', `max ${MAX_COMMENTS} comments per shape`);
-    const c = { id: randomId(), text: t, author: String(author).slice(0, 80), at: Date.now() };
-    this.store.setComments(id, [...list, c]);
-    this.changed.add(id);
-    return c.id;
-  }
-
-  /** Delete one comment from a shape. */
-  uncomment(id: string, commentId: string): boolean {
-    this.spend(1);
-    const list = parseComments(this.get(id).meta);
-    const next = list.filter((c) => c.id !== commentId);
-    if (next.length === list.length) throw new BoardError('not_found', `comment ${commentId} not found on ${id}`);
-    this.store.setComments(id, next);
-    this.changed.add(id);
-    return true;
   }
 
   /** Bulk-create stickies in a grid. One sticky per text. */
@@ -355,6 +489,8 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   const o: ShapeSummary = { id: s.id, type: s.type, ...b };
   const text = String(p.text ?? '');
   if (text) o.text = text.length > 280 ? text.slice(0, 280) + '…' : text;
+  if (typeof p.emoji === 'string') o.emoji = p.emoji;
+  if (s.type === 'gif' && typeof p.alt === 'string' && p.alt) o.text = p.alt;
   if (typeof p.color === 'string') o.color = p.color;
   if (typeof p.geo === 'string') o.geo = p.geo;
   if (s.type === 'frame') o.name = String(p.name ?? '');
@@ -363,8 +499,6 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   const g = groupOf(s);
   if (g) o.groupId = g;
   if (typeof p.link === 'string' && p.link) o.link = p.link;
-  const n = parseComments(s.meta).length;
-  if (n) o.comments = n;
   return o;
 }
 
@@ -379,7 +513,7 @@ function union(list: Bounds[]): Bounds {
 }
 function searchText(s: ShapeRecord): string {
   const p = s.props as Record<string, unknown>;
-  return [p.text, p.name].filter((v) => typeof v === 'string').join(' ');
+  return [p.text, p.name, p.emoji, p.alt].filter((v) => typeof v === 'string').join(' ');
 }
 function intersects(a: Bounds, b: Bounds) {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
