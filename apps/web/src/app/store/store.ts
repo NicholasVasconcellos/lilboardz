@@ -11,8 +11,8 @@
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import {
-  MAX_RECORDS, MAX_TOTAL_POINTS, META_MAP, THEME_META_KEY, ThemeId, ROOT_MAP, SCHEMA_VERSION, isShape, parseRecord,
-  type AnyRecord, type BindingRecord, type ShapeRecord,
+  MAX_BOARD_NAME, MAX_RECORDS, MAX_TOTAL_POINTS, META_MAP, ROOT_MAP, SCHEMA_VERSION, THEME_META_KEY, ThemeId, isShape, parseRecord,
+  parseBoardIcon, parseBoardName, type AnyRecord, type BoardIcon, type BindingRecord, type ShapeRecord,
 } from "@open-board/schema";
 
 export const LOCAL_ORIGIN = Symbol("open-board-local");
@@ -40,7 +40,7 @@ export interface StoreOptions {
   doc?: Y.Doc;
 }
 
-export const MAX_NAME = 200;
+export const MAX_NAME = MAX_BOARD_NAME;
 
 /**
  * A multi-write undo step (a drag, a text edit). Writes passed `{ merge: step }`
@@ -134,8 +134,17 @@ export class BoardStore {
 
   // ---------- meta ----------
   getName(): string {
-    const n = this.meta.get("name");
-    return typeof n === "string" ? n.slice(0, MAX_NAME) : "";
+    return parseBoardName(this.meta.get("name"));
+  }
+  /** Emoji shown before the board title ("" = none). */
+  getIcon(): BoardIcon | "" {
+    return parseBoardIcon(this.meta.get("icon"));
+  }
+  setIcon(icon: BoardIcon | "") {
+    this.transact(() => {
+      if (icon) this.meta.set("icon", icon);
+      else this.meta.delete("icon");
+    });
   }
   setName(name: string) {
     this.transact(() => this.meta.set("name", name.slice(0, MAX_NAME)));

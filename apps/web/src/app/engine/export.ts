@@ -1,6 +1,7 @@
 /** PNG and SVG export of the selection or the whole board. */
 import { polylineMid } from "./arrows";
-import type { ShapeRecord } from "@open-board/schema";
+import { gifMediaUrl, type ShapeRecord } from "@open-board/schema";
+import { EMOJI_FONT } from "./media";
 import type { Box, Vec } from "./camera";
 import type { Editor } from "./editor";
 import { boxCenter } from "./geom";
@@ -46,7 +47,7 @@ export async function exportPng(editor: Editor, ids?: Iterable<string> | null): 
   if (!ctx) return null;
   paintBackground(ctx, canvas.width, canvas.height, ACTIVE_THEME.canvas.background);
   ctx.setTransform(scale, 0, 0, scale, -b.x * scale, -b.y * scale);
-  const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false };
+  const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false, animate: false };
   for (const s of shapes) drawShape(ctx, s, env);
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
 }
@@ -170,6 +171,22 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       const d = "M" + o.map((p) => `${n(p[0]! + s.x)},${n(p[1]! + s.y)}`).join("L") + "Z";
       const alpha = s.props.isHighlighter ? ` fill-opacity="0.35"` : "";
       return `${open}<path d="${d}" fill="${PALETTE[s.props.color].solid}"${alpha}/></g>`;
+    }
+    case "emoji": {
+      const { w, h, emoji, sticker } = s.props;
+      const side = Math.min(w, h);
+      const cx = s.x + w / 2, cy = s.y + h / 2;
+      const fs = side * (sticker ? 0.72 : 0.86);
+      const text = `<text x="${n(cx)}" y="${n(cy + fs * 0.06)}" font-size="${n(fs)}" font-family="${esc(EMOJI_FONT)}" text-anchor="middle" dominant-baseline="central"`;
+      const outline = sticker
+        ? `${text} stroke="#ffffff" stroke-width="${n(side * 0.09)}" stroke-linejoin="round" paint-order="stroke">${esc(emoji)}</text>`
+        : "";
+      return `${open}${outline}${text}>${esc(emoji)}</text></g>`;
+    }
+    case "gif": {
+      const { w, h, gifId, alt } = s.props;
+      // Links to GIPHY's static .gif; viewers that block remote images show nothing.
+      return `${open}<image x="${n(s.x)}" y="${n(s.y)}" width="${n(w)}" height="${n(h)}" href="${esc(gifMediaUrl(gifId, "gif"))}" preserveAspectRatio="xMidYMid slice"><title>${esc(alt)}</title></image></g>`;
     }
     case "frame": {
       const { x, y } = s;

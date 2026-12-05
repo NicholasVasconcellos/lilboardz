@@ -7,6 +7,7 @@ import type { Editor, HandleId, Interaction, PointerInfo } from "./editor";
 import { bendFromDrag } from "./arrows";
 import { boundsOfPoints, boxCenter, dist, rotateAround, unionBoxes } from "./geom";
 import { snapBox } from "./snapping";
+import { keepsAspect } from "./shapes";
 import { STICKY_SIZE, FONT_SIZE, LINE_HEIGHT, themeFont, geoStrokeDefault } from "./theme";
 
 const SNAP_PX = 8;
@@ -136,7 +137,7 @@ export class TranslateInteraction implements Interaction {
       else dx = 0;
     }
     editor.guides = [];
-    if (!e.mod && this.initBounds) {
+    if (!e.mod && this.initBounds && editor.prefs.get().snapping) {
       const b = this.initBounds;
       const snap = snapBox({ x: b.x + dx, y: b.y + dy, w: b.w, h: b.h }, this.targets(), SNAP_PX / editor.camera.z);
       dx += snap.dx;
@@ -211,6 +212,8 @@ function placePatch(snap: Snap, nb: Box, flipX: boolean, flipY: boolean, rotatio
     case "sticky":
     case "geo":
     case "frame":
+    case "emoji":
+    case "gif":
       return { ...extra, x: nb.x, y: nb.y, props: { w, h } };
     case "text":
       return { ...extra, x: nb.x, y: nb.y + (nb.h - box.h) / 2, props: { w, autoSize: false } };
@@ -253,7 +256,7 @@ export class ResizeInteraction implements Interaction {
     let sx = hasW || hasE ? (box.w ? (p.x - ax) / (ex - ax) : 1) : 1;
     let sy = hasN || hasS ? (box.h ? (p.y - ay) / (ey - ay) : 1) : 1;
     const corner = (hasW || hasE) && (hasN || hasS);
-    const keepAspect = corner && e.shift;
+    const keepAspect = corner && (e.shift || this.snaps.some((s) => keepsAspect(s.rec)));
     if (keepAspect) {
       const s = Math.max(Math.abs(sx), Math.abs(sy));
       sx = Math.sign(sx || 1) * s;
@@ -665,8 +668,7 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
   if (badge) {
     editor.setSelection([badge.shape.id]);
     return new PointingInteraction(editor, e, (start) => new TranslateInteraction(editor, start), () => {
-      if (badge.kind === "comment") editor.requestPanel("comment");
-      else editor.openLink(badge.shape);
+      editor.openLink(badge.shape);
     });
   }
   const hit = editor.getShapeAt(e.page);
