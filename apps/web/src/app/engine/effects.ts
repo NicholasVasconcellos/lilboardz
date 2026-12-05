@@ -285,11 +285,22 @@ const pixelScale = (ctx: CanvasRenderingContext2D) => {
 /** True when the token draws anything beyond a flat fill. */
 export const hasEffects = (t: SurfaceToken) => !!(t.shadow || t.gradient || t.bevel || t.extrude || t.glass);
 
+/** Options for one surface fill. */
+export interface SurfaceOpts {
+  /** Allow the frosted backdrop blur (off while dragging many shapes). Default true. */
+  frost?: boolean;
+  /** Glass tint alpha override (e.g. `solidAlpha` for solid geo fills). */
+  alpha?: number;
+}
+
 /**
  * Fill a surface path with the theme's effects. Text and borders are drawn by
  * the caller afterwards. `zoom` gates the costly effects.
  */
-export function fillSurface(ctx: CanvasRenderingContext2D, path: Path2D, box: Box, fill: string, tok: SurfaceToken, zoom: number) {
+export function fillSurface(
+  ctx: CanvasRenderingContext2D, path: Path2D, box: Box, fill: string, tok: SurfaceToken, zoom: number, opts: SurfaceOpts = {},
+) {
+  if (tok.glass) return fillGlass(ctx, path, box, fill, tok, tok.glass, zoom, opts);
   const fx = zoom >= EFFECT_MIN_ZOOM;
   if (fx && tok.extrude && tok.extrude.depth > 0) {
     ctx.save();
@@ -305,7 +316,7 @@ export function fillSurface(ctx: CanvasRenderingContext2D, path: Path2D, box: Bo
     ctx.shadowBlur = tok.shadow.blur * k;
     ctx.shadowOffsetX = tok.shadow.x * k;
     ctx.shadowOffsetY = tok.shadow.y * k;
-    if (!tok.shadow.blur && !tok.glass) {
+    if (!tok.shadow.blur) {
       // Hard offset shadow (classic sticky look): cheaper as a plain offset fill.
       ctx.shadowColor = "transparent";
       ctx.save();
@@ -315,15 +326,7 @@ export function fillSurface(ctx: CanvasRenderingContext2D, path: Path2D, box: Bo
       ctx.restore();
     }
   }
-  let paint: string | CanvasGradient = fill;
-  if (tok.gradient && fx) {
-    const g = ctx.createLinearGradient(0, box.y, 0, box.y + box.h);
-    g.addColorStop(0, shade(fill, tok.gradient.lighten));
-    g.addColorStop(1, shade(fill, -tok.gradient.darken));
-    paint = g;
-  }
-  if (tok.glass) ctx.globalAlpha *= tok.glass.alpha;
-  ctx.fillStyle = paint;
+  ctx.fillStyle = surfacePaint(ctx, box, fill, tok, fx);
   ctx.fill(path);
   ctx.restore();
   if (fx && tok.bevel && tok.bevel.width > 0) {
@@ -339,12 +342,178 @@ export function fillSurface(ctx: CanvasRenderingContext2D, path: Path2D, box: Bo
     ctx.stroke(path);
     ctx.restore();
   }
-  if (tok.glass) {
+}
+
+function surfacePaint(ctx: CanvasRenderingContext2D, box: Box, fill: string, tok: SurfaceToken, fx: boolean): string | CanvasGradient {
+  if (!tok.gradient || !fx) return fill;
+  const g = ctx.createLinearGradient(0, box.y, 0, box.y + box.h);
+  g.addColorStop(0, shade(fill, tok.gradient.lighten));
+  g.addColorStop(1, shade(fill, -tok.gradient.darken));
+  return g;
+}
+
+// ---------- glass ----------
+/** Backdrop blur (frost) is skipped below this zoom: glass is tint only. */
+export const GLASS_BLUR_MIN_ZOOM = 0.5;
+/** Smallest on-screen side (CSS px) that gets frosted. */
+const GLASS_MIN_SCREEN = 24;
+/** Largest side of the downsampled backdrop. */
+const SCRATCH_MAX = 256;
+
+let glassBudget = Infinity;
+/** Start a frame: at most `budget` surfaces get the backdrop blur (the rest are tint only). */
+export function beginGlassFrame(budget = 60) {
+  glassBudget = budget;
+}
+
+/** Opaque color of `fill` at `alpha` over an opaque `backdrop` (what tinted glass reads as). */
+export function glassOver(fill: string, alpha: number, backdrop: string): string {
+  const f = parseColor(fill) ?? [255, 255, 255, 1];
+  const b = parseColor(backdrop) ?? [255, 255, 255, 1];
+  const a = Math.min(1, Math.max(0, f[3] * alpha));
+  return css([f[0] * a + b[0] * (1 - a), f[1] * a + b[1] * (1 - a), f[2] * a + b[2] * (1 - a), 1]);
+}
+
+type Scratch = { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
+let scratch: [Scratch, Scratch] | null | undefined;
+/** Two shared small canvases: the downsampled backdrop and a ping-pong buffer for the blur passes. */
+function scratchCanvases() {
+  if (scratch === undefined) {
+    const make = (): Scratch | null => {
+      const canvas = typeof document === "undefined" ? null : document.createElement("canvas");
+      const c = canvas?.getContext?.("2d") ?? null;
+      return canvas && c ? { canvas, ctx: c } : null;
+    };
+    const a = make(), b = make();
+    scratch = a && b ? [a, b] : null;
+  }
+  return scratch;
+}
+
+/** 3-tap box blur of the top-left w x h pixels of `from` into `to`, along x (dx=1) or y (dy=1). */
+function boxPass(from: Scratch, to: Scratch, w: number, h: number, dx: number, dy: number) {
+  const c = to.ctx;
+  c.globalCompositeOperation = "copy";
+  c.globalAlpha = 1;
+  c.drawImage(from.canvas, 0, 0, w, h, 0, 0, w, h);
+  c.globalCompositeOperation = "source-over";
+  // Running average: 1, then 1/2, then 1/3 gives equal weights.
+  c.globalAlpha = 1 / 2;
+  c.drawImage(from.canvas, 0, 0, w, h, -dx, -dy, w, h);
+  c.globalAlpha = 1 / 3;
+  c.drawImage(from.canvas, 0, 0, w, h, dx, dy, w, h);
+}
+
+/**
+ * Blur what is already painted under `path`: sample the device-space bounds
+ * (plus the blur radius), shrink to a small scratch canvas and stretch it back,
+ * clipped to the path. Cheap fake blur that works everywhere (no ctx.filter).
+ * Returns false when skipped.
+ */
+function frost(ctx: CanvasRenderingContext2D, path: Path2D, box: Box, blur: number): boolean {
+  const m = ctx.getTransform?.();
+  const src = ctx.canvas as HTMLCanvasElement | undefined;
+  if (!m || !src || !(src.width > 0)) return false;
+  const sc2 = scratchCanvases();
+  if (!sc2) return false;
+  const [sc, tmp] = sc2;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [x, y] of [[box.x, box.y], [box.x + box.w, box.y], [box.x, box.y + box.h], [box.x + box.w, box.y + box.h]] as const) {
+    const dx = m.a * x + m.c * y + m.e, dy = m.b * x + m.d * y + m.f;
+    minX = Math.min(minX, dx); maxX = Math.max(maxX, dx);
+    minY = Math.min(minY, dy); maxY = Math.max(maxY, dy);
+  }
+  const k = Math.hypot(m.a, m.b) || 1;
+  const dpr = typeof devicePixelRatio === "number" && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  if (Math.min(maxX - minX, maxY - minY) < GLASS_MIN_SCREEN * dpr) return false;
+  const r = blur * k;
+  const x0 = Math.max(0, Math.floor(minX - r)), y0 = Math.max(0, Math.floor(minY - r));
+  const x1 = Math.min(src.width, Math.ceil(maxX + r)), y1 = Math.min(src.height, Math.ceil(maxY + r));
+  const w = x1 - x0, h = y1 - y0;
+  if (w <= 0 || h <= 0) return false;
+  // One downsampled pixel per ~3/4 blur radius; capped so big surfaces stay cheap.
+  const f = Math.max(2, r * 0.75, w / SCRATCH_MAX, h / SCRATCH_MAX);
+  const sw = Math.max(1, Math.round(w / f)), sh = Math.max(1, Math.round(h / f));
+  const s = sc.ctx;
+  for (const c of sc2) {
+    if (c.canvas.width < sw || c.canvas.height < sh) {
+      c.canvas.width = Math.max(c.canvas.width, sw, 64);
+      c.canvas.height = Math.max(c.canvas.height, sh, 64);
+    }
+    c.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    c.ctx.imageSmoothingEnabled = true;
+    c.ctx.imageSmoothingQuality = "high";
+  }
+  s.globalAlpha = 1;
+  s.globalCompositeOperation = "copy";
+  s.drawImage(src, x0, y0, w, h, 0, 0, sw, sh);
+  // Soften the small image so the stretched result has no visible steps.
+  boxPass(sc, tmp, sw, sh, 1, 0);
+  boxPass(tmp, sc, sw, sh, 0, 1);
+  ctx.save();
+  ctx.clip(path);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(sc.canvas, 0, 0, sw, sh, x0, y0, w, h);
+  ctx.restore();
+  return true;
+}
+
+type GlassToken = NonNullable<SurfaceToken["glass"]>;
+function fillGlass(
+  ctx: CanvasRenderingContext2D, path: Path2D, box: Box, fill: string, tok: SurfaceToken, glass: GlassToken, zoom: number, opts: SurfaceOpts,
+) {
+  const fx = zoom >= EFFECT_MIN_ZOOM;
+  const sh = tok.shadow;
+  // 1. Shadow outside the glass only: inside it would grey the see-through body.
+  if (fx && sh) {
+    const k = pixelScale(ctx);
+    const pad = Math.abs(sh.x) + Math.abs(sh.y) + sh.blur * 2 + 4;
+    const outside = new Path2D();
+    outside.rect(box.x - pad, box.y - pad, box.w + pad * 2, box.h + pad * 2);
+    outside.addPath(path);
     ctx.save();
-    ctx.clip(path);
-    ctx.lineWidth = 2 / zoom;
-    ctx.strokeStyle = tok.glass.highlight;
-    ctx.stroke(path);
+    ctx.clip(outside, "evenodd");
+    ctx.shadowColor = sh.color;
+    ctx.shadowBlur = sh.blur * k;
+    ctx.shadowOffsetX = sh.x * k;
+    ctx.shadowOffsetY = sh.y * k;
+    ctx.fillStyle = "#000";
+    ctx.fill(path);
     ctx.restore();
   }
+  // 2. Frost: blur what is behind.
+  const blur = glass.blur ?? 0;
+  if (blur > 0 && fx && opts.frost !== false && zoom >= GLASS_BLUR_MIN_ZOOM && glassBudget > 0) {
+    if (frost(ctx, path, box, blur)) glassBudget--;
+  }
+  // 3. Tint.
+  ctx.save();
+  ctx.globalAlpha *= opts.alpha ?? glass.alpha;
+  ctx.fillStyle = surfacePaint(ctx, box, fill, tok, fx);
+  ctx.fill(path);
+  ctx.restore();
+  if (!fx) return;
+  // 4. Sheen: light falling on the top of the glass.
+  const sheen = glass.sheen ?? 0;
+  if (sheen > 0) {
+    const g = ctx.createLinearGradient(0, box.y, 0, box.y + box.h * 0.45);
+    g.addColorStop(0, `rgba(255, 255, 255, ${sheen})`);
+    g.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.save();
+    ctx.fillStyle = g;
+    ctx.fill(path);
+    ctx.restore();
+  }
+  // 5. Rim: a bright inner hairline, strongest on the top edge.
+  ctx.save();
+  ctx.clip(path);
+  const rim = ctx.createLinearGradient(0, box.y, 0, box.y + box.h);
+  rim.addColorStop(0, glass.highlight);
+  rim.addColorStop(1, withAlpha(glass.highlight, 0.4));
+  ctx.lineWidth = 3 / zoom; // half is clipped away: 1.5 screen px inside
+  ctx.strokeStyle = rim;
+  ctx.stroke(path);
+  ctx.restore();
 }

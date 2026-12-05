@@ -10,10 +10,10 @@ import { cssFont, fontSizeOf, PLAIN, textStyleOf, type TextStyle } from "./textS
 import { drawEmoji, drawGif } from "./media";
 import { iconColor, iconImage } from "./iconImages";
 import {
-  ACCENT, ACTIVE_THEME, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, HANDLE_FILL, INK, LABEL_BG,
+  ACCENT, ACTIVE_THEME, CANVAS_BG, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, HANDLE_FILL, INK, LABEL_BG,
   OUTLINE, PALETTE, STICKY_MIN_FONT, STICKY_PADDING, STROKE_WIDTH, font, type ColorName,
 } from "./theme";
-import { cachedPath, densify, EFFECT_MIN_ZOOM, ellipseRing, fillSurface, luminance, rectSurfacePath, wobblePath } from "./effects";
+import { cachedPath, densify, EFFECT_MIN_ZOOM, ellipseRing, fillSurface, glassOver, luminance, rectSurfacePath, wobblePath } from "./effects";
 import type { SurfaceToken } from "@open-board/schema";
 
 export interface RenderEnv {
@@ -29,6 +29,8 @@ export interface RenderEnv {
   animate?: boolean;
   /** Draw only GIF frames already loaded; never load or evict videos (PNG export). */
   stillMedia?: boolean;
+  /** Frosted glass backdrop blur (Glass theme). Off while dragging a crowded board. Default on. */
+  frost?: boolean;
 }
 
 // ---------- shared layout helpers (also used by SVG export and the text editor) ----------
@@ -88,6 +90,19 @@ export const readableOn = (bg: string) => {
   for (const c of ["#1d1f23", "#ffffff"]) if (contrast(c, bg) > contrast(best, bg) + 0.01) best = c;
   return best;
 };
+/** Glass tint alpha for a geo shape's fill (solid fills use `solidAlpha`), or null when the theme has no glass. */
+export function geoGlassAlpha(s: ShapeOf<"geo">): number | null {
+  const g = ACTIVE_THEME.geo.glass;
+  if (!g) return null;
+  return s.props.fill === "solid" ? g.solidAlpha ?? g.alpha : g.alpha;
+}
+
+/** The color a geo fill reads as on screen: glass blends it with the board behind. */
+export function geoVisibleFill(s: ShapeOf<"geo">, fill: string): string {
+  const a = geoGlassAlpha(s);
+  return a === null ? fill : glassOver(fill, a, CANVAS_BG);
+}
+
 function geoFill(s: ShapeOf<"geo">, fw: { solid: string; semi: string }): string | null {
   return s.props.fill === "solid" ? fw.solid : s.props.fill === "semi" ? fw.semi : s.props.fill === "white" ? PALETTE.white.semi : null;
 }
@@ -100,7 +115,7 @@ export function geoColors(s: ShapeOf<"geo">) {
   if (parts.def.open || parts.text.y >= s.props.h) return { fill: parts.def.open ? null : geoFill(s, fw), stroke: s.props.color === "white" ? OUTLINE : sw.solid, text: INK };
   const fill = geoFill(s, fw);
   const stroke = s.props.color === "white" ? OUTLINE : sw.solid;
-  const text = s.props.fill === "solid" ? readableOn(fw.solid) : s.props.fill === "white" ? readableOn(PALETTE.white.semi) : INK;
+  const text = s.props.fill === "solid" ? readableOn(geoVisibleFill(s, fw.solid)) : s.props.fill === "white" ? readableOn(geoVisibleFill(s, PALETTE.white.semi)) : INK;
   return { fill, stroke, text };
 }
 
@@ -277,7 +292,7 @@ export function traceGeo(ctx: CanvasRenderingContext2D | Path2D, s: ShapeOf<"geo
 }
 
 /** Draw a geo shape's outline, details and ink (shared by canvas render and PNG export). */
-function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number) {
+function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number, frost: boolean) {
   const c = geoColors(s);
   const sw = geoStrokeWidth(s);
   const parts = shapeParts(s.props.geo, s.props.w, s.props.h);
@@ -288,6 +303,7 @@ function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number) {
   ctx.lineCap = "round";
   const dash = def.dash ?? s.props.dash;
   const fill = def.open ? null : c.fill;
+  const glassAlpha = geoGlassAlpha(s);
   const strokeBody = (path?: Path2D) => {
     const stroke = () => (path ? ctx.stroke(path) : ctx.stroke());
     if (sw > 0) {
@@ -314,8 +330,12 @@ function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number) {
         ctx.beginPath();
         trace(ctx, b.slice(start, i), s.x, s.y);
         if (fill) {
+          // Layered parts overlap each other: glass is tint only here (no frost/rim).
+          const a = ctx.globalAlpha;
+          if (glassAlpha !== null) ctx.globalAlpha = a * glassAlpha;
           ctx.fillStyle = fill;
           ctx.fill();
+          ctx.globalAlpha = a;
         }
         strokeBody();
         start = i;
@@ -324,14 +344,14 @@ function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number) {
   } else {
     const tok = ACTIVE_THEME.geo;
     const path = geoSurfacePath(s, tok);
-    if (fill) fillSurface(ctx, path, { x: s.x, y: s.y, w: s.props.w, h: s.props.h }, fill, tok, z);
+    if (fill) fillSurface(ctx, path, { x: s.x, y: s.y, w: s.props.w, h: s.props.h }, fill, tok, z, { frost, alpha: glassAlpha ?? undefined });
     ctx.beginPath();
     ctx.lineWidth = sw;
     ctx.strokeStyle = c.stroke;
     strokeBody(path);
   }
   // Details on a solid fill would vanish in the border color; use a readable one.
-  const detail = s.props.fill === "solid" && fill ? readableOn(fill) : c.stroke;
+  const detail = s.props.fill === "solid" && fill ? readableOn(geoVisibleFill(s, fill)) : c.stroke;
   if (parts.ink.length) {
     ctx.beginPath();
     trace(ctx, parts.ink, s.x, s.y);
@@ -398,7 +418,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       const { w, h } = s.props;
       const tok = ACTIVE_THEME.sticky;
       const path = rectSurfacePath({ x, y, w, h }, tok, s.id);
-      fillSurface(ctx, path, { x, y, w, h }, sw.note, tok, z);
+      fillSurface(ctx, path, { x, y, w, h }, sw.note, tok, z, { frost: env.frost !== false });
       const border = tok.border === undefined ? (s.props.color === "white" ? OUTLINE : null) : tok.border;
       if (border) {
         ctx.strokeStyle = border;
@@ -424,7 +444,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       break;
     }
     case "geo": {
-      paintGeo(ctx, s, z);
+      paintGeo(ctx, s, z, env.frost !== false);
       if (s.props.text && env.editingId !== s.id) {
         const paint = textPaint(s);
         drawLines(ctx, geoLayout(s), geoTextBox(s), s.props.align, paint.color, z, true, textStyleOf(s.props), paint.highlight);
@@ -510,7 +530,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       const { w, h } = s.props;
       const tok = ACTIVE_THEME.frame;
       const path = rectSurfacePath({ x, y, w, h }, tok, s.id);
-      fillSurface(ctx, path, { x, y, w, h }, FRAME_BG, tok, z);
+      fillSurface(ctx, path, { x, y, w, h }, FRAME_BG, tok, z, { frost: env.frost !== false });
       ctx.strokeStyle = FRAME_BORDER;
       ctx.lineWidth = 1 / z;
       ctx.stroke(path);

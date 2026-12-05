@@ -25,7 +25,7 @@ import type { Guide } from "./snapping";
 import { prefs as defaultPrefs, type PrefsStore } from "../prefs/prefs";
 import { WheelDetector, wheelAction } from "../prefs/wheel";
 import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, themeFont, type ColorName, type SizeName } from "./theme";
-import { drawGrid, paintBackgroundCached, withAlpha } from "./effects";
+import { beginGlassFrame, drawGrid, paintBackgroundCached, withAlpha } from "./effects";
 import { getTheme, themePatch, type BoardTheme, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
 import * as tools from "./tools";
@@ -1126,8 +1126,10 @@ export class Editor {
     const t = this.transient;
     if (t) for (const id of t.ids) visible.add(id);
     for (const id of this.selection) visible.add(id);
-    const env = this.renderEnv();
+    // Frosted glass re-reads the canvas per surface: skip it while dragging on a crowded view.
+    const env = { ...this.renderEnv(), frost: !(this.isInteracting && visible.size > 150) };
     beginMediaFrame();
+    beginGlassFrame(60);
     for (const id of this.sortByZ(visible)) {
       const s = this.store.getShape(id);
       if (!s || this.hidden?.(s)) continue;
