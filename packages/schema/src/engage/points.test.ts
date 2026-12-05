@@ -198,7 +198,7 @@ describe("rankPoints, export, input", () => {
       { text: "1. B: 60 avg (120 points, 2 people)", color: "green", value: 60 },
       { text: "2. A: 15 avg (30 points, 1 person)", color: "red", value: 15 },
     ]);
-    expect(activityCsv(d, r)!.split(/\r?\n/)[0]).toBe("rank,item,average,points,people");
+    expect(activityCsv(d, r)!.split(/\r?\n/)[0]).toBe("\ufeffrank,item,average,points,people");
   });
 
   it("MCP input: ids assigned, defaults, refusals", () => {
