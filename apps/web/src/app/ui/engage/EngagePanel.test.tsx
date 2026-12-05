@@ -121,18 +121,18 @@ describe("EngagePanel", () => {
     expect(host.takeOver).toHaveBeenCalledTimes(1);
   });
 
-  it('empty registry shows "No activity types yet."', () => {
+  it("Add activity lists the production kinds", () => {
     const { el } = mount();
     click(byText(el, "Add activity"));
-    expect(el.querySelector('[role="menu"]')!.textContent).toBe("No activity types yet.");
+    expect(el.querySelector('[role="menu"]')!.textContent).toContain("Open-ended");
   });
 
   it("Add activity lists registered kinds and inserts one; Add join card inserts a join card", () => {
     un.push(registerKind(testKind));
     const { el, editor } = mount();
     click(byText(el, "Add activity"));
-    const item = el.querySelector<HTMLElement>('[role="menuitem"]')!;
-    expect(item.textContent).toContain("Test activity");
+    const item = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Test activity"))!;
+    expect(item).toBeTruthy();
     click(item);
     expect(insertActivity).toHaveBeenCalledWith(editor, "test");
     click(byText(el, "Add join card"));
