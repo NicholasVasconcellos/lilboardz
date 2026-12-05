@@ -17,7 +17,7 @@ import {
 import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, resolveArrowEnds } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
-import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, type RenderEnv } from "./render";
+import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, surfaceOutline, type RenderEnv } from "./render";
 import { beginMediaFrame, endMediaFrame, onMediaReady } from "./media";
 import { computeGeom, hitShape, keepsAspect, shapeTouchesBox, type ShapeGeom } from "./shapes";
 import { SpatialIndex } from "./spatial";
@@ -579,8 +579,25 @@ export class Editor {
     resolveArrowEnds(a, this.bindingsOf(a.id), (id) => {
       const t = this.store.getShape(id);
       if (!t || t.type === "arrow") return null;
-      return this.geom(t);
+      return this.contactGeom(t);
     });
+
+  private contactCache = new Map<string, { rec: ShapeRecord; theme: BoardTheme; geom: ShapeGeom }>();
+  /**
+   * Geometry arrows attach to: the shape's geometry with the outline the theme
+   * actually draws (rounded corners, wobble), so arrow tips touch the visible edge.
+   */
+  contactGeom(s: ShapeRecord): ShapeGeom {
+    const hit = this.contactCache.get(s.id);
+    if (hit && hit.rec === s && hit.theme === ACTIVE_THEME) return hit.geom;
+    const g = this.geom(s);
+    const ring = surfaceOutline(s);
+    const c = boxCenter(g.box);
+    const geom = ring ? { ...g, outline: g.rotation ? ring.map((p) => rotateAround(p, c, g.rotation)) : ring } : g;
+    if (this.contactCache.size > 5000) this.contactCache.clear();
+    this.contactCache.set(s.id, { rec: s, theme: ACTIVE_THEME, geom });
+    return geom;
+  }
 
   private onStoreChange = (c: StoreChange) => {
     let bindingsChanged = false;
@@ -1224,8 +1241,9 @@ export class Editor {
       if (id === this.bindHintId && g.closed) {
         // Side midpoints: where a new connection attaches by default.
         ctx.fillStyle = ACCENT;
+        const cg = this.contactGeom(s);
         for (const anchor of Object.values(EDGE_MIDPOINTS)) {
-          const m = toS(contactPoint(g, anchor, 0));
+          const m = toS(contactPoint(cg, anchor, 0));
           ctx.beginPath();
           ctx.arc(m.x, m.y, 3.5, 0, Math.PI * 2);
           ctx.fill();

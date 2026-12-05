@@ -13,7 +13,7 @@ import {
   ACCENT, ACTIVE_THEME, CANVAS_BG, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, HANDLE_FILL, INK, LABEL_BG,
   OUTLINE, PALETTE, STICKY_MIN_FONT, STICKY_PADDING, STROKE_WIDTH, autoFitMax, font, GEO_MIN_FONT, type ColorName,
 } from "./theme";
-import { cachedPath, densify, EFFECT_MIN_ZOOM, ellipseRing, fillSurface, glassOver, luminance, rectSurfacePath, wobblePath } from "./effects";
+import { cachedPath, densify, EFFECT_MIN_ZOOM, ellipseRing, fillSurface, glassOver, luminance, rectSurfacePath, rectSurfaceRing, wobblePath, wobbleRing } from "./effects";
 import type { SurfaceToken } from "@open-board/schema";
 
 export interface RenderEnv {
@@ -427,6 +427,34 @@ export function geoSurfacePath(s: ShapeOf<"geo">, tok: SurfaceToken): Path2D {
   const p = new Path2D();
   traceGeo(p, s);
   return p;
+}
+
+/**
+ * The outline a shape is actually drawn with under the active theme (rounded
+ * corners, organic wobble), unrotated page coords; null when it is the plain
+ * geometry. Arrows attach to it so they touch the drawn edge.
+ */
+export function surfaceOutline(s: ShapeRecord): Vec[] | null {
+  if (s.type === "sticky" || s.type === "frame") {
+    return rectSurfaceRing({ x: s.x, y: s.y, w: s.props.w, h: s.props.h }, s.type === "sticky" ? ACTIVE_THEME.sticky : ACTIVE_THEME.frame, s.id);
+  }
+  if (s.type !== "geo") return null;
+  const tok = ACTIVE_THEME.geo;
+  const b = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
+  const geo = s.props.geo;
+  // Mirrors geoSurfacePath.
+  if (geo === "rectangle" || (geo === "rounded" && tok.wobble)) {
+    return rectSurfaceRing(b, { ...tok, radius: geo === "rounded" ? Math.max(tok.radius ?? 0, 24) : tok.radius }, s.id);
+  }
+  const wob = tok.wobble;
+  if (!wob) return null;
+  if (geo === "ellipse") return wobbleRing(ellipseRing(b), wob, s.id, true);
+  const body = geoParts(s).body;
+  if (body.filter((o) => o[0] === "M").length === 1 && body.every((o) => o[0] === "M" || o[0] === "L" || o[0] === "Z")) {
+    const pts = body.filter((o) => o[0] !== "Z").map((o) => ({ x: (o[1] as number) + b.x, y: (o[2] as number) + b.y }));
+    if (pts.length >= 3) return wobbleRing(densify(pts, 24), wob, s.id, true);
+  }
+  return null;
 }
 
 function lineShadow(ctx: CanvasRenderingContext2D, z: number) {
