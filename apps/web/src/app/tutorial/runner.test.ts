@@ -9,7 +9,7 @@ import { flush, useEditors } from "./testkit";
 
 const mk = useEditors();
 
-async function start(id: string, opts: { enterDelayMs?: number } = {}) {
+async function start(id: string, opts: { enterDelayMs?: number; successMs?: number } = {}) {
   const lesson = getLesson(id)!;
   const store = new BoardStore("tutorial", { persist: false });
   const seed = seedLesson(store, lesson);
@@ -18,7 +18,7 @@ async function start(id: string, opts: { enterDelayMs?: number } = {}) {
   await store.whenLoaded;
   await flush();
   const onFinish = vi.fn();
-  const runner = new TutorialRunner(ed, lesson, seed, { successMs: 0, enterDelayMs: opts.enterDelayMs ?? 0, onFinish });
+  const runner = new TutorialRunner(ed, lesson, seed, { successMs: opts.successMs ?? 0, enterDelayMs: opts.enterDelayMs ?? 0, onFinish });
   return { ed, runner, onFinish, store, ref: (r: string) => runner.ctx().ref(r)! };
 }
 
@@ -158,7 +158,33 @@ describe("TutorialRunner", () => {
     expect(Y.encodeStateVector(store.doc).toString()).toBe(before);
   });
 
-  it("flow-play: a flow that already ended before the stop step counts as stopped", async () => {
+  it("flow-play: skipping select selects the start, so Play is offered", async () => {
+    const { ed, runner } = await start("flow-play");
+    runner.skip();
+    await flush();
+    expect(runner.getState().step.id).toBe("play");
+    expect([...ed.selection]).toEqual([runner.ctx().ref("a")]);
+    expect(ed.getUi().canPlayFlow).toBe(true);
+  });
+
+  it("flow-play: stopped during the play step's success pause, the stop step completes on entry", async () => {
+    const { ed, runner } = await start("flow-play", { successMs: 20 });
+    ed.restoreSelection({ ids: [runner.ctx().ref("a")!], picked: [runner.ctx().ref("a")!] });
+    await flush();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(runner.getState().step.id).toBe("play");
+    expect(ed.playFlow()).toBe(true);
+    await flush();
+    expect(runner.getState().phase).toBe("success");
+    ed.stopFlow(); // Esc before the stop step shows
+    await new Promise((r) => setTimeout(r, 30));
+    await flush();
+    expect(runner.getState().step.id).toBe("stop");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(runner.getState().phase).toBe("finished");
+  });
+
+  it("flow-play: skipping play while nothing plays starts it silently for the stop step", async () => {
     const { ed, runner } = await start("flow-play");
     runner.skip(); // select
     await flush();

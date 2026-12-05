@@ -230,6 +230,7 @@ export const MORE_DEFS: LessonDef[] = [
       play: {
         anchor: { kind: "ui", id: "flow-play" }, fallbackAnchor: { kind: "selection" }, needs: ["a"],
         done: flowPlaying(), demo: "keys",
+        pre: (ctx) => ctx.editor.selection.size > 0,
         simulate: (ctx) => {
           ctx.editor.playFlow([need(ctx, "a")]);
         },
