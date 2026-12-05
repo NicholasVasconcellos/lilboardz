@@ -10,7 +10,7 @@
  */
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
-import type { RestorePlan, VersionMeta } from "@open-board/schema/versions";
+import { sameJson, type RestorePlan, type VersionMeta } from "@open-board/schema/versions";
 import {
   MAX_BOARD_NAME, MAX_RECORDS, MAX_TOTAL_POINTS, MAX_TOTAL_SVG_BYTES, META_MAP, ROOT_MAP, SCHEMA_VERSION, THEME_META_KEY, ThemeId, isShape, parseRecord,
   parseBoardIcon, parseBoardName, type AnyRecord, type BoardIcon, type BindingRecord, type ShapeRecord,
@@ -312,7 +312,7 @@ export class BoardStore {
         this.notePrev(valid.id);
         const existing = this.records.get(valid.id);
         const tagged = opts?.raw ? valid : this.tagPrivate(valid, existing ? this.cache.get(valid.id) : undefined);
-        if (existing) this.writeFields(existing, tagged, this.cache.get(valid.id));
+        if (existing) this.writeFields(existing, tagged, this.cache.get(valid.id), opts?.raw);
         else {
           const ymap = new Y.Map<unknown>();
           for (const [k, v] of Object.entries(tagged)) ymap.set(k, v);
@@ -410,11 +410,12 @@ export class BoardStore {
     return left;
   }
 
-  private writeFields(ymap: Y.Map<unknown>, rec: AnyRecord, prev?: AnyRecord) {
+  /** `anyOrder`: `rec` may order object keys differently from the board (a decoded version), so compare canonically. */
+  private writeFields(ymap: Y.Map<unknown>, rec: AnyRecord, prev?: AnyRecord, anyOrder = false) {
     const p = prev as Record<string, unknown> | undefined;
     for (const [k, v] of Object.entries(rec)) {
       if (p && p[k] === v) continue;
-      if (p && typeof v === "object" && v !== null && JSON.stringify(p[k]) === JSON.stringify(v)) continue;
+      if (p && typeof v === "object" && v !== null && (anyOrder ? sameJson(p[k], v) : JSON.stringify(p[k]) === JSON.stringify(v))) continue;
       ymap.set(k, v);
     }
     for (const k of ymap.keys()) if (!(k in rec)) ymap.delete(k);

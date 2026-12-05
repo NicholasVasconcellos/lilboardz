@@ -234,6 +234,17 @@ describe("BoardStore version restore", () => {
     expect(s.getName()).toBe("After");
   });
 
+  it("doesn't rewrite fields that differ only in key order (decoded versions sort keys)", () => {
+    const s = mk();
+    s.put([sticky("shape:aaaaaa01")]);
+    const target = { meta: s.metaSnapshot(), records: [...s.all()].map((r) => ({ ...r, x: 42, props: Object.fromEntries(Object.entries((r as { props: object }).props).reverse()) }) as typeof r) };
+    const ymap = s.doc.getMap<Y.Map<unknown>>(ROOT_MAP).get("shape:aaaaaa01")!;
+    let keys: string[] = [];
+    ymap.observe((e) => (keys = [...e.keysChanged].sort()));
+    s.restore(restorePlan(s.all(), s.metaSnapshot(), target));
+    expect(keys).toEqual(["x"]);
+  });
+
   it("keeps the versions map when the restore is undone", () => {
     const s = mk();
     s.put([sticky("shape:aaaaaa01")]);

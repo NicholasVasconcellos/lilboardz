@@ -332,6 +332,9 @@ export function PreviewBanner({ header, onBack, onRestore }: { header: VersionHe
 // ===================================================================
 // History mode
 // ===================================================================
+/** How often "Current version" follows live edits while it's previewed. */
+export const LIVE_PREVIEW_MS = 250;
+
 export function HistoryMode({ editor, history, onExit }: { editor: Editor; history: VersionHistory; onExit(): void }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<Editor | null>(null);
@@ -386,21 +389,22 @@ export function HistoryMode({ editor, history, onExit }: { editor: Editor; histo
     if (show(id)) setSelected(id);
   }, [show]);
 
-  // First show, and keep "Current version" live while it's selected.
+  // First show, and keep "Current version" live while it's selected. Each refresh diffs the
+  // whole board, so live edits refresh it at most every LIVE_PREVIEW_MS, not every frame.
   useEffect(() => {
     if (!preview) return;
     if (selected !== null) return;
     show(null);
-    let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const off = editor.store.subscribe(() => {
-      if (!frame) frame = requestAnimationFrame(() => {
-        frame = 0;
+      timer ??= setTimeout(() => {
+        timer = undefined;
         show(null);
-      });
+      }, LIVE_PREVIEW_MS);
     });
     return () => {
       off();
-      cancelAnimationFrame(frame);
+      clearTimeout(timer);
     };
   }, [preview, selected, editor, show]);
 

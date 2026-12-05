@@ -6,7 +6,7 @@ import { createVersion } from "@open-board/schema/versions";
 import { BoardStore } from "../store/store";
 import { Editor } from "../engine/editor";
 import { VersionHistory } from "../versions/history";
-import { HistoryMode } from "./VersionHistory";
+import { HistoryMode, LIVE_PREVIEW_MS } from "./VersionHistory";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -86,6 +86,22 @@ describe("HistoryMode", () => {
       expect(spy.mock.calls.at(-1)?.[0]).toBeNull();
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it("follows live edits on Current version at most every LIVE_PREVIEW_MS", () => {
+    vi.useFakeTimers();
+    const spy = vi.spyOn(BoardStore.prototype, "restore");
+    try {
+      for (let i = 0; i < 10; i++) act(() => editor.store.update("shape:aaaaaa01", { x: 600 + i }));
+      expect(spy.mock.contexts.filter((c) => c !== editor.store)).toHaveLength(0);
+      act(() => void vi.advanceTimersByTime(LIVE_PREVIEW_MS));
+      const previews = spy.mock.contexts.filter((c) => c !== editor.store) as BoardStore[];
+      expect(previews).toHaveLength(1);
+      expect(previews[0]!.getShape("shape:aaaaaa01")?.x).toBe(609);
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
     }
   });
 

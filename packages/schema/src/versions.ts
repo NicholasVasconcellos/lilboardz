@@ -174,6 +174,13 @@ function canonical(v: unknown): unknown {
   return out;
 }
 
+/** Equal as JSON, ignoring object key order (Yjs and decoded payloads order keys differently). */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+}
+
 export function encodeContent(c: VersionContent): { data: Uint8Array; rawBytes: number; hash: string; records: number } {
   const records = [...c.records].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const meta: Record<string, string> = {};
@@ -470,7 +477,7 @@ export function restorePlan(current: Iterable<AnyRecord>, currentMeta: VersionMe
   for (const r of target.records) {
     const c = cur.get(r.id);
     if (!c) added++;
-    if (!c || JSON.stringify(canonical(c)) !== JSON.stringify(canonical(r))) puts.push(r);
+    if (!c || !sameJson(c, r)) puts.push(r);
   }
   const t = target.meta;
   const sameMeta = t.name === currentMeta.name && t.icon === currentMeta.icon && (t.theme ?? "") === (currentMeta.theme ?? "");
@@ -488,7 +495,7 @@ export function applyRestore(doc: Y.Doc, plan: RestorePlan): void {
       if (existing instanceof Y.Map) {
         for (const [k, v] of Object.entries(fields)) {
           const old = existing.get(k);
-          if (old === v || (typeof v === "object" && v !== null && JSON.stringify(old) === JSON.stringify(v))) continue;
+          if (sameJson(old, v)) continue;
           existing.set(k, v);
         }
         for (const k of [...existing.keys()]) if (!(k in fields)) existing.delete(k);

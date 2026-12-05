@@ -6,7 +6,7 @@ import { META_MAP, ROOT_MAP, SCHEMA_VERSION, randomId, type AnyRecord } from "./
 import {
   MAX_NAMED_VERSIONS, MAX_UNNAMED_VERSIONS, MAX_VERSION_EDITORS, MAX_VERSIONS_LISTED, VERSION_PRUNE_FUTURE_MS, VERSION_SKEW_MS, VERSIONS_MAP,
   VersionError, applyRestore, contentToDoc, createVersion, decodeContent, docContent, encodeContent, listVersions,
-  markEditor, pruneVersions, readVersion, renameVersion, restorePlan, type VersionContent, type VersionHeader,
+  markEditor, pruneVersions, readVersion, renameVersion, restorePlan, sameJson, type VersionContent, type VersionHeader,
 } from "./versions";
 
 const me: Author = { key: "u1", name: "Ann", color: "#1971c2" };
@@ -338,6 +338,13 @@ describe("restore", () => {
     expect([same.puts.length, same.deletes.length, same.meta]).toEqual([0, 0, null]);
     expect(restorePlan([], { name: "Old", icon: "", theme: "classic" }, target).meta).toEqual({ name: "Old", icon: "" });
   });
+  it("sameJson ignores key order only", () => {
+    expect(sameJson({ a: 1, b: [{ c: 1, d: 2 }] }, { b: [{ d: 2, c: 1 }], a: 1 })).toBe(true);
+    expect(sameJson({ a: 1 }, { a: 2 })).toBe(false);
+    expect(sameJson([1, 2], [2, 1])).toBe(false);
+    expect(sameJson(null, {})).toBe(false);
+    expect(sameJson("x", "x")).toBe(true);
+  });
   it("ignores key order when comparing records", () => {
     const target = content([sticky("aaaaaa")]);
     const reordered = target.records.map((r) => {
@@ -369,5 +376,17 @@ describe("restore", () => {
     expect(keys).toEqual(["props", "x"]);
     expect(docContent(live)).toEqual(target);
     expect(encodeContent(docContent(live)).hash).toBe(encodeContent(target).hash);
+  });
+
+  it("applyRestore doesn't rewrite fields that differ only in key order", () => {
+    const live = contentToDoc(content([sticky("aaaaaa", "hi", 5)]));
+    const rec = live.getMap<Y.Map<unknown>>(ROOT_MAP).get("shape:aaaaaa")!;
+    // The version's props as a decoded payload orders them: same value, other key order.
+    const target = sticky("aaaaaa");
+    (target as { props: object }).props = Object.fromEntries(Object.entries((target as { props: object }).props).reverse());
+    let keys: string[] = [];
+    rec.observe((e) => (keys = [...e.keysChanged].sort()));
+    applyRestore(live, restorePlan(docContent(live).records, docContent(live).meta, content([target])));
+    expect(keys).toEqual(["x"]);
   });
 });
