@@ -11,7 +11,7 @@ import { formatChord, shortcutFor, type ActionId, type KeyPlatform } from "./key
 
 /** R3 features that have an optional lesson. A lesson listed here only shows when its feature is on. */
 export const TUTORIAL_FEATURES = [
-  "multiSelect", "connectSelected", "themeHover", "autoAlign", "webEmbed", "fastBuild", "textCommands", "arrowAddShape",
+  "multiSelect", "connectSelected", "themeHover", "autoAlign", "webEmbed", "fastBuild", "textCommands", "arrowAddShape", "flowPlay",
 ] as const;
 export type TutorialFeature = (typeof TUTORIAL_FEATURES)[number];
 
@@ -194,6 +194,15 @@ const MORE: readonly LessonText[] = [
     steps: [
       { id: "select", title: "Select the arrow", body: "Click the arrow that ends in empty space.", bodyTouch: "Tap the arrow that ends in empty space." },
       { id: "add", title: "Add a shape at its end", body: "Click the + at its loose end, or the + button in the bar.", keys: [a("build.arrowAddShape")] },
+    ],
+  },
+  {
+    id: "flow-play", title: "Play a flow", group: "more", requires: "flowPlay",
+    summary: "Watch a flow light up, step by step.",
+    steps: [
+      { id: "select", title: "Select the start", body: "Click the Start shape.", bodyTouch: "Tap the Start shape." },
+      { id: "play", title: "Play it", body: "Press Shift + P, or click Play flow in the bar.", bodyTouch: "Tap Play flow in the bar.", keys: [a("flow.play")] },
+      { id: "stop", title: "Pause or stop", body: "Space pauses, arrows step, Esc stops. It also stops at the end.", bodyTouch: "Tap Stop, or wait for the end.", keys: [a("flow.toggle"), a("flow.stop")] },
     ],
   },
 ];

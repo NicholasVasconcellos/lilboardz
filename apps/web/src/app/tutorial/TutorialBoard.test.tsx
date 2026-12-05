@@ -170,7 +170,7 @@ describe("TutorialBoard", () => {
       await flush();
     });
     for (const e of host.querySelectorAll("[data-tour]")) found.add(e.getAttribute("data-tour"));
-    const missing = TOUR_ANCHORS.filter((id) => !found.has(id) && id !== "arrow-add");
+    const missing = TOUR_ANCHORS.filter((id) => !found.has(id) && id !== "arrow-add" && id !== "flow-play");
     expect(missing).toEqual([]);
   });
 
@@ -182,5 +182,15 @@ describe("TutorialBoard", () => {
       await flush();
     });
     expect(host.querySelector('[data-tour="arrow-add"]')).not.toBeNull();
+  });
+
+  it("the Play flow button carries its anchor", async () => {
+    await render("flow-play");
+    const ed = w.__editor!;
+    await act(async () => {
+      ed.setSelection([w.__tour!.ctx().ref("a")!]);
+      await flush();
+    });
+    expect(host.querySelector('[data-tour="flow-play"]')).not.toBeNull();
   });
 });

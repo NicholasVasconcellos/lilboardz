@@ -4,7 +4,7 @@ import { embedRefFromText } from "../../engine/clipboard";
 import { runCommandLine } from "../../engine/textCommands";
 import { need, selectRefs, type LessonDef, type StepRunCtx } from "../kit";
 import {
-  addedMany, boundBetween, boundEnd, created, createdLinked, createdLinkedFrom, embedOpen, flowEnded, flowMode, movedMany,
+  addedMany, boundBetween, boundEnd, created, createdLinked, createdLinkedFrom, embedOpen, flowEnded, flowMode, flowPlaying, flowStopped, movedMany,
   pickedExactly, selected, selectedRef, selectedRefs, signal, themeChanged,
 } from "../predicates";
 import { emitTourSignal } from "../signals";
@@ -215,5 +215,30 @@ export const MORE_DEFS: LessonDef[] = [
       },
     },
   },
+  {
+    id: "flow-play",
+    seed: (k) => {
+      const names = ["Start", "Plan", "Build", "Test", "Ship"];
+      ROW.forEach((r, i) => k.geo(r, i * 320, 0, { text: names[i] }));
+      ROW.slice(1).forEach((r, i) => k.arrow(`${ROW[i]}${r}`, ROW[i]!, r));
+    },
+    steps: {
+      select: {
+        anchor: { kind: "shape", ref: "a" }, needs: ["a"], done: selectedRef("a"), demo: "click",
+        simulate: (ctx) => selectRefs(ctx, ["a"]),
+      },
+      play: {
+        anchor: { kind: "ui", id: "flow-play" }, fallbackAnchor: { kind: "selection" }, needs: ["a"],
+        done: flowPlaying(), demo: "keys",
+        simulate: (ctx) => {
+          ctx.editor.playFlow([need(ctx, "a")]);
+        },
+      },
+      stop: {
+        anchor: { kind: "none" }, done: flowStopped(), demo: "keys",
+        pre: (ctx) => !!ctx.editor.playback,
+        simulate: ({ editor }) => editor.stopFlow(),
+      },
+    },
+  },
 ];
-

@@ -347,6 +347,19 @@ export const flowEnded = (): Predicate => (ev, ctx) => {
   return !!ctx.memo.running;
 };
 
+/** A flow play-through is running (overlay only). */
+export const flowPlaying = (): Predicate => state((ev, ctx) => (ev.kind === "ui" || ev.kind === "enter") && !!ctx.editor.playback);
+
+/** The play-through stopped (Esc, Stop, a tap, or it ended). Already stopped on entry counts too. */
+export const flowStopped = (): Predicate => (ev, ctx) => {
+  if (ev.kind !== "ui" && ev.kind !== "enter") return false;
+  if (ctx.editor.playback) {
+    ctx.memo.playing = true;
+    return false;
+  }
+  return !!ctx.memo.playing || ev.kind === "enter";
+};
+
 /** An embed is open (playing) on this screen. */
 export const embedOpen = (): Predicate => state((ev, ctx) => (ev.kind === "ui" || ev.kind === "enter") && !!ctx.editor.activeEmbedId);
 

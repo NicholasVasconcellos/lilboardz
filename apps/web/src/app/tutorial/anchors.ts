@@ -8,7 +8,7 @@ import type { Editor } from "../engine/editor";
 import type { Anchor } from "./kit";
 
 export const TOUR_ANCHORS = [
-  "zoombar", "zoom-fit", "undo", "geo-subbar", "contextbar", "theme-picker", "lessons", "exit", "cb-group", "arrow-add",
+  "zoombar", "zoom-fit", "undo", "geo-subbar", "contextbar", "theme-picker", "lessons", "exit", "cb-group", "arrow-add", "flow-play",
 ] as const;
 export type TourAnchorId = (typeof TOUR_ANCHORS)[number];
 

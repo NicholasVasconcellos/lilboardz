@@ -140,6 +140,40 @@ describe("TutorialRunner", () => {
     }
   });
 
+  it("flow-play: real play then Esc-style stop completes; the play-through never writes to the doc", async () => {
+    const { ed, runner, store } = await start("flow-play");
+    ed.restoreSelection({ ids: [runner.ctx().ref("a")!], picked: [runner.ctx().ref("a")!] });
+    await flush();
+    expect(runner.getState().step.id).toBe("play");
+    const before = Y.encodeStateVector(store.doc).toString();
+    expect(ed.playFlow()).toBe(true);
+    await flush();
+    expect(runner.getState().step.id).toBe("stop");
+    ed.flowCommand("toggle");
+    await flush();
+    expect(runner.getState().step.id).toBe("stop");
+    ed.stopFlow();
+    await flush();
+    expect(runner.getState().phase).toBe("finished");
+    expect(Y.encodeStateVector(store.doc).toString()).toBe(before);
+  });
+
+  it("flow-play: a flow that already ended before the stop step counts as stopped", async () => {
+    const { ed, runner } = await start("flow-play");
+    runner.skip(); // select
+    await flush();
+    ed.playFlow([runner.ctx().ref("a")!]);
+    ed.stopFlow(); // ended before the runner saw it
+    await flush();
+    runner.skip(); // play: stop step's pre needs playback, so it plays silently
+    await flush();
+    expect(runner.getState().step.id).toBe("stop");
+    expect(ed.playback).not.toBeNull();
+    ed.stopFlow();
+    await flush();
+    expect(runner.getState().phase).toBe("finished");
+  });
+
   it("finishing calls onFinish with the lesson id", async () => {
     const { runner, onFinish } = await start("move-around");
     for (let i = 0; i < 3; i++) {

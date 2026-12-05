@@ -8,13 +8,13 @@
  *   themeHover      (04) landed: schema themeNodeLayer, theme `hover` token
  *   autoAlign       (05) landed: commands.tidy / autoLayout, keys arrange.tidy / arrange.layout.right
  *   webEmbed        (06) landed: schema parseEmbedUrl, Editor.insertEmbed (06 became web embeds, not GIF links)
- *   flowPlay        (07) NOT landed (PR #136 open): no lesson written
+ *   flowPlay        (07) landed: Editor.playFlow / stopFlow, schema flowOrder, keymap flow.play, contextbar data-tour="flow-play"
  *   fastBuild       (08) landed: schema placeNext, Editor.flowNext, keymap build.next.right
  *   textCommands    (09) landed: textCommands.runCommandLine, keymap create.command
  *   arrowAddShape   (10) landed: Editor.arrowAddShape, contextbar data-tour="arrow-add", keymap build.arrowAddShape
  * Plan 01 landed: keymap registry, Help placement in the main menu, ShortcutsPanel.
  */
-import { LESSONS, POINTER_MODS, parseEmbedUrl, placeNext, themeNodeLayer, type ActionId, type LessonText, type TutorialFeature } from "@open-board/schema";
+import { LESSONS, POINTER_MODS, flowOrder, parseEmbedUrl, placeNext, themeNodeLayer, type ActionId, type LessonText, type TutorialFeature } from "@open-board/schema";
 import { autoLayout, connectShapes, tidy } from "../engine/commands";
 import { Editor } from "../engine/editor";
 import { kbd } from "../engine/keymap";
@@ -59,6 +59,7 @@ export const FEATURES: Record<TutorialFeature, (env: FeatureEnv) => boolean> = {
   fastBuild: (env) => has(placeNext) && has(Editor.prototype.flowNext) && env.keyboard && env.hasAction("build.next.right") && env.hasAction("build.branch.down"),
   textCommands: (env) => has(runCommandLine) && env.keyboard && env.hasAction("create.command"),
   arrowAddShape: () => has(Editor.prototype.arrowAddShape),
+  flowPlay: () => has(flowOrder) && has(Editor.prototype.playFlow) && has(Editor.prototype.stopFlow),
 };
 
 /** Lessons this device can take: every core lesson plus optional ones whose feature is on. */
