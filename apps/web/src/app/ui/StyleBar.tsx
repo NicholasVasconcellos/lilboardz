@@ -2,7 +2,8 @@ import { getShapeDef } from "@open-board/shapes";
 import { ShapeIcon } from "./ShapeIcon";
 import { keepCanvasFocus } from "./Toolbar";
 import type { Arrowhead, ArrowKind, DashKind, Editor, FillKind, GeoKind } from "../engine/editor";
-import { COLOR_ORDER, PALETTE, type ColorName, type SizeName } from "../engine/theme";
+import { COLOR_ORDER, PALETTE, swatch, type ColorName, type SizeName } from "../engine/theme";
+import type { NamedColor } from "@open-board/schema";
 import { Icon } from "./icons";
 import { useUi } from "./useEditor";
 
@@ -42,7 +43,7 @@ function HeadIcon({ head, atStart }: { head: Arrowhead; atStart: boolean }) {
 }
 const GEOS: GeoKind[] = ["rectangle", "rounded", "ellipse", "triangle", "diamond"];
 
-const COLOR_LABEL: Record<ColorName, string> = {
+const COLOR_LABEL: Record<NamedColor, string> = {
   yellow: "Yellow", orange: "Orange", red: "Red", pink: "Pink", violet: "Violet", blue: "Blue",
   "light-blue": "Light blue", green: "Green", "light-green": "Light green", grey: "Grey", black: "Black", white: "White",
 };
@@ -81,7 +82,7 @@ export function StyleBar({ editor }: { editor: Editor }) {
               aria-pressed={color === c}
               aria-label={COLOR_LABEL[c]}
               title={COLOR_LABEL[c]}
-              style={{ background: stickyOnly ? PALETTE[c].note : PALETTE[c].solid }}
+              style={{ background: stickyOnly ? swatch(c).note : swatch(c).solid }}
               onClick={() => editor.setStyle("color", c)}
             />
           ))}

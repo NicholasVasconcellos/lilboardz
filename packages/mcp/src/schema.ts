@@ -15,6 +15,13 @@ export const parseBoardIcon = S.parseBoardIcon;
 export const parseBoardName = S.parseBoardName;
 export const DEFAULT_PAGE = S.DEFAULT_PAGE_ID;
 export const COLORS = S.COLORS;
+/** Palette name (follows the board theme) or a fixed custom color '#rrggbb'. */
+export const ColorInput = S.Color.describe(`Palette name (${S.COLORS.join('|')}; follows the board theme) or custom '#rrggbb' (fixed on every theme)`);
+const COLOR_KEYS = ['color', 'fillColor', 'strokeColor', 'textColor', 'highlight'] as const;
+/** Custom colors are stored lowercase so equal colors compare equal. */
+function lowerHex(props: Record<string, unknown>) {
+  for (const k of COLOR_KEYS) if (S.isHexColor(props[k])) props[k] = (props[k] as string).toLowerCase();
+}
 /** Built-in geo shape kinds (basic, flowchart, BPMN). Pack shapes use `<packId>/<shapeId>`. */
 export const GEO_KINDS: readonly string[] = [...new Set(Shapes.listCategories().filter((c) => !c.pack).flatMap((c) => c.shapes))];
 
@@ -121,6 +128,7 @@ export function parseProps(type: ShapeType, input: unknown): Record<string, unkn
   if (type === 'icon') cleanIconSvg(raw);
   const out = PROPS[type].strict().parse(raw) as Record<string, unknown>;
   tighten(type, out);
+  lowerHex(out);
   return out;
 }
 
@@ -138,6 +146,7 @@ export function parsePartialProps(type: ShapeType, input: unknown): Record<strin
   const out = schema.parse(raw) as Record<string, unknown>;
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   tighten(type, out);
+  lowerHex(out);
   for (const k of clears) {
     if (!(k in PROPS[type].shape)) throw new z.ZodError([{ code: 'custom', path: [k], message: 'unknown prop', input: null }]);
     out[k] = undefined;

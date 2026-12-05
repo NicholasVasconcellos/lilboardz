@@ -3,10 +3,12 @@
  * arrow, ...) compose these; keep them dumb and styling-only.
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { COLOR_ORDER, PALETTE, type ColorName } from "../../engine/theme";
+import { COLOR_ORDER, swatch, type ColorName } from "../../engine/theme";
 import { keepCanvasFocus } from "../Toolbar";
+import { isHexColor, type NamedColor } from "@open-board/schema";
+import { ColorPicker, useRecentColors } from "./ColorPicker";
 
-export const COLOR_LABEL: Record<ColorName, string> = {
+export const COLOR_LABEL: Record<NamedColor, string> = {
   yellow: "Yellow", orange: "Orange", red: "Red", pink: "Pink", violet: "Violet", blue: "Blue",
   "light-blue": "Light blue", green: "Green", "light-green": "Light green", grey: "Grey", black: "Black", white: "White",
 };
@@ -129,42 +131,84 @@ export function Popover({
 
 export type SwatchKind = "solid" | "semi" | "note";
 
-/** Grid of palette colors. `none` adds a "no color" option first. */
+/** Grid of palette colors. `none` adds a "no color" option first. Custom colors (recent + full picker) below. */
 export function ColorGrid({
-  value, onPick, kind = "solid", none,
+  value, onPick, kind = "solid", none, custom = true,
 }: {
   value: ColorName | null | undefined;
   onPick: (c: ColorName | null) => void;
   kind?: SwatchKind;
   none?: string;
+  /** Show recent custom colors and the full picker (default on). */
+  custom?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const [recent] = useRecentColors();
+  const hexValue = value && isHexColor(value) ? value.toLowerCase() : null;
+  const chips = [...new Set([...(hexValue ? [hexValue] : []), ...recent])].slice(0, 6);
   return (
-    <div className="ob-cb-colors" role="group">
-      {none && (
-        <button
-          type="button"
-          className="ob-swatch ob-swatch-none"
-          aria-pressed={value == null}
-          aria-label={none}
-          title={none}
-          onMouseDown={keepCanvasFocus}
-          onClick={() => onPick(null)}
-        />
+    <>
+      <div className="ob-cb-colors" role="group">
+        {none && (
+          <button
+            type="button"
+            className="ob-swatch ob-swatch-none"
+            aria-pressed={value == null}
+            aria-label={none}
+            title={none}
+            onMouseDown={keepCanvasFocus}
+            onClick={() => onPick(null)}
+          />
+        )}
+        {COLOR_ORDER.map((c) => (
+          <button
+            type="button"
+            key={c}
+            className="ob-swatch"
+            aria-pressed={value === c}
+            aria-label={COLOR_LABEL[c]}
+            title={COLOR_LABEL[c]}
+            style={{ background: swatch(c)[kind] }}
+            onMouseDown={keepCanvasFocus}
+            onClick={() => onPick(c)}
+          />
+        ))}
+      </div>
+      {custom && (
+        <>
+          <div className="ob-cb-colors ob-cb-custom" role="group" aria-label="Custom colors">
+            {chips.map((c) => (
+              <button
+                type="button"
+                key={c}
+                className="ob-swatch"
+                aria-pressed={hexValue === c}
+                aria-label={`Custom ${c.toUpperCase()}`}
+                title={c.toUpperCase()}
+                style={{ background: swatch(c)[kind] }}
+                onMouseDown={keepCanvasFocus}
+                onClick={() => onPick(c as ColorName)}
+              />
+            ))}
+            <button
+              type="button"
+              className="ob-swatch ob-swatch-more"
+              aria-label={open ? "Hide color picker" : "More colors"}
+              title={open ? "Hide color picker" : "More colors"}
+              aria-expanded={open}
+              onMouseDown={keepCanvasFocus}
+              onClick={() => setOpen(!open)}
+            />
+          </div>
+          {open && (
+            <ColorPicker
+              value={hexValue ?? (value ? swatch(value).solid : "#2f5fd0")}
+              onPick={(h) => onPick(h as ColorName)}
+            />
+          )}
+        </>
       )}
-      {COLOR_ORDER.map((c) => (
-        <button
-          type="button"
-          key={c}
-          className="ob-swatch"
-          aria-pressed={value === c}
-          aria-label={COLOR_LABEL[c]}
-          title={COLOR_LABEL[c]}
-          style={{ background: PALETTE[c][kind] }}
-          onMouseDown={keepCanvasFocus}
-          onClick={() => onPick(c)}
-        />
-      ))}
-    </div>
+    </>
   );
 }
 

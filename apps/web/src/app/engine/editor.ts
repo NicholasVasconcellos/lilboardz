@@ -9,7 +9,7 @@ import {
   type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
 import { onIconLoaded } from "./iconImages";
-import type { BoardStore, RecordPatch, StoreChange } from "../store";
+import type { BoardStore, RecordPatch, StoreChange, UndoStep } from "../store";
 import {
   clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
   wheelZoomFactor, zoomAt, type Box, type Camera, type Vec,
@@ -1486,6 +1486,18 @@ export class Editor {
     this.overlayCanvas.style.cursor = c;
   }
 
+  /** Open live edit (a color drag): style writes until endLiveEdit fold into one undo step. */
+  private liveStep: UndoStep | null = null;
+  beginLiveEdit() {
+    this.liveStep = this.store.beginStep();
+  }
+  endLiveEdit() {
+    this.liveStep = null;
+  }
+  private get liveOpts() {
+    return this.liveStep ? { merge: this.liveStep } : undefined;
+  }
+
   /** Change style of selected shapes, and the default for new shapes. */
   setStyle<K extends keyof Styles>(key: K, value: Styles[K]) {
     if (key === "color" && this.tool === "sticky") this.styles.stickyColor = value as ColorName;
@@ -1499,7 +1511,7 @@ export class Editor {
       if (s.type === "arrow" && key === "kind") patches.push([s.id, { props: { kind: value, bend: 0 } }]);
       else if (key in p || (s.type === "arrow" && ARROW_STYLE_KEYS.has(key))) patches.push([s.id, { props: { [key]: value } }]);
     }
-    if (patches.length) this.store.updateMany(patches);
+    if (patches.length) this.store.updateMany(patches, this.liveOpts);
     this.emitUi();
   }
 
@@ -1567,7 +1579,7 @@ export class Editor {
       if (s.isLocked) continue;
       patches.push([s.id, { props: patch }]);
     }
-    if (patches.length) this.store.updateMany(patches);
+    if (patches.length) this.store.updateMany(patches, this.liveOpts);
     this.emitUi();
   }
 
