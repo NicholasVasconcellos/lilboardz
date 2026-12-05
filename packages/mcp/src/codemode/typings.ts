@@ -42,7 +42,7 @@ declare const board: {
   setConnectionAnchor(arrowId:string,terminal:'start'|'end',anchor:Side): {x,y}; // slide one end along its shape's edge
   shapeKinds(q?:{query?:string,category?:'basic'|'flowchart'|'bpmn'}): {id,label,categories,w,h}[];
   stickies(texts:string[],o?:{x?,y?,cols?,gap?,color?:Color,parentId?}): string[];
-  arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // tidy grid
+  arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // grid in the order given (see tidy for existing layouts)
   reverse(arrowIds:string|string[]): string[];            // swap arrowheads
   next(fromId:string,dir:'top'|'right'|'bottom'|'left',o?:{text?,props?,arrow?:object}): {id,arrow}; // copy beside + bound arrow
   group(ids:string[]): string;            // >=2 shapes; returns groupId (selected/moved together in the app)
@@ -51,6 +51,9 @@ declare const board: {
   lock(ids:string[],locked?:boolean): string[]; // locked shapes can't be moved, edited, rotated or deleted (can be grouped/reordered/framed)
   align(ids:string[],kind:'left'|'center'|'right'|'top'|'middle'|'bottom'): string[];
   distribute(ids:string[],axis:'x'|'y'): string[]; // >=3 shapes, equal gaps
+  // align/distribute/tidy/layout skip locked shapes and connected arrows, move frames with their children and groups as one block.
+  tidy(ids:string[],o?:{gap?,cols?}): {updated:string[],skipped:string[]};   // snap into a grid, keeps order and spacing
+  layout(ids:string[],o?:{direction?:'right'|'down',rankGap?,nodeGap?}): {updated:string[],skipped:string[]}; // flow along arrows; resets bends, ends face the flow
   frame(ids:string[],o?:{name?,padding?}): string;  // wrap shapes in a new frame; returns frame id
   // Rotate & flip (app's right-click menu). Frames and locked shapes are skipped. Locked shapes can still be grouped, reordered and framed.
   rotate(ids:string[],degrees:number): string[];      // turn clockwise around the shapes' combined center

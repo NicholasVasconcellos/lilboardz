@@ -27,6 +27,18 @@ const P: Record<string, ReactNode> = {
   "sticky-shape": <path d="M4.5 4.5h15v9.5l-5.5 5.5H4.5zM14 19.5V14h5.5" />,
   "text-shape": <path d="M5 7V5h14v2M12 5v14M9 19h6" />,
   move: <path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5" />,
+  arrange: <path d="M4 4v16M8 7h8v4H8zM8 14h12v4H8z" />,
+  "al-left": <path d="M4 4v16M8 7h8v4H8zM8 14h12v4H8z" />,
+  "al-center": <path d="M12 4v16M8 7h8v4H8zM6 14h12v4H6z" />,
+  "al-right": <path d="M20 4v16M8 7h8v4H8zM4 14h12v4H4z" />,
+  "al-top": <path d="M4 4h16M7 8h4v8H7zM14 8h4v12h-4z" />,
+  "al-middle": <path d="M4 12h16M7 8h4v8H7zM14 6h4v12h-4z" />,
+  "al-bottom": <path d="M4 20h16M7 8h4v8H7zM14 4h4v12h-4z" />,
+  "dist-h": <path d="M4 4v16M20 4v16M10 8h4v8h-4z" />,
+  "dist-v": <path d="M4 4h16M4 20h16M8 10h8v4H8z" />,
+  tidy: <path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z" />,
+  "flow-right": <path d="M3 9h6v6H3zM15 9h6v6h-6zM9 12h6M13 10l2 2-2 2" />,
+  "flow-down": <path d="M9 3h6v6H9zM9 15h6v6H9zM12 9v6M10 13l2 2 2-2" />,
 };
 
 export function CbIcon({ name, size = 20, color }: { name: string; size?: number; color?: string }) {

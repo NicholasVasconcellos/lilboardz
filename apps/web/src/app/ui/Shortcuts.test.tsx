@@ -133,6 +133,15 @@ describe("ShortcutsPanel", () => {
     expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Press a key")).toBe(false);
   });
 
+  it("lists tidy and auto-layout in the Arrange group (from the keymap registry)", () => {
+    setPlatformForTests("other");
+    const { host } = render();
+    const arrange = host.querySelector('[data-group="Arrange"]')!.textContent ?? "";
+    expect(arrange).toContain("Tidy up into a grid");
+    expect(arrange).toContain("Auto-layout right");
+    expect(arrange).toContain("Auto-layout down");
+  });
+
   it("is not modal: no aria-modal, no scrim", () => {
     const { host } = render();
     expect(host.querySelector("[aria-modal]")).toBeNull();

@@ -72,6 +72,190 @@ describe('organize (right-click menu parity)', () => {
   });
 });
 
+/**
+ * Parity fixture, shared with apps/web/src/app/engine/commands.test.ts ("app fixture parity"):
+ * 5 stickies, a rotated geo, a frame with a child, 4 arrows. Keep the numbers identical in both files.
+ */
+function parityFixture(api: BoardApi) {
+  const st = (x: number, y: number) => ({ type: 'sticky' as const, x, y, props: { w: 100, h: 100 } });
+  const [s1, s2, s3, s4, s5, geo, f] = api.create([
+    st(0, 0), st(230, 30), st(470, -20), st(20, 260), st(300, 250),
+    { type: 'geo', x: 620, y: 40, rotation: Math.PI / 2, props: { geo: 'rectangle', w: 160, h: 80 } },
+    { type: 'frame', x: 900, y: 300, props: { w: 300, h: 200, name: 'Frame' } },
+  ]) as string[];
+  const [kid] = api.create([{ ...st(1010, 330), parentId: f! }]);
+  const ends = { from: 'bottom', to: 'top' } as const;
+  api.connect(s1!, s2!, {}, ends);
+  api.connect(s2!, s3!, {}, ends);
+  api.connect(s2!, geo!, {}, ends);
+  api.connect(s4!, f!, {}, ends);
+  return { sel: [s1!, s2!, s3!, s4!, s5!, geo!, f!], all: [s1!, s2!, s3!, s4!, s5!, geo!, f!, kid!] };
+}
+const PARITY_TIDY = [[0, -20], [220, -20], [440, -20], [0, 260], [220, 260], [820, 20], [440, 260], [550, 290]];
+const PARITY_LAYOUT = [[0, 0], [180, 0], [360, -85], [0, 345], [0, 575], [330, 95], [180, 295], [290, 325]];
+const xy = (api: BoardApi, ids: string[]) => ids.map((id) => [api.get(id).x, api.get(id).y]);
+const anchorsOf = (api: BoardApi, arrow: string) =>
+  Object.fromEntries(api.store.bindings().filter((b) => b.fromId === arrow).map((b) => [b.terminal, b.normalizedAnchor]));
+
+describe('align, distribute, tidy, layout (shared layout math)', () => {
+  it('align skips locked shapes and reports them as skipped', () => {
+    const api = fresh();
+    const [a, b, c] = three(api);
+    api.lock([c!]);
+    expect(api.organize([a!, b!, c!], { op: 'align', kind: 'top' })).toEqual({ updated: [b!], skipped: [c!] });
+    expect(api.get(c!).y).toBe(80);
+    expect(() => api.align([a!, c!], 'top')).toThrow(/at least 2 movable/);
+  });
+
+  it('align skips bound arrows', () => {
+    const api = fresh();
+    const [a, b] = three(api);
+    const arrow = api.connect(a!, b!);
+    const r = api.organize([a!, b!, arrow], { op: 'align', kind: 'left' });
+    expect(r.skipped).toEqual([arrow]);
+    expect(api.get(b!).x).toBe(0);
+  });
+
+  it("align moves a frame's children with it", () => {
+    const api = fresh();
+    const [f, s] = api.create([{ type: 'frame', x: 0, y: 100, props: { w: 300, h: 300 } }, { type: 'sticky', x: 500, y: 0, props: { w: 100, h: 100 } }]);
+    const [kid] = api.create([{ type: 'sticky', x: 20, y: 120, parentId: f!, props: { w: 100, h: 100 } }]);
+    api.align([f!, s!], 'top');
+    expect(xy(api, [f!, kid!])).toEqual([[0, 0], [20, 20]]);
+    expect(api.get(kid!).parentId).toBe(f);
+  });
+
+  it('align measures a rotated shape by its rotated box', () => {
+    const api = fresh();
+    const [a, r] = api.create([
+      { type: 'sticky', x: 0, y: 0, props: { w: 100, h: 100 } },
+      { type: 'sticky', x: 300, y: 0, rotation: Math.PI / 2, props: { w: 200, h: 100 } },
+    ]);
+    api.align([a!, r!], 'left');
+    expect(api.get(r!).x).toBeCloseTo(-50);
+  });
+
+  it('align reparents a shape that leaves its frame', () => {
+    const api = fresh();
+    const [f, s] = api.create([{ type: 'frame', x: 0, y: 0, props: { w: 300, h: 300 } }, { type: 'sticky', x: 1000, y: 400, props: { w: 100, h: 100 } }]);
+    const [kid] = api.create([{ type: 'sticky', x: 20, y: 20, parentId: f!, props: { w: 100, h: 100 } }]);
+    api.align([kid!, s!], 'right');
+    expect(api.get(kid!).parentId).toBe('page:main');
+    api.update({ id: kid!, x: 20 });
+    api.align([kid!, s!], 'top');
+    api.align([kid!, s!], 'left');
+    expect(api.get(s!).parentId).toBe(f);
+  });
+
+  it('tidy snaps shapes into a grid', () => {
+    const api = fresh();
+    const ids = api.create([[3, 0], [160, 12], [0, 150], [148, 162]].map(([x, y]) => ({ type: 'sticky' as const, x, y, props: { w: 100, h: 100 } })));
+    const r = api.tidy(ids);
+    expect(r.skipped).toEqual([]);
+    const p = xy(api, ids);
+    expect(p[0]![0]).toBe(p[2]![0]);
+    expect(p[1]![0]).toBe(p[3]![0]);
+    expect(p[0]![1]).toBe(p[1]![1]);
+  });
+
+  it('tidy honors cols and gap', () => {
+    const api = fresh();
+    const ids = api.create([0, 150, 300, 450].map((x) => ({ type: 'sticky' as const, x, y: 0, props: { w: 100, h: 100 } })));
+    api.tidy(ids, { cols: 2, gap: 10 });
+    expect(xy(api, ids)).toEqual([[0, 0], [110, 0], [0, 110], [110, 110]]);
+  });
+
+  it('layout arranges a connected chain right and down', () => {
+    const api = fresh();
+    const ids = api.create([[0, 0], [40, 300], [500, 90]].map(([x, y]) => ({ type: 'sticky' as const, x, y, props: { w: 100, h: 100 } })));
+    api.connect(ids[0]!, ids[1]!);
+    api.connect(ids[1]!, ids[2]!);
+    api.layout(ids);
+    expect(xy(api, ids)).toEqual([[0, 0], [180, 0], [360, 0]]);
+    api.layout(ids, { direction: 'down', rankGap: 20 });
+    expect(xy(api, ids)).toEqual([[0, 0], [0, 120], [0, 240]]);
+  });
+
+  it('layout resets bends and re-anchors arrow ends', () => {
+    const api = fresh();
+    const ids = api.create([[0, 0], [40, 300]].map(([x, y]) => ({ type: 'sticky' as const, x, y, props: { w: 100, h: 100 } })));
+    const arrow = api.connect(ids[0]!, ids[1]!, { bend: 30 }, { from: 'bottom', to: 'top' });
+    api.layout(ids, { direction: 'right' });
+    expect((api.get(arrow).props as { bend: number }).bend).toBe(0);
+    expect(anchorsOf(api, arrow)).toEqual({ start: { x: 1, y: 0.5 }, end: { x: 0, y: 0.5 } });
+    expect(api.changed.has(arrow)).toBe(true);
+  });
+
+  it('layout without arrows is invalid_input', () => {
+    const api = fresh();
+    const ids = three(api);
+    expect(() => api.layout(ids)).toThrow(/at least one arrow/);
+    expect(() => api.organize(ids, { op: 'layout', direction: 'up' as never })).toThrow(/direction/);
+  });
+
+  it('app fixture parity', () => {
+    const api = fresh();
+    const { sel, all } = parityFixture(api);
+    const before = xy(api, all);
+    api.tidy(sel);
+    expect(xy(api, all)).toEqual(PARITY_TIDY);
+    // Back to the start, then lay out.
+    api.update(all.map((id, i) => ({ id, x: before[i]![0]!, y: before[i]![1]! })));
+    expect(xy(api, all)).toEqual(before);
+    api.layout(sel, { direction: 'right' });
+    expect(xy(api, all)).toEqual(PARITY_LAYOUT);
+  });
+
+  it('tidy and layout through organize_shapes return updated and skipped', async () => {
+    const ctx = setup();
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await buildServer(ctx.svc, principal()).connect(b);
+    const c = new Client({ name: 'test', version: '1' });
+    await c.connect(a);
+    try {
+      const call = async (args: Record<string, unknown>) => {
+        const r = await c.callTool({ name: 'organize_shapes', arguments: { boardId: 'b1', ...args } });
+        const text = (r.content as Array<{ text: string }>)[0]?.text ?? '';
+        return r.isError ? { error: text } : JSON.parse(text);
+      };
+      const ids = await ctx.svc.write(principal(), 'b1', (api) => {
+        const list = api.create([[0, 0], [40, 300], [500, 90]].map(([x, y]) => ({ type: 'sticky' as const, x, y, props: { w: 100, h: 100 } })));
+        api.connect(list[0]!, list[1]!);
+        return list;
+      });
+      const list = ids.result as string[];
+      const t = await call({ action: 'tidy', ids: list, gap: 10 });
+      expect(t.skipped).toEqual([]);
+      expect(Array.isArray(t.updated)).toBe(true);
+      const l = await call({ action: 'layout', ids: list.slice(0, 2), direction: 'down' });
+      expect(l).toMatchObject({ skipped: [] });
+      const al = await call({ action: 'align', ids: list, align: 'left' });
+      expect(al).toHaveProperty('skipped');
+      expect((await call({ action: 'layout', ids: [list[2], list[1]] })).error).toMatch(/at least one arrow/);
+    } finally {
+      await c.close();
+      ctx.svc.close();
+    }
+  });
+
+  it('tidy and layout are reachable from scripts', async () => {
+    const ctx = setup();
+    try {
+      const r = await ctx.svc.script(principal(), 'b1', `
+        const ids = board.stickies(['a','b','c']);
+        board.connect(ids[0], ids[1]);
+        const t = board.tidy(ids, { cols: 1 });
+        const l = board.layout(ids.slice(0, 2), { direction: 'down' });
+        return { t: t.skipped.length, l: l.updated.length > 0 };
+      `);
+      expect(r.ok).toBe(true);
+      expect(r.result).toEqual({ t: 0, l: true });
+    } finally {
+      ctx.svc.close();
+    }
+  });
+});
+
 describe('locked shapes (app parity)', () => {
   it('can be grouped, reordered and framed, but not moved, edited or turned', () => {
     const api = fresh();
