@@ -279,3 +279,6 @@ export function bendFromDrag(
   if (Math.abs(bend) < 4) return { kind: "straight", bend: 0 };
   return { kind: "curved", bend };
 }
+
+/** Segment index of an elbow segment handle id (`seg:<k>`), else null. */
+export const segmentOf = (h: string): number | null => (h.startsWith("seg:") ? Number(h.slice(4)) : null);

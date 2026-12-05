@@ -294,10 +294,15 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('get_shape', {
     title: 'Get shape',
-    description: 'Full record of one shape, including all props and its connections.',
+    description: 'Full record of one shape, including all props and its connections. Elbow connectors also return route: the points they are drawn through.',
     inputSchema: z.object({ boardId, id: z.string() }),
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, guarded('get_shape', async ({ boardId, id }) => ok(capped(await svc.read(p, boardId, (api) => ({ shape: api.get(id), connections: api.connections(id).slice(0, 100) }))))));
+  }, guarded('get_shape', async ({ boardId, id }) => ok(capped(await svc.read(p, boardId, (api) => {
+    const shape = api.get(id);
+    // Elbow connectors: the points they're drawn through (segment k runs route[k] -> route[k+1]).
+    const route = shape.type === 'arrow' && (shape.props as { kind?: string }).kind === 'elbow' ? api.connectorRoute(id) : undefined;
+    return { shape, connections: api.connections(id).slice(0, 100), ...(route ? { route } : {}) };
+  })))));
 
   server.registerTool('list_shape_kinds', {
     title: 'List shape kinds',
@@ -355,6 +360,17 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
   }, guarded('connect_shapes', async ({ boardId, fromId, toId, props, fromSide, toSide }) => {
     const { result } = await svc.write(p, boardId, (api) => api.connect(fromId, toId, props, { from: fromSide, to: toSide }));
     return ok({ id: result });
+  }));
+
+  server.registerTool('move_connector_segment', {
+    title: 'Move connector segment',
+    description: 'Shift one segment of an elbow connector sideways, like dragging it in the app. segment: 0-based from the start (see get_shape route: segment k runs route[k] to route[k+1]). to: the new x for a vertical segment, or y for a horizontal one. Neighbouring segments stretch; the ends stay attached (moving the first/last segment adds a short jog). The edited route stays fixed when shapes move; clear it with update_shapes props {route: null}. Returns the new route.',
+    inputSchema: z.object({ boardId, arrowId: z.string(), segment: z.number().int().min(0).max(100), to: z.number() }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, guarded('move_connector_segment', async ({ boardId, arrowId, segment, to }) => {
+    const { result } = await svc.write(p, boardId, (api) => api.moveConnectorSegment(arrowId, segment, to));
+    return ok({ route: result });
   }));
 
   server.registerTool('set_connection_anchor', {

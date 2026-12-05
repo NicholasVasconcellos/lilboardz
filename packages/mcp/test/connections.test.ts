@@ -121,3 +121,70 @@ describe('connection tools', () => {
     expect(conn).toMatchObject({ fromAnchor: { x: 0, y: 0.25 }, toAnchor: { x: 0.5, y: 0 } });
   });
 });
+
+describe('connector segments', () => {
+  const setupZ = () => {
+    const { api } = fresh();
+    const [a, b] = api.create([{ type: 'geo', x: 0, y: 0, props: { w: 100, h: 60 } }, { type: 'geo', x: 300, y: -200, props: { w: 100, h: 60 } }]);
+    const id = api.connect(a!, b!, { kind: 'elbow' }, { from: 'right', to: 'left' });
+    return { api, a: a!, b: b!, id };
+  };
+
+  it('connectorRoute gives the drawn points; moveConnectorSegment shifts one segment', () => {
+    const { api, a, id } = setupZ();
+    const r = api.connectorRoute(id);
+    expect(r).toEqual([{ x: 100, y: 30 }, { x: 200, y: 30 }, { x: 200, y: -170 }, { x: 300, y: -170 }]);
+    const moved = api.moveConnectorSegment(id, 1, 250);
+    expect(moved).toEqual([{ x: 100, y: 30 }, { x: 250, y: 30 }, { x: 250, y: -170 }, { x: 300, y: -170 }]);
+    // The lane stays put when a bound shape moves.
+    api.update({ id: a, y: 40 });
+    expect(api.connectorRoute(id)[1]).toEqual({ x: 250, y: 70 });
+    // Clearing the route goes back to automatic.
+    api.update({ id, props: { route: null } });
+    expect(api.connectorRoute(id)[1]!.x).toBe(200);
+  });
+
+  it('first/last segments get a jog; bad input and locked arrows are refused', () => {
+    const { api, id } = setupZ();
+    const r = api.moveConnectorSegment(id, 0, 90);
+    expect(r).toHaveLength(6);
+    expect(r[1]).toEqual({ x: 116, y: 30 });
+    expect(r[2]).toEqual({ x: 116, y: 90 });
+    expect(() => api.moveConnectorSegment(id, 99, 0)).toThrow(/segment must be/);
+    expect(() => api.moveConnectorSegment(id, 1, Number.NaN)).toThrow(/finite/);
+    const [s] = api.create({ type: 'sticky' });
+    expect(() => api.moveConnectorSegment(s!, 0, 0)).toThrow(/elbow/);
+    api.update({ id, isLocked: true });
+    expect(() => api.moveConnectorSegment(id, 1, 0)).toThrow(/locked/);
+  });
+
+  it('flip mirrors an edited route; rotate clears it', () => {
+    const { api, a, b, id } = setupZ();
+    api.moveConnectorSegment(id, 1, 250);
+    api.flip([a, b, id], 'horizontal'); // pivot x = 200
+    expect(api.connectorRoute(id)[1]!.x).toBeCloseTo(150);
+    api.rotate([a, b, id], 90);
+    expect((api.get(id).props as { route?: unknown }).route).toBeUndefined();
+  });
+
+  it('tools: move_connector_segment, and get_shape returns the route', async () => {
+    const { svc } = setup();
+    const [t1, t2] = InMemoryTransport.createLinkedPair();
+    await buildServer(svc, principal('alice')).connect(t2);
+    const c = new Client({ name: 'test', version: '1' });
+    await c.connect(t1);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const r = await c.callTool({ name, arguments: { boardId: 'b1', ...args } });
+      const text = (r.content as Array<{ text: string }>)[0]?.text ?? '';
+      return { error: r.isError ? text : undefined, data: r.isError ? undefined : (JSON.parse(text) as any) };
+    };
+    const [a, b] = (await call('create_shapes', { shapes: [{ type: 'geo', x: 0, y: 0, props: { w: 100, h: 60 } }, { type: 'geo', x: 300, y: -200, props: { w: 100, h: 60 } }] })).data.ids;
+    const id = (await call('connect_shapes', { fromId: a, toId: b, props: { kind: 'elbow' }, fromSide: 'right', toSide: 'left' })).data.id;
+    expect((await call('get_shape', { id })).data.route).toHaveLength(4);
+    const moved = (await call('move_connector_segment', { arrowId: id, segment: 1, to: 240 })).data.route;
+    expect(moved[1]).toEqual({ x: 240, y: 30 });
+    const script = await c.callTool({ name: 'run_board_script', arguments: { boardId: 'b1', code: `board.moveConnectorSegment('${id}', 1, 260); return board.connectorRoute('${id}')[1];` } });
+    expect(JSON.parse((script.content as Array<{ text: string }>)[0]!.text).result).toEqual({ x: 260, y: 30 });
+    await c.close();
+  });
+});

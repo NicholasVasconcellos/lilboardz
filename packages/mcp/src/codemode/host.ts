@@ -12,6 +12,8 @@ export function hostMethods(api: BoardApi): HostMethods {
     update: (u) => api.update(u as Parameters<BoardApi['update']>[0]),
     remove: (ids) => api.remove(ids as string[]),
     connect: (a, b, props, ends) => api.connect(String(a), String(b), (props ?? {}) as Record<string, unknown>, (ends ?? {}) as Parameters<BoardApi['connect']>[3]),
+    connectorRoute: (id) => api.connectorRoute(String(id)),
+    moveConnectorSegment: (id, segment, to) => api.moveConnectorSegment(String(id), Number(segment), Number(to)),
     setConnectionAnchor: (id, terminal, anchor) => api.setConnectionAnchor(String(id), terminal as 'start' | 'end', anchor as Parameters<BoardApi['setConnectionAnchor']>[2]),
     stickies: (t, o) => api.stickies(t as string[], (o ?? {}) as Parameters<BoardApi['stickies']>[1]),
     shapeKinds: (q) => api.shapeKinds((q ?? {}) as Parameters<BoardApi['shapeKinds']>[0]),

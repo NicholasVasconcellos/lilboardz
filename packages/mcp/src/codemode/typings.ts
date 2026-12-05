@@ -39,6 +39,8 @@ declare const board: {
   remove(ids:string|string[]): string[];  // also removes frame contents
   connect(fromId:string,toId:string,props?:object,ends?:{from?:Side,to?:Side}): string; // bound arrow; ends fixed at side midpoints (default 'auto' = side facing the other shape)
   setConnectionAnchor(arrowId:string,terminal:'start'|'end',anchor:Side): {x,y}; // slide one end along its shape's edge
+  connectorRoute(arrowId:string): {x,y}[]; // points an elbow connector is drawn through; segment k = route[k]->route[k+1]
+  moveConnectorSegment(arrowId:string,segment:number,to:number): {x,y}[]; // shift one elbow segment to x (vertical) / y (horizontal); ends stay attached
   shapeKinds(q?:{query?:string,category?:'basic'|'flowchart'|'bpmn'}): {id,label,categories,w,h}[];
   stickies(texts:string[],o?:{x?,y?,cols?,gap?,color?:Color,parentId?}): string[];
   arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // tidy grid
