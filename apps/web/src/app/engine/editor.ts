@@ -14,7 +14,7 @@ import {
   clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
   wheelZoomFactor, zoomAt, type Box, type Camera, type Vec,
 } from "./camera";
-import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, resolveArrowEnds, segmentOf } from "./arrows";
+import { EDGE_MIDPOINTS, bendHandlePoint, nearestOnOutline, resolveArrowEnds, segmentOf, sidePoint, snapPoints } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, distToSegment, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, surfaceOutline, type RenderEnv } from "./render";
@@ -594,7 +594,7 @@ export class Editor {
     const g = this.geom(s);
     const ring = surfaceOutline(s);
     const c = boxCenter(g.box);
-    const geom = ring ? { ...g, outline: g.rotation ? ring.map((p) => rotateAround(p, c, g.rotation)) : ring } : g;
+    const geom = ring ? { ...g, outline: g.rotation ? ring.map((p) => rotateAround(p, c, g.rotation)) : ring, baseOutline: g.outline } : g;
     if (this.contactCache.size > 5000) this.contactCache.clear();
     this.contactCache.set(s.id, { rec: s, theme: ACTIVE_THEME, geom });
     return geom;
@@ -948,21 +948,35 @@ export class Editor {
 
   /** Dot positions in page space. */
   quickDots(s: ShapeRecord): Array<{ dir: QuickDir; p: Vec }> {
-    const b = this.geom(s).bounds;
+    const g = this.geom(s);
+    const b = g.bounds;
     const off = QUICK_DOT_OFFSET / this.camera.z;
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-    return [
+    const dots: Array<{ dir: QuickDir; p: Vec }> = [
       { dir: "top", p: { x: cx, y: b.y - off } },
       { dir: "right", p: { x: b.x + b.w + off, y: cy } },
       { dir: "bottom", p: { x: cx, y: b.y + b.h + off } },
       { dir: "left", p: { x: b.x - off, y: cy } },
     ];
+    if (g.rotation || !g.closed) return dots;
+    // Upright shapes: each dot sits just off that side's real connection point (a chevron's notch, not its box).
+    const step = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] } as const;
+    return dots.map(({ dir }) => {
+      const p = sidePoint(this.contactGeom(s), dir);
+      return { dir, p: { x: p.x + step[dir][0] * off, y: p.y + step[dir][1] * off } };
+    });
   }
 
   /** Point just inside a shape's side, so an arrow started there binds to it. */
   quickEdgePoint(s: ShapeRecord, dir: QuickDir): Vec {
-    const b = this.geom(s).box;
+    const g = this.geom(s);
+    const b = g.box;
     const i = 2;
+    if (!g.rotation && g.closed) {
+      const p = sidePoint(g, dir);
+      const step = { top: [0, 1], right: [-1, 0], bottom: [0, -1], left: [1, 0] } as const;
+      return { x: p.x + step[dir][0] * i, y: p.y + step[dir][1] * i };
+    }
     return {
       top: { x: b.x + b.w / 2, y: b.y + i }, right: { x: b.x + b.w - i, y: b.y + b.h / 2 },
       bottom: { x: b.x + b.w / 2, y: b.y + b.h - i }, left: { x: b.x + i, y: b.y + b.h / 2 },
@@ -1281,8 +1295,9 @@ export class Editor {
         // Side midpoints: where a new connection attaches by default.
         ctx.fillStyle = ACCENT;
         const cg = this.contactGeom(s);
-        for (const anchor of Object.values(EDGE_MIDPOINTS)) {
-          const m = toS(contactPoint(cg, anchor, 0));
+        // Every point a connection snaps to (vertices and edge midpoints of polygon shapes).
+        for (const sp of snapPoints(cg)) {
+          const m = toS(nearestOnOutline(sp, cg.outline).point);
           ctx.beginPath();
           ctx.arc(m.x, m.y, 3.5, 0, Math.PI * 2);
           ctx.fill();

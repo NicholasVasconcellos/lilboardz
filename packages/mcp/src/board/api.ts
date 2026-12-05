@@ -440,6 +440,9 @@ export class BoardApi {
   setConnectionAnchor(arrowId: string, terminal: 'start' | 'end', anchor: AnchorInput): { x: number; y: number } {
     this.spend(1);
     const r = this.store.setConnectionAnchor(String(arrowId), terminal, anchor);
+    // A moved end re-routes automatically, like the app.
+    const a = this.store.get(String(arrowId));
+    if (a && (a.props as { route?: unknown }).route) this.store.update({ id: a.id, props: { route: null } });
     this.changed.add(String(arrowId));
     return r;
   }

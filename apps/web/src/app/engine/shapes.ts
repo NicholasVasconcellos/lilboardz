@@ -20,6 +20,8 @@ export interface ShapeGeom {
   closed: boolean;
   /** Arrows only: the drawn route (outline holds just the two ends). */
   path?: Vec[];
+  /** The shape's own outline when `outline` is the theme's drawn one (rounded / wobbly): connections snap to it. */
+  baseOutline?: Vec[];
   /** Arrows only: outward directions of bound ends (see `ArrowEnds`). */
   ends?: { da?: Vec; db?: Vec; boxes?: ElbowBoxes };
   /** Elbow arrows only: the segment the bend handle moves, and which coordinate bend shifts. */

@@ -5,7 +5,7 @@ import { DEFAULT_PAGE_ID, type ShapeOf, type ShapeRecord } from "@open-board/sch
 import type { RecordPatch, UndoStep } from "../store";
 import type { Box, Vec } from "./camera";
 import type { Editor, HandleId, Interaction, PointerInfo } from "./editor";
-import { beginSegmentDrag, laneIsX, lanesFromPage, lanesToPage, mapLanes, type ManualRoute } from "@open-board/schema";
+import { MAX_ROUTE_LANES, beginSegmentDrag, laneIsX, lanesFromPage, lanesToPage, mapLanes, type ManualRoute } from "@open-board/schema";
 import { bendFromDrag, midpointAnchorNear, segmentOf, slideAnchor } from "./arrows";
 import { boundsOfPoints, boxCenter, dist, distToPolyline, rotateAround, unionBoxes } from "./geom";
 import { snapBox } from "./snapping";
@@ -418,7 +418,9 @@ export class ElbowSegmentInteraction implements Interaction {
     this.step = editor.store.beginStep();
     const arrow = editor.store.getShape(arrowId);
     const path = arrow?.type === "arrow" ? editor.geom(arrow).path : undefined;
-    if (path) this.drag = beginSegmentDrag(path, seg);
+    const drag = path ? beginSegmentDrag(path, seg) : null;
+    // Routes have a cap on inner segments (each end-segment drag adds a jog).
+    this.drag = drag && drag.route.lanes.length <= MAX_ROUTE_LANES ? drag : null;
   }
   move(e: PointerInfo) {
     const { editor, drag } = this;

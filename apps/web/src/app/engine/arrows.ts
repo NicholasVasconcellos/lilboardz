@@ -1,4 +1,4 @@
-import { CONNECTION_SIDES, SIDE_ANCHORS, cardinal, elbowLayout, type ArrowKind, type ElbowBoxes, type BindingRecord, type ShapeOf } from "@open-board/schema";
+import { CONNECTION_SIDES, SIDE_ANCHORS, cardinal, elbowLayout, type ArrowKind, type ConnectionSide, type ElbowBoxes, type BindingRecord, type ShapeOf } from "@open-board/schema";
 import type { Vec } from "./camera";
 import { boxCenter, dist, rotateAround, segmentIntersection } from "./geom";
 import type { ArrowEnds, ShapeGeom } from "./shapes";
@@ -55,9 +55,75 @@ export function contactPoint(g: ShapeGeom, anchor: { x: number; y: number }, gap
   return contactWithNormal(g, anchor, gap).point;
 }
 
+/** Polygons with up to this many points snap to vertices and edge midpoints; more is a curve. */
+export const MAX_SNAP_VERTICES = 16;
+
+/** The shape's own outline (before theme rounding / wobble): what connections snap to. */
+const snapOutline = (g: ShapeGeom): Vec[] => g.baseOutline ?? g.outline;
+const isPolygon = (o: readonly Vec[]) => o.length >= 3 && o.length <= MAX_SNAP_VERTICES;
+const sameAnchor = (a: { x: number; y: number }, b: { x: number; y: number }) => a.x === b.x && a.y === b.y;
+
+/** Nearest point of `pts` to `p`. */
+function nearestOf(pts: readonly Vec[], p: Vec): Vec {
+  let best = pts[0]!;
+  for (const q of pts) if (dist(q, p) < dist(best, p)) best = q;
+  return best;
+}
+
+/** Vertices and edge midpoints of a polygon outline. */
+function polygonSnaps(o: readonly Vec[]): Vec[] {
+  const out: Vec[] = [];
+  for (let i = 0; i < o.length; i++) {
+    const a = o[i]!;
+    const b = o[(i + 1) % o.length]!;
+    out.push(a);
+    if (dist(a, b) > 1e-6) out.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  }
+  return out;
+}
+
+/**
+ * Where a side's connection point sits on the real outline: the ray from the
+ * shape's centre toward that side's box midpoint meets the outline there (a
+ * chevron's notch, a triangle's slanted edge), snapped to the nearest vertex
+ * or edge midpoint of polygon shapes.
+ */
+export function sidePoint(g: ShapeGeom, side: ConnectionSide): Vec {
+  const o = snapOutline(g);
+  const m = anchorPoint(g, SIDE_ANCHORS[side]);
+  if (o.length < 2) return m;
+  const c = boxCenter(g.box);
+  const far = { x: c.x + (m.x - c.x) * 1.5, y: c.y + (m.y - c.y) * 1.5 };
+  let hit: Vec | null = null;
+  for (let i = 0; i < o.length; i++) {
+    const p = segmentIntersection(c, far, o[i]!, o[(i + 1) % o.length]!);
+    if (p && (!hit || dist(c, p) < dist(c, hit))) hit = p;
+  }
+  const on = hit ?? nearestOnOutline(m, o).point;
+  return isPolygon(o) ? nearestOf(polygonSnaps(o), on) : on;
+}
+
+/**
+ * Points a connection snaps to: every vertex and edge midpoint of a polygon
+ * shape; for curves (ellipses, clouds), the four side points.
+ */
+export function snapPoints(g: ShapeGeom): Vec[] {
+  const o = snapOutline(g);
+  if (isPolygon(o)) return polygonSnaps(o);
+  return CONNECTION_SIDES.map((side) => sidePoint(g, side));
+}
+
+/** Anchor for a snap point: a side's own anchor when it is that side's point, else its box position. */
+function anchorForSnap(g: ShapeGeom, p: Vec): { x: number; y: number } {
+  for (const side of CONNECTION_SIDES) if (dist(sidePoint(g, side), p) < 1e-6) return { ...SIDE_ANCHORS[side] };
+  return pageToAnchor(g, p);
+}
+
 /** `contactPoint` plus the outline's outward unit normal there. */
 export function contactWithNormal(g: ShapeGeom, anchor: { x: number; y: number }, gap = ARROW_GAP): { point: Vec; normal: Vec } {
-  const ap = anchorPoint(g, anchor);
+  // Side anchors land on the side's real connection point (see sidePoint); others where they say.
+  const side = CONNECTION_SIDES.find((sd) => sameAnchor(SIDE_ANCHORS[sd], anchor));
+  const ap = side ? sidePoint(g, side) : anchorPoint(g, anchor);
   if (g.outline.length < 2) return { point: ap, normal: outwardFromCenter(g, ap) };
   const { point, seg } = nearestOnOutline(ap, g.outline);
   const normal = outwardNormal(g, point, seg);
@@ -103,25 +169,35 @@ function outwardNormal(g: ShapeGeom, point: Vec, seg: number): Vec {
   return nv ?? outwardFromCenter(g, point);
 }
 
-/** The side midpoint whose contact point is nearest `p`. */
+/** Corners count as this much farther when picking where a new connection attaches: middles win near-ties. */
+const CORNER_BIAS = 1.5;
+
+/**
+ * Where a new connection attaches for a pointer at `p`: the nearest snap point
+ * (side point, edge midpoint, or a vertex if clearly nearer), as an anchor.
+ */
 export function midpointAnchorNear(g: ShapeGeom, p: Vec): { x: number; y: number } {
-  let best = EDGE_MIDPOINTS.top;
+  const o = snapOutline(g);
+  const sides = CONNECTION_SIDES.map((sd) => sidePoint(g, sd));
+  const vertices = isPolygon(o) ? o : [];
+  let best = sides[0]!;
   let bestD = Infinity;
-  for (const side of CONNECTION_SIDES) {
-    const d = dist(contactPoint(g, EDGE_MIDPOINTS[side], 0), p);
+  for (const q of snapPoints(g)) {
+    const corner = vertices.includes(q) && !sides.some((sp) => dist(sp, q) < 1e-6);
+    const d = dist(q, p) * (corner ? CORNER_BIAS : 1);
     if (d < bestD) {
       bestD = d;
-      best = EDGE_MIDPOINTS[side];
+      best = q;
     }
   }
-  return { ...best };
+  return anchorForSnap(g, best);
 }
 
-/** Anchor for sliding a contact to `p` along the outline; snaps to a side midpoint within `snap` px. */
+/** Anchor for sliding a contact to `p` along the outline; snaps to a snap point within `snap` px. */
 export function slideAnchor(g: ShapeGeom, p: Vec, snap: number): { x: number; y: number } {
-  const on = nearestOnOutline(p, g.outline).point;
-  const mid = midpointAnchorNear(g, on);
-  if (dist(contactPoint(g, mid, 0), on) <= snap) return mid;
+  const on = nearestOnOutline(p, snapOutline(g)).point;
+  const near = nearestOf(snapPoints(g), on);
+  if (dist(near, on) <= snap) return anchorForSnap(g, near);
   return pageToAnchor(g, on);
 }
 
