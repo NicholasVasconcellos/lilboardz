@@ -54,7 +54,7 @@ export const MAX_SHAPES_PER_BOARD = S.MAX_RECORDS;
 export const MAX_TOTAL_POINTS = S.MAX_TOTAL_POINTS;
 export const MAX_DOC_BYTES = 20 * 1024 * 1024;
 
-export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame', 'emoji', 'gif', 'icon'] as const satisfies readonly S.ShapeType[];
+export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame', 'emoji', 'gif', 'icon', 'embed'] as const satisfies readonly S.ShapeType[];
 export type ShapeType = (typeof SHAPE_TYPES)[number];
 export const ShapeTypeEnum = z.enum(SHAPE_TYPES);
 export type ShapeRecord = S.ShapeRecord;
@@ -73,11 +73,12 @@ const DEFAULTS: Record<ShapeType, Record<string, unknown>> = {
   emoji: { w: 96, h: 96, sticker: false },
   gif: { w: 240, h: 180, provider: 'giphy', alt: '' },
   icon: { w: 64, h: 64, name: 'Icon', color: 'black' },
+  embed: { w: 640, h: 360, title: '' },
 };
 
 const PROPS: Record<ShapeType, z.ZodObject<z.ZodRawShape>> = {
   sticky: S.StickyProps, text: S.TextProps, geo: S.GeoProps, arrow: S.ArrowProps, draw: S.DrawProps, frame: S.FrameProps, emoji: S.EmojiProps, gif: S.GifProps,
-  icon: S.IconProps,
+  icon: S.IconProps, embed: S.EmbedProps,
 };
 
 /** Icons: models may pass any SVG; it is cleaned with the app's sanitizer before validation. */

@@ -81,3 +81,19 @@ describe("icon export", () => {
     expect(shapeToSvg(icon(), geom)).not.toContain("<rect");
   });
 });
+
+describe("SVG embed", () => {
+  it("SVG export of an embed is a linked card with escaped text and no iframe", () => {
+    const s = {
+      id: "shape:embed1", type: "embed", parentId: "page:main", index: "a1", x: 10, y: 20, rotation: 0, opacity: 1, isLocked: false, meta: {},
+      props: { w: 640, h: 480, title: "<b>Hi</b> & bye", source: { provider: "web", url: "https://example.com/a?b=1&c=2" } },
+    } as ShapeRecord;
+    const out = shapeToSvg(s, { rotation: 0, box: { x: 10, y: 20, w: 640, h: 480 } } as unknown as ShapeGeom);
+    expect(out).toContain('<a href="https://example.com/a?b=1&amp;c=2">');
+    expect(out).toContain("&lt;b&gt;Hi&lt;/b&gt; &amp; bye");
+    expect(out).toContain(">example.com</text>");
+    expect(out).not.toMatch(/iframe|foreignObject|<b>/i);
+    const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${out}</svg>`, "image/svg+xml");
+    expect(doc.getElementsByTagName("parsererror")).toHaveLength(0);
+  });
+});

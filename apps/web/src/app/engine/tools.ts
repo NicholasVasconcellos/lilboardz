@@ -255,6 +255,7 @@ function placePatch(snap: Snap, nb: Box, flipX: boolean, flipY: boolean, rotatio
     case "icon":
     case "emoji":
     case "gif":
+    case "embed":
       return { ...extra, x: nb.x, y: nb.y, props: { w, h } };
     case "text":
       return { ...extra, x: nb.x, y: nb.y + (nb.h - box.h) / 2, props: { w, autoSize: false } };
