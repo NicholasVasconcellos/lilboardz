@@ -28,6 +28,7 @@ import { CommentsLayer } from "./Comments";
 import { BoardSession } from "../../sync/session";
 import { ScreenRecorder } from "./collab/recorder";
 import { SessionOverlays } from "./collab/Overlays";
+import { captureFileName } from "./collab/capture";
 import { Minimap } from "./Minimap";
 import { ShortcutsDialog } from "./Shortcuts";
 import { usePrefs } from "./TopBar";
@@ -122,9 +123,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     setComments(cms);
     const bs = new BoardSession(ed, sync);
     const rec = new ScreenRecorder((blob, ext) => {
-      const d = new Date();
-      const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}-${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`;
-      downloadBlob(blob, `${safeFileName(store.getName())}-recording-${stamp}.${ext}`);
+      downloadBlob(blob, captureFileName(store.getName(), "recording", new Date(), ext));
       ed.toast("Recording saved to your downloads");
     });
     setSession({ s: bs, rec });
@@ -312,7 +311,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       {editor && actions && live && comments && session && (
         <>
           <TopBar editor={editor} actions={actions} live={live} boardId={boardId} sidebar={{ open: sidebar, toggle: () => setSidebar(!sidebar) }} session={session.s} recorder={session.rec} />
-          <SessionOverlays editor={editor} session={session.s} />
+          <SessionOverlays editor={editor} session={session.s} recorder={session.rec} />
           {sidebar && (
             <Sidebar editor={editor} live={live} boardId={boardId} onClose={() => setSidebar(false)} onNewBoard={actions.newBoard} />
           )}

@@ -478,7 +478,7 @@ function RecordButton({ recorder, editor }: { recorder: ScreenRecorder; editor: 
   );
 }
 
-function RecClock({ startedAt }: { startedAt: number }) {
+export function RecClock({ startedAt }: { startedAt: number }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 500);
