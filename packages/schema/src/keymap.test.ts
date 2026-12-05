@@ -216,3 +216,12 @@ describe("listing and search", () => {
     expect(searchKeymap("  ", "mac")).toEqual(listShortcuts("mac"));
   });
 });
+
+describe("flow play-through keys (plan 07)", () => {
+  it("flow ids exist, the modal keys live in the flow scope, and nothing conflicts", () => {
+    for (const id of ["flow.play", "flow.toggle", "flow.next", "flow.prev", "flow.stop", "flow.hold"] as const) expect(getBinding(id)).toBeTruthy();
+    expect(getBinding("flow.play").scope).toBe("board");
+    for (const id of ["flow.toggle", "flow.next", "flow.prev", "flow.stop"] as const) expect(getBinding(id).scope).toBe("flow");
+    expect(chordConflicts()).toEqual([]);
+  });
+});
