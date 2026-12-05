@@ -111,6 +111,12 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   toPublic?(def: D): D;
   /** Kind-specific facilitator ops. MCP: `activity` action `kind_op`. */
   kindAction?: KindAction<D, any>;
+  /**
+   * Kind-specific facilitator op that edits the board def (pure; returns the new def, throws on
+   * caps). Undoable, works in draft too, republished live (plan 04: word cloud hide/merge).
+   * MCP: `activity` action `kind_op` tries this first when the payload matches `schema`.
+   */
+  defAction?: { schema: z.ZodType<{ op: string }>; apply(def: D, payload: any): D };
   /** Positioned export; falls back to `exportRows`. */
   exportPlan?(def: D, results: S): ExportPlan;
   /** CSV rows, first row is the header; falls back to `exportRows`. */
@@ -118,6 +124,8 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   /** MCP input (plain texts); `fromInput` makes a def with stable generated ids. */
   input?: z.ZodType<any>;
   fromInput?(input: any): D;
+  /** MCP answer in a friendlier shape (e.g. ratings by position); returns the stored response or throws. */
+  responseInput?(def: D, input: unknown): R;
   /** Def-aware response check (budget, option count). True or an error message. */
   check?(def: D, data: R): true | string;
   /**

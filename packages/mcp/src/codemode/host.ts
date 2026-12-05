@@ -45,5 +45,6 @@ export function hostMethods(api: BoardApi): HostMethods {
     activityResults: (id) => api.activityResults(String(id)),
     createActivity: (def, o) => api.createActivity(def, (o ?? {}) as Parameters<BoardApi['createActivity']>[1]),
     exportActivity: (id) => api.exportActivity(String(id)),
+    activityKindOp: (id, payload) => api.activityKindOp(String(id), payload),
   };
 }

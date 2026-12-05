@@ -4,15 +4,19 @@
  */
 import { registerKind, type ActivityKind } from "./registry";
 import { choiceKind } from "./choice";
+import { wordcloudKind } from "./wordcloud";
 import { rankingKind } from "./ranking";
 import { pointsKind } from "./points";
 import { openKind } from "./open";
+import { scaleKind } from "./scale";
 
 const PRODUCTION_KINDS: ActivityKind[] = [
   choiceKind,
+  wordcloudKind,
   rankingKind,
   pointsKind,
   openKind,
+  scaleKind,
 ];
 
 for (const k of PRODUCTION_KINDS) registerKind(k);
