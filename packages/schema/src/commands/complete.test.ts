@@ -4,7 +4,8 @@ import { listCommands } from "./registry";
 
 const at = (s: string) => {
   const i = s.indexOf("|");
-  return complete(s.replace("|", ""), i);
+  // "|" marks the caret; a line has exactly one.
+  return complete(s.slice(0, i) + s.slice(i + 1), i);
 };
 
 describe("complete", () => {
