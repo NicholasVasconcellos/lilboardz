@@ -106,11 +106,12 @@ body {
   pointer-events: none;
 }
 .ob-toolbar-wrap > .ob-island { position: static; pointer-events: auto; }
-.ob-toolbar { overflow-x: auto; scrollbar-width: none; }
+.ob-toolbar { overflow-x: auto; scrollbar-width: none; max-width: 100%; }
 
 /* Customizing the toolbar: wiggle, drag along the bar, hide into the tray */
 .ob-tb-item { position: relative; display: inline-flex; flex: none; border-radius: 9px; }
-.ob-toolbar.is-editing { overflow: visible; }
+/* Lifted items need to show above the bar, but only when the bar fits; on narrow screens it keeps scrolling. */
+@media (min-width: 680px) { .ob-toolbar.is-editing { overflow: visible; } }
 .ob-toolbar.is-editing .ob-tb-item, .ob-tb-tray .ob-tb-item {
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
   transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 0.18s;
@@ -135,6 +136,8 @@ body {
 .ob-tb-menu-anchor { position: absolute; bottom: calc(100% + 8px); pointer-events: auto; }
 .ob-tb-menu-anchor > .ob-menu { position: relative; top: auto; left: auto; width: 220px; transform: translateX(-50%); }
 .ob-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ob-reduce-motion .ob-toolbar.is-editing .ob-tb-item > .ob-btn, .ob-reduce-motion .ob-tb-x, .ob-reduce-motion .ob-tb-tray { animation: none; }
+.ob-reduce-motion .ob-tb-item { transition: none !important; }
 @keyframes ob-wiggle { from { transform: rotate(-1.8deg); } to { transform: rotate(1.8deg); } }
 @keyframes ob-pop { from { transform: scale(0); } }
 @keyframes ob-tray-in { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
@@ -254,6 +257,8 @@ body {
   .ob-name { width: 120px; }
   .ob-topright .ob-zoom, .ob-topright .ob-sep { display: none; }
   .ob-stylebar { top: auto; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px); }
+  /* It sits where the hidden-tools tray opens. */
+  .ob-root:has(.ob-tb-tray) .ob-stylebar { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }

@@ -68,6 +68,8 @@ interface Drag {
   raf: number;
   x: number;
   y: number;
+  /** Removes the window listeners. */
+  detach: () => void;
 }
 
 /** Vertical follow: damped near the bar (floaty, stays on the bar), 1:1 once clearly lifted. */
@@ -113,16 +115,38 @@ export function Toolbar({ editor }: { editor: Editor }) {
       if (!wrapRef.current?.contains(e.target as Node)) setToolbarEditing(false);
     };
     const key = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") setToolbarEditing(false);
+      if (e.key !== "Escape") return;
+      // First Escape drops a drag in progress; the next one leaves edit mode.
+      if (drag.current?.started) abortDrag();
+      else setToolbarEditing(false);
     };
     document.addEventListener("pointerdown", down, true);
     window.addEventListener("keydown", key);
     return () => {
       document.removeEventListener("pointerdown", down, true);
       window.removeEventListener("keydown", key);
+      // Leaving edit mode (or unmounting) mid-drag: drop the drag, nothing is committed.
+      abortDrag();
     };
   }, [editing]);
   useEffect(() => () => setToolbarEditing(false), []);
+
+  /** Cancel a drag without changing the layout: listeners off, items glide back. */
+  const abortDrag = () => {
+    const d = drag.current;
+    if (!d) return;
+    drag.current = null;
+    d.detach();
+    if (d.raf) cancelAnimationFrame(d.raf);
+    if (!d.started) return;
+    if (d.el.hasPointerCapture?.(d.pointerId)) d.el.releasePointerCapture(d.pointerId);
+    const root = wrapRef.current;
+    if (root) flip(root, () => {}, d.id);
+    else for (const el of [d.el, ...d.items]) {
+      el.style.transform = "";
+      el.classList.remove("is-dragging", "is-leaving");
+    }
+  };
 
   /** Change the layout with a FLIP glide from where items are drawn now. */
   const commit = (f: (l: ToolbarLayout) => ToolbarLayout, lifted?: string) =>
@@ -139,18 +163,21 @@ export function Toolbar({ editor }: { editor: Editor }) {
     if ((e.target as HTMLElement).closest(".ob-tb-x")) return;
     const el = e.currentTarget;
     // Pointer capture waits until the drag starts, so a plain tap still clicks the button.
-    drag.current = {
-      id, source, el, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, started: false,
-      items: [], from: null, to: null, mids: [], w: 0, rect: el.getBoundingClientRect(), barTop: 0, raf: 0,
-    };
     // Window listeners: the pointer may leave the item before the drag starts.
     const move = (ev: PointerEvent) => onPointerMove(ev);
     const end = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId) return;
+      detach();
+      finish(ev, ev.type === "pointercancel");
+    };
+    const detach = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);
-      finish(ev, ev.type === "pointercancel");
+    };
+    drag.current = {
+      id, source, el, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, started: false,
+      items: [], from: null, to: null, mids: [], w: 0, rect: el.getBoundingClientRect(), barTop: 0, raf: 0, detach,
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end);
@@ -238,7 +265,7 @@ export function Toolbar({ editor }: { editor: Editor }) {
   const focusItem = (id: ToolbarItemId | undefined) =>
     id && requestAnimationFrame(() => wrapRef.current?.querySelector<HTMLElement>(`[data-tb-id="${id}"] > .ob-btn`)?.focus());
   const onItemKey = (e: KeyboardEvent, id: ToolbarItemId) => {
-    if (!editing) return;
+    if (!editing || drag.current) return;
     const i = visible.indexOf(id);
     const dir = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
     if (dir && (e.altKey || e.ctrlKey || e.metaKey)) {
@@ -377,7 +404,7 @@ export function Toolbar({ editor }: { editor: Editor }) {
           <MoreShapesButton />
         </div>
       )}
-      <div className={`ob-island ob-toolbar${editing ? " is-editing" : ""}`} ref={barRef} role="toolbar" aria-label="Tools">
+      <div className={`ob-island ob-toolbar${editing ? " is-editing" : ""}`} ref={barRef} role="toolbar" aria-label="Tools" aria-describedby={editing ? "ob-tb-help" : undefined}>
         {visible.map((id) => (
           <div
             key={id}
@@ -412,6 +439,11 @@ export function Toolbar({ editor }: { editor: Editor }) {
           <Icon name="dots" />
         </button>
       </div>
+      {editing && (
+        <span id="ob-tb-help" className="ob-sr-only">
+          Customizing. Alt plus Left or Right arrow moves a tool, Delete hides it. Escape when done.
+        </span>
+      )}
       <span className="ob-sr-only" aria-live="polite">
         {said}
       </span>
