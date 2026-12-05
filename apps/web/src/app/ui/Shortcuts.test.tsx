@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { listShortcuts } from "@open-board/schema/keymap";
+import { getBinding, listShortcuts } from "@open-board/schema/keymap";
 import { BoardStore } from "../store";
 import { Editor } from "../engine/editor";
 import { setPlatformForTests } from "../engine/platform";
@@ -172,7 +172,7 @@ describe("ShortcutsPanel customize mode", () => {
     setPlatformForTests("other");
     const { host } = render(vi.fn(), undefined, true);
     expect(changeBtn(row(host, "Hand (pan)")).getAttribute("aria-label")).toBe("Change shortcut for Hand (pan), now H");
-    expect(row(host, "Cancel, then deselect, then Select tool").textContent).toContain("Fixed");
+    expect(row(host, getBinding("edit.escape").label).textContent).toContain("Fixed");
     expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Press a key" || b.textContent === "Print")).toBe(false);
     expect(btn(host, "Mac").disabled).toBe(true);
     expect(btn(host, "Reset all").disabled).toBe(true);
