@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { CollabDoc, frameOrder, isHiddenPrivate, MAX_CHAT, MAX_REACTIONS, MAX_TIMER_MS, tally, timerRemaining, type Author } from "./collab";
+import {
+  CollabDoc, frameOrder, isHiddenPrivate, MAX_CHAT, MAX_POLL_MS, MAX_POLL_OPTION, MAX_POLL_OPTIONS, MAX_POLL_QUESTION, MAX_REACTIONS, MAX_TIMER_MS,
+  MIN_POLL_MS, pollOpen, tally, timerRemaining, TIMER_SKEW_MS, type Author,
+} from "./collab";
 
 const me: Author = { key: "u1", name: "Ann", color: "#1971c2" };
 const bob: Author = { key: "u2", name: "Bob", color: "#e03131" };
@@ -138,5 +141,110 @@ describe("private mode and note", () => {
     c.setNote("a\nb\u202e", me);
     expect(c.note()?.text).toBe("a\nb");
     expect(c.state().note?.by.key).toBe(me.key);
+  });
+});
+
+describe("polls", () => {
+  it("starts, takes one choice per person from several peers, and counts", () => {
+    const a = new Y.Doc(), b = new Y.Doc();
+    const ca = new CollabDoc(a), cb = new CollabDoc(b);
+    const p = ca.startPoll("Lunch?", ["Pizza", "Salad", "Tacos"], 5 * 60_000, me, 1000);
+    expect(p).toMatchObject({ question: "Lunch?", options: ["Pizza", "Salad", "Tacos"], endsAt: 1000 + 5 * 60_000, closedAt: null });
+    sync(a, b);
+    expect(cb.poll(2000)?.id).toBe(p.id);
+    ca.setPollBallot(me.key, 2, 2000);
+    cb.setPollBallot(bob.key, 2, 2000);
+    cb.setPollBallot(bob.key, 0, 2000); // change of mind replaces
+    sync(a, b);
+    expect(ca.pollResults()).toEqual({ voters: 2, counts: [1, 0, 1] });
+    expect(cb.pollBallot(bob.key)).toBe(0);
+    cb.setPollBallot(bob.key, null, 2000); // withdraw
+    sync(a, b);
+    expect(ca.pollResults()).toEqual({ voters: 1, counts: [0, 0, 1] });
+    expect(ca.state(2000).poll?.id).toBe(p.id);
+  });
+  it("a new poll clears the old poll's ballots but not dot-vote ballots", () => {
+    const c = new CollabDoc(new Y.Doc());
+    const old = c.startPoll("Q1", ["a", "b"], 60_000, me, 0);
+    c.setPollBallot(me.key, 1, 10);
+    const v = c.startVote("Dots", 2, me);
+    c.setBallot(me.key, ["shape:abcdef"]);
+    c.startPoll("Q2", ["c", "d"], 60_000, me, 20);
+    expect([...c.ballots.keys()].some((k) => k.startsWith(`${old.id}|`))).toBe(false);
+    expect(c.pollResults(), "fresh poll").toEqual({ voters: 0, counts: [0, 0] });
+    expect(c.ballots.get(`${v.id}|${me.key}`)).toEqual(["shape:abcdef"]);
+    c.clearPoll();
+    expect(c.poll()).toBeNull();
+    expect(c.vote()?.id).toBe(v.id);
+  });
+  it("ends by itself at endsAt, or early on close; results stay until cleared", () => {
+    const c = new CollabDoc(new Y.Doc());
+    const p = c.startPoll("Q", ["a", "b"], 60_000, me, 0);
+    expect(pollOpen(p, 59_999)).toBe(true);
+    expect(pollOpen(p, 60_000)).toBe(false);
+    c.setPollBallot(me.key, 0, 30_000);
+    expect(() => c.setPollBallot(bob.key, 1, 60_000)).toThrow(/no open poll/);
+    expect(c.poll(120_000)?.id).toBe(p.id);
+    const p2 = c.startPoll("Q2", ["a", "b"], 60_000, me, 0);
+    const closed = c.closePoll(10_000)!;
+    expect(closed.closedAt).toBe(10_000);
+    expect(pollOpen(closed, 10_001)).toBe(false);
+    expect(c.closePoll(20_000)!.closedAt).toBe(10_000); // closing twice keeps the first close
+    expect(() => c.setPollBallot(me.key, 0, 10_001)).toThrow(/no open poll/);
+    expect(c.poll()?.id).toBe(p2.id);
+    c.clearPoll();
+    expect(c.ballots.size).toBe(0);
+  });
+  it("clamps the duration and ignores polls that end too far out", () => {
+    const c = new CollabDoc(new Y.Doc());
+    expect(c.startPoll("Q", ["a", "b"], 5, me, 0).endsAt).toBe(MIN_POLL_MS);
+    expect(c.startPoll("Q", ["a", "b"], 1e15, me, 0).endsAt).toBe(MAX_POLL_MS);
+    const d = new Y.Doc();
+    const now = 1_000_000;
+    const good = new CollabDoc(new Y.Doc()).startPoll("Q", ["a", "b"], 60_000, me, now);
+    d.getMap("collab").set("poll", { ...good, endsAt: now + MAX_POLL_MS + TIMER_SKEW_MS + 1 });
+    expect(new CollabDoc(d).poll(now)).toBeNull();
+    d.getMap("collab").set("poll", { ...good, endsAt: now + MAX_POLL_MS });
+    expect(new CollabDoc(d).poll(now)).not.toBeNull();
+  });
+  it("rejects malformed remote polls and out-of-range ballots", () => {
+    const d = new Y.Doc();
+    const c = new CollabDoc(d);
+    const m = d.getMap("collab");
+    const good = new CollabDoc(new Y.Doc()).startPoll("Q", ["a", "b"], 60_000, me, Date.now());
+    for (const bad of [
+      { ...good, options: ["only one"] },
+      { ...good, options: Array.from({ length: MAX_POLL_OPTIONS + 1 }, (_, i) => `o${i}`) },
+      { ...good, options: ["a", ""] },
+      { ...good, options: ["a", "x".repeat(MAX_POLL_OPTION + 1)] },
+      { ...good, question: "" },
+      { ...good, question: "q".repeat(MAX_POLL_QUESTION + 1) },
+      { ...good, id: "<bad id>" },
+      { ...good, closedAt: "soon" },
+      "poll",
+    ]) {
+      m.set("poll", bad);
+      expect(c.poll()).toBeNull();
+    }
+    m.set("poll", good);
+    for (const [i, v] of [-1, 2, 1.5, "1", [0], null].entries()) c.ballots.set(`${good.id}|peer${i}`, v);
+    c.ballots.set(`${good.id}|ok`, 1);
+    c.ballots.set(`${good.id}|bad key!`, 0);
+    expect(c.pollResults()).toEqual({ voters: 1, counts: [0, 1] });
+    expect(c.pollBallot("peer1")).toBeNull();
+    expect(() => c.setPollBallot(me.key, 2)).toThrow(/option/);
+    expect(() => c.setPollBallot(me.key, 0.5)).toThrow(/option/);
+    expect(() => c.setPollBallot("bad key!", 0)).toThrow(/voter key/);
+  });
+  it("cleans and caps text, drops empty options, needs two options and a question", () => {
+    const c = new CollabDoc(new Y.Doc());
+    const p = c.startPoll("  Which\u202e one?  ", ["  A\u0007 ", "", "   ", "x".repeat(200), ...Array.from({ length: 10 }, (_, i) => `o${i}`)], 60_000, me, 0);
+    expect(p.question).toBe("Which one?");
+    expect(p.options).toHaveLength(MAX_POLL_OPTIONS);
+    expect(p.options[0]).toBe("A");
+    expect([...p.options[1]!]).toHaveLength(MAX_POLL_OPTION);
+    expect(() => c.startPoll("Q", ["only", "  "], 60_000, me)).toThrow(/at least 2/);
+    expect(() => c.startPoll("  ", ["a", "b"], 60_000, me)).toThrow(/question/);
+    expect(c.poll()?.id).toBe(p.id);
   });
 });

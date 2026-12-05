@@ -1,35 +1,49 @@
 /** Top-right collaboration bar: session tools, chat, recording, people, present, updates, share. */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { MAX_CHAT_TEXT, MAX_NOTE_TEXT, MAX_VOTE_TITLE, REACTION_EMOJIS, timerRemaining } from "@open-board/schema/collab";
+import {
+  MAX_CHAT_TEXT, MAX_NOTE_TEXT, MAX_POLL_OPTION, MAX_POLL_OPTIONS, MAX_POLL_QUESTION, MAX_VOTE_TITLE, MIN_POLL_OPTIONS, REACTION_EMOJIS,
+  pollOpen, timerRemaining, type Poll,
+} from "@open-board/schema/collab";
 import type { Editor } from "../../engine/editor";
 import { isMac } from "../../engine/editor";
 import type { LiveSync, PeerInfo } from "../../../sync/live";
-import type { BoardSession } from "../../../sync/session";
+import type { BoardSession, Panel } from "../../../sync/session";
 import { cleanName, initials, MAX_USER_NAME, PRESENCE_COLORS, type PeerUser } from "../../../sync/presence";
 import { Icon } from "../icons";
 import { useUi } from "../useEditor";
 import { useLive, ShareButton } from "../Collab";
-import { fmtClock, useDismiss, useSession } from "./useSession";
+import { fmtClock, fmtLeft, focusChipExpand, useDismiss, useSession } from "./useSession";
 import { recordingSupported, type ScreenRecorder } from "./recorder";
 import { shapeLabel } from "./labels";
 
-export type Panel = "timer" | "vote" | "private" | "note" | "chat" | null;
 const alt = isMac ? "⌥" : "Alt+";
 const mod = isMac ? "⌘" : "Ctrl+";
 export const PRESENT_KEYS = `${mod}${alt}P`;
 
 export function CollabBar(props: { editor: Editor; live: LiveSync; session: BoardSession; recorder: ScreenRecorder }) {
   const { editor, live, session, recorder } = props;
-  const [panel, setPanel] = useState<Panel>(null);
-  const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
-  const close = useCallback(() => setPanel(null), []);
+  // The open panel lives in the session (local to this device) so the chips can open it too.
   const view = useSession(session);
-  useEffect(() => session.setChatOpen(panel === "chat"), [panel, session]);
+  const panel = view.panel;
+  const toggle = (p: Exclude<Panel, null>) => session.togglePanel(p);
+  const close = useCallback(() => session.setPanel(null), [session]);
+  const minimizer = (kind: "timer" | "vote" | "poll") => () => {
+    session.setPanel(null);
+    focusChipExpand(kind);
+  };
+  // Live features minimize into their chip; otherwise the panel just closes.
+  const minTimer = view.timer ? minimizer("timer") : undefined;
+  const minVote = view.vote?.status === "open" ? minimizer("vote") : undefined;
+  const minPoll = view.poll ? minimizer("poll") : undefined;
 
   return (
     <>
       <div className="ob-island ob-topright">
-        <CollabMenu session={session} active={panel === "timer" || panel === "vote" || panel === "private" || panel === "note"} onPick={toggle} />
+        <CollabMenu
+          session={session}
+          active={panel === "timer" || panel === "vote" || panel === "poll" || panel === "private" || panel === "note"}
+          onPick={toggle}
+        />
         <button
           className="ob-btn ob-badged"
           aria-label={view.unread ? `Chat, ${view.unread} new` : "Chat"}
@@ -58,8 +72,9 @@ export function CollabBar(props: { editor: Editor; live: LiveSync; session: Boar
         <ShareButton editor={editor} />
       </div>
       {panel === "chat" && <ChatPanel session={session} onClose={close} />}
-      {panel === "timer" && <TimerPanel session={session} onClose={close} />}
-      {panel === "vote" && <VotePanel session={session} editor={editor} onClose={close} />}
+      {panel === "timer" && <TimerPanel session={session} onClose={close} onMinimize={minTimer} />}
+      {panel === "vote" && <VotePanel session={session} editor={editor} onClose={close} onMinimize={minVote} />}
+      {panel === "poll" && <PollPanel session={session} editor={editor} onClose={close} onMinimize={minPoll} />}
       {panel === "private" && <PrivatePanel session={session} onClose={close} />}
       {panel === "note" && <NotePanel session={session} onClose={close} />}
     </>
@@ -70,12 +85,12 @@ export function CollabBar(props: { editor: Editor; live: LiveSync; session: Boar
 // Collaboration tools menu
 // ---------------------------------------------------------------------------
 
-function CollabMenu({ session, active, onPick }: { session: BoardSession; active: boolean; onPick: (p: Panel) => void }) {
+function CollabMenu({ session, active, onPick }: { session: BoardSession; active: boolean; onPick: (p: Exclude<Panel, null>) => void }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const ref = useDismiss(open, close);
   const view = useSession(session);
-  const pick = (p: Panel) => () => {
+  const pick = (p: Exclude<Panel, null>) => () => {
     setOpen(false);
     onPick(p);
   };
@@ -88,7 +103,7 @@ function CollabMenu({ session, active, onPick }: { session: BoardSession; active
         aria-expanded={open}
         aria-pressed={active}
         aria-label="Collaboration tools"
-        title="Collaboration tools: reactions, timer, voting, private mode, note"
+        title="Collaboration tools: reactions, timer, voting, poll, private mode, note"
         onClick={() => setOpen(!open)}
       >
         <Icon name="collab" />
@@ -109,6 +124,9 @@ function CollabMenu({ session, active, onPick }: { session: BoardSession; active
           <button role="menuitem" onClick={pick("vote")}>
             <Icon name="vote" size={20} /> Voting {view.vote?.status === "open" && <span className="ob-menu-on">Open</span>}
           </button>
+          <button role="menuitem" onClick={pick("poll")}>
+            <Icon name="poll" size={20} /> Poll {view.pollOpen && <span className="ob-menu-on">Open</span>}
+          </button>
           <button role="menuitem" onClick={pick("private")}>
             <Icon name="eyeoff" size={20} /> Private mode {view.privateMode && <span className="ob-menu-on">On</span>}
           </button>
@@ -121,22 +139,34 @@ function CollabMenu({ session, active, onPick }: { session: BoardSession; active
   );
 }
 
-function SidePanel({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+/**
+ * Session side panel. With `onMinimize` (the feature is live and has a chip), the header
+ * shows a minimize button instead of close, and Esc minimizes.
+ */
+function SidePanel(props: { title: string; onClose: () => void; onMinimize?: () => void; children: React.ReactNode; wide?: boolean }) {
+  const { title, onClose, onMinimize, children, wide } = props;
   const ref = useRef<HTMLDivElement>(null);
+  const dismiss = onMinimize ?? onClose;
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && ref.current?.contains(document.activeElement)) onClose();
+      if (e.key === "Escape" && ref.current?.contains(document.activeElement)) dismiss();
     };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
+  }, [dismiss]);
   return (
     <section ref={ref} className={`ob-island ob-panel${wide ? " ob-panel-wide" : ""}`} role="dialog" aria-label={title}>
       <header className="ob-panel-head">
         <h2>{title}</h2>
-        <button className="ob-btn ob-btn-sm" aria-label={`Close ${title}`} onClick={onClose}>
-          <Icon name="close" size={18} />
-        </button>
+        {onMinimize ? (
+          <button className="ob-btn ob-btn-sm" aria-label={`Minimize ${title}`} title="Minimize" onClick={onMinimize}>
+            <Icon name="minus" size={18} />
+          </button>
+        ) : (
+          <button className="ob-btn ob-btn-sm" aria-label={`Close ${title}`} onClick={onClose}>
+            <Icon name="close" size={18} />
+          </button>
+        )}
       </header>
       {children}
     </section>
@@ -149,14 +179,20 @@ function SidePanel({ title, onClose, children, wide }: { title: string; onClose:
 
 const PRESETS = [1, 3, 5, 10, 15];
 
-function TimerPanel({ session, onClose }: { session: BoardSession; onClose: () => void }) {
+interface PanelProps {
+  session: BoardSession;
+  onClose: () => void;
+  onMinimize?: () => void;
+}
+
+function TimerPanel({ session, onClose, onMinimize }: PanelProps) {
   const view = useSession(session);
   const [min, setMin] = useState("5");
   const c = session.collab;
   const t = view.timer;
   const start = (m: number) => m > 0 && c.startTimer(m * 60_000, session.me());
   return (
-    <SidePanel title="Timer" onClose={onClose}>
+    <SidePanel title="Timer" onClose={onClose} onMinimize={onMinimize}>
       {t ? (
         <>
           <TimerReadout session={session} big />
@@ -218,7 +254,7 @@ export function TimerReadout({ session, big }: { session: BoardSession; big?: bo
 // Voting
 // ---------------------------------------------------------------------------
 
-function VotePanel({ session, editor, onClose }: { session: BoardSession; editor: Editor; onClose: () => void }) {
+function VotePanel({ session, editor, onClose, onMinimize }: PanelProps & { editor: Editor }) {
   const view = useSession(session);
   const [title, setTitle] = useState("");
   const [per, setPer] = useState(3);
@@ -227,7 +263,7 @@ function VotePanel({ session, editor, onClose }: { session: BoardSession; editor
   const exists = (id: string) => !!editor.store.getShape(id);
   const results = v ? c.results(exists) : null;
   return (
-    <SidePanel title="Voting" onClose={onClose}>
+    <SidePanel title="Voting" onClose={onClose} onMinimize={onMinimize}>
       {!v && (
         <form
           className="ob-col"
@@ -285,6 +321,193 @@ function VotePanel({ session, editor, onClose }: { session: BoardSession; editor
         </div>
       )}
     </SidePanel>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Poll
+// ---------------------------------------------------------------------------
+
+/** Duration presets, in minutes (the last is one day). */
+const POLL_PRESETS: Array<[number, string]> = [[1, "1 min"], [5, "5 min"], [15, "15 min"], [60, "1 hour"], [1440, "1 day"]];
+const MAX_POLL_MINUTES = 7 * 24 * 60;
+
+/** Re-renders every second while the poll runs, so countdowns move and the view flips at the end. */
+function usePollTick(p: Poll | null) {
+  const [, tick] = useState(0);
+  const open = !!p && pollOpen(p);
+  useEffect(() => {
+    if (!open) return;
+    const id = window.setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [open, p?.id]);
+}
+
+export function PollCountdown({ poll }: { poll: Poll }) {
+  usePollTick(poll);
+  const open = pollOpen(poll);
+  return (
+    <span className={`ob-timer-readout${open ? "" : " ob-chip-muted"}`} role="timer" aria-live="off">
+      {open ? `${fmtLeft(Math.max(0, poll.endsAt - Date.now()))} left` : "Ended"}
+    </span>
+  );
+}
+
+function PollPanel({ session, editor, onClose, onMinimize }: PanelProps & { editor: Editor }) {
+  const view = useSession(session);
+  const p = view.poll;
+  return (
+    <SidePanel title="Poll" onClose={onClose} onMinimize={onMinimize}>
+      {!p ? <PollForm session={session} editor={editor} /> : view.pollOpen ? <PollVote session={session} poll={p} /> : <PollResults session={session} poll={p} />}
+    </SidePanel>
+  );
+}
+
+function PollForm({ session, editor }: { session: BoardSession; editor: Editor }) {
+  const [question, setQuestion] = useState("");
+  const [options, setOptions] = useState<string[]>(["", ""]);
+  const [minutes, setMinutes] = useState(5);
+  const [custom, setCustom] = useState("");
+  const filled = options.filter((o) => o.trim()).length;
+  const mins = custom.trim() ? Number(custom) : minutes;
+  const minsOk = Number.isFinite(mins) && mins >= 1 && mins <= MAX_POLL_MINUTES;
+  const ready = !!question.trim() && filled >= MIN_POLL_OPTIONS && minsOk;
+  const setOption = (i: number, v: string) => setOptions((l) => l.map((o, j) => (j === i ? v : o)));
+  return (
+    <form
+      className="ob-col ob-poll-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!ready) return;
+        try {
+          session.collab.startPoll(question, options, mins * 60_000, session.me());
+        } catch {
+          editor.toast(`A poll needs a question and at least ${MIN_POLL_OPTIONS} options.`);
+        }
+      }}
+    >
+      <label className="ob-pop-label" htmlFor="ob-poll-q">Question</label>
+      <input id="ob-poll-q" className="ob-input" maxLength={MAX_POLL_QUESTION} placeholder="Where should we go for lunch?" value={question} onChange={(e) => setQuestion(e.target.value)} />
+      <span className="ob-pop-label" id="ob-poll-opts">Options</span>
+      <ol className="ob-poll-edit" aria-labelledby="ob-poll-opts">
+        {options.map((o, i) => (
+          <li key={i} className="ob-row">
+            <input
+              className="ob-input ob-input-sm"
+              aria-label={`Option ${i + 1}`}
+              maxLength={MAX_POLL_OPTION}
+              placeholder={`Option ${i + 1}`}
+              value={o}
+              onChange={(e) => setOption(i, e.target.value)}
+            />
+            {options.length > MIN_POLL_OPTIONS && (
+              <button type="button" className="ob-btn ob-btn-sm" aria-label={`Remove option ${i + 1}`} onClick={() => setOptions((l) => l.filter((_, j) => j !== i))}>
+                <Icon name="close" size={16} />
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+      {options.length < MAX_POLL_OPTIONS && (
+        <button type="button" className="ob-pill ob-pill-sm ob-poll-add" onClick={() => setOptions((l) => [...l, ""])}>
+          <Icon name="plus" size={16} /> Add option
+        </button>
+      )}
+      <span className="ob-pop-label" id="ob-poll-len">Runs for</span>
+      <div className="ob-row" role="group" aria-labelledby="ob-poll-len">
+        {POLL_PRESETS.map(([m, label]) => (
+          <button
+            key={m}
+            type="button"
+            className="ob-pill ob-pill-sm"
+            aria-pressed={!custom.trim() && minutes === m}
+            onClick={() => {
+              setMinutes(m);
+              setCustom("");
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="ob-row">
+        <label className="ob-pop-label" htmlFor="ob-poll-min">Or minutes</label>
+        <input
+          id="ob-poll-min"
+          className="ob-input ob-input-sm ob-poll-min"
+          type="number"
+          min={1}
+          max={MAX_POLL_MINUTES}
+          placeholder="Custom"
+          value={custom}
+          onChange={(e) => setCustom(e.target.value)}
+        />
+      </div>
+      <button className="ob-pill ob-pill-primary" type="submit" disabled={!ready}>Start poll</button>
+      <p className="ob-pop-help">Everyone on the board picks one option. The poll ends by itself; results stay until cleared.</p>
+    </form>
+  );
+}
+
+function PollVote({ session, poll }: { session: BoardSession; poll: Poll }) {
+  const c = session.collab;
+  const mine = c.pollBallot(session.key);
+  const { voters } = c.pollResults();
+  return (
+    <div className="ob-col">
+      <p className="ob-vote-title">{poll.question}</p>
+      <div className="ob-poll-options" role="group" aria-label="Options">
+        {poll.options.map((o, i) => (
+          <button
+            key={i}
+            className="ob-poll-option"
+            aria-pressed={mine === i}
+            onClick={() => session.setPollBallot(mine === i ? null : i)}
+          >
+            <span className="ob-poll-mark" aria-hidden="true">{mine === i && <Icon name="check" size={14} />}</span>
+            <span className="ob-result-label">{o}</span>
+          </button>
+        ))}
+      </div>
+      <p className="ob-pop-help">
+        <PollCountdown poll={poll} /> · {voters} {voters === 1 ? "person has" : "people have"} voted. Started by {poll.by.name}.
+      </p>
+      <button className="ob-pill ob-pill-primary" onClick={() => c.closePoll()}>End poll now</button>
+      <button className="ob-pill" onClick={() => c.clearPoll()}>Delete poll</button>
+    </div>
+  );
+}
+
+function PollResults({ session, poll }: { session: BoardSession; poll: Poll }) {
+  const c = session.collab;
+  const { voters, counts } = c.pollResults();
+  const mine = c.pollBallot(session.key);
+  const top = Math.max(1, ...counts);
+  return (
+    <div className="ob-col">
+      <p className="ob-vote-title">{poll.question}</p>
+      <p className="ob-pop-help">Ended · {voters} voted.</p>
+      <ol className="ob-results">
+        {poll.options.map((o, i) => {
+          const n = counts[i] ?? 0;
+          return (
+            <li key={i} className="ob-poll-row">
+              <span className="ob-poll-row-head">
+                <span className="ob-result-label">
+                  {o}
+                  {mine === i ? " (you)" : ""}
+                </span>
+                <span className="ob-result-n">{n}</span>
+              </span>
+              <span className="ob-poll-bar" aria-hidden="true">
+                <span style={{ width: `${(n / top) * 100}%` }} />
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <button className="ob-pill" onClick={() => c.clearPoll()}>Clear</button>
+    </div>
   );
 }
 

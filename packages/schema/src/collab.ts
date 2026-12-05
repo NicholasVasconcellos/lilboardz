@@ -1,11 +1,12 @@
 /**
  * Collaboration session state shared by the web app and the MCP server:
- * timer, voting, presentation, chat and reactions.
+ * timer, voting, polls, presentation, chat and reactions.
  *
  * Y.Doc layout (next to the records map, outside the undo scope):
- *   doc.getMap(COLLAB_MAP)       -> { timer: Timer|null, presentation: Presentation|null, vote: Vote|null }
+ *   doc.getMap(COLLAB_MAP)       -> { timer: Timer|null, presentation: Presentation|null, vote: Vote|null, poll: Poll|null }
  *                                   (whole JSON values, last writer wins)
- *   doc.getMap(BALLOTS_MAP)      -> `${voteId}|${voterKey}` -> shape ids (each voter writes only their key)
+ *   doc.getMap(BALLOTS_MAP)      -> `${voteId}|${voterKey}` -> shape ids, and
+ *                                   `${pollId}|${voterKey}` -> option index (each voter writes only their keys)
  *   doc.getArray(CHAT_ARRAY)     -> ChatMessage (capped, oldest trimmed)
  *   doc.getArray(REACTIONS_ARRAY)-> Reaction (capped; clients animate newly added items)
  *
@@ -34,6 +35,12 @@ export const TIMER_SKEW_MS = 5 * 60 * 1000;
 export const MAX_VOTES_PER_PERSON = 20;
 export const MAX_VOTE_TITLE = 120;
 export const MAX_NOTE_TEXT = 10_000;
+export const MAX_POLL_QUESTION = 200;
+export const MAX_POLL_OPTION = 80;
+export const MIN_POLL_OPTIONS = 2;
+export const MAX_POLL_OPTIONS = 8;
+export const MIN_POLL_MS = 60_000;
+export const MAX_POLL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Fixed set: remote reactions outside it are ignored. */
 export const REACTION_EMOJIS = ["👍", "❤️", "🔥", "🤯", "🎉", "👋"] as const;
@@ -91,6 +98,23 @@ export const Vote = z.object({
 });
 export type Vote = z.infer<typeof Vote>;
 
+/**
+ * Single-choice poll with written options. Runs on its own, next to any dot vote.
+ * It ends by itself at `endsAt` (or early at `closedAt`); results stay until cleared.
+ * Peers' clocks differ, so a skewed peer may still cast a ballot just after the end:
+ * a courtesy limit, like the timer.
+ */
+export const Poll = z.object({
+  id: z.string().regex(KEY),
+  question: z.string().min(1).max(MAX_POLL_QUESTION),
+  options: z.array(z.string().min(1).max(MAX_POLL_OPTION)).min(MIN_POLL_OPTIONS).max(MAX_POLL_OPTIONS),
+  endsAt: time,
+  closedAt: time.nullable(),
+  by: Author,
+  createdAt: time,
+});
+export type Poll = z.infer<typeof Poll>;
+
 export const ChatMessage = z.object({
   id: z.string().regex(KEY),
   by: Author,
@@ -146,6 +170,11 @@ const parse = <T>(s: z.ZodType<T>, v: unknown): T | null => {
 // Pure helpers
 // ---------------------------------------------------------------------------
 
+/** True while a poll takes ballots: not closed early and not past its end. */
+export function pollOpen(p: Poll, now = Date.now()): boolean {
+  return p.closedAt === null && now < p.endsAt;
+}
+
 /** Time left on a timer at `now` (0 when done). */
 export function timerRemaining(t: Timer, now = Date.now()): number {
   if (t.endsAt === null) return t.remainingMs ?? 0;
@@ -196,6 +225,7 @@ export interface CollabState {
   timer: Timer | null;
   presentation: Presentation | null;
   vote: Vote | null;
+  poll: Poll | null;
   privateMode: PrivateMode | null;
   note: BoardNote | null;
 }
@@ -221,7 +251,7 @@ export class CollabDoc {
     this.doc.transact(fn, this.origin);
   }
 
-  /** Calls `l` on any change to timer, vote, presentation, ballots or chat (not reactions). */
+  /** Calls `l` on any change to timer, vote, poll, presentation, ballots or chat (not reactions). */
   subscribe(l: () => void): () => void {
     const on = () => l();
     this.map.observe(on);
@@ -254,6 +284,7 @@ export class CollabDoc {
       timer: this.timer(now),
       presentation: this.presentation(),
       vote: this.vote(),
+      poll: this.poll(now),
       privateMode: this.privateMode(),
       note: this.note(),
     };
@@ -386,8 +417,9 @@ export class CollabDoc {
       this.map.set("vote", null);
     });
   }
-  private clearBallots(voteId: string) {
-    for (const k of [...this.ballots.keys()]) if (k.startsWith(`${voteId}|`)) this.ballots.delete(k);
+  /** Delete every ballot of one vote or poll. */
+  private clearBallots(id: string) {
+    for (const k of [...this.ballots.keys()]) if (k.startsWith(`${id}|`)) this.ballots.delete(k);
   }
   /** One voter's shape ids for the current vote (repeats allowed: one entry per dot). */
   ballot(voterKey: string): string[] {
@@ -419,6 +451,83 @@ export class CollabDoc {
   results(exists?: (id: string) => boolean): { voters: number; rows: TallyRow[] } {
     const b = this.ballotsOf().filter((x) => x.shapeIds.length);
     return { voters: b.length, rows: tally(b.map((x) => x.shapeIds), exists) };
+  }
+
+  // ---- poll ----
+  /** The poll, or null. One ending further out than MAX_POLL_MS (plus skew) is ignored. */
+  poll(now = Date.now()): Poll | null {
+    const p = parse(Poll, this.map.get("poll"));
+    if (p && p.endsAt - now > MAX_POLL_MS + TIMER_SKEW_MS) return null;
+    return p;
+  }
+  /**
+   * Start a poll (replaces any poll and its ballots). Text is cleaned and capped, empty
+   * options dropped, the duration clamped to MIN_POLL_MS..MAX_POLL_MS. Throws with fewer
+   * than MIN_POLL_OPTIONS options or no question.
+   */
+  startPoll(question: string, options: readonly string[], durationMs: number, by: Author, now = Date.now()): Poll {
+    const opts = (Array.isArray(options) ? options : [])
+      .map((o) => cleanText(o, MAX_POLL_OPTION))
+      .filter((o) => o.length > 0)
+      .slice(0, MAX_POLL_OPTIONS);
+    if (opts.length < MIN_POLL_OPTIONS) throw new Error(`a poll needs at least ${MIN_POLL_OPTIONS} options`);
+    const q = cleanText(question, MAX_POLL_QUESTION);
+    if (!q) throw new Error("a poll needs a question");
+    const ms = Number.isFinite(durationMs) ? durationMs : MIN_POLL_MS;
+    const d = Math.round(Math.min(MAX_POLL_MS, Math.max(MIN_POLL_MS, ms)));
+    const old = parse(Poll, this.map.get("poll"));
+    const p = Poll.parse({ id: randomId(), question: q, options: opts, endsAt: now + d, closedAt: null, by, createdAt: now });
+    this.tx(() => {
+      if (old) this.clearBallots(old.id);
+      this.map.set("poll", p);
+    });
+    return p;
+  }
+  /** End the poll now; results stay. */
+  closePoll(now = Date.now()): Poll | null {
+    const p = this.poll(now);
+    if (!p || !pollOpen(p, now)) return p;
+    const next: Poll = { ...p, closedAt: now };
+    this.tx(() => this.map.set("poll", next));
+    return next;
+  }
+  /** Remove the poll and its ballots. */
+  clearPoll() {
+    const p = parse(Poll, this.map.get("poll"));
+    this.tx(() => {
+      if (p) this.clearBallots(p.id);
+      this.map.set("poll", null);
+    });
+  }
+  /** One voter's chosen option index, or null. */
+  pollBallot(voterKey: string): number | null {
+    const p = this.poll();
+    return p ? readPollBallot(this.ballots.get(`${p.id}|${voterKey}`), p.options.length) : null;
+  }
+  /** Set (or with null, withdraw) a voter's choice. Throws when no open poll, bad key or bad option. */
+  setPollBallot(voterKey: string, index: number | null, now = Date.now()) {
+    const p = this.poll(now);
+    if (!p || !pollOpen(p, now)) throw new Error("no open poll");
+    if (!KEY.test(voterKey)) throw new Error("bad voter key");
+    if (index !== null && readPollBallot(index, p.options.length) === null) throw new Error(`option must be 0 to ${p.options.length - 1}`);
+    const k = `${p.id}|${voterKey}`;
+    this.tx(() => (index === null ? this.ballots.delete(k) : this.ballots.set(k, index)));
+  }
+  /** Ballot counts per option of the current poll. */
+  pollResults(): { voters: number; counts: number[] } {
+    const p = this.poll();
+    if (!p) return { voters: 0, counts: [] };
+    const counts = p.options.map(() => 0);
+    let voters = 0;
+    const prefix = `${p.id}|`;
+    this.ballots.forEach((val, k) => {
+      if (!k.startsWith(prefix) || !KEY.test(k.slice(prefix.length))) return;
+      const i = readPollBallot(val, p.options.length);
+      if (i === null) return;
+      counts[i]!++;
+      voters++;
+    });
+    return { voters, counts };
   }
 
   // ---- chat ----
@@ -456,4 +565,8 @@ export class CollabDoc {
 function readBallot(v: unknown, max: number): string[] {
   if (!Array.isArray(v)) return [];
   return v.filter((id): id is string => isShapeIdRef(id)).slice(0, max);
+}
+
+function readPollBallot(v: unknown, options: number): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v < options ? v : null;
 }

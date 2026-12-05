@@ -34,7 +34,7 @@ describe('collaboration tools', () => {
     const { svc } = setup();
     await connect(svc, principal());
     const names = (await open[0]!.listTools()).tools.map((t) => t.name);
-    expect(names.slice(-9)).toEqual(['get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
+    expect(names.slice(-10)).toEqual(['get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'poll', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
     expect(names[0]).toBe('list_boards');
   });
 
@@ -140,6 +140,43 @@ describe('collaboration tools', () => {
     expect((await alice('capture_view', { frameId: 'shape:nope' })).error).toMatch(/not_found/);
   });
 
+  it('poll: start, vote alongside a human, close, results stay, clear', async () => {
+    const { alice, collab } = await board();
+    expect((await alice('poll', { action: 'vote', option: 0 })).error).toMatch(/no poll/);
+    expect((await alice('poll', { action: 'start', question: 'Lunch?' })).error).toMatch(/invalid_input: start needs question and options/);
+    expect((await alice('poll', { action: 'start', question: 'Lunch?', options: ['a'] })).error).toBeTruthy();
+    expect((await alice('poll', { action: 'start', question: 'Lunch?', options: ['a', '   '] })).error).toMatch(/invalid_input: a poll needs at least 2/);
+    expect((await alice('poll', { action: 'start', question: 'Lunch?', options: ['a', 'b'], minutes: 0 })).error).toBeTruthy();
+    expect((await alice('poll', { action: 'start', question: 'Lunch?', options: ['a', 'b'], minutes: 10081 })).error).toBeTruthy();
+
+    const started = (await alice('poll', { action: 'start', question: '  Lunch?  ', options: ['Pizza', 'Salad', 'Tacos'], minutes: 10 })).data.poll;
+    expect(started).toMatchObject({ question: 'Lunch?', status: 'open', voters: 0, yourChoice: null, by: { name: 'AI assistant', isAgent: true, you: true } });
+    expect(started.options).toEqual([{ index: 0, text: 'Pizza', votes: 0 }, { index: 1, text: 'Salad', votes: 0 }, { index: 2, text: 'Tacos', votes: 0 }]);
+    expect(started.remainingMs).toBeGreaterThan(9 * 60_000);
+    expect(started.remainingMs).toBeLessThanOrEqual(10 * 60_000);
+
+    expect((await alice('poll', { action: 'vote' })).error).toMatch(/invalid_input: vote needs option/);
+    expect((await alice('poll', { action: 'vote', option: 3 })).error).toMatch(/invalid_input: option must be 0 to 2/);
+    collab.setPollBallot('human-1', 2);
+    const voted = (await alice('poll', { action: 'vote', option: 2 })).data.poll;
+    expect(voted).toMatchObject({ voters: 2, yourChoice: 2 });
+    expect(voted.options[2].votes).toBe(2);
+    expect((await alice('poll', { action: 'vote', option: null })).data.poll).toMatchObject({ voters: 1, yourChoice: null });
+    await alice('poll', { action: 'vote', option: 0 });
+
+    const closed = (await alice('poll', { action: 'close' })).data.poll;
+    expect(closed).toMatchObject({ status: 'ended', remainingMs: 0, voters: 2, yourChoice: 0 });
+    expect((await alice('poll', { action: 'vote', option: 1 })).error).toMatch(/invalid_input: no open poll/);
+    const s = (await alice('get_session')).data;
+    expect(s.poll.options.map((o: any) => o.votes)).toEqual([1, 0, 1]);
+    expect(s.poll.status).toBe('ended');
+
+    expect((await alice('poll', { action: 'clear' })).data.poll).toBeNull();
+    expect(collab.poll()).toBeNull();
+    expect((await alice('get_session')).data.poll).toBeNull();
+    expect(collab.ballots.size).toBe(0);
+  });
+
   it('presentation: frames in reading order, next/prev clamp, goto, stop', async () => {
     const { alice, svc, collab } = await board();
     // Whole board when there are no frames.
@@ -176,7 +213,7 @@ describe('collaboration tools', () => {
     expect((await bob('get_session')).data.chat).toHaveLength(1);
     for (const [tool, args] of [
       ['send_chat_message', { text: 'x' }], ['send_reaction', { emoji: '👍' }], ['timer', { action: 'start', minutes: 1 }],
-      ['voting', { action: 'start' }], ['presentation', { action: 'start' }],
+      ['voting', { action: 'start' }], ['poll', { action: 'start', question: 'Q', options: ['a', 'b'] }], ['presentation', { action: 'start' }],
       ['private_mode', { action: 'start' }], ['set_board_note', { text: 'x' }],
     ] as const) {
       expect((await bob(tool, args)).error).toMatch(/forbidden: you are a viewer/);
@@ -184,6 +221,8 @@ describe('collaboration tools', () => {
     const readOnly = await connect(svc, principal('alice', [SCOPES.read]));
     expect((await readOnly('get_session')).error).toBeUndefined();
     expect((await readOnly('send_chat_message', { text: 'x' })).error).toMatch(/board:write/);
+    expect((await readOnly('poll', { action: 'start', question: 'Q', options: ['a', 'b'] })).error).toMatch(/board:write/);
+    expect(c.poll()).toBeNull();
     expect((await readOnly('get_session', { boardId: 'b2' })).error).toBeUndefined();
     expect((await bob('get_session', { boardId: 'b2' })).error).toMatch(/not_found/);
     expect(c.messages()).toHaveLength(1);
