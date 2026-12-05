@@ -200,8 +200,9 @@ export function shapeBadges(s: ShapeRecord, box: Box, zoom: number): Array<{ kin
   const out: Array<{ kind: "link" | "comment"; box: Box; count?: number }> = [];
   const size = 22 / zoom;
   const gap = 4 / zoom;
-  let x = box.x + box.w - size / 2;
-  const y = box.y - size / 2;
+  // Just above the top-right corner, clear of the resize handle.
+  let x = box.x + box.w - size;
+  const y = box.y - size - 8 / zoom;
   const p = s.props as Record<string, unknown>;
   const comments = parseComments(s.meta).length;
   if (comments) {

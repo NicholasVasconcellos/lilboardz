@@ -13,6 +13,9 @@ export function hostMethods(api: BoardApi): HostMethods {
     remove: (ids) => api.remove(ids as string[]),
     connect: (a, b, props) => api.connect(String(a), String(b), (props ?? {}) as Record<string, unknown>),
     stickies: (t, o) => api.stickies(t as string[], (o ?? {}) as Parameters<BoardApi['stickies']>[1]),
+    comments: (id) => api.comments(String(id)),
+    comment: (id, text) => api.comment(String(id), String(text)),
+    uncomment: (id, cid) => api.uncomment(String(id), String(cid)),
     arrange: (ids, o) => api.arrange(ids as string[], (o ?? {}) as Parameters<BoardApi['arrange']>[1]),
   };
 }

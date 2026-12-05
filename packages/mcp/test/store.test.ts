@@ -129,3 +129,48 @@ describe('performance on big boards (review finding H1)', () => {
     expect(api.find({ text: 'moved' }).total).toBe(500);
   });
 });
+
+describe('text styling, new shapes, links and comments', () => {
+  it('creates and updates styled text and new geo kinds that pass the shared schema', () => {
+    const { doc, api } = fresh();
+    const [id] = api.create({
+      type: 'geo',
+      props: { geo: 'star', text: 'Hi', font: 'serif', fontSize: 30, bold: true, underline: true, textColor: 'red', highlight: 'yellow', fillColor: 'blue', fill: 'solid', strokeWidth: 0 },
+    });
+    const m = doc.getMap('records').get(id!) as Y.Map<unknown>;
+    expect(parseRecord({ id, ...m.toJSON() })).not.toBeNull();
+    api.update({ id: id!, props: { geo: 'speech', italic: true, textColor: null } });
+    const p = api.get(id!).props as Record<string, unknown>;
+    expect(p).toMatchObject({ geo: 'speech', italic: true, bold: true, font: 'serif' });
+    expect('textColor' in p).toBe(false);
+    expect(() => api.update({ id: id!, props: { text: null } })).toThrow();
+    expect(() => api.create({ type: 'geo', props: { geo: 'blob' } })).toThrow();
+  });
+
+  it('only accepts http, https and mailto links', () => {
+    const { api } = fresh();
+    const [id] = api.create({ type: 'sticky', props: { link: 'https://example.com/a' } });
+    expect(api.find({ ids: [id!] }).shapes[0]).toMatchObject({ link: 'https://example.com/a' });
+    expect(() => api.create({ type: 'sticky', props: { link: 'javascript:alert(1)' } })).toThrow(/link/);
+    expect(() => api.update({ id: id!, props: { link: 'data:text/html,x' } })).toThrow(/link/);
+    api.update({ id: id!, props: { link: null } });
+    expect('link' in api.get(id!).props).toBe(false);
+  });
+
+  it('adds, lists and removes comments, also on locked shapes, and keeps them on meta updates', () => {
+    const { api } = fresh();
+    const [id] = api.create({ type: 'sticky', isLocked: true, props: { text: 'x' } });
+    const c1 = api.comment(id!, 'Looks good');
+    api.comment(id!, 'Second');
+    expect(api.comments(id!).map((c) => c.text)).toEqual(['Looks good', 'Second']);
+    expect(api.find({ ids: [id!] }).shapes[0]).toMatchObject({ comments: 2 });
+    api.update({ id: id!, isLocked: false });
+    api.update({ id: id!, meta: { tag: 'a' } });
+    expect(api.comments(id!)).toHaveLength(2);
+    expect(() => api.update({ id: id!, meta: { comments: [] } })).toThrow(/comment/);
+    api.uncomment(id!, c1);
+    expect(api.comments(id!).map((c) => c.text)).toEqual(['Second']);
+    expect(() => api.comment(id!, '   ')).toThrow(/empty/);
+    expect(() => new BoardApi(api.store, true).comment(id!, 'no')).toThrow();
+  });
+});
