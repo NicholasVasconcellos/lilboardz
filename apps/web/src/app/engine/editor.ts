@@ -1269,7 +1269,7 @@ export class Editor {
   /** The shape whose hover effect is drawn now, or null. One place for the skip rules (flow play-through adds its highlight check here). */
   private hoverTarget(): ShapeRecord | null {
     const id = this.hoverId;
-    if (!id || this.selection.has(id) || this.isInteracting || this.faded.has(id) || this.textEditor.editingId === id) return null;
+    if (!id || this.tool !== "select" || this.selection.has(id) || this.isInteracting || this.faded.has(id) || this.textEditor.editingId === id) return null;
     const s = this.store.getShape(id);
     return s && !this.isHidden(s) ? s : null;
   }

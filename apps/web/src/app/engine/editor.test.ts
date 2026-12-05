@@ -530,7 +530,14 @@ describe("theme hover", () => {
     const id = "shape:aaaaaa01";
     ed.store.put([sticky(id, "a0")]);
     ed.hoverId = id;
+    expect(target(ed)).toBeNull(); // boards open on a placing tool: no hover
+    ed.setTool("select");
+    ed.hoverId = id;
     expect(target(ed)).toBe(id);
+    ed.setTool("sticky");
+    expect(target(ed)).toBeNull(); // a stale hover id never draws on another tool
+    ed.setTool("select");
+    ed.hoverId = id;
     ed.setSelection([id]);
     expect(target(ed)).toBeNull();
     ed.setSelection([]);
@@ -554,6 +561,7 @@ describe("theme hover", () => {
   it("hover follows the themed outline", () => {
     const ed = mk();
     ed.applyTheme("amorphous");
+    ed.setTool("select");
     const id = "shape:aaaaaa01";
     ed.store.put([geoShape(id, "ellipse")]);
     ed.hoverId = id;
