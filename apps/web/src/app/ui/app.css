@@ -191,7 +191,12 @@ body {
 .ob-pill-primary:hover { background: color-mix(in srgb, var(--ob-accent) 85%, black); }
 
 /* Toast */
-.ob-toast-region { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); pointer-events: none; }
+.ob-toast-region {
+  position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+.ob-flow-hint { white-space: nowrap; opacity: 0.92; }
+@media (pointer: coarse) { .ob-flow-hint { display: none; } }
 .ob-toast {
   padding: 10px 16px; border-radius: 999px;
   background: var(--ob-ink); color: var(--ob-on-ink); font-size: 13px; box-shadow: var(--ob-shadow);

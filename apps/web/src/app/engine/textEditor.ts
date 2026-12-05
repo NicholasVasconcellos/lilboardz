@@ -137,6 +137,7 @@ export class TextEditor {
       else this.editor.store.delete([id], { merge: this.step });
     }
     this.el.style.display = "none";
+    this.editor.flowEditStopped();
     if (document.activeElement === this.el) this.editor.overlayCanvas.focus({ preventScroll: true });
     this.stopping = false;
     this.editor.requestRender();

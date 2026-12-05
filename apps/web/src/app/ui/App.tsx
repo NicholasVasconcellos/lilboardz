@@ -16,6 +16,7 @@ import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
 import { useAction, useUi } from "./useEditor";
+import { FlowHint } from "./FlowHint";
 import { draggingPackShape, PACK_DRAG_TYPE } from "./PackSections";
 import { setShapesPanelOpen, toggleShapesPanel } from "./ShapesPanel";
 import { filesFromDrop, isLooseSvgs, packFromPicked, svgShapes } from "../../packs/importer";
@@ -347,6 +348,7 @@ function Toast({ editor }: { editor: Editor }) {
   return (
     <div className="ob-toast-region" role="status" aria-live="polite">
       {ui.toast && <div className="ob-toast">{ui.toast}</div>}
+      <FlowHint mode={ui.flow} />
     </div>
   );
 }

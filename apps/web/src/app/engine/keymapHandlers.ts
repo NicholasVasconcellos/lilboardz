@@ -6,7 +6,7 @@
 import type { EngineActionId } from "@open-board/schema/keymap";
 import type { Editor } from "./editor";
 import type { KeyHandler } from "./keymap";
-import type { GeoKind, ToolId } from "./editor";
+import type { GeoKind, QuickDir, ToolId } from "./editor";
 import * as cmd from "./commands";
 
 export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandler> {
@@ -24,6 +24,9 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     if (!has()) return false;
     fn();
   };
+  // One handler for both scopes: in the textarea only during a session.
+  const flow = (dir: QuickDir, branch: boolean): KeyHandler => ({ event }) =>
+    editor.flowKey(event, dir, branch, editor.textEditor.editingId ? "edit" : "canvas");
   const editingShape = () => {
     const id = editor.textEditor.editingId;
     return id ? editor.store.getShape(id) : null;
@@ -106,19 +109,35 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "arrange.distribute.v": withSel(() => cmd.distribute(editor, "y")),
 
     // ---- Text (scope "text": the board text editor has focus) ----
-    "text.finish": () => editor.textEditor.finish(),
+    "text.finish": ({ event }) => {
+      // Fast build: Esc on an empty new shape removes it (and its arrow).
+      if (event?.key === "Escape" && editor.flowEscape()) return;
+      editor.textEditor.finish();
+    },
     "text.finishFrameName": () => {
       if (editingShape()?.type !== "frame") return false;
       editor.textEditor.finish();
     },
     "text.nextSticky": () => {
+      if (editor.flowRepeat(false)) return;
       if (editingShape()?.type !== "sticky") return false;
       editor.textEditor.nextSticky(1);
     },
     "text.prevSticky": () => {
+      if (editor.flowRepeat(true)) return;
       if (editingShape()?.type !== "sticky") return false;
       editor.textEditor.nextSticky(-1);
     },
+
+    // ---- Fast build (plan 08): board scope, and text scope during a session ----
+    "build.next.right": flow("right", false),
+    "build.next.left": flow("left", false),
+    "build.next.up": flow("top", false),
+    "build.next.down": flow("bottom", false),
+    "build.branch.right": flow("right", true),
+    "build.branch.left": flow("left", true),
+    "build.branch.up": flow("top", true),
+    "build.branch.down": flow("bottom", true),
 
     // ---- View ----
     "view.zoomIn": () => editor.zoomStep(1),
