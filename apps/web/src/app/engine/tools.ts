@@ -1,4 +1,5 @@
 /** Pointer interactions for each tool. Each drag is one undo step. */
+import { expandGroups } from "./commands";
 import { DEFAULT_PAGE_ID, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import type { RecordPatch, UndoStep } from "../store";
 import type { Box, Vec } from "./camera";
@@ -6,6 +7,7 @@ import type { Editor, HandleId, Interaction, PointerInfo } from "./editor";
 import { bendFromDrag } from "./arrows";
 import { boundsOfPoints, boxCenter, dist, rotateAround, unionBoxes } from "./geom";
 import { snapBox } from "./snapping";
+import { keepsAspect } from "./shapes";
 import { STICKY_SIZE, FONT_SIZE, LINE_HEIGHT } from "./theme";
 
 const SNAP_PX = 8;
@@ -135,7 +137,7 @@ export class TranslateInteraction implements Interaction {
       else dx = 0;
     }
     editor.guides = [];
-    if (!e.mod && this.initBounds) {
+    if (!e.mod && this.initBounds && editor.prefs.get().snapping) {
       const b = this.initBounds;
       const snap = snapBox({ x: b.x + dx, y: b.y + dy, w: b.w, h: b.h }, this.targets(), SNAP_PX / editor.camera.z);
       dx += snap.dx;
@@ -210,6 +212,8 @@ function placePatch(snap: Snap, nb: Box, flipX: boolean, flipY: boolean, rotatio
     case "sticky":
     case "geo":
     case "frame":
+    case "emoji":
+    case "gif":
       return { ...extra, x: nb.x, y: nb.y, props: { w, h } };
     case "text":
       return { ...extra, x: nb.x, y: nb.y + (nb.h - box.h) / 2, props: { w, autoSize: false } };
@@ -252,7 +256,7 @@ export class ResizeInteraction implements Interaction {
     let sx = hasW || hasE ? (box.w ? (p.x - ax) / (ex - ax) : 1) : 1;
     let sy = hasN || hasS ? (box.h ? (p.y - ay) / (ey - ay) : 1) : 1;
     const corner = (hasW || hasE) && (hasN || hasS);
-    const keepAspect = corner && e.shift;
+    const keepAspect = corner && (e.shift || this.snaps.some((s) => keepsAspect(s.rec)));
     if (keepAspect) {
       const s = Math.max(Math.abs(sx), Math.abs(sy));
       sx = Math.sign(sx || 1) * s;
@@ -504,7 +508,7 @@ export class MarqueeInteraction implements Interaction {
     const b = e.page;
     const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
     this.editor.marquee = box;
-    this.editor.setSelection([...this.initial, ...this.editor.shapesInBox(box)]);
+    this.editor.setSelection([...this.initial, ...expandGroups(this.editor, this.editor.shapesInBox(box))]);
   }
   up() {
     this.editor.marquee = null;
@@ -660,20 +664,35 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
     };
     return new PointingInteraction(editor, e, make, () => {});
   }
+  const badge = !e.shift ? editor.badgeAt(e.page) : null;
+  if (badge) {
+    editor.setSelection([badge.shape.id]);
+    return new PointingInteraction(editor, e, (start) => new TranslateInteraction(editor, start), () => {
+      editor.openLink(badge.shape);
+    });
+  }
   const hit = editor.getShapeAt(e.page);
   if (hit) {
+    // Grouped shapes select together.
+    const unit = expandGroups(editor, [hit.id]);
     const wasSelected = editor.selection.has(hit.id);
     if (e.shift) {
-      if (!wasSelected) editor.setSelection([...editor.selection, hit.id]);
-    } else if (!wasSelected) editor.setSelection([hit.id]);
+      if (!wasSelected) editor.setSelection([...editor.selection, ...unit]);
+    } else if (!wasSelected) editor.setSelection(unit);
     return new PointingInteraction(
       editor, e,
       (start) => new TranslateInteraction(editor, start),
       () => {
-        if (e.shift && wasSelected) editor.setSelection([...editor.selection].filter((id) => id !== hit.id));
-        else if (!e.shift) editor.setSelection([hit.id]);
+        if (e.shift && wasSelected) editor.setSelection([...editor.selection].filter((id) => !unit.includes(id)));
+        else if (!e.shift) editor.setSelection(unit);
       },
     );
+  }
+  // Locked shapes: a click selects (to unlock or restyle), but never drags.
+  const locked = editor.getShapeAt(e.page, { includeLocked: true });
+  if (locked) {
+    editor.setSelection(e.shift ? [...editor.selection, locked.id] : [locked.id]);
+    return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {});
   }
   if (!e.shift) editor.setSelection([]);
   return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {});

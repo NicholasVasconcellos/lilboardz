@@ -7,6 +7,11 @@ import { z } from 'zod';
 import * as S from '@open-board/schema';
 
 export const RECORDS_KEY = S.ROOT_MAP;
+export const META_KEY = S.META_MAP;
+export const BOARD_ICONS = S.BOARD_ICONS;
+export const MAX_BOARD_NAME = S.MAX_BOARD_NAME;
+export const parseBoardIcon = S.parseBoardIcon;
+export const parseBoardName = S.parseBoardName;
 export const DEFAULT_PAGE = S.DEFAULT_PAGE_ID;
 export const COLORS = S.COLORS;
 export const GEO_KINDS = S.Geo.options;
@@ -19,7 +24,7 @@ export const MAX_SHAPES_PER_BOARD = S.MAX_RECORDS;
 export const MAX_TOTAL_POINTS = S.MAX_TOTAL_POINTS;
 export const MAX_DOC_BYTES = 20 * 1024 * 1024;
 
-export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame'] as const satisfies readonly S.ShapeType[];
+export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame', 'emoji', 'gif'] as const satisfies readonly S.ShapeType[];
 export type ShapeType = (typeof SHAPE_TYPES)[number];
 export const ShapeTypeEnum = z.enum(SHAPE_TYPES);
 export type ShapeRecord = S.ShapeRecord;
@@ -35,10 +40,12 @@ const DEFAULTS: Record<ShapeType, Record<string, unknown>> = {
   arrow: { start: { x: 0, y: 0 }, end: { x: 100, y: 0 }, bend: 0, color: 'black', dash: 'solid', size: 'm', arrowheadStart: 'none', arrowheadEnd: 'arrow', text: '' },
   draw: { color: 'black', size: 'm', isHighlighter: false, isComplete: true },
   frame: { w: 800, h: 600, name: 'Frame' },
+  emoji: { w: 96, h: 96, sticker: false },
+  gif: { w: 240, h: 180, provider: 'giphy', alt: '' },
 };
 
 const PROPS: Record<ShapeType, z.ZodObject<z.ZodRawShape>> = {
-  sticky: S.StickyProps, text: S.TextProps, geo: S.GeoProps, arrow: S.ArrowProps, draw: S.DrawProps, frame: S.FrameProps,
+  sticky: S.StickyProps, text: S.TextProps, geo: S.GeoProps, arrow: S.ArrowProps, draw: S.DrawProps, frame: S.FrameProps, emoji: S.EmojiProps, gif: S.GifProps,
 };
 
 /** MCP-side tightening on top of the shared schema. */
@@ -49,6 +56,9 @@ function tighten(type: ShapeType, props: Record<string, unknown>) {
   for (const k of ['start', 'end'] as const) {
     const p = props[k] as { x: number; y: number } | undefined;
     if (p && (Math.abs(p.x) > WORLD_LIMIT || Math.abs(p.y) > WORLD_LIMIT)) throw new z.ZodError([{ code: 'custom', path: [k], message: 'outside the world bounds', input: p }]);
+  }
+  if (props.link !== undefined && !isSafeLink(props.link)) {
+    throw new z.ZodError([{ code: 'custom', path: ['link'], message: 'link must be an http, https or mailto URL', input: props.link }]);
   }
   if (type === 'draw' && Array.isArray(props.points) && props.points.length > 5000) {
     throw new z.ZodError([{ code: 'custom', path: ['points'], message: 'max 5000 points', input: props.points.length }]);
@@ -74,12 +84,26 @@ export function parsePartialProps(type: ShapeType, input: unknown): Record<strin
   let schema = partialCache.get(type);
   if (!schema) { schema = PROPS[type].partial().strict(); partialCache.set(type, schema); }
   const raw = isPlainObject(input) ? { ...input } : {};
+  // null clears an optional prop (textColor, link, ...); returned as undefined for the caller to drop.
+  const clears = Object.keys(raw).filter((k) => raw[k] === null);
+  for (const k of clears) delete raw[k];
   if (type === 'draw') normalizeDraw(raw);
   const out = schema.parse(raw) as Record<string, unknown>;
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   tighten(type, out);
+  for (const k of clears) {
+    if (!(k in PROPS[type].shape)) throw new z.ZodError([{ code: 'custom', path: [k], message: 'unknown prop', input: null }]);
+    out[k] = undefined;
+  }
   return out;
 }
+
+/** Same rule as the app's safeLinkHref: only http, https and mailto links. */
+function isSafeLink(v: unknown): boolean {
+  if (typeof v !== 'string' || !v.trim() || v.length > 2048) return false;
+  try { return ['http:', 'https:', 'mailto:'].includes(new URL(v.trim()).protocol); } catch { return false; }
+}
+
 
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
 /** meta is free-form JSON for integrations. Small, plain, no reserved keys. */

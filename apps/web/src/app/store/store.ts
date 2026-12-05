@@ -11,8 +11,8 @@
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import {
-  MAX_RECORDS, MAX_TOTAL_POINTS, META_MAP, ROOT_MAP, SCHEMA_VERSION, isShape, parseRecord,
-  type AnyRecord, type BindingRecord, type ShapeRecord,
+  MAX_BOARD_NAME, MAX_RECORDS, MAX_TOTAL_POINTS, META_MAP, ROOT_MAP, SCHEMA_VERSION, isShape, parseRecord,
+  parseBoardIcon, parseBoardName, type AnyRecord, type BoardIcon, type BindingRecord, type ShapeRecord,
 } from "@open-board/schema";
 
 export const LOCAL_ORIGIN = Symbol("open-board-local");
@@ -40,7 +40,7 @@ export interface StoreOptions {
   doc?: Y.Doc;
 }
 
-export const MAX_NAME = 200;
+export const MAX_NAME = MAX_BOARD_NAME;
 
 /**
  * A multi-write undo step (a drag, a text edit). Writes passed `{ merge: step }`
@@ -134,8 +134,17 @@ export class BoardStore {
 
   // ---------- meta ----------
   getName(): string {
-    const n = this.meta.get("name");
-    return typeof n === "string" ? n.slice(0, MAX_NAME) : "";
+    return parseBoardName(this.meta.get("name"));
+  }
+  /** Emoji shown before the board title ("" = none). */
+  getIcon(): BoardIcon | "" {
+    return parseBoardIcon(this.meta.get("icon"));
+  }
+  setIcon(icon: BoardIcon | "") {
+    this.transact(() => {
+      if (icon) this.meta.set("icon", icon);
+      else this.meta.delete("icon");
+    });
   }
   setName(name: string) {
     this.transact(() => this.meta.set("name", name.slice(0, MAX_NAME)));
@@ -297,8 +306,8 @@ export class BoardStore {
         const ymap = this.records.get(id);
         if (!cur || !ymap) continue;
         const next: Record<string, unknown> = { ...cur, ...patch };
-        if (patch.props) next.props = { ...(cur as { props?: object }).props, ...patch.props };
-        if (patch.meta) next.meta = { ...(cur as { meta?: object }).meta, ...patch.meta };
+        if (patch.props) next.props = dropUndefined({ ...(cur as { props?: object }).props, ...patch.props });
+        if (patch.meta) next.meta = dropUndefined({ ...(cur as { meta?: object }).meta, ...patch.meta });
         next.id = cur.id;
         const valid = parseRecord(next);
         if (!valid) {
@@ -494,4 +503,10 @@ export class BoardStore {
 
 function pointsOf(r: AnyRecord): number {
   return "type" in r && r.type === "draw" ? (r as { props: { points: unknown[] } }).props.points.length : 0;
+}
+
+/** A patch value of `undefined` removes that key. */
+function dropUndefined(o: Record<string, unknown>): Record<string, unknown> {
+  for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
+  return o;
 }

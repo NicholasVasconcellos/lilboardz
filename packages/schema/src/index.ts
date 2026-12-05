@@ -3,7 +3,7 @@
  *
  * Y.Doc layout (SCHEMA_VERSION 1):
  *   doc.getMap(ROOT_MAP)        -> Y.Map<id, Y.Map<field, value>>   (one Y.Map per record)
- *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string }
+ *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string, icon?: BoardIcon }
  * Record fields are stored flat on the record Y.Map. `props` and `meta` are
  * stored as plain JSON values (replaced as a whole on change).
  */
@@ -12,6 +12,9 @@ import { randomId } from "./ids";
 
 export { randomId } from "./ids";
 export * from "./room";
+export * from "./library";
+export * from "./comments";
+export * from "./meta";
 
 // No runtime code generation: the app's CSP forbids eval/new Function, and
 // zod's JIT probe would otherwise log a CSP violation on every page load.
@@ -34,12 +37,36 @@ export const Size = z.enum(["s", "m", "l", "xl"]);
 export const Align = z.enum(["start", "middle", "end"]);
 export const Fill = z.enum(["none", "semi", "solid", "white"]);
 export const Dash = z.enum(["solid", "dashed", "dotted"]);
-export const Geo = z.enum(["rectangle", "ellipse", "triangle", "diamond", "rounded"]);
+export const Geo = z.enum([
+  "rectangle", "ellipse", "triangle", "diamond", "rounded",
+  "speech", "parallelogram", "star", "hexagon", "pentagon", "octagon", "cross", "trapezoid", "arrow-right", "arrow-left",
+]);
+export const GEOS = Geo.options;
+export const FONTS = ["sans", "serif", "mono", "hand"] as const;
+export const Font = z.enum(FONTS);
 
 const MAX_TEXT = 20_000;
 const finite = z.number().finite();
 const coord = finite.min(-1e7).max(1e7);
 const dim = finite.min(1).max(1e6);
+
+/**
+ * Optional text styling shared by sticky, text and geo shapes (whole-record,
+ * not per character). Missing fields mean the default look.
+ */
+const textStyle = {
+  font: Font.optional(),
+  /** Font size in page px; overrides the size preset for text. */
+  fontSize: finite.min(4).max(400).optional(),
+  bold: z.boolean().optional(),
+  italic: z.boolean().optional(),
+  underline: z.boolean().optional(),
+  strike: z.boolean().optional(),
+  textColor: Color.optional(),
+  highlight: Color.optional(),
+  /** Untrusted: always pass through safeLinkHref before use. */
+  link: z.string().max(2048).optional(),
+};
 
 const base = {
   id: ShapeId,
@@ -55,15 +82,19 @@ const base = {
 
 export const StickyProps = z.object({
   w: dim, h: dim, color: Color, size: Size, align: Align,
-  text: z.string().max(MAX_TEXT),
+  text: z.string().max(MAX_TEXT), ...textStyle,
 });
 export const TextProps = z.object({
   w: dim, color: Color, size: Size, align: Align, autoSize: z.boolean(),
-  text: z.string().max(MAX_TEXT),
+  text: z.string().max(MAX_TEXT), ...textStyle,
 });
 export const GeoProps = z.object({
   w: dim, h: dim, geo: Geo, color: Color, fill: Fill, dash: Dash, size: Size,
-  align: Align, text: z.string().max(MAX_TEXT),
+  align: Align, text: z.string().max(MAX_TEXT), ...textStyle,
+  /** Fill color; defaults to `color` (the border color). */
+  fillColor: Color.optional(),
+  /** Border width in page px (0 = no border); defaults to the size preset. */
+  strokeWidth: finite.min(0).max(40).optional(),
 });
 export const Point = z.object({ x: coord, y: coord });
 export const ArrowKind = z.enum(["straight", "elbow", "curved"]);
@@ -84,6 +115,39 @@ export const DrawProps = z.object({
 });
 export const FrameProps = z.object({ w: dim, h: dim, name: z.string().max(200) });
 
+/**
+ * Emoji: one emoji (may be a ZWJ/skin-tone/flag/keycap sequence), drawn with the
+ * viewer's system emoji font. Only emoji characters are allowed, so this can't
+ * carry arbitrary text.
+ */
+const EMOJI_RE = /^(?:[\p{Extended_Pictographic}\p{Emoji_Component}\p{Regional_Indicator}\u200d\ufe0f\u20e3])+$/u;
+const EMOJI_CORE = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u;
+export function isEmojiText(s: string): boolean {
+  return s.length > 0 && s.length <= 32 && EMOJI_RE.test(s) && EMOJI_CORE.test(s);
+}
+export const EmojiText = z.string().max(32).refine(isEmojiText, "must be a single emoji");
+export const EmojiProps = z.object({
+  w: dim, h: dim, emoji: EmojiText,
+  /** Sticker look: white die-cut outline and drop shadow. */
+  sticker: z.boolean(),
+});
+
+/**
+ * GIF from GIPHY, stored as its media id (never a URL). The app builds the
+ * media URL itself (see `gifMediaUrl`), so board data can't point anywhere else.
+ */
+export const GIF_PROVIDERS = ["giphy"] as const;
+export const GifId = z.string().regex(/^[A-Za-z0-9]{4,64}$/);
+export const GifProps = z.object({
+  w: dim, h: dim, provider: z.enum(GIF_PROVIDERS), gifId: GifId, alt: z.string().max(200),
+});
+export type GifFormat = "mp4" | "gif" | "webp";
+/** Media URL for a GIPHY id. Ids are validated, so the URL stays on i.giphy.com. */
+export function gifMediaUrl(gifId: string, format: GifFormat = "mp4"): string {
+  if (!GifId.safeParse(gifId).success) throw new Error("bad gif id");
+  return `https://i.giphy.com/media/${gifId}/giphy.${format}`;
+}
+
 export const ShapeRecord = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("sticky"), props: StickyProps }),
   z.object({ ...base, type: z.literal("text"), props: TextProps }),
@@ -91,6 +155,8 @@ export const ShapeRecord = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("arrow"), props: ArrowProps }),
   z.object({ ...base, type: z.literal("draw"), props: DrawProps }),
   z.object({ ...base, type: z.literal("frame"), props: FrameProps }),
+  z.object({ ...base, type: z.literal("emoji"), props: EmojiProps }),
+  z.object({ ...base, type: z.literal("gif"), props: GifProps }),
 ]);
 export type ShapeRecord = z.infer<typeof ShapeRecord>;
 export type ShapeType = ShapeRecord["type"];
