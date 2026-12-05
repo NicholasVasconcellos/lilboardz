@@ -31,7 +31,9 @@ import { getTheme, themePatch, type BoardTheme, type ThemePatchOptions } from "@
 import { TextEditor } from "./textEditor";
 import * as tools from "./tools";
 import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
-import { expandGroups, handleCommandKey } from "./commands";
+import { expandGroups } from "./commands";
+import { KeymapDispatcher } from "./keymap";
+import { engineHandlers } from "./keymapHandlers";
 import type { Peer } from "../../sync/presence";
 import { safeLinkHref } from "../../security/links";
 
@@ -156,7 +158,6 @@ const TEXT_STYLE_KEYS = ["font", "fontSize", "bold", "italic", "underline", "str
 /** Props too big or too geometric to compare for the toolbar. */
 const SELECTION_SKIP = new Set(["text", "points", "w", "h", "start", "end", "name"]);
 
-export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 export class Editor {
   camera: Camera = { x: 0, y: 0, z: 1 };
@@ -218,6 +219,8 @@ export class Editor {
   private sceneCtx: CanvasRenderingContext2D;
   private overlayCtx: CanvasRenderingContext2D;
   readonly textEditor: TextEditor;
+  /** All board-level keyboard shortcuts go through this (see keymap.ts). */
+  readonly keymap: KeymapDispatcher;
   private dirtyScene = true;
   private dirtyOverlay = true;
   private frame = 0;
@@ -255,6 +258,8 @@ export class Editor {
     this.overlayCanvas.tabIndex = 0;
     this.sceneCtx = this.sceneCanvas.getContext("2d")!;
     this.overlayCtx = this.overlayCanvas.getContext("2d")!;
+    this.keymap = new KeymapDispatcher(this);
+    this.keymap.registerAll(engineHandlers(this));
     this.textEditor = new TextEditor(this, container);
     this.syncTheme(false);
     this.ui = this.computeUi();
@@ -2121,6 +2126,7 @@ export class Editor {
     on(this.container, "gesturechange", this.onGesture, { passive: false } as AddEventListenerOptions);
     // Stop browser zoom from pinch/Ctrl+wheel over the UI chrome too.
     on(window, "wheel", (e: WheelEvent) => e.ctrlKey && e.preventDefault(), { passive: false });
+    on(window, "keydown", this.onKeyDownCapture, { capture: true });
     on(window, "keydown", this.onKeyDown);
     on(window, "keyup", this.onKeyUp);
     on(window, "blur", () => {
@@ -2345,7 +2351,6 @@ export class Editor {
   private onKeyDown = (e: KeyboardEvent) => {
     if (this.isTypingTarget(e.target)) return;
     const mod = e.ctrlKey || e.metaKey;
-    const key = e.key.toLowerCase();
     // Plain keys on a focused button, link or menu belong to that control.
     if (!mod && !this.isCanvasTarget(e.target)) return;
     // Modifier shortcuts work from toolbar buttons too, but never inside menus or links.
@@ -2361,100 +2366,12 @@ export class Editor {
       e.preventDefault();
       return;
     }
-    if (handleCommandKey(this, e)) return;
-    if (mod) {
-      switch (key) {
-        case "z":
-          e.preventDefault();
-          if (e.shiftKey) this.redo();
-          else this.undo();
-          return;
-        case "y":
-          e.preventDefault();
-          this.redo();
-          return;
-        case "d":
-          e.preventDefault();
-          this.duplicate();
-          return;
-        case "a":
-          e.preventDefault();
-          this.selectAll();
-          return;
-        case "0":
-          e.preventDefault();
-          this.resetZoom();
-          return;
-        case "=":
-        case "+":
-          e.preventDefault();
-          this.zoomStep(1);
-          return;
-        case "-":
-          e.preventDefault();
-          this.zoomStep(-1);
-          return;
-      }
-      return; // let copy/cut/paste and browser shortcuts through
-    }
-    if (e.altKey) return;
-    if (e.shiftKey && e.code === "Digit1") {
-      e.preventDefault();
-      this.zoomToFit();
-      return;
-    }
-    if (e.shiftKey && e.code === "Digit0") {
-      e.preventDefault();
-      this.resetZoom();
-      return;
-    }
-    switch (e.key) {
-      case "Escape":
-        if (this.interaction) this.cancelInteraction();
-        else if (this.selection.size) this.setSelection([]);
-        else if (this.tool !== "select") this.setTool("select");
-        return;
-      case "Delete":
-      case "Backspace":
-        e.preventDefault();
-        this.deleteSelection();
-        return;
-      case "Enter": {
-        const [only] = this.selection;
-        if (this.selection.size === 1 && only) {
-          e.preventDefault();
-          this.textEditor.start(only, true);
-        }
-        return;
-      }
-      case "ArrowLeft":
-      case "ArrowRight":
-      case "ArrowUp":
-      case "ArrowDown": {
-        if (!this.selection.size) return;
-        e.preventDefault();
-        const step = e.shiftKey ? 10 : 1;
-        const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]!;
-        this.nudge(d[0]!, d[1]!);
-        return;
-      }
-      case "]":
-        this.bringToFront();
-        return;
-      case "[":
-        this.sendToBack();
-        return;
-    }
-    if (e.shiftKey) return;
-    const toolKeys: Record<string, [ToolId, GeoKind?]> = {
-      v: ["select"], h: ["hand"], n: ["sticky"], t: ["text"], r: ["geo", "rectangle"], o: ["geo", "ellipse"],
-      d: ["geo", "diamond"], a: ["arrow"], p: ["draw"], e: ["eraser"], f: ["frame"], c: ["comment"],
-    };
-    const tk = toolKeys[key];
-    if (tk) {
-      e.preventDefault();
-      this.setTool(tk[0], tk[1]);
-    }
+    this.keymap.dispatchBoard(e);
+  };
+
+  /** Capture phase: modal scopes (presenting...) and app-wide keys (Ctrl/Cmd+S). */
+  private onKeyDownCapture = (e: KeyboardEvent) => {
+    this.keymap.dispatchCapture(e);
   };
 
   private onKeyUp = (e: KeyboardEvent) => {

@@ -15,6 +15,7 @@ import { exportPng } from "./export";
 import { keysBetween } from "./fractional";
 import { computeGeom } from "./shapes";
 import { unionBoxes } from "./geom";
+import { kbd } from "./keymap";
 
 // ---------------------------------------------------------------------
 // Groups (stored as meta.groupId; null or missing = not grouped)
@@ -311,7 +312,7 @@ export async function pasteFromClipboard(editor: Editor, at: Vec) {
     if (res.kind === "records") insertAt(editor, res.records, at);
     else editor.pasteLines(res.text);
   } catch {
-    editor.toast(`Clipboard blocked. Press ${modLabel()}V to paste.`);
+    editor.toast(`Clipboard blocked. Press ${kbd("edit.paste")} to paste.`);
   }
 }
 
@@ -325,7 +326,7 @@ export function copySelection(editor: Editor) {
   } catch {
     ok = false;
   }
-  if (!ok) editor.toast(`Press ${modLabel()}C to copy.`);
+  if (!ok) editor.toast(`Press ${kbd("edit.copy")} to copy.`);
 }
 
 export async function copyAsImage(editor: Editor) {
@@ -491,77 +492,4 @@ export function insertTemplate(editor: Editor, id: string, at: Vec) {
   const recs = loadTemplate(id);
   if (!recs?.length) return editor.toast("This template can't be opened.");
   insertAt(editor, recs, at);
-}
-
-// ---------------------------------------------------------------------
-// Shortcut labels (Mac glyphs, Ctrl+ elsewhere)
-// ---------------------------------------------------------------------
-export type Key = "mod" | "alt" | "shift" | string;
-
-let mac: boolean | null = null;
-export function setMacForTests(v: boolean | null) {
-  mac = v;
-}
-const isMacNow = () =>
-  mac ?? (typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent));
-
-export function modLabel(): string {
-  return isMacNow() ? "⌘" : "Ctrl+";
-}
-
-export function shortcutLabel(keys: Key[]): string {
-  const m = isMacNow();
-  const name = (k: Key) => {
-    if (k === "mod") return m ? "⌘" : "Ctrl";
-    if (k === "alt") return m ? "⌥" : "Alt";
-    if (k === "shift") return m ? "⇧" : "Shift";
-    if (k === "Backspace") return m ? "⌫" : "Backspace";
-    if (k === "Delete") return m ? "⌦" : "Del";
-    return k;
-  };
-  return m ? keys.map(name).join("") : keys.map(name).join("+");
-}
-
-// ---------------------------------------------------------------------
-// Keyboard shortcuts for these commands
-// ---------------------------------------------------------------------
-/** Handles a keydown aimed at the board. Returns true if it ran a command. */
-export function handleCommandKey(editor: Editor, e: KeyboardEvent): boolean {
-  const mod = e.ctrlKey || e.metaKey;
-  const code = e.code;
-  const run = (fn: () => void) => {
-    e.preventDefault();
-    fn();
-    return true;
-  };
-  const has = editor.selection.size > 0;
-  if (mod) {
-    if (e.altKey && e.shiftKey && code === "KeyC") return has ? run(() => void copyLink(editor)) : false;
-    if (e.altKey && !e.shiftKey && code === "KeyC") return has ? run(() => copyStyle(editor)) : false;
-    if (e.altKey && !e.shiftKey && code === "KeyV") return run(() => pasteStyle(editor));
-    if (e.altKey) return false;
-    if (e.shiftKey && code === "KeyC") return has ? run(() => void copyAsImage(editor)) : false;
-    if (code === "KeyG") return run(() => (e.shiftKey ? ungroup(editor) : group(editor)));
-    if (e.shiftKey && code === "KeyL") return run(() => toggleLock(editor));
-    if (!e.shiftKey && code === "Backspace") return has ? run(() => clearContent(editor)) : false;
-    if (!e.shiftKey && code === "BracketRight") return run(() => shiftZ(editor, 1));
-    if (!e.shiftKey && code === "BracketLeft") return run(() => shiftZ(editor, -1));
-    return false;
-  }
-  if (e.shiftKey && has && editor.turnable().length) {
-    // Rotate & flip: Shift+R / Alt+Shift+R turn 90°, Shift+H / Shift+V mirror.
-    if (code === "KeyR") return run(() => editor.rotateSelection(e.altKey ? -90 : 90));
-    if (!e.altKey && code === "KeyH") return run(() => editor.flipSelection("horizontal"));
-    if (!e.altKey && code === "KeyV") return run(() => editor.flipSelection("vertical"));
-  }
-  if (e.altKey && has) {
-    const alignKeys: Record<string, AlignKind> = {
-      KeyA: "left", KeyH: "center", KeyD: "right", KeyW: "top", KeyV: "middle", KeyS: "bottom",
-    };
-    if (e.shiftKey && code === "KeyH") return run(() => distribute(editor, "x"));
-    if (e.shiftKey && code === "KeyV") return run(() => distribute(editor, "y"));
-    const a = !e.shiftKey ? alignKeys[code] : undefined;
-    if (a) return run(() => align(editor, a));
-  }
-  return false;
 }
