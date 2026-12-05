@@ -1,4 +1,5 @@
 /** Top-bar collaboration chrome: connection status, avatars (follow), share. */
+import { Icon } from "./icons";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Editor } from "../engine/editor";
 import type { LiveSync, LiveStatus, PeerInfo } from "../../sync/live";
@@ -177,7 +178,7 @@ export function ShareButton({ editor }: { editor: Editor }) {
           setOpen(!open);
         }}
       >
-        Share
+        <Icon name="share" size={18} /> Share
       </button>
       {open && (
         <div className="ob-island ob-pop ob-share-pop" role="dialog" aria-labelledby="ob-share-title">

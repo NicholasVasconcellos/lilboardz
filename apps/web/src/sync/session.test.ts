@@ -1,0 +1,106 @@
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import * as Y from "yjs";
+import type { ShapeOf } from "@open-board/schema";
+import { BoardStore } from "../app/store";
+import { Editor } from "../app/engine/editor";
+import { LiveSync } from "./live";
+import { BoardSession } from "./session";
+
+beforeAll(() => {
+  const ctx = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10 }) : () => {}) });
+  HTMLCanvasElement.prototype.getContext = (() => ctx) as never;
+  (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class {
+    observe() {}
+    disconnect() {}
+  };
+});
+
+const cleanup: Array<() => void> = [];
+afterEach(() => cleanup.splice(0).forEach((f) => f()));
+
+let n = 0;
+function peer(name: string) {
+  const store = new BoardStore("test-board", { persist: false });
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  const ed = new Editor(store, el);
+  const live = new LiveSync(store, "test-board", { connect: false, user: { name, color: "#1971c2" } });
+  // Distinct per-browser keys (both peers share one jsdom localStorage).
+  localStorage.setItem("open-board:user-key", `key${name}${n++}abcdef`);
+  const s = new BoardSession(ed, live);
+  cleanup.push(() => {
+    s.destroy();
+    live.destroy();
+    ed.destroy();
+    store.destroy();
+  });
+  return { store, ed, s };
+}
+const link = (a: Y.Doc, b: Y.Doc) => {
+  Y.applyUpdate(b, Y.encodeStateAsUpdate(a), "remote");
+  Y.applyUpdate(a, Y.encodeStateAsUpdate(b), "remote");
+  a.on("update", (u: Uint8Array, o: unknown) => o !== "remote" && Y.applyUpdate(b, u, "remote"));
+  b.on("update", (u: Uint8Array, o: unknown) => o !== "remote" && Y.applyUpdate(a, u, "remote"));
+};
+const frame = (id: string, x: number, name: string): ShapeOf<"frame"> => ({
+  id, type: "frame", parentId: "page:main", index: `a${x}`, x, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+  props: { w: 800, h: 600, name },
+});
+const sticky = (id: string): ShapeOf<"sticky"> => ({
+  id, type: "sticky", parentId: "page:main", index: "b1", x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+  props: { w: 200, h: 200, color: "yellow", size: "m", align: "middle", text: "hi" },
+});
+
+describe("BoardSession", () => {
+  it("presents frames as slides and viewers follow until they move", () => {
+    const a = peer("Ann"), b = peer("Bob");
+    link(a.store.doc, b.store.doc);
+    a.store.put([frame("shape:frameB01", 1000, "Two"), frame("shape:frameA01", 0, "One")]);
+    a.s.startPresenting();
+    expect(a.s.getView().presenting).toBe(true);
+    expect(b.s.getView().presenting).toBe(false);
+    expect(b.s.getView().presentation?.frameId).toBe("shape:frameA01");
+    a.s.step(1);
+    expect(b.s.slideIndex()).toBe(1);
+    a.s.step(1); // clamps at the end
+    expect(a.s.slideIndex()).toBe(1);
+    // Viewer pans: stops following; rejoin follows again.
+    b.ed.zoomStep(1);
+    expect(b.s.getView().presentDetached).toBe(true);
+    b.s.rejoin();
+    expect(b.s.getView().presentDetached).toBe(false);
+    a.s.stopPresenting();
+    expect(b.s.getView().presentation).toBeNull();
+  });
+
+  it("private mode hides others' new shapes until reveal", () => {
+    const a = peer("Ann"), b = peer("Bob");
+    link(a.store.doc, b.store.doc);
+    a.s.collab.startPrivateMode(a.s.me());
+    b.store.put([sticky("shape:bobsticky")]);
+    const s = a.store.getShape("shape:bobsticky")!;
+    expect(a.ed.hidden?.(s)).toBe(true);
+    expect(b.ed.hidden?.(b.store.getShape("shape:bobsticky")!)).toBe(false);
+    // Re-putting the record (as tools do) keeps its tag.
+    b.store.put([{ ...sticky("shape:bobsticky"), x: 50 }]);
+    expect(a.ed.hidden?.(a.store.getShape("shape:bobsticky")!)).toBe(true);
+    b.s.collab.revealPrivate();
+    expect(a.ed.hidden).toBeNull();
+    // Shapes made after reveal aren't tagged.
+    b.store.put([sticky("shape:bobstick2")]);
+    expect(a.store.getShape("shape:bobstick2")!.meta.private).toBeUndefined();
+  });
+
+  it("counts unread chat until the panel opens, and rate-limits reactions", () => {
+    const a = peer("Ann"), b = peer("Bob");
+    link(a.store.doc, b.store.doc);
+    b.s.collab.sendMessage("hello", b.s.me(), Date.now() + 10);
+    expect(a.s.getView().unread).toBe(1);
+    expect(b.s.getView().unread).toBe(0);
+    a.s.setChatOpen(true);
+    expect(a.s.getView().unread).toBe(0);
+    let sent = 0;
+    for (let i = 0; i < 10; i++) if (a.s.react("👍")) sent++;
+    expect(sent).toBe(6);
+  });
+});

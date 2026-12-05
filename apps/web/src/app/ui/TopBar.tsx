@@ -6,7 +6,9 @@ import { Icon } from "./icons";
 import { useUi } from "./useEditor";
 import { isMac } from "../engine/editor";
 import type { LiveSync } from "../../sync/live";
-import { Avatars, LivePill, ShareButton } from "./Collab";
+import type { BoardSession } from "../../sync/session";
+import type { ScreenRecorder } from "./collab/recorder";
+import { CollabBar } from "./collab/CollabBar";
 import { MenuList, useDismiss, type MenuItem } from "./MenuList";
 import { prefs, type InputMode, type Prefs } from "../prefs/prefs";
 
@@ -361,8 +363,9 @@ export interface SidebarControl {
   toggle(): void;
 }
 
-export function TopBar({ editor, actions, live, boardId, sidebar }: {
+export function TopBar({ editor, actions, live, boardId, sidebar, session, recorder }: {
   editor: Editor; actions: MenuActions; live: LiveSync; boardId: string; sidebar: SidebarControl;
+  session: BoardSession; recorder: ScreenRecorder;
 }) {
   const ui = useUi(editor);
   return (
@@ -375,11 +378,8 @@ export function TopBar({ editor, actions, live, boardId, sidebar }: {
         <MainMenu editor={editor} actions={actions} />
         <ExportButton editor={editor} actions={actions} />
       </div>
-      <div className="ob-island ob-topright">
-        <LivePill live={live} />
-        <Avatars live={live} />
-        <ShareButton editor={editor} />
-        <span className="ob-sep" />
+      <CollabBar editor={editor} live={live} session={session} recorder={recorder} />
+      <div className="ob-island ob-zoombar">
         <button className="ob-btn" title={`Undo · ${mod}Z`} aria-label="Undo" disabled={!ui.canUndo} onClick={() => editor.undo()}>
           <Icon name="undo" />
         </button>

@@ -3,7 +3,18 @@
 Lets AI assistants read and edit Lil Boardz boards through the [Model Context Protocol](https://modelcontextprotocol.io).
 Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Code Copilot, Codex, Windsurf and any other MCP client.
 
-- **30 tools**: `list_boards`, `rename_board`, `star_board`, `list_spaces`, `create_space`, `rename_space`, `delete_space`, `move_board_to_space`, `get_board_summary`, `find_shapes`, `get_shape`, `list_shape_kinds`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `add_next_shape`, `organize_shapes`, `list_comments`, `add_comment`, `reply_comment`, `resolve_comment`, `delete_comment`, `update_board`, `run_board_script`, `list_shape_packs`, `search_pack_shapes`, `add_pack_shapes`, `import_shape_pack`, `undo_last_change`. Geo shapes cover basic, flowchart and BPMN kinds (`list_shape_kinds`).
+- **38 tools**: `list_boards`, `rename_board`, `star_board`, `list_spaces`, `create_space`, `rename_space`, `delete_space`, `move_board_to_space`, `get_board_summary`, `find_shapes`, `get_shape`, `list_shape_kinds`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `add_next_shape`, `organize_shapes`, `list_comments`, `add_comment`, `reply_comment`, `resolve_comment`, `delete_comment`, `update_board`, `run_board_script`, `list_shape_packs`, `search_pack_shapes`, `add_pack_shapes`, `import_shape_pack`, `undo_last_change`, plus live-session tools:
+  - `get_session`: timer (with time left), presentation (current frame, slide n of total), vote (results, voter count, the AI's own ballot), `privateMode` `{active, by?, startedAt?}`, `privateHiddenCount` (shapes made in the current private session, any author), `boardNote` `{text, by, at}` and recent chat (`chatLimit`, default 20, max 100).
+  - `send_chat_message` `{text}` and `send_reaction` `{emoji}` (👍 ❤️ 🔥 🤯 🎉 👋; 🎉 or `"celebrate"` throws confetti).
+  - `timer` `{action: start|pause|resume|add|stop, minutes?}`.
+  - `voting` `{action: start|vote|close|clear, title?, votesPerPerson?, shapeIds?}`: `vote` sets the AI's own ballot.
+  - `presentation` `{action: start|next|prev|goto|stop, frameId?}`: frames are slides in reading order; next/prev stop at the ends.
+  - `private_mode` `{action: start|reveal}`: while on, every new shape (the AI's included, from create_shapes, connect_shapes and run_board_script) gets `meta.private = {session, key}` and is hidden from everyone but its author until reveal.
+  - `set_board_note` `{text}`: replaces the shared board note (max 10000 chars, last writer wins; `""` clears).
+
+  Session actions appear live for everyone as from the AI assistant (`OPENBOARD_AI_NAME` sets the name). They need `board:write` and editor access, and `undo_last_change` does not revert them. They are not available in code mode.
+
+- Geo shapes cover basic, flowchart and BPMN kinds (`list_shape_kinds`).
 - Per-device app preferences (mouse or trackpad, snapping, grid, minimap, alerts, reduced motion, high contrast) live in the browser's localStorage, not on the board, so there is nothing for an agent to read or change.
 - **Shape packs**: the same icon packs as the app's Shapes panel (UML, Kubernetes, Lucide, Tabler, brand logos). `search_pack_shapes` finds shapes by words, `add_pack_shapes` places them as `icon` shapes, and `import_shape_pack` takes a pack the model wrote (JSON + SVG, cleaned with the app's sanitizer). Packs load from `https://lilboardz.com/packs/`; set `OPENBOARD_PACKS` to another https URL or a local folder (for example `apps/web/public/packs`).
 - **Code mode** (`run_board_script`): the model writes one short JavaScript program that chains many board calls and returns only what it needs. That uses far fewer tokens than dozens of tool calls. Scripts run in a QuickJS WebAssembly sandbox in a worker thread, against a staged copy of the board. Their changes save as one atomic edit, or not at all.
@@ -93,7 +104,7 @@ See [docs/security.md](docs/security.md) for the threat model, the controls, and
 ## Development
 
 ```bash
-npm test -w @open-board/mcp        # 57 tests: sandbox escapes, auth, roles, live sync (Hocuspocus and WebRTC)
+npm test -w @open-board/mcp        # 67 tests: sandbox escapes, auth, roles, live sync (Hocuspocus and WebRTC)
 npm run typecheck -w @open-board/mcp
 node packages/mcp/dist/cli.js demo # stdio server with an in-memory board
 ```

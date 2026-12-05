@@ -115,6 +115,21 @@ const P: Record<string, ReactNode> = {
   "cat-symbols": <path d="M12 19.5l-6.4-6.2a4 4 0 015.7-5.6l.7.7.7-.7a4 4 0 015.7 5.6z" />,
   "cat-flags": <path d="M5.5 20.5v-16M5.5 4.5h11l-2 4 2 4h-11" />,
   reverse: <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,
+  "chevron-down": <path d="M7 10l5 5 5-5" />,
+  play: <path d="M8 5.5v13l10.5-6.5z" fill="currentColor" />,
+  share: <path d="M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15.5 4.3a3.5 3.5 0 010 6.4M18 14.4c1.8.8 3 2.6 3 4.6" />,
+  chat: <path d="M12 4c4.7 0 8.5 3.2 8.5 7.2s-3.8 7.2-8.5 7.2c-1 0-2-.1-2.9-.4L4.5 20l1.2-3.6C4.3 15 3.5 13.2 3.5 11.2 3.5 7.2 7.3 4 12 4zM8 11.5l2-2 2.5 3 3.5-3.5" />,
+  record: <path d="M3.5 7.5h11v9h-11zM14.5 10.5l6-3v9l-6-3" />,
+  timer: <path d="M12 21a7.5 7.5 0 100-15 7.5 7.5 0 000 15zM12 13.5V10M10 3h4M18.5 6.5l1.5-1.5" />,
+  vote: <path d="M5 4.5h14v15H5zM9 12a2 2 0 104 0 2 2 0 00-4 0zM15 4.5v4" />,
+  eyeoff: <path d="M4 4l16 16M10.6 6.1A9.6 9.6 0 0112 6c5 0 8.5 6 8.5 6a15 15 0 01-2.6 3.2M6.5 7.7C4.6 9.2 3.5 12 3.5 12s3.5 6 8.5 6c1.5 0 2.9-.5 4-1.2M10 10.2a2.5 2.5 0 003.8 3.3" />,
+  note: <path d="M6 4.5h12v15H6zM9 3v3M15 3v3M9 10h6M9 13.5h6M9 17h4" />,
+  collab: <path d="M7.5 20a5 5 0 100-10 5 5 0 000 10zM7.5 15v-2.2M6 8.5h3M15 5l1.5 4.5L20 6M18.5 13l2-1M14 3l.5 2" />,
+  updates: <path d="M6 9a6 6 0 0112 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9zM10 19.5a2 2 0 004 0" />,
+  stop: <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />,
+  pause: <path d="M8 5v14M16 5v14" />,
+  left: <path d="M15 5l-7 7 7 7" />,
+  right: <path d="M9 5l7 7-7 7" />,
 };
 
 export function Icon({ name, size = 22, filled = false }: { name: string; size?: number; filled?: boolean }) {

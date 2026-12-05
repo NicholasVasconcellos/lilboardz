@@ -12,6 +12,7 @@ import {
   type ShapeRecord, type ShapeType,
 } from '../schema.js';
 import { BoardError } from '../errors.js';
+import { PRIVATE_META_KEY } from '@open-board/schema/collab';
 
 export interface Bounds { x: number; y: number; w: number; h: number }
 
@@ -44,6 +45,12 @@ export class BoardStore {
   readonly meta: Y.Map<unknown>;
   /** Per-instance cache; rebuilt lazily after writes. Instances live for one call. */
   private cache?: { shapes: ShapeRecord[]; byId: Map<string, ShapeRecord>; byParent: Map<string, ShapeRecord[]>; pos: Map<string, number> };
+
+  /**
+   * Set while the board is in private mode: every shape this store creates gets meta.private = tag,
+   * so the app hides it from others until reveal. Overrides any `private` key in the input meta.
+   */
+  privateTag?: { session: string; key: string };
 
   constructor(readonly doc: Y.Doc, readonly origin: unknown = 'mcp') {
     this.records = doc.getMap(RECORDS_KEY);
@@ -165,7 +172,9 @@ export class BoardStore {
       opacity: num(input.opacity ?? 1, 'opacity', { min: 0, max: 1 }),
       isLocked: input.isLocked ?? false,
       props: this.checkPoints(type, parseProps(type, input.props)),
-      meta: input.meta ? Meta.parse(input.meta) : {},
+      meta: this.privateTag
+        ? Meta.parse({ ...input.meta, [PRIVATE_META_KEY]: { ...this.privateTag } })
+        : input.meta ? Meta.parse(input.meta) : {},
     });
     this.transact(() => {
       const m = new Y.Map<unknown>();
