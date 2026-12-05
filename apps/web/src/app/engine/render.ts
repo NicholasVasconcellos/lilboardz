@@ -93,8 +93,17 @@ export const readableOn = (bg: string) => {
   for (const c of ["#1d1f23", "#ffffff"]) if (contrast(c, bg) > contrast(best, bg) + 0.01) best = c;
   return best;
 };
-function geoFill(s: ShapeOf<"geo">, fw: { solid: string; semi: string }): string | null {
-  return s.props.fill === "solid" ? fw.solid : s.props.fill === "semi" ? fw.semi : s.props.fill === "white" ? PALETTE.white.semi : null;
+/** Fill paint for a fill kind and palette entry (shared by geo shapes and icon backgrounds). */
+function fillPaint(fill: string | undefined, fw: { solid: string; semi: string }): string | null {
+  return fill === "solid" ? fw.solid : fill === "semi" ? fw.semi : fill === "white" ? PALETTE.white.semi : null;
+}
+
+/** Background box behind an icon: opaque fill and/or outline (null = none). */
+export function iconBackground(s: ShapeOf<"icon">): { fill: string | null; stroke: string | null; radius: number; width: number } {
+  const p = s.props;
+  const fill = fillPaint(p.fill, PALETTE[(p.fillColor ?? "white") as ColorName]);
+  const stroke = p.strokeColor ? (p.strokeColor === "white" ? OUTLINE : PALETTE[p.strokeColor as ColorName].solid) : null;
+  return { fill, stroke, radius: Math.min(p.w, p.h) * 0.12, width: STROKE_WIDTH.s };
 }
 
 export function geoColors(s: ShapeOf<"geo">) {
@@ -102,8 +111,8 @@ export function geoColors(s: ShapeOf<"geo">) {
   const fw = PALETTE[(s.props.fillColor ?? s.props.color) as ColorName];
   const parts = geoParts(s);
   // Open shapes have no fill; labels under the shape sit on the board.
-  if (parts.def.open || parts.text.y >= s.props.h) return { fill: parts.def.open ? null : geoFill(s, fw), stroke: s.props.color === "white" ? OUTLINE : sw.solid, text: INK };
-  const fill = geoFill(s, fw);
+  if (parts.def.open || parts.text.y >= s.props.h) return { fill: parts.def.open ? null : fillPaint(s.props.fill, fw), stroke: s.props.color === "white" ? OUTLINE : sw.solid, text: INK };
+  const fill = fillPaint(s.props.fill, fw);
   const stroke = s.props.color === "white" ? OUTLINE : sw.solid;
   const text = s.props.fill === "solid" ? readableOn(fw.solid) : s.props.fill === "white" ? readableOn(PALETTE.white.semi) : INK;
   return { fill, stroke, text };
@@ -329,7 +338,9 @@ function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number) {
   } else {
     const tok = ACTIVE_THEME.geo;
     const path = geoSurfacePath(s, tok);
-    if (fill) fillSurface(ctx, path, { x: s.x, y: s.y, w: s.props.w, h: s.props.h }, fill, tok, z);
+    // "Solid" means opaque, even on a glass theme (the glass highlight stays).
+    const fillTok = s.props.fill === "solid" ? opaqueGlass(tok) : tok;
+    if (fill) fillSurface(ctx, path, { x: s.x, y: s.y, w: s.props.w, h: s.props.h }, fill, fillTok, z);
     ctx.beginPath();
     ctx.lineWidth = sw;
     ctx.strokeStyle = c.stroke;
@@ -351,6 +362,15 @@ function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number) {
     trace(ctx, parts.lines, s.x, s.y);
     ctx.stroke();
   }
+}
+
+const opaqueTokens = new WeakMap<SurfaceToken, SurfaceToken>();
+/** The theme token with glass alpha forced to 1 (cached per token). */
+function opaqueGlass(tok: SurfaceToken): SurfaceToken {
+  if (!tok.glass || tok.glass.alpha >= 1) return tok;
+  let t = opaqueTokens.get(tok);
+  if (!t) opaqueTokens.set(tok, (t = { ...tok, glass: { ...tok.glass, alpha: 1 } }));
+  return t;
 }
 
 /** Geo outline with theme radius/wobble applied. Hit-testing still uses the plain geometry. */
@@ -495,6 +515,21 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
     case "icon": {
       const { x, y } = s;
       const { w, h } = s.props;
+      const bg = iconBackground(s);
+      if (bg.fill || bg.stroke) {
+        // Opaque box behind the icon (plain fill, not a themed surface).
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, bg.radius);
+        if (bg.fill) {
+          ctx.fillStyle = bg.fill;
+          ctx.fill();
+        }
+        if (bg.stroke) {
+          ctx.lineWidth = bg.width;
+          ctx.strokeStyle = bg.stroke;
+          ctx.stroke();
+        }
+      }
       const img = iconImage(s.props.svg, iconColor(s));
       if (img && (s.props.flipX || s.props.flipY)) {
         ctx.save();

@@ -135,6 +135,12 @@ export const IconProps = z.object({
   svg: z.string().refine(isSafeSvg, "unsafe or invalid svg"),
   name: z.string().max(200),
   color: Color,
+  /** Background box behind the icon (missing = none). Same values as geo `fill`. */
+  fill: Fill.optional(),
+  /** Background color (missing = white). */
+  fillColor: Color.optional(),
+  /** Outline color for the background box (missing = no outline). */
+  strokeColor: Color.optional(),
   /** Where it came from (pack id / shape id), for search and swapping. */
   pack: z.string().max(100).optional(),
   shape: z.string().max(100).optional(),

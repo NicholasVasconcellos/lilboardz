@@ -85,8 +85,9 @@ export function ContextBar({ editor }: { editor: Editor }) {
   const sections: ReactNode[] = [];
   if (has("geo", "sticky", "text")) sections.push(<ShapeSection key="shape" editor={editor} sel={sel} />);
   if (has("geo", "sticky", "text")) sections.push(<TextSection key="text" editor={editor} sel={sel} />);
-  if (has("icon") && sel.types.every((t) => t === "icon") && editor.selectedShapes().some((s) => s.type === "icon" && /currentColor/i.test(s.props.svg))) {
-    sections.push(<IconSection key="icon" editor={editor} sel={sel} />);
+  if (has("icon") && sel.types.every((t) => t === "icon")) {
+    const tintable = editor.selectedShapes().some((s) => s.type === "icon" && /currentColor/i.test(s.props.svg));
+    sections.push(<IconSection key="icon" editor={editor} sel={sel} tintable={tintable} />);
   }
   if (has("arrow") && sel.types.every((t) => t === "arrow")) sections.push(<ArrowSection key="arrow" editor={editor} sel={sel} />);
   sections.push(<CommonSection key="common" editor={editor} sel={sel} />);

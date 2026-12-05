@@ -75,3 +75,27 @@ describe("emoji and gif shapes", () => {
     expect(() => gifMediaUrl("x/../../y")).toThrow();
   });
 });
+
+describe("icon background and outline", () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z" fill="currentColor"/></svg>';
+  const icon = (extra: Record<string, unknown> = {}) => parseRecord({
+    id: createShapeId(), type: "icon", parentId: "page:main", index: "a1",
+    x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 64, h: 64, svg, name: "box", color: "black", ...extra },
+  });
+  it("parses an icon without the new fields", () => {
+    const r = icon();
+    expect(r).not.toBeNull();
+    expect(r && "props" in r && (r.props as Record<string, unknown>).fill).toBeUndefined();
+  });
+  it("parses fill, fillColor and strokeColor", () => {
+    const r = icon({ fill: "solid", fillColor: "white", strokeColor: "red" });
+    expect(r).not.toBeNull();
+    expect(r && "props" in r ? r.props : null).toMatchObject({ fill: "solid", fillColor: "white", strokeColor: "red" });
+  });
+  it("rejects a bad fill or color", () => {
+    expect(icon({ fill: "glow" })).toBeNull();
+    expect(icon({ fillColor: "#fff" })).toBeNull();
+    expect(icon({ strokeColor: "chartreuse" })).toBeNull();
+  });
+});
