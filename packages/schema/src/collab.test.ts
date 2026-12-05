@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { CollabDoc, frameOrder, isHiddenPrivate, MAX_CHAT, MAX_REACTIONS, tally, timerRemaining, type Author } from "./collab";
+import { CollabDoc, frameOrder, isHiddenPrivate, MAX_CHAT, MAX_REACTIONS, MAX_TIMER_MS, tally, timerRemaining, type Author } from "./collab";
 
 const me: Author = { key: "u1", name: "Ann", color: "#1971c2" };
 const bob: Author = { key: "u2", name: "Bob", color: "#e03131" };
@@ -34,6 +34,28 @@ describe("timer", () => {
     const d = new Y.Doc();
     d.getMap("collab").set("timer", { id: "x", durationMs: -5 });
     expect(new CollabDoc(d).timer()).toBeNull();
+  });
+  it("ignores a running timer that ends further out than the max duration", () => {
+    const d = new Y.Doc();
+    const now = 1_000_000;
+    const t = { id: "t1", durationMs: 60_000, endsAt: 8e15, remainingMs: null, by: me };
+    d.getMap("collab").set("timer", t);
+    expect(new CollabDoc(d).timer(now)).toBeNull();
+    d.getMap("collab").set("timer", { ...t, endsAt: now + MAX_TIMER_MS });
+    expect(new CollabDoc(d).timer(now)?.endsAt).toBe(now + MAX_TIMER_MS);
+  });
+});
+
+describe("shape ids", () => {
+  it("votes and presentations accept any id the record schema accepts, up to a sane length", () => {
+    const c = new CollabDoc(new Y.Doc());
+    const long = "shape:" + "a".repeat(100);
+    c.startVote("v", 3, me);
+    c.setBallot(me.key, [long]);
+    expect(c.ballot(me.key)).toEqual([long]);
+    expect(c.startPresentation(me, long).frameId).toBe(long);
+    expect(() => c.setBallot(me.key, ["shape:" + "a".repeat(400)])).toThrow(/bad shape id/);
+    expect(() => c.showSlide("shape:" + "a".repeat(400))).toThrow();
   });
 });
 

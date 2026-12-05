@@ -103,4 +103,25 @@ describe("BoardSession", () => {
     for (let i = 0; i < 10; i++) if (a.s.react("👍")) sent++;
     expect(sent).toBe(6);
   });
+
+  it("a peer's message dated in the future doesn't hide later unread messages", () => {
+    const a = peer("Ann"), b = peer("Bob");
+    link(a.store.doc, b.store.doc);
+    b.s.collab.sendMessage("from the future", b.s.me(), 8e15);
+    a.s.setChatOpen(true);
+    a.s.setChatOpen(false);
+    expect(a.s.getView().unread).toBe(0);
+    b.s.collab.sendMessage("now", b.s.me());
+    expect(a.s.getView().unread).toBe(1);
+  });
+
+  it("presenting and voting never throw on ids the schema refuses", () => {
+    const a = peer("Ann");
+    a.s.collab.startVote("v", 2, a.s.me());
+    expect(a.s.setBallot(["shape:" + "x".repeat(400)])).toBe(false);
+    expect(a.s.setBallot(["shape:okokok"])).toBe(true);
+    a.store.put([frame("shape:" + "f".repeat(300), 0, "Long")]);
+    expect(() => a.s.startPresenting()).not.toThrow();
+    expect(a.s.getView().presentation?.frameId).toBeNull();
+  });
 });

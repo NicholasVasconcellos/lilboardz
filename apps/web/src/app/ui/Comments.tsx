@@ -9,7 +9,7 @@ import type { CommentAuthor, CommentEntry, CommentThread } from "@open-board/sch
 import type { Editor } from "../engine/editor";
 import type { LiveSync } from "../../sync/live";
 import { initials } from "../../sync/presence";
-import { CommentStore, localAuthorId, splitMentions, type ThreadView } from "../comments/store";
+import { CommentStore, MAX_MENTION_NAMES, localAuthorId, splitMentions, type ThreadView } from "../comments/store";
 import { imageToDataUrl } from "../comments/image";
 import { readIndex, requestOpenThread, saveBoard, takeOpenThread, type IndexedBoard } from "../comments/boardIndex";
 import { Icon } from "./icons";
@@ -370,7 +370,8 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
   const names = useMemo(() => {
     const s = new Set<string>([me.name, ...peers.map((p) => p.user.name)]);
     for (const t of threads) for (const c of t.comments) s.add(c.author.name);
-    return [...s];
+    // You and the people here first; splitMentions only looks at this many.
+    return [...s].slice(0, MAX_MENTION_NAMES);
   }, [me.name, peers, threads]);
 
   const pinPos = useCallback(
@@ -535,8 +536,9 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
                 autoFocus
                 onSend={(text, image) => {
                   const id = comments.createThread(draft, me, text, image);
+                  if (!id) return toast("Couldn't add this comment.");
                   setDraft(null);
-                  if (id) setOpenId(id);
+                  setOpenId(id);
                 }}
                 onCancel={() => setDraft(null)}
                 onError={toast}

@@ -162,13 +162,26 @@ export function seeded(seed: string): () => number {
   };
 }
 
+/**
+ * Most points in a wobbly outline. Spacing grows for big shapes, so a huge sticky
+ * costs the same per frame as a large one.
+ */
+export const MAX_RING_POINTS = 200;
+
 /** Points around a box perimeter (corners inset by radius), for wobbly outlines. */
-function boxRing(b: Box, radius: number): Vec[] {
+export function boxRing(b: Box, radius: number): Vec[] {
   const r = Math.min(radius, b.w / 2, b.h / 2);
   const { x, y, w, h } = b;
   const pts: Vec[] = [];
-  const nx = Math.max(2, Math.round(w / 60));
-  const ny = Math.max(2, Math.round(h / 60));
+  let nx = Math.max(2, Math.round(w / 60));
+  let ny = Math.max(2, Math.round(h / 60));
+  // 2*(nx+ny) edge points + 4 corner points.
+  const budget = (MAX_RING_POINTS - 4) / 2;
+  if (nx + ny > budget) {
+    const k = budget / (nx + ny);
+    nx = Math.max(2, Math.floor(nx * k));
+    ny = Math.max(2, Math.floor(ny * k));
+  }
   for (let i = 0; i < nx; i++) pts.push({ x: x + r + ((w - 2 * r) * i) / nx, y });
   pts.push({ x: x + w - r * 0.3, y: y + r * 0.3 });
   for (let i = 0; i < ny; i++) pts.push({ x: x + w, y: y + r + ((h - 2 * r) * i) / ny });
@@ -205,8 +218,18 @@ export function wobblePath(points: Vec[], amount: number, seed: string, smooth =
   return path;
 }
 
-/** Polygon with extra points along each edge, so wobble bends edges too. */
-export function densify(points: Vec[], step = 50): Vec[] {
+/**
+ * Polygon with extra points along each edge, so wobble bends edges too. The step
+ * widens on big polygons so the result stays near `maxPoints` (never fewer than
+ * the input points).
+ */
+export function densify(points: Vec[], step = 50, maxPoints = MAX_RING_POINTS): Vec[] {
+  let perimeter = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i]!, b = points[(i + 1) % points.length]!;
+    perimeter += Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  if (Number.isFinite(perimeter) && perimeter / step > maxPoints) step = perimeter / maxPoints;
   const out: Vec[] = [];
   for (let i = 0; i < points.length; i++) {
     const a = points[i]!, b = points[(i + 1) % points.length]!;
@@ -225,9 +248,29 @@ export function ellipseRing(b: Box, n = 16): Vec[] {
   return out;
 }
 
+/**
+ * Wobbly outlines are rebuilt every frame otherwise. The key must hold every input
+ * of the path (seed, box, wobble, shape kind/radius). Cleared wholesale when full.
+ */
+const pathCache = new Map<string, Path2D>();
+const MAX_PATHS = 2000;
+export function cachedPath(key: string, build: () => Path2D): Path2D {
+  let p = pathCache.get(key);
+  if (!p) {
+    if (pathCache.size >= MAX_PATHS) pathCache.clear();
+    p = build();
+    pathCache.set(key, p);
+  }
+  return p;
+}
+
 /** Outline for a rectangular surface (sticky, frame, rectangle geo). */
 export function rectSurfacePath(b: Box, tok: SurfaceToken, seed: string): Path2D {
-  if (tok.wobble) return wobblePath(boxRing(b, Math.max(tok.radius ?? 0, 12)), tok.wobble, seed);
+  if (tok.wobble) {
+    const r = Math.max(tok.radius ?? 0, 12);
+    const wob = tok.wobble;
+    return cachedPath(`rect|${seed}|${b.x}|${b.y}|${b.w}|${b.h}|${r}|${wob}`, () => wobblePath(boxRing(b, r), wob, seed));
+  }
   const p = new Path2D();
   if (tok.radius) p.roundRect(b.x, b.y, b.w, b.h, Math.min(tok.radius, b.w / 2, b.h / 2));
   else p.rect(b.x, b.y, b.w, b.h);

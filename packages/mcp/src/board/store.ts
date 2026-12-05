@@ -5,7 +5,7 @@
  * Writes run in a Yjs transaction tagged with an origin naming the actor.
  */
 import * as Y from 'yjs';
-import { getTheme, isThemeId, THEME_META_KEY, THEMES } from '@open-board/schema';
+import { getTheme, isThemeId, MAX_TOTAL_SVG_BYTES, THEME_META_KEY, THEMES } from '@open-board/schema';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
   BOARD_ICONS, DEFAULT_PAGE, MAX_BOARD_NAME, META_KEY, parseBoardIcon, parseBoardName, MAX_SHAPES_PER_BOARD, MAX_TOTAL_POINTS, Meta, ParentId, RECORDS_KEY, SHAPE_TYPES, WORLD_LIMIT,
@@ -127,7 +127,7 @@ export class BoardStore {
     this.cache = { shapes, byId, byParent, pos };
     return this.cache;
   }
-  private invalidate() { this.cache = undefined; this.points = undefined; }
+  private invalidate() { this.cache = undefined; this.points = undefined; this.svgBytes = undefined; }
 
   /** Total ink points on the board must stay under the app's MAX_TOTAL_POINTS. */
   private points?: number;
@@ -137,6 +137,20 @@ export class BoardStore {
     const add = (props.points as unknown[]).length;
     if (this.points + add > MAX_TOTAL_POINTS) throw new BoardError('limit_exceeded', `boards are limited to ${MAX_TOTAL_POINTS} ink points`);
     this.points += add;
+    return props;
+  }
+
+  /** Total icon SVG text on the board must stay under the app's MAX_TOTAL_SVG_BYTES (it drops records past it). */
+  private svgBytes?: number;
+  private checkSvgBytes(type: ShapeType, props: Record<string, unknown>, prev?: Record<string, unknown>) {
+    if (type !== 'icon') return props;
+    const size = (p?: Record<string, unknown>) => (typeof p?.svg === 'string' ? p.svg.length : 0);
+    this.svgBytes ??= this.shapes().reduce((n, s) => n + (s.type === 'icon' ? size(s.props as Record<string, unknown>) : 0), 0);
+    const add = size(props) - size(prev);
+    if (add > 0 && this.svgBytes + add > MAX_TOTAL_SVG_BYTES) {
+      throw new BoardError('limit_exceeded', `boards are limited to ${Math.round(MAX_TOTAL_SVG_BYTES / 1e6)} MB of icon SVG`);
+    }
+    this.svgBytes += add;
     return props;
   }
 
@@ -185,7 +199,7 @@ export class BoardStore {
       rotation: num(input.rotation ?? 0, 'rotation', { min: -1e4, max: 1e4 }),
       opacity: num(input.opacity ?? 1, 'opacity', { min: 0, max: 1 }),
       isLocked: input.isLocked ?? false,
-      props: this.checkPoints(type, parseProps(type, input.props)),
+      props: this.checkSvgBytes(type, this.checkPoints(type, parseProps(type, input.props))),
       meta: this.privateTag
         ? Meta.parse({ ...input.meta, [PRIVATE_META_KEY]: { ...this.privateTag } })
         : input.meta ? Meta.parse(input.meta) : {},
@@ -225,6 +239,7 @@ export class BoardStore {
       next.meta = Meta.parse({ ...(cur.meta as Record<string, unknown>), ...patch.meta });
     }
     const rec = validateRecord({ ...cur, ...next });
+    if (next.props) this.checkSvgBytes(cur.type, next.props as Record<string, unknown>, cur.props as Record<string, unknown>);
     this.transact(() => { for (const [k, v] of Object.entries(next)) m.set(k, v); });
     if (next.parentId !== undefined || next.index !== undefined) this.invalidate();
     else this.replaceCached(cur, rec); // common case (move, restyle, retext): no re-scan of the board

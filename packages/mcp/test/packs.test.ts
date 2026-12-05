@@ -8,9 +8,10 @@ import { PACK_FORMAT } from '@open-board/schema';
 import { MemoryBackend } from '../src/board/backend.js';
 import { BoardService } from '../src/session.js';
 import { buildServer } from '../src/tools.js';
-import { PackSource } from '../src/packs.js';
+import { PackSource, MAX_IMPORTED_BYTES_PER_USER } from '../src/packs.js';
 import { BoardStore } from '../src/board/store.js';
 import { principal } from './helpers.js';
+import { SCOPES } from '../src/auth/principal.js';
 
 const icon = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="currentColor">${body}</svg>`;
 
@@ -32,15 +33,21 @@ function packsDir() {
 
 let c: Client;
 let doc: ReturnType<MemoryBackend['addBoard']>;
+let svc: BoardService;
+
+async function connectAs(userId: string, scopes?: string[]) {
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await buildServer(svc, principal(userId, scopes)).connect(a);
+  const client = new Client({ name: 'test', version: '1' });
+  await client.connect(b);
+  return client;
+}
 
 beforeAll(async () => {
   const backend = new MemoryBackend();
   doc = backend.addBoard('b1', 'Board 1', { alice: 'owner', bob: 'viewer' });
-  const svc = new BoardService({ backend, audit: () => {}, callsPerMinute: 10_000, packs: new PackSource(packsDir()) });
-  const [a, b] = InMemoryTransport.createLinkedPair();
-  await buildServer(svc, principal('alice')).connect(a);
-  c = new Client({ name: 'test', version: '1' });
-  await c.connect(b);
+  svc = new BoardService({ backend, audit: () => {}, callsPerMinute: 10_000, packs: new PackSource(packsDir()) });
+  c = await connectAs('alice');
 });
 
 const data = (r: unknown) => (r as { structuredContent: Record<string, unknown> }).structuredContent;
@@ -86,6 +93,35 @@ describe('shape packs over MCP', () => {
     const add = data(await c.callTool({ name: 'add_pack_shapes', arguments: { boardId: 'b1', shapes: [{ pack: 'coffee', id: 'cup', x: 0, y: 0, h: 128 }] } }));
     expect(add.ids).toHaveLength(1);
     expect(text(await c.callTool({ name: 'import_shape_pack', arguments: { pack: { name: 'x' } } }))).toContain('invalid_input');
+  });
+
+  it('imported packs are per user, never shadow bundled ids, and need write scope', async () => {
+    const cup = icon('<circle cx="12" cy="12" r="8"/>');
+    expect(data(await c.callTool({ name: 'import_shape_pack', arguments: { pack: { id: 'mine', name: 'Mine', shapes: [{ id: 'cup', svg: cup }] } } }))).toMatchObject({ id: 'mine' });
+    const carol = await connectAs('carol');
+    expect(text(await carol.callTool({ name: 'search_pack_shapes', arguments: { query: '', packId: 'mine' } }))).toContain('not_found');
+    const carolList = data(await carol.callTool({ name: 'list_shape_packs', arguments: {} }));
+    expect((carolList.packs as Array<{ id: string }>).map((x) => x.id)).not.toContain('mine');
+    // A bundled id cannot be replaced, for anyone.
+    const clash = text(await carol.callTool({ name: 'import_shape_pack', arguments: { pack: { id: 'demo', name: 'Demo', shapes: [{ id: 'database', svg: cup }] } } }));
+    expect(clash).toContain('built-in');
+    const s = data(await c.callTool({ name: 'search_pack_shapes', arguments: { query: 'sql', packId: 'demo' } }));
+    expect(s.shapes).toHaveLength(1);
+    // Read-only tokens cannot import.
+    const reader = await connectAs('dave', [SCOPES.read]);
+    expect(text(await reader.callTool({ name: 'import_shape_pack', arguments: { pack: { id: 'r', name: 'R', shapes: [{ id: 'a', svg: cup }] } } }))).toMatch(/forbidden|scope/i);
+  });
+
+  it('caps imported bytes per user', async () => {
+    const erin = await connectAs('erin');
+    const big = icon(`<path d="M0 0${' L1 1'.repeat(15_000)}"/>`);
+    const shapes = Array.from({ length: 40 }, (_, k) => ({ id: `s${k}`, svg: big }));
+    let last = '';
+    for (let k = 0; k < 10; k++) {
+      last = text(await erin.callTool({ name: 'import_shape_pack', arguments: { pack: { id: `p${k}`, name: `P${k}`, shapes } } }));
+      if (last.includes('limited')) break;
+    }
+    expect(last).toContain(`${Math.round(MAX_IMPORTED_BYTES_PER_USER / 1e6)} MB`);
   });
 
   it('create_shapes accepts raw svg icons and cleans them', async () => {

@@ -5,9 +5,11 @@
  */
 import * as Y from "yjs";
 import {
-  COMMENTS_MAP, MAX_COMMENT_ENTRIES, MAX_COMMENT_TEXT, createCommentId, createThreadId, parseCommentValue,
-  type CommentAuthor, type CommentEntry, type CommentThread,
+  COMMENTS_MAP, MAX_COMMENT_TEXT, createCommentId, createThreadId, loadComments, parseCommentValue, replyTime,
+  type CommentAuthor, type CommentEntry, type CommentParseCache, type CommentThread,
 } from "@open-board/schema";
+
+export { replyTime };
 
 export const COMMENT_ORIGIN = Symbol("open-board-comment");
 
@@ -38,34 +40,11 @@ export class CommentStore {
     for (const l of this.listeners) l();
   };
 
+  /** Parsed value per key; only keys whose stored value changed are parsed again. */
+  private cache: CommentParseCache = new Map();
+
   private rebuild() {
-    const threads = new Map<string, ThreadView>();
-    const comments: CommentEntry[] = [];
-    let n = 0;
-    // Sorted keys: every peer keeps the same entries when over the cap.
-    for (const key of [...this.map.keys()].sort()) {
-      if (n >= MAX_COMMENT_ENTRIES) break;
-      const v = parseCommentValue(key, this.map.get(key));
-      if (!v) continue;
-      n++;
-      if (v.kind === "thread") {
-        const { kind: _k, ...t } = v;
-        threads.set(t.id, { ...t, comments: [] });
-      } else {
-        const { kind: _k, ...c } = v;
-        comments.push(c);
-      }
-    }
-    for (const c of comments) threads.get(c.threadId)?.comments.push(c);
-    const out: ThreadView[] = [];
-    for (const t of threads.values()) {
-      // A thread with no messages left is not shown.
-      if (!t.comments.length) continue;
-      t.comments.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
-      out.push(t);
-    }
-    out.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
-    this.threads = out;
+    this.threads = loadComments(this.map, this.cache);
     this.version++;
   }
 
@@ -153,11 +132,6 @@ export class CommentStore {
   }
 }
 
-/** A reply is always later than everything in its thread, so the opening comment stays first even within one millisecond. */
-export function replyTime(t: { createdAt: number; comments: readonly { createdAt: number }[] }, now = Date.now()): number {
-  return Math.max(now, t.createdAt + 1, ...t.comments.map((c) => c.createdAt + 1));
-}
-
 // ---------- local author ----------
 const AUTHOR_KEY = "open-board:author-id";
 
@@ -178,27 +152,36 @@ export function localAuthorId(): string {
   return id;
 }
 
-/** Split text into plain runs and @mentions of the given names (longest name wins). */
+/** Names splitMentions looks for at most, and their longest length. */
+export const MAX_MENTION_NAMES = 50;
+export const MAX_MENTION_NAME = 64;
+
+/**
+ * Split text into plain runs and @mentions of the given names (longest name wins).
+ * Names are capped (MAX_MENTION_NAMES, each at most MAX_MENTION_NAME long) and looked
+ * up in a set, one slice per distinct name length, so the cost stays linear in the text.
+ */
 export function splitMentions(text: string, names: readonly string[]): Array<{ text: string; mention: boolean }> {
-  const sorted = [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length);
-  const out: Array<{ text: string; mention: boolean }> = [];
-  let buf = "";
-  let i = 0;
-  while (i < text.length) {
-    if (text[i] === "@" && (i === 0 || /\s|[(\[]/.test(text[i - 1]!))) {
-      const rest = text.slice(i + 1);
-      const name = sorted.find((n) => rest.toLowerCase().startsWith(n.toLowerCase()));
-      if (name) {
-        if (buf) out.push({ text: buf, mention: false });
-        buf = "";
-        out.push({ text: text.slice(i, i + 1 + name.length), mention: true });
-        i += 1 + name.length;
-        continue;
-      }
-    }
-    buf += text[i];
-    i++;
+  const set = new Set<string>();
+  for (const n of names) {
+    if (set.size >= MAX_MENTION_NAMES) break;
+    if (n && n.length <= MAX_MENTION_NAME) set.add(n.toLowerCase());
   }
-  if (buf) out.push({ text: buf, mention: false });
+  // Lengths of the original names (what gets sliced from the text), longest first.
+  const lengths = [...new Set(names.filter((n) => n && n.length <= MAX_MENTION_NAME && set.has(n.toLowerCase())).map((n) => n.length))]
+    .sort((a, b) => b - a);
+  const out: Array<{ text: string; mention: boolean }> = [];
+  let start = 0; // start of the current plain run
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) !== 64 /* @ */) continue;
+    if (i > 0 && !/\s|[(\[]/.test(text[i - 1]!)) continue;
+    const len = lengths.find((l) => i + 1 + l <= text.length && set.has(text.slice(i + 1, i + 1 + l).toLowerCase()));
+    if (len === undefined) continue;
+    if (i > start) out.push({ text: text.slice(start, i), mention: false });
+    out.push({ text: text.slice(i, i + 1 + len), mention: true });
+    start = i + 1 + len;
+    i = start - 1;
+  }
+  if (start < text.length) out.push({ text: text.slice(start), mention: false });
   return out;
 }

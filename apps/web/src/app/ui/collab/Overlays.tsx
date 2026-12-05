@@ -1,6 +1,6 @@
 /** Session overlays: timer pill, voting bar, private-mode banner, presentation bars, reactions. */
 import { useEffect, useRef, useState } from "react";
-import { CELEBRATE, timerRemaining, type Reaction } from "@open-board/schema/collab";
+import { CELEBRATE, type Reaction } from "@open-board/schema/collab";
 import type { Editor } from "../../engine/editor";
 import type { BoardSession } from "../../../sync/session";
 import { Icon } from "../icons";
@@ -11,7 +11,7 @@ import { shapeLabel } from "./labels";
 
 export function SessionOverlays({ editor, session }: { editor: Editor; session: BoardSession }) {
   const view = useSession(session);
-  usePresentShortcut(session);
+  usePresentShortcut(session, editor);
   useTimerAlarm(session, editor);
   useEffect(() => {
     document.documentElement.classList.toggle("ob-presenting", view.presenting);
@@ -65,7 +65,7 @@ function VoteChip({ editor, session }: { editor: Editor; session: BoardSession }
     const room = Math.max(0, left);
     const pick = sel.slice(0, room);
     if (!pick.length) return editor.toast(left ? "Select items to vote for." : "No votes left. Remove one first.");
-    session.collab.setBallot(session.key, [...mine, ...pick]);
+    if (!session.setBallot([...mine, ...pick])) return editor.toast("Couldn't add that vote.");
     editor.toast(`Voted for ${pick.length === 1 ? shapeLabel(editor.store.getShape(pick[0]!)!) : `${pick.length} items`}`);
   };
   return (
@@ -77,7 +77,7 @@ function VoteChip({ editor, session }: { editor: Editor; session: BoardSession }
         Vote{sel.length > 1 ? ` (${Math.min(sel.length, left)})` : ""}
       </button>
       {mine.length > 0 && (
-        <button className="ob-chip-text" onClick={() => session.collab.setBallot(session.key, mine.slice(0, -1))}>Undo vote</button>
+        <button className="ob-chip-text" onClick={() => session.setBallot(mine.slice(0, -1))}>Undo vote</button>
       )}
     </div>
   );
@@ -147,7 +147,7 @@ function PresenterBar({ session }: { session: BoardSession }) {
 }
 
 /** Cmd/Ctrl+Alt+P toggles presenting; while presenting, arrows/space/PageUp/PageDown move and Esc stops. */
-function usePresentShortcut(session: BoardSession) {
+function usePresentShortcut(session: BoardSession, editor: Editor) {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -157,7 +157,7 @@ function usePresentShortcut(session: BoardSession) {
         e.stopImmediatePropagation();
         const v = session.getView();
         if (v.presenting) session.stopPresenting();
-        else session.startPresenting();
+        else if (!session.startPresenting()) editor.toast("Couldn't start presenting.");
         return;
       }
       if (!session.getView().presenting || typing || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -172,23 +172,30 @@ function usePresentShortcut(session: BoardSession) {
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [session]);
+  }, [session, editor]);
 }
+
+/** Longest delay setTimeout takes (2^31-1 ms); longer ones fire at once. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /** Toast and chime once when a running timer reaches zero (on every client that saw it run). */
 function useTimerAlarm(session: BoardSession, editor: Editor) {
   const view = useSession(session);
   const t = view.timer;
+  // Keyed on the values, not the object: every session update makes a new timer object.
+  const timerId = t?.id ?? null;
+  const endsAt = t?.endsAt ?? null;
+  const remainingMs = t?.remainingMs ?? null;
   useEffect(() => {
-    if (!t || t.endsAt === null) return;
-    const left = timerRemaining(t);
+    if (timerId === null || endsAt === null) return;
+    const left = Math.max(0, endsAt - Date.now());
     if (left <= 0) return;
     const id = window.setTimeout(() => {
       editor.toast("Time's up");
       chime();
-    }, left);
+    }, Math.min(left, MAX_TIMEOUT_MS));
     return () => clearTimeout(id);
-  }, [t, editor]);
+  }, [timerId, endsAt, remainingMs, editor]);
 }
 
 // ---------------------------------------------------------------------------
@@ -211,14 +218,23 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 function ReactionsLayer({ session }: { session: BoardSession }) {
   const [floaters, setFloaters] = useState<Floater[]>([]);
   const [confetti, setConfetti] = useState<Confetti[]>([]);
-  const timers = useRef<number[]>([]);
+  const timers = useRef(new Set<number>());
   useEffect(() => {
+    const live = timers.current;
+    // Each timer drops itself from the set when it fires, so the set never grows.
+    const later = (fn: () => void, ms: number) => {
+      const id = window.setTimeout(() => {
+        live.delete(id);
+        fn();
+      }, ms);
+      live.add(id);
+    };
     const off = session.onReaction((r: Reaction) => {
       // Reactions older than a few seconds (a late sync) aren't news.
       if (Math.abs(Date.now() - r.at) > 15_000) return;
       const f: Floater = { id: r.id, emoji: r.emoji, name: r.by.name, x: rand(8, 88) };
       setFloaters((l) => [...l.slice(-24), f]);
-      timers.current.push(window.setTimeout(() => setFloaters((l) => l.filter((x) => x.id !== f.id)), 3200));
+      later(() => setFloaters((l) => l.filter((x) => x.id !== f.id)), 3200);
       if (r.emoji === CELEBRATE) {
         const c: Confetti = {
           id: r.id,
@@ -228,12 +244,13 @@ function ReactionsLayer({ session }: { session: BoardSession }) {
           })),
         };
         setConfetti((l) => [...l.slice(-2), c]);
-        timers.current.push(window.setTimeout(() => setConfetti((l) => l.filter((x) => x.id !== c.id)), 3400));
+        later(() => setConfetti((l) => l.filter((x) => x.id !== c.id)), 3400);
       }
     });
     return () => {
       off();
-      timers.current.forEach(clearTimeout);
+      live.forEach(clearTimeout);
+      live.clear();
     };
   }, [session]);
   return (

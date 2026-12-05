@@ -236,3 +236,26 @@ describe("insertMedia (emoji / sticker / GIF picker)", () => {
     expect(ed.store.shapes()).toHaveLength(0);
   });
 });
+
+describe("private mode", () => {
+  it("select all, export and CSV leave out other people's hidden shapes", async () => {
+    const ed = mk();
+    ed.store.put([sticky("shape:mine01", "a1"), { ...sticky("shape:theirs1", "a2", 300), meta: { secret: true } }]);
+    ed.setHidden((s) => s.meta.secret === true);
+    ed.selectAll();
+    expect([...ed.selection]).toEqual(["shape:mine01"]);
+    ed.setSelection(["shape:theirs1"]);
+    expect(ed.selection.size).toBe(0);
+    const { toCsv } = await import("./commands");
+    expect(toCsv(ed, null).trim().split("\r\n")).toHaveLength(2);
+  });
+
+  it("style changes skip locked shapes in a mixed selection", () => {
+    const ed = mk();
+    ed.store.put([sticky("shape:open01", "a1"), { ...sticky("shape:lock01", "a2", 300), isLocked: true }]);
+    ed.setSelection(["shape:open01", "shape:lock01"]);
+    ed.setStyle("color", "blue");
+    expect((ed.store.getShape("shape:open01")!.props as { color: string }).color).toBe("blue");
+    expect((ed.store.getShape("shape:lock01")!.props as { color: string }).color).toBe("yellow");
+  });
+});

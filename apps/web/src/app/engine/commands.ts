@@ -396,7 +396,7 @@ export function toCsv(editor: Editor, ids: Iterable<string> | null): string {
   const rows: Array<Array<string | number>> = [["Type", "Text", "Color", "Frame", "X", "Y", "Width", "Height"]];
   for (const id of editor.sortByZ(set)) {
     const s = editor.store.getShape(id);
-    if (!s) continue;
+    if (!s || editor.isHidden(s)) continue;
     const p = s.props as { text?: string; name?: string; color?: string };
     const parent = editor.store.getShape(s.parentId);
     const frameName = parent?.type === "frame" ? parent.props.name || "Frame" : "";

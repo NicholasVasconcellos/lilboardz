@@ -36,7 +36,7 @@ export function Minimap({ editor }: { editor: Editor }) {
       let n = 0;
       for (const sh of editor.store.shapes()) {
         if (++n > MAX_DRAWN) break;
-        if (sh.parentId.startsWith("shape:")) continue;
+        if (sh.parentId.startsWith("shape:") || editor.isHidden(sh)) continue;
         const b = editor.geom(sh).bounds;
         const color = (sh.props as { color?: ColorName }).color;
         ctx.fillStyle = sh.type === "frame" ? "#e3e0d8" : sh.type === "sticky" && color ? PALETTE[color].note : "#9a9690";

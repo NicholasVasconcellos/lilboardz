@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import * as Y from "yjs";
 import { COMMENTS_MAP } from "@open-board/schema";
-import { CommentStore, splitMentions } from "./store";
+import { CommentStore, MAX_MENTION_NAMES, replyTime, splitMentions } from "./store";
 
 const me = { id: "author01", name: "Nick", color: "#3b5bdb" };
 const you = { id: "author02", name: "Brave Otter", color: "#e03131" };
@@ -81,5 +81,39 @@ describe("splitMentions", () => {
       { text: "!", mention: false },
     ]);
     expect(splitMentions("mail@Nick", ["Nick"])).toEqual([{ text: "mail@Nick", mention: false }]);
+  });
+  it("stays fast on hostile input (long text, many and long names)", () => {
+    const text = "@".repeat(4000) + " @" + "a".repeat(4000);
+    const names = Array.from({ length: 5000 }, (_, i) => "a".repeat(60) + i);
+    names.push("a".repeat(100_000));
+    const t0 = performance.now();
+    const parts = splitMentions(text, names);
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(parts.map((p) => p.text).join("")).toBe(text);
+  });
+  it("only looks at the first names given", () => {
+    const names = [...Array.from({ length: MAX_MENTION_NAMES }, (_, i) => `n${i}`), "late"];
+    expect(splitMentions("@late", names)).toEqual([{ text: "@late", mention: false }]);
+    expect(splitMentions("@n0 hi", names)[0]).toEqual({ text: "@n0", mention: true });
+  });
+});
+
+describe("CommentStore caps and cache", () => {
+  it("a flood of remote messages doesn't hide real threads", () => {
+    const doc = new Y.Doc();
+    const s = new CommentStore(doc);
+    const id = s.createThread({ x: 0, y: 0, anchor: null }, me, "real")!;
+    const m = doc.getMap(COMMENTS_MAP);
+    doc.transact(() => {
+      for (let i = 0; i < 5100; i++) {
+        const k = `comment:a${String(i).padStart(7, "0")}`;
+        m.set(k, { id: k, threadId: "thread:nothere1", text: "spam", image: null, author: you, createdAt: 1 });
+      }
+    });
+    expect(s.getThreads().map((t) => t.id)).toEqual([id]);
+  });
+  it("replies still work on a thread dated at the schema's max time", () => {
+    const t = { createdAt: 1e14, comments: [{ createdAt: 1e14 }] };
+    expect(replyTime(t)).toBe(1e14);
   });
 });

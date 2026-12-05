@@ -22,6 +22,10 @@ const STICKER_GLYPH = 0.72;
 type Bitmap = HTMLCanvasElement;
 const emojiCache = new Map<string, Bitmap | null>();
 const MAX_CACHE = 600;
+/** Total cached pixels (~48 MB of RGBA); a 512px bucket alone is 1 MB. */
+export const MAX_CACHE_PIXELS = 12 * 1024 * 1024;
+let cachedPixels = 0;
+const bitmapPixels = (b: Bitmap | null | undefined) => (b ? b.width * b.height : 0);
 
 function newCanvas(px: number): HTMLCanvasElement | null {
   if (typeof document === "undefined") return null;
@@ -81,8 +85,19 @@ export function emojiBitmap(emoji: string, sticker: boolean, screenPx: number): 
   const key = `${sticker ? 1 : 0}|${px}|${emoji}`;
   let b = emojiCache.get(key);
   if (b === undefined) {
-    if (emojiCache.size >= MAX_CACHE) emojiCache.delete(emojiCache.keys().next().value!);
     b = rasterEmoji(emoji, sticker, px);
+    const add = bitmapPixels(b);
+    // Drop oldest entries until both the count and the pixel budget fit.
+    while (emojiCache.size && (emojiCache.size >= MAX_CACHE || cachedPixels + add > MAX_CACHE_PIXELS)) {
+      const oldest = emojiCache.keys().next().value!;
+      cachedPixels -= bitmapPixels(emojiCache.get(oldest));
+      emojiCache.delete(oldest);
+    }
+    emojiCache.set(key, b);
+    cachedPixels += add;
+  } else {
+    // Refresh recency so on-screen emoji survive eviction.
+    emojiCache.delete(key);
     emojiCache.set(key, b);
   }
   return b;
@@ -133,6 +148,10 @@ function gifEntry(id: string): GifEntry | null {
   let e = gifs.get(id);
   if (e) return e;
   if (typeof document === "undefined") return null;
+  // Past the cap, only drop videos not drawn in this or the previous frame. If every
+  // loaded video is on screen, draw a placeholder rather than churn (evicting a
+  // visible video just reloads it next frame, forever).
+  if (gifs.size >= MAX_GIFS && !evict(gifs.size - MAX_GIFS + 1)) return null;
   const video = document.createElement("video");
   video.muted = true;
   video.loop = true;
@@ -155,19 +174,26 @@ function gifEntry(id: string): GifEntry | null {
     entry.failed = true;
   }
   gifs.set(id, e);
-  if (gifs.size > MAX_GIFS) evict();
   return e;
 }
 
-function evict() {
-  const old = [...gifs.entries()].sort((a, b) => a[1].lastFrame - b[1].lastFrame);
-  for (const [id, e] of old.slice(0, gifs.size - MAX_GIFS)) {
+/** Drop up to `count` least recently drawn videos that are not in use. Returns true if `count` were dropped. */
+function evict(count: number): boolean {
+  const stale = [...gifs.entries()]
+    .filter(([, e]) => e.lastFrame < frameNo - 1)
+    .sort((a, b) => a[1].lastFrame - b[1].lastFrame)
+    .slice(0, count);
+  for (const [id, e] of stale) {
     e.video.pause();
     e.video.removeAttribute("src");
     e.video.load();
     gifs.delete(id);
   }
+  return stale.length >= count;
 }
+
+/** Loaded GIF videos (for tests). */
+export const loadedGifCount = () => gifs.size;
 
 /** Call before drawing a scene frame. */
 export function beginMediaFrame() {
@@ -199,9 +225,24 @@ function placeholder(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
   ctx.fillText(label, x + w / 2, y + h / 2);
 }
 
-export function drawGif(ctx: CanvasRenderingContext2D, s: ShapeOf<"gif">, opts: { animate: boolean }) {
+/**
+ * `still`: draw a video already loaded (current frame) or a placeholder, without
+ * loading, touching recency or evicting anything (PNG export).
+ */
+export function drawGif(ctx: CanvasRenderingContext2D, s: ShapeOf<"gif">, opts: { animate: boolean; still?: boolean }) {
   const { x, y } = s;
   const { w, h, gifId } = s.props;
+  if (opts.still) {
+    const e = gifs.get(gifId);
+    if (!e || e.failed || !e.ready) return placeholder(ctx, x, y, w, h, "GIF");
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, Math.min(6, w / 10, h / 10));
+    ctx.clip();
+    ctx.drawImage(e.video, x, y, w, h);
+    ctx.restore();
+    return;
+  }
   const e = gifEntry(gifId);
   if (!e || e.failed) return placeholder(ctx, x, y, w, h, "GIF");
   e.lastFrame = frameNo;

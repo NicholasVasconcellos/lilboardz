@@ -7,16 +7,21 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import * as Y from 'yjs';
-import { RECORDS_KEY } from './schema.js';
-import { COMMENTS_MAP } from '@open-board/schema';
+import { META_KEY, RECORDS_KEY } from './schema.js';
+import { COMMENTS_MAP, THEME_META_KEY } from '@open-board/schema';
+import { BOARD_META_ID } from './board/api.js';
 
 const isComment = (id: string) => id.startsWith('thread:') || id.startsWith('comment:');
+/** Board meta keys MCP can change (update_board, set_board_theme, rename_board). */
+const META_FIELDS = ['name', 'icon', THEME_META_KEY] as const;
 
 export interface Snapshot {
   ts: string;
   records: Record<string, Record<string, unknown> | null>;
   /** Comment map values (plain JSON) by key; null = didn't exist. */
   comments?: Record<string, unknown>;
+  /** Board name/icon/theme before the change (null = wasn't set), when `board:meta` changed. */
+  meta?: Record<string, unknown>;
 }
 
 const MAX_PER_KEY = 20;
@@ -31,12 +36,18 @@ export class SnapshotStore {
     const comments = doc.getMap<unknown>(COMMENTS_MAP);
     const out: Snapshot['records'] = {};
     const cm: Record<string, unknown> = {};
+    let meta: Record<string, unknown> | undefined;
     for (const id of ids) {
+      if (id === BOARD_META_ID) {
+        const mm = doc.getMap<unknown>(META_KEY);
+        meta = Object.fromEntries(META_FIELDS.map((k) => [k, mm.get(k) ?? null]));
+        continue;
+      }
       if (isComment(id)) { cm[id] = comments.get(id) ?? null; continue; }
       const m = records.get(id);
       out[id] = m instanceof Y.Map ? (m.toJSON() as Record<string, unknown>) : null;
     }
-    return { ts: new Date().toISOString(), records: out, ...(Object.keys(cm).length ? { comments: cm } : {}) };
+    return { ts: new Date().toISOString(), records: out, ...(Object.keys(cm).length ? { comments: cm } : {}), ...(meta ? { meta } : {}) };
   }
 
   /** Put the records back as they were. Records that didn't exist are deleted, with bindings pointing at them. */
@@ -44,12 +55,22 @@ export class SnapshotStore {
     const records = doc.getMap<Y.Map<unknown>>(RECORDS_KEY);
     const comments = doc.getMap<unknown>(COMMENTS_MAP);
     doc.transact(() => {
+      if (snap.meta) {
+        const mm = doc.getMap<unknown>(META_KEY);
+        for (const k of META_FIELDS) {
+          if (!(k in snap.meta)) continue;
+          const v = snap.meta[k];
+          if (v === null || v === undefined) mm.delete(k);
+          else if (typeof v === 'string' && mm.get(k) !== v) mm.set(k, v);
+        }
+      }
       for (const [id, val] of Object.entries(snap.comments ?? {})) {
         if (!isComment(id)) continue;
         if (val === null) comments.delete(id); else comments.set(id, val);
       }
       const gone = new Set<string>();
       for (const [id, val] of Object.entries(snap.records)) {
+        if (id === BOARD_META_ID) continue; // old snapshots stored it as a missing record
         if (val === null) { records.delete(id); gone.add(id); continue; }
         let m = records.get(id);
         if (!(m instanceof Y.Map)) { m = new Y.Map(); records.set(id, m); }

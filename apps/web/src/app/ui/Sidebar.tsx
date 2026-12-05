@@ -14,6 +14,39 @@ import type { LiveSync } from "../../sync/live";
 import { cleanName, MAX_USER_NAME } from "../../sync/presence";
 import { Avatar, useLive } from "./Collab";
 import { Icon } from "./icons";
+import { markFreshBoard } from "./themePrefs";
+
+/**
+ * Boards deleted while open. Until the open board is torn down, its library tracking
+ * (App's trackInLibrary) can still see a meta change and list it again; keep such
+ * entries out. Cleared once the board is left (or deliberately reopened).
+ */
+const leaving = new Set<string>();
+let leavingGuard: (() => void) | null = null;
+const LEAVE_GRACE_MS = 2000;
+
+export function forgetOpenBoard(id: string) {
+  const lib = library();
+  leaving.add(id);
+  leavingGuard ??= lib.subscribe(() => {
+    const back = [...leaving].filter((r) => lib.get().boards.some((b) => b.id === r));
+    if (back.length) lib.update((l) => back.reduce((acc, r) => removeBoard(acc, r), l));
+  });
+  const onHash = () => {
+    window.removeEventListener("hashchange", onHash);
+    // Reopened on purpose: track it normally. Otherwise stop once the old board has unmounted.
+    if (location.hash.slice(1) === id) done();
+    else setTimeout(done, LEAVE_GRACE_MS);
+  };
+  const done = () => {
+    leaving.delete(id);
+    if (!leaving.size && leavingGuard) {
+      leavingGuard();
+      leavingGuard = null;
+    }
+  };
+  window.addEventListener("hashchange", onHash);
+}
 
 type View = { kind: "home" | "starred" | "browse" | "search" } | { kind: "space"; id: string };
 
@@ -78,9 +111,14 @@ function BoardRow({ board, current, spaces, editor }: { board: LibraryBoard; cur
   };
   const remove = () => {
     setMenu(null);
+    if (current) forgetOpenBoard(board.id);
     library().update((l) => removeBoard(l, board.id));
     // Leave the board first so its database closes, then delete this browser's copy.
-    if (current) location.hash = createBoardId();
+    if (current) {
+      const id = createBoardId();
+      markFreshBoard(id); // new boards start with the user's default theme
+      location.hash = id;
+    }
     void deleteLocalBoard(board.id);
   };
 

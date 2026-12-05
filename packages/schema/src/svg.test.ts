@@ -44,6 +44,58 @@ describe("sanitizeSvg", () => {
   });
 });
 
+describe("isSafeSvg is the sanitizer's fixed point", () => {
+  const head = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">`;
+  it("rejects quoting, namespace and css-escape bypasses", () => {
+    for (const body of [
+      `<image href='http://x/y.png'/>`,
+      `<image href=http://x/y.png />`,
+      `<use href='http://x/y.svg#a'/>`,
+      `<h:script xmlns:h="http://www.w3.org/1999/xhtml">alert(1)</h:script>`,
+      `<rect style="fill:\\75 rl(http://x)"/>`,
+      `<style>.a{fill:\\75 rl(http://x)}</style>`,
+      `<rect style="fill:image-set('http://x/a.png' 1x)"/>`,
+      `<style>@font-face{font-family:a;src:url(#x)}</style>`,
+      `<rect width="1" height="1" width="2"/>`,
+    ]) expect(isSafeSvg(head + body + "</svg>"), body).toBe(false);
+  });
+
+  it("unsafe css is dropped by the sanitizer", () => {
+    const c = sanitizeSvg(`${head}<rect style="fill:\\75 rl(http://x)" fill="url(#a)"/><style>@font-face{src:x}</style><style>.b{fill:image-set("a.png" 1x)}</style></svg>`);
+    expect(c.svg).toBe(`${head}<rect fill="url(#a)"/></svg>`);
+  });
+
+  it("accepts sanitizer output that the old regex check refused", () => {
+    for (const body of [
+      `<title>javascript: basics</title>`,
+      `<text>see url(x) and "quotes" &amp; 'more'</text>`,
+      `<text>a&#1;&bogus;b</text><desc>&bogus;</desc>`,
+    ]) {
+      const c = sanitizeSvg(head + body + "</svg>");
+      expect(isSafeSvg(c.svg), c.svg).toBe(true);
+      expect(sanitizeSvg(c.svg).svg).toBe(c.svg);
+    }
+  });
+
+  it("rejects anything not in canonical form", () => {
+    expect(isSafeSvg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect  width="1"/></svg>`)).toBe(false);
+    expect(isSafeSvg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><!-- x --></svg>`)).toBe(false);
+    expect(isSafeSvg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"></svg><script/>`)).toBe(false);
+  });
+
+  it("refuses <use> fan-out and cycles", () => {
+    let defs = `<g id="g0"><rect width="1" height="1"/></g>`;
+    for (let k = 1; k <= 9; k++) defs += `<g id="g${k}">${`<use href="#g${k - 1}"/>`.repeat(10)}</g>`;
+    const bomb = `${head}<defs>${defs}</defs><use href="#g9"/></svg>`;
+    expect(() => sanitizeSvg(bomb)).toThrow(/too many/);
+    expect(isSafeSvg(bomb)).toBe(false);
+    expect(() => sanitizeSvg(`${head}<g id="a"><use href="#a"/></g></svg>`)).toThrow(/cycle/);
+    // Modest reuse is fine.
+    const fine = `${head}<defs><g id="a"><rect width="1" height="1"/></g></defs>${`<use href="#a"/>`.repeat(50)}</svg>`;
+    expect(isSafeSvg(sanitizeSvg(fine).svg)).toBe(true);
+  });
+});
+
 describe("packs", () => {
   const svg = `<svg viewBox="0 0 64 32"><rect width="64" height="32" fill="currentColor"/></svg>`;
 

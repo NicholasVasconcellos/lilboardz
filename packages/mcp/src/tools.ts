@@ -535,7 +535,7 @@ Example: const {shapes}=board.find({type:'sticky',text:'bug'}); board.update(sha
   }, guarded('list_shape_packs', async () => {
     svc.rate(p);
     svc.requireScope(p, SCOPES.read);
-    return ok({ packs: await svc.packs.list() });
+    return ok({ packs: await svc.packs.list(p.userId) });
   }));
 
   server.registerTool('search_pack_shapes', {
@@ -550,7 +550,7 @@ Example: const {shapes}=board.find({type:'sticky',text:'bug'}); board.update(sha
   }, guarded('search_pack_shapes', async ({ query, packId, limit }) => {
     svc.rate(p);
     svc.requireScope(p, SCOPES.read);
-    return ok(capped({ shapes: await svc.packs.search(query, packId, limit ?? 50) }));
+    return ok(capped({ shapes: await svc.packs.search(p.userId, query, packId, limit ?? 50) }));
   }));
 
   server.registerTool('add_pack_shapes', {
@@ -572,7 +572,7 @@ Example: const {shapes}=board.find({type:'sticky',text:'bug'}); board.update(sha
     svc.requireScope(p, SCOPES.write);
     const inputs: Array<{ type: 'icon'; x: number; y: number; parentId?: string; props: Record<string, unknown> }> = [];
     for (const s of shapes) {
-      const { pack, shape } = await svc.packs.shape(s.pack, s.id);
+      const { pack, shape } = await svc.packs.shape(p.userId, s.pack, s.id);
       const size = defaultSize(shape);
       const w = s.w ?? (s.h ? (s.h * shape.w) / shape.h : size.w);
       const h = s.h ?? (s.w ? (s.w * shape.h) / shape.w : size.h);
@@ -587,15 +587,16 @@ Example: const {shapes}=board.find({type:'sticky',text:'bug'}); board.update(sha
 
   server.registerTool('import_shape_pack', {
     title: 'Import shape pack',
-    description: `Validate a shape pack (JSON manifest with inline SVG) and make it usable with add_pack_shapes on this server. Use it to bring your own icons or ones you generate. Unsafe SVG parts are removed; bad shapes are skipped and reported. Format:
+    description: `Validate a shape pack (JSON manifest with inline SVG) and make it usable with add_pack_shapes for you on this server (other users do not see it; ids of built-in packs are refused). Use it to bring your own icons or ones you generate. Unsafe SVG parts are removed; bad shapes are skipped and reported. Format:
 {"format":"${S.PACK_FORMAT}","id":"my-pack","name":"My pack","license":"CC0-1.0","shapes":[{"id":"server","name":"Server","tags":["infra"],"svg":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">...</svg>"}]}
 Use currentColor in single-color SVGs so the color option works. To use it in the web app too, the user pastes the same JSON in Shapes > Add.`,
     inputSchema: z.object({ pack: z.record(z.string(), z.unknown()).describe('The pack manifest object') }),
+    scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, guarded('import_shape_pack', async ({ pack }) => {
     svc.rate(p);
-    svc.requireScope(p, SCOPES.read);
-    const r = svc.packs.import(pack);
+    svc.requireScope(p, SCOPES.write);
+    const r = await svc.packs.import(p.userId, pack);
     return ok({ id: r.pack.id, name: r.pack.name, count: r.pack.shapes.length, skipped: r.skipped.slice(0, 50) });
   }));
 

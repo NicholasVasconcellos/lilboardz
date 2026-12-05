@@ -132,10 +132,14 @@ function parse(src: string): El {
   return root;
 }
 
-/** CSS values that could fetch or script are dropped. Only local url(#id) references stay. */
+/**
+ * CSS values that could fetch or script are dropped. Only local url(#id) references stay.
+ * Any backslash is refused: CSS escapes (`\75 rl(`) could spell anything.
+ */
 function unsafeCss(v: string): boolean {
-  const s = v.toLowerCase().replace(/\\/g, "");
-  if (s.includes("javascript:") || s.includes("expression(") || s.includes("@import") || s.includes("behavior:") || s.includes("-moz-binding")) return true;
+  if (v.includes("\\")) return true;
+  const s = v.toLowerCase();
+  if (/javascript:|expression\(|@import|@font-face|@namespace|behavior:|-moz-binding|image-set\(|image\(|cross-fade\(|element\(|src\(/.test(s)) return true;
   const re = /url\s*\(\s*(['"]?)\s*([^'")\s]*)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(s))) if (!m[2]!.startsWith("#")) return true;
@@ -158,9 +162,11 @@ function cleanAttrs(tag: string, attrs: Array<[string, string]>): Array<[string,
     }
     if (/^(src|action|formaction|data|ev:event|attributename|to|from|values|begin)$/.test(lower)) continue;
     if (unsafeCss(value)) continue;
-    out.push([name, value]);
+    out.push([name, value.replace(XML_INVALID, "")]);
   }
-  return out;
+  // One value per name (the first wins), so the output is well-formed XML.
+  const seen = new Set<string>();
+  return out.filter(([k]) => (seen.has(k) ? false : (seen.add(k), true)));
 }
 
 function cleanTree(el: El, depth: number): El | null {
@@ -168,7 +174,13 @@ function cleanTree(el: El, depth: number): El | null {
   const children: Array<El | string> = [];
   for (const c of el.children) {
     if (typeof c === "string") {
-      if (TEXT_ELEMENTS.has(el.tag)) children.push(c);
+      if (!TEXT_ELEMENTS.has(el.tag)) continue;
+      // Canonical text: no XML-invalid chars, no empty runs, adjacent runs merged.
+      const t = c.replace(XML_INVALID, "");
+      if (!t) continue;
+      const last = children.length - 1;
+      if (last >= 0 && typeof children[last] === "string") children[last] += t;
+      else children.push(t);
     } else {
       const k = cleanTree(c, depth + 1);
       if (k) children.push(k);
@@ -177,12 +189,53 @@ function cleanTree(el: El, depth: number): El | null {
   if (el.tag === "style") {
     const css = children.filter((c): c is string => typeof c === "string").join("");
     if (unsafeCss(css)) return null;
-    return { tag: "style", attrs: [], children: [css] };
+    return { tag: "style", attrs: [], children: css ? [css] : [] };
   }
   if (el.tag === "image" && !el.attrs.some(([k]) => k === "href" || k === "xlink:href")) return null;
   const attrs = cleanAttrs(el.tag, el.attrs);
   if (el.tag === "image" && !attrs.some(([k]) => k === "href")) return null;
   return { tag: el.tag, attrs, children };
+}
+
+/** Max element instances after expanding `<use>` (and other href) references. */
+export const MAX_SVG_INSTANCES = 5_000;
+
+/**
+ * Count the elements the renderer would instantiate once every `href="#id"` is expanded,
+ * memoized per element, so nested `<use>` fan-out (10 x 10 x ... ) is caught without expanding.
+ * Throws SvgError past MAX_SVG_INSTANCES or on a reference cycle.
+ */
+function checkInstances(root: El): void {
+  const byId = new Map<string, El>();
+  const index = (el: El) => {
+    const id = el.attrs.find(([k]) => k === "id")?.[1];
+    if (id !== undefined && !byId.has(id)) byId.set(id, el);
+    for (const c of el.children) if (typeof c !== "string") index(c);
+  };
+  index(root);
+  const memo = new Map<El, number>();
+  const active = new Set<El>();
+  const count = (el: El): number => {
+    const known = memo.get(el);
+    if (known !== undefined) return known;
+    if (active.has(el)) throw new SvgError("SVG references form a cycle");
+    active.add(el);
+    let n = 1;
+    for (const c of el.children) {
+      if (typeof c !== "string") n += count(c);
+      if (n > MAX_SVG_INSTANCES) break;
+    }
+    const href = el.attrs.find(([k]) => k === "href")?.[1];
+    if (n <= MAX_SVG_INSTANCES && href?.startsWith("#")) {
+      const target = byId.get(href.slice(1));
+      if (target) n += count(target);
+    }
+    active.delete(el);
+    if (n > MAX_SVG_INSTANCES) throw new SvgError("SVG expands to too many elements");
+    memo.set(el, n);
+    return n;
+  };
+  count(root);
 }
 
 function serialize(el: El | string): string {
@@ -232,24 +285,45 @@ export function sanitizeSvg(input: string): CleanSvg {
     ["viewBox", vb.join(" ")],
     ...clean.attrs.filter(([k]) => k !== "viewBox" && k !== "width" && k !== "height" && k !== "x" && k !== "y"),
   ];
+  checkInstances(clean);
   const svg = serialize(clean);
   if (svg.length > MAX_SVG_BYTES) throw new SvgError(`SVG is over ${Math.round(MAX_SVG_BYTES / 1000)} KB after cleaning`);
   return { svg, width: vb[2]!, height: vb[3]!, recolorable: /currentColor/i.test(svg) };
 }
 
+// Recent verdicts: records are re-validated on every sync, and icons repeat a lot.
+const safeCache = new Map<string, boolean>();
+const SAFE_CACHE_BYTES = 4_000_000;
+let safeCacheBytes = 0;
+
 /**
- * Cheap check that a stored SVG is in the sanitizer's output shape. Used when
- * validating board records from peers; it never needs to parse.
+ * True when `svg` is exactly what sanitizeSvg produces for it (its canonical, cleaned form).
+ * Used when validating board records from peers: anything a raw-text check could miss
+ * (quoting, namespaces, CSS escapes, `<use>` fan-out) is decided by the sanitizer itself.
  */
 export function isSafeSvg(svg: string): boolean {
   if (typeof svg !== "string" || svg.length > MAX_SVG_BYTES) return false;
-  if (!svg.startsWith(`<svg xmlns="${SVG_NS}"`) || !svg.endsWith("</svg>") && !svg.endsWith("/>")) return false;
-  const s = svg.toLowerCase();
-  if (/<(?:script|foreignobject|iframe|object|embed|anim\w*|set|a|discard|handler|listener)[\s/>]/i.test(s)) return false;
-  if (/\son[a-z]+\s*=/.test(s) || s.includes("javascript:") || s.includes("<!") || s.includes("<?") || s.includes("@import")) return false;
-  if (/href\s*=\s*"(?!#|data:image\/(?:png|jpeg|gif|webp);base64,)/.test(s)) return false;
-  if (/url\s*\(\s*['"]?\s*(?!#)/.test(s)) return false;
-  return true;
+  if (!svg.startsWith(`<svg xmlns="${SVG_NS}"`)) return false;
+  const hit = safeCache.get(svg);
+  if (hit !== undefined) {
+    safeCache.delete(svg);
+    safeCache.set(svg, hit);
+    return hit;
+  }
+  let ok: boolean;
+  try {
+    ok = sanitizeSvg(svg).svg === svg;
+  } catch {
+    ok = false;
+  }
+  while (safeCache.size && safeCacheBytes + svg.length > SAFE_CACHE_BYTES) {
+    const oldest = safeCache.keys().next().value!;
+    safeCache.delete(oldest);
+    safeCacheBytes -= oldest.length;
+  }
+  safeCache.set(svg, ok);
+  safeCacheBytes += svg.length;
+  return ok;
 }
 
 /** Replace currentColor with a concrete color (for drawing as an image). */

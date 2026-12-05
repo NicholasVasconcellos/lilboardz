@@ -218,6 +218,8 @@ export const DEFAULT_PAGE_ID = "page:main";
  */
 export const MAX_RECORDS = 20_000;
 export const MAX_TOTAL_POINTS = 500_000;
+/** Total icon SVG text (bytes, as string length) a board loads, renders and writes. */
+export const MAX_TOTAL_SVG_BYTES = 8_000_000;
 
 export * from "./theme";
 export { THEMES, DEFAULT_THEME_ID, classic, getTheme, isThemeId, themePatch, type ThemePatchOptions } from "./themes";

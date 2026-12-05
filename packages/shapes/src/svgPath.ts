@@ -16,16 +16,28 @@ export function parseSvgPath(d: string): Ops {
   const p = new Path();
   let i = 0, cmd = "", x = 0, y = 0, sx = 0, sy = 0;
   let lcx = 0, lcy = 0, lastCmd = ""; // last control point, for S/T
+  const isCmd = (t: string) => /^[a-zA-Z]$/.test(t);
   const n = () => {
     const t = tokens[i++];
-    if (t === undefined || /[a-zA-Z]/.test(t)) throw new Error("bad path data");
+    if (t === undefined || isCmd(t)) throw new Error("bad path data");
     const v = Number(t);
     if (!Number.isFinite(v)) throw new Error("bad number");
     return v;
   };
+  /** Arc flag: a single 0/1, which may be packed with what follows ("1100" = 1, 1, "00"). */
+  const flag = () => {
+    const t = tokens[i];
+    if (t === undefined || !/^[01]/.test(t)) throw new Error("bad arc flag");
+    if (t.length === 1) { i++; return t === "1"; }
+    tokens[i] = t.slice(1);
+    return t[0] === "1";
+  };
+  const fin = (...v: number[]) => {
+    for (const k of v) if (!Number.isFinite(k)) throw new Error("path coordinates out of range");
+  };
   while (i < tokens.length) {
     const t = tokens[i]!;
-    if (/[a-zA-Z]/.test(t)) {
+    if (isCmd(t)) {
       cmd = t;
       i++;
       if (!(cmd.toLowerCase() in ARGS)) throw new Error(`unsupported command ${cmd}`);
@@ -52,7 +64,7 @@ export function parseSvgPath(d: string): Ops {
         break;
       }
       case "s": {
-        const r = "cs".includes(lastCmd);
+        const r = lastCmd === "c" || lastCmd === "s";
         const x1 = r ? 2 * x - lcx : x, y1 = r ? 2 * y - lcy : y;
         const x2 = ox + n(), y2 = oy + n();
         x = ox + n(); y = oy + n();
@@ -68,7 +80,7 @@ export function parseSvgPath(d: string): Ops {
         break;
       }
       case "t": {
-        const r = "qt".includes(lastCmd);
+        const r = lastCmd === "q" || lastCmd === "t";
         const qx = r ? 2 * x - lcx : x, qy = r ? 2 * y - lcy : y;
         x = ox + n(); y = oy + n();
         p.Q(qx, qy, x, y);
@@ -76,9 +88,10 @@ export function parseSvgPath(d: string): Ops {
         break;
       }
       case "a": {
-        const rx = n(), ry = n(), rot = n(), large = n(), sweep = n();
+        const rx = n(), ry = n(), rot = n(), large = flag(), sweep = flag();
         const ex = ox + n(), ey = oy + n();
-        arcTo(p, x, y, rx, ry, rot, !!large, !!sweep, ex, ey);
+        fin(ex, ey);
+        arcTo(p, x, y, rx, ry, rot, large, sweep, ex, ey);
         x = ex; y = ey;
         break;
       }
@@ -87,6 +100,7 @@ export function parseSvgPath(d: string): Ops {
         x = sx; y = sy;
         break;
     }
+    fin(x, y, lcx, lcy);
     lastCmd = lc;
   }
   return p.ops;
