@@ -276,6 +276,14 @@ body {
   max-width: calc(100vw - 16px); flex-wrap: wrap;
   will-change: transform;
 }
+.ob-cb-grip {
+  display: inline-flex; align-items: center; justify-content: center; align-self: stretch;
+  width: 22px; min-height: 36px; padding: 0; margin-right: 2px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--ob-muted); opacity: 0.7;
+  cursor: grab; touch-action: none;
+}
+.ob-cb-grip:hover, .ob-cb-grip:focus-visible { opacity: 1; background: var(--ob-hover); }
+.ob-cb-grip:active { cursor: grabbing; }
 .ob-cb-group { display: flex; align-items: center; gap: 2px; padding: 0 4px; }
 .ob-cb-group + .ob-cb-group { border-left: 1px solid var(--ob-line); }
 .ob-cb-btn {
@@ -986,7 +994,13 @@ body {
    carry its own backdrop-filter: inside the parent's backdrop root it can't blur the board and
    Chromium paints overlapping layers through it. Give it an opaque base instead, so translucent
    theme panels (glass, amorphous) don't show board objects through the popup. */
-.ob-root .ob-island .ob-island {
+/* Menus, popovers, panels and dialogs are solid in every theme: board content must never show
+   through them. They drop the backdrop blur and paint the theme's panel tint over an opaque base,
+   so translucent themes (glass, amorphous) keep their tint without being see-through.
+   Bars (toolbar, zoom, top bars) stay frosted. `html` lifts specificity over theme files. */
+.ob-root .ob-island .ob-island,
+html .ob-root :is(.ob-menu, .ob-pop, .ob-cm, .ob-picker, .ob-dialog, .ob-welcome, .ob-theme-panel, .ob-panel,
+  .ob-sidebar, .ob-shapes, .ob-cmt-panel, .ob-cmt-card, .ob-cmt-pop, .ob-cmt-menu, .ob-cb-pop) {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   background-color: var(--ob-bg);

@@ -587,7 +587,62 @@ export class MarqueeInteraction implements Interaction {
 }
 
 // ---------------------------------------------------------------------
-type BoxTool = "sticky" | "text" | "geo" | "frame";
+export type BoxTool = "sticky" | "text" | "geo" | "frame";
+
+export const isBoxTool = (t: string): t is BoxTool => t === "sticky" || t === "text" || t === "geo" || t === "frame";
+
+/** Size and spot a click (no drag) places a new shape at, centred on `p`. */
+export function defaultBox(editor: Editor, kind: BoxTool, p: Vec): Box {
+  if (kind === "sticky") return { x: p.x - STICKY_SIZE / 2, y: p.y - STICKY_SIZE / 2, w: STICKY_SIZE, h: STICKY_SIZE };
+  if (kind === "text") {
+    const lh = FONT_SIZE[editor.styles.size] * ACTIVE_THEME.typography.text.lineHeight;
+    return { x: p.x, y: p.y - lh / 2 - 4, w: 20, h: lh };
+  }
+  if (kind === "frame") {
+    const z = editor.camera.z;
+    const w = 640 / Math.max(z, 0.5), h = 400 / Math.max(z, 0.5);
+    return { x: p.x - w / 2, y: p.y - h / 2, w, h };
+  }
+  const [w, h] = getShapeDef(editor.styles.geo).size ?? [160, 110];
+  return { x: p.x - w / 2, y: p.y - h / 2, w, h };
+}
+
+type BaseFields = ReturnType<Editor["baseShape"]>;
+
+/** The record a box tool creates in box `b`, with the current styles. */
+export function buildBoxShape(editor: Editor, kind: BoxTool, b: Box, dragged: boolean, base: BaseFields): ShapeRecord {
+  const { styles } = editor;
+  switch (kind) {
+    case "sticky":
+      return { ...base, type: "sticky", props: { w: STICKY_SIZE, h: STICKY_SIZE, color: styles.stickyColor, size: "m", align: "middle", text: "" } };
+    case "text":
+      return { ...base, type: "text", props: { w: Math.max(b.w, 20), color: styles.color, size: styles.size, align: "start", autoSize: !dragged, text: "" } };
+    case "geo":
+      return {
+        ...base, type: "geo",
+        props: { w: b.w, h: b.h, geo: styles.geo, color: styles.color, fill: styles.fill, dash: styles.dash, size: styles.size, align: "middle", text: "", ...geoStrokeDefault() },
+      };
+    case "frame":
+      return { ...base, index: editor.indexBelow(1)[0]!, type: "frame", props: { w: b.w, h: b.h, name: "Frame" } };
+  }
+}
+
+/** Id of the hover preview record. Never written to the store. */
+/** How solid the hover preview is drawn. */
+export const PREVIEW_OPACITY = 0.45;
+
+export const PLACE_PREVIEW_ID = "shape:place-preview";
+
+/**
+ * Ghost of what a click with a box tool would place at `p` (hover preview).
+ * Text previews say "Text" so they're visible before typing.
+ */
+export function placePreview(editor: Editor, kind: BoxTool, p: Vec): ShapeRecord {
+  const b = defaultBox(editor, kind, p);
+  const base = { id: PLACE_PREVIEW_ID, parentId: DEFAULT_PAGE_ID, index: "a0", x: b.x, y: b.y, rotation: 0, opacity: PREVIEW_OPACITY, isLocked: false, meta: {} };
+  const s = { ...buildBoxShape(editor, kind, b, false, base), index: "a0" } as ShapeRecord;
+  return s.type === "text" ? { ...s, props: { ...s.props, text: "Text" } } : s;
+}
 
 export class CreateBoxInteraction implements Interaction {
   private id: string | null = null;
@@ -607,22 +662,7 @@ export class CreateBoxInteraction implements Interaction {
   }
 
   private make(b: Box, dragged: boolean): ShapeRecord {
-    const { editor } = this;
-    const { styles } = editor;
-    const base = editor.baseShape(b.x, b.y);
-    switch (this.kind) {
-      case "sticky":
-        return { ...base, type: "sticky", props: { w: STICKY_SIZE, h: STICKY_SIZE, color: styles.stickyColor, size: "m", align: "middle", text: "" } };
-      case "text":
-        return { ...base, type: "text", props: { w: Math.max(b.w, 20), color: styles.color, size: styles.size, align: "start", autoSize: !dragged, text: "" } };
-      case "geo":
-        return {
-          ...base, type: "geo",
-          props: { w: b.w, h: b.h, geo: styles.geo, color: styles.color, fill: styles.fill, dash: styles.dash, size: styles.size, align: "middle", text: "", ...geoStrokeDefault() },
-        };
-      case "frame":
-        return { ...base, index: editor.indexBelow(1)[0]!, type: "frame", props: { w: b.w, h: b.h, name: "Frame" } };
-    }
+    return buildBoxShape(this.editor, this.kind, b, dragged, this.editor.baseShape(b.x, b.y));
   }
 
   move(e: PointerInfo) {
@@ -644,19 +684,7 @@ export class CreateBoxInteraction implements Interaction {
     const p = this.start.page;
     let created = this.id ? editor.store.getShape(this.id) : null;
     if (!created) {
-      const z = editor.camera.z;
-      let b: Box;
-      if (this.kind === "sticky") b = { x: p.x - STICKY_SIZE / 2, y: p.y - STICKY_SIZE / 2, w: STICKY_SIZE, h: STICKY_SIZE };
-      else if (this.kind === "text") {
-        const lh = FONT_SIZE[editor.styles.size] * ACTIVE_THEME.typography.text.lineHeight;
-        b = { x: p.x, y: p.y - lh / 2 - 4, w: 20, h: lh };
-      } else if (this.kind === "frame") {
-        const w = 640 / Math.max(z, 0.5), h = 400 / Math.max(z, 0.5);
-        b = { x: p.x - w / 2, y: p.y - h / 2, w, h };
-      } else {
-        const [w, h] = getShapeDef(editor.styles.geo).size ?? [160, 110];
-        b = { x: p.x - w / 2, y: p.y - h / 2, w, h };
-      }
+      const b = defaultBox(editor, this.kind, p);
       created = this.make(b, false);
       editor.store.put([created], { merge: this.step });
     }

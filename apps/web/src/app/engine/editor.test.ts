@@ -399,3 +399,46 @@ describe("font size selection (auto-fit)", () => {
     expect(ed.getUi().selectionStyle!.mixed).toContain("fontSize");
   });
 });
+
+describe("placement preview", () => {
+  const at = { x: 500, y: 300 };
+  it("ghosts the active box tool at the cursor, at the size a click places, without touching the store", () => {
+    const ed = mk();
+    ed.setTool("sticky");
+    ed.placeAt = at;
+    const s = ed.placePreview()!;
+    expect(s.type).toBe("sticky");
+    expect(s.opacity).toBeLessThan(1);
+    const g = ed.geom(s).box;
+    expect(g.x + g.w / 2).toBeCloseTo(at.x);
+    expect(g.y + g.h / 2).toBeCloseTo(at.y);
+    expect(ed.store.shapes()).toHaveLength(0);
+
+    ed.setTool("geo", "ellipse");
+    ed.placeAt = at;
+    const geo = ed.placePreview()!;
+    expect(geo.type === "geo" && geo.props.geo).toBe("ellipse");
+
+    ed.setTool("text");
+    ed.placeAt = at;
+    const t = ed.placePreview()!;
+    expect(t.type === "text" && t.props.text).toBe("Text");
+
+    ed.setTool("frame");
+    ed.placeAt = at;
+    expect(ed.placePreview()!.type).toBe("frame");
+  });
+
+  it("shows nothing for other tools and clears when leaving box tools", () => {
+    const ed = mk();
+    ed.setTool("sticky");
+    ed.placeAt = at;
+    ed.setTool("select");
+    expect(ed.placeAt).toBeNull();
+    ed.placeAt = at;
+    expect(ed.placePreview()).toBeNull();
+    ed.setTool("arrow");
+    ed.placeAt = at;
+    expect(ed.placePreview()).toBeNull();
+  });
+});

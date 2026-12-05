@@ -871,6 +871,21 @@ export class Editor {
   /** Dot under the pointer: its ghost shape is previewed. */
   quickHover: QuickDir | null = null;
 
+  /** Page point under a hovering mouse/pen while a box tool is on: a ghost of the shape is drawn there. */
+  placeAt: Vec | null = null;
+
+  /** Ghost of the shape a click would place now, or null. */
+  placePreview(): ShapeRecord | null {
+    if (!this.placeAt || this.interaction || this.spaceHeld || !tools.isBoxTool(this.tool)) return null;
+    return tools.placePreview(this, this.tool, this.placeAt);
+  }
+
+  private setPlaceAt(p: Vec | null) {
+    if (!p && !this.placeAt) return;
+    this.placeAt = p;
+    this.requestRender(false);
+  }
+
   private quickEligible(s: ShapeRecord | null | undefined): s is ShapeOf<"geo"> | ShapeOf<"sticky"> {
     return !!s && !s.isLocked && (s.type === "geo" || s.type === "sticky");
   }
@@ -1192,6 +1207,7 @@ export class Editor {
       });
       if (closed) ctx.closePath();
     };
+    this.renderPlacePreview(ctx);
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = ACCENT;
     // Hover and binding hints
@@ -1279,6 +1295,19 @@ export class Editor {
       }
     }
     if (this.peers.length) this.renderPeers(ctx, poly);
+  }
+
+  /** Translucent ghost of the shape a click would place, under the cursor. */
+  private renderPlacePreview(ctx: CanvasRenderingContext2D) {
+    const s = this.placePreview();
+    if (!s) return;
+    const { dpr, camera: c } = this;
+    const resolve = this.resolveArrow;
+    ctx.save();
+    ctx.setTransform(dpr * c.z, 0, 0, dpr * c.z, dpr * c.z * c.x, dpr * c.z * c.y);
+    // Own geometry: the preview never enters the shared geom cache.
+    drawShape(ctx, s, { zoom: c.z, geom: (r) => computeGeom(r, resolve), frost: false, badges: false });
+    ctx.restore();
   }
 
   /** Free rotate: a spoke from the pivot to the pointer and the angle turned. */
@@ -1440,6 +1469,7 @@ export class Editor {
     this.tool = tool;
     this.quickId = null;
     this.quickHover = null;
+    if (!tools.isBoxTool(tool)) this.placeAt = null;
     if (geo) this.styles.geo = geo;
     if (tool !== "select" && tool !== "hand") this.setSelection([]);
     this.updateCursor();
@@ -2026,6 +2056,7 @@ export class Editor {
     on(el, "pointermove", this.onPointerMove);
     on(el, "pointerup", this.onPointerUp);
     on(el, "pointercancel", this.onPointerCancel);
+    on(el, "pointerleave", () => this.setPlaceAt(null));
     on(el, "contextmenu", this.onContextMenu);
     on(this.container, "wheel", this.onWheel, { passive: false });
     on(this.container, "gesturestart", this.onGesture, { passive: false } as AddEventListenerOptions);
@@ -2116,6 +2147,8 @@ export class Editor {
       this.requestRender(false);
       return;
     }
+    // Touch has no hover: a ghost would stick where the finger lifted.
+    this.setPlaceAt(e.pointerType !== "touch" && tools.isBoxTool(this.tool) ? info.page : null);
     if (e.pointerType === "mouse" && this.tool === "select") {
       const handle = this.handleAt(info.screen);
       const hover = handle ? null : this.getShapeAt(info.page)?.id ?? null;
