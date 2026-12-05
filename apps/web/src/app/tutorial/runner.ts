@@ -56,8 +56,10 @@ export class TutorialRunner {
   private refs: Map<string, string>;
   private base!: StepBase;
   private memo: Record<string, unknown> = {};
-  /** Events are ignored while true (seeding, silent skip). */
+  /** Events are ignored while true (re-seeding, silent skip). */
   private quiet = false;
+  /** Seed records going back in: they never become `$last`. */
+  private seeding = false;
   private pending = false;
   private destroyed = false;
   /** Times "Do it for me" had to force a step (a lesson bug; tests assert 0). */
@@ -68,8 +70,8 @@ export class TutorialRunner {
     const { store } = editor;
     this.offs.push(
       store.subscribe((change) => {
-        if (this.quiet) return;
-        if (change.local) {
+        // A silent skip still tracks `$last`: the next step may work on what it added.
+        if (change.local && !this.seeding) {
           for (const id of change.added) {
             const s = store.getShape(id);
             if (s && s.type !== "arrow") this.refs.set("$last", id);
@@ -150,13 +152,13 @@ export class TutorialRunner {
     // Bindings only when both ends are (or will be) there.
     const ids = new Set([...back.map((r) => r.id), ...store.shapes().map((s) => s.id)]);
     const put = back.filter((r) => !("fromId" in r) || (ids.has(r.fromId) && ids.has(r.toId)));
-    this.quiet = true;
+    this.quiet = this.seeding = true;
     try {
       store.transact(() => {
         store.put(put);
       });
     } finally {
-      this.quiet = false;
+      this.quiet = this.seeding = false;
     }
     for (const [ref, id] of this.seed.refs) this.refs.set(ref, id);
     return true;
@@ -194,7 +196,9 @@ export class TutorialRunner {
   }
 
   private dispatch(ev: TourEvent) {
-    if (this.destroyed || this.phase !== "active" || this.pending) return;
+    // Quiet covers every event kind: a silent skip's camera or UI change must not complete
+    // (and, with no success pause, advance) the step being skipped.
+    if (this.destroyed || this.quiet || this.phase !== "active" || this.pending) return;
     const def = this.def();
     if (def.done === "ack") return;
     if (def.done(ev, this.ctx())) this.complete();

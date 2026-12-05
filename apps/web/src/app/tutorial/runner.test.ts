@@ -66,6 +66,34 @@ describe("TutorialRunner", () => {
     expect(ed.store.bindings().length).toBe(2);
   });
 
+  it("a skipped step's silent result becomes $last, so the next step can use it", async () => {
+    const { ed, runner } = await start("place-shapes");
+    runner.skip(); // sticky-tool
+    runner.skip(); // sticky-place: "type" needs $last, so the sticky is placed silently
+    await flush();
+    expect(runner.getState().step.id).toBe("type");
+    const last = runner.ctx().ref("$last");
+    expect(last && ed.store.getShape(last)?.type).toBe("sticky");
+    runner.doItForMe();
+    await flush();
+    expect(runner.getState().step.id).toBe("geo-tool");
+    expect(runner.forced).toBe(0);
+  });
+
+  it("skip moves on exactly one step when the silent run fires a camera change", async () => {
+    const { ed, runner } = await start("move-around");
+    // Make "zoom" need the pan, so skipping "pan" runs its simulate silently.
+    runner.lesson.def.steps.zoom!.pre = () => false;
+    try {
+      runner.skip();
+      await flush();
+      expect(ed.camera).toBeDefined();
+      expect(runner.getState().step.id).toBe("zoom");
+    } finally {
+      delete runner.lesson.def.steps.zoom!.pre;
+    }
+  });
+
   it("back returns to the previous step without undoing", async () => {
     const { ed, runner } = await start("place-shapes");
     runner.doItForMe();
