@@ -792,7 +792,7 @@ function UpdatesPanel({
             <div className="ob-cmt-menu" role="group" aria-label="Settings">
               <label className="ob-cmt-check">
                 <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />
-                Show comments on board <kbd>{kbd("view.comments")}</kbd>
+                Show comments on board {kbd("view.comments") && <kbd>{kbd("view.comments")}</kbd>}
               </label>
             </div>
           )}

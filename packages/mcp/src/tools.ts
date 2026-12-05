@@ -12,7 +12,6 @@ import { BoardError } from './errors.js';
 import { BOARD_ICONS, MAX_BOARD_NAME, ShapeTypeEnum, SHAPE_TYPES, SHAPE_CATEGORIES, shapeKinds } from './schema.js';
 import { THEMES } from '@open-board/schema';
 import { KEY_GROUPS, canRebind, getBinding, searchKeymap, type ActionId, type KeyPlatform } from '@open-board/schema/keymap';
-
 import { zodMessage } from './codemode/sandbox.js';
 import { BOARD_API_DTS } from './codemode/typings.js';
 import { boardIdFromLink } from './board/webrtc.js';

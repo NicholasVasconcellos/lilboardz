@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
 import {
   KEY_OVERRIDES_VERSION,
   allChordsOf,
+  applyOverrides,
   canRebind,
   getBinding,
   overrideConflicts,
@@ -156,10 +157,10 @@ export class KeyOverridesStore {
   }
 }
 
+/** `id`'s entry with its override applied the same way dispatch and conflict checks see it. */
 function effective(id: ActionId, o: KeyOverrideMap) {
   const b = getBinding(id);
-  const keys = o[id];
-  return keys ? { ...b, keys, mac: undefined, aliases: undefined } : b;
+  return Object.prototype.hasOwnProperty.call(o, id) ? applyOverrides({ [id]: o[id]! }, [b])[0]! : b;
 }
 
 export const keyOverridesStore = new KeyOverridesStore();
