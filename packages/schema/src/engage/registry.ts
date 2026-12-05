@@ -113,6 +113,8 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   /** MCP input (plain texts); `fromInput` makes a def with stable generated ids. */
   input?: z.ZodType<any>;
   fromInput?(input: any): D;
+  /** MCP answer in a friendlier shape (e.g. ratings by position); returns the stored response or throws. */
+  responseInput?(def: D, input: unknown): R;
   /** Def-aware response check (budget, option count). True or an error message. */
   check?(def: D, data: R): true | string;
   /** Bridge arrival stamps (quiz). */
