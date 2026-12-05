@@ -728,6 +728,13 @@ body {
 .ob-kb-row dd { margin: 0; text-align: right; white-space: nowrap; }
 .ob-kb-when { color: var(--ob-muted); font-size: 12px; }
 .ob-kb-or { color: var(--ob-muted); font-size: 12px; }
+.ob-kb-custom { padding: 0 4px; }
+.ob-kb-edit { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; white-space: normal; }
+.ob-kb-edit .ob-kb-change { padding: 2px 6px; }
+.ob-kb-rec { font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+.ob-kb-msg { flex-basis: 100%; margin: 2px 0 0; font-size: 12px; color: var(--ob-muted); text-align: right; }
+.ob-kb-changed { color: var(--ob-accent, currentColor); font-size: 10px; }
+.ob-kb-unset { color: var(--ob-muted); font-size: 12px; font-style: italic; }
 .ob-kb-panel kbd {
   white-space: nowrap; display: inline-block; min-width: 1.4em; text-align: center; margin-left: 2px;
   font: 12px var(--ob-font); padding: 1px 5px; border: 1px solid var(--ob-line); border-bottom-width: 2px; border-radius: 5px;

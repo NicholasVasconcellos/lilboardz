@@ -8,6 +8,7 @@ import { flushSync } from "react-dom";
 import {
   KEY_GROUPS,
   chordParts,
+  canRebind,
   eventChord,
   formatChord,
   getBinding,
@@ -18,11 +19,13 @@ import {
   type ShortcutRow,
 } from "@open-board/schema/keymap";
 import type { Editor } from "../engine/editor";
-import { effectiveBinding, onKeyOverridesChange } from "../engine/keymap";
+import { effectiveBinding, effectiveKeymap, keyOverrideConflicts, onKeyOverridesChange } from "../engine/keymap";
 import { platform } from "../engine/platform";
+import { keyOverridesStore } from "../prefs/keyOverrides";
+import { RebindCell } from "./ShortcutRebind";
 import { shortcutSections } from "./shortcutSections";
 
-export type ShortcutsPanelState = false | { group?: KeyGroup; seq?: number };
+export type ShortcutsPanelState = false | { group?: KeyGroup; seq?: number; customize?: boolean };
 
 /**
  * Open state of the shortcuts panel. One right panel at a time: opening it closes
@@ -53,6 +56,8 @@ export interface ShortcutsPanelProps {
   focusGroup?: KeyGroup;
   /** Changes on every open request, so the same group can be focused again. */
   focusSeq?: number;
+  /** Open in Customize mode (Settings > Advanced). */
+  customize?: boolean;
 }
 
 /** A row's keys as <kbd> pieces, each chord its own group. */
@@ -63,21 +68,48 @@ function keyPieces(row: ShortcutRow, p: KeyPlatform): string[][] {
 }
 
 function rowsFor(query: string, p: KeyPlatform, filter: ActionId[] | null): ShortcutRow[] {
-  const rows = searchKeymap(filter ? "" : query, p);
+  // Merged map, so search also finds custom keys.
+  const rows = searchKeymap(filter ? "" : query, p, {}, effectiveKeymap());
   return filter ? rows.filter((r) => filter.includes(r.id as ActionId)) : rows;
 }
 
-export function ShortcutsPanel({ editor, onClose, focusGroup, focusSeq }: ShortcutsPanelProps) {
+/** id -> labels of the actions it clashes with (stale custom keys). */
+function clashMap(): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const add = (a: string, b: string) => {
+    const l = getBinding(b as ActionId).label;
+    const xs = out.get(a) ?? [];
+    if (!xs.includes(l)) out.set(a, [...xs, l]);
+  };
+  for (const [a, b] of keyOverrideConflicts()) {
+    add(a, b);
+    add(b, a);
+  }
+  return out;
+}
+
+export function ShortcutsPanel({ editor, onClose, focusGroup, focusSeq, customize: startCustomize }: ShortcutsPanelProps) {
   const [query, setQuery] = useState("");
-  const [p, setP] = useState<KeyPlatform>(platform);
+  const [customize, setCustomize] = useState(!!startCustomize);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [pChoice, setP] = useState<KeyPlatform>(platform);
+  // Custom keys are recorded on this keyboard, so Customize shows this device's keys.
+  const p = customize ? platform() : pChoice;
   const [listening, setListening] = useState(false);
   const [pressed, setPressed] = useState<{ chord: string; ids: ActionId[] } | null>(null);
-  const [, setTick] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
   useEffect(() => onKeyOverridesChange(() => setTick((t) => t + 1)), []);
+  useEffect(() => {
+    if (startCustomize) setCustomize(true);
+  }, [startCustomize, focusSeq]);
+  useEffect(() => {
+    if (customize) setListening(false);
+    setConfirmReset(false);
+  }, [customize]);
   useEffect(() => {
     if (!focusGroup) searchRef.current?.focus({ preventScroll: true });
   }, [focusGroup]);
@@ -108,7 +140,11 @@ export function ShortcutsPanel({ editor, onClose, focusGroup, focusSeq }: Shortc
   };
 
   const filter = listening && pressed ? pressed.ids : null;
-  const rows = useMemo(() => rowsFor(query, p, filter), [query, p, filter]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => rowsFor(query, p, filter), [query, p, filter, tick]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const clashes = useMemo(clashMap, [tick]);
+  const changed = keyOverridesStore.count();
   const extra = useMemo(() => {
     const q = query.trim().toLowerCase();
     return shortcutSections()
@@ -139,9 +175,10 @@ export function ShortcutsPanel({ editor, onClose, focusGroup, focusSeq }: Shortc
       <div className="ob-kb-head">
         <h2>Keyboard shortcuts</h2>
         <div className="ob-kb-seg" role="group" aria-label="Show keys for">
-          <button className="ob-btn ob-btn-sm" aria-pressed={p === "mac"} onClick={() => setP("mac")}>Mac</button>
-          <button className="ob-btn ob-btn-sm" aria-pressed={p === "other"} onClick={() => setP("other")}>Windows & Linux</button>
+          <button className="ob-btn ob-btn-sm" aria-pressed={p === "mac"} disabled={customize} onClick={() => setP("mac")}>Mac</button>
+          <button className="ob-btn ob-btn-sm" aria-pressed={p === "other"} disabled={customize} onClick={() => setP("other")}>Windows & Linux</button>
         </div>
+        <button className="ob-btn ob-btn-sm" aria-pressed={customize} onClick={() => setCustomize((v) => !v)}>Customize</button>
         <button className="ob-btn ob-btn-sm" aria-label="Close" title="Close" onClick={close}>✕</button>
       </div>
       <div className="ob-kb-search">
@@ -154,7 +191,7 @@ export function ShortcutsPanel({ editor, onClose, focusGroup, focusSeq }: Shortc
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onSearchKey}
         />
-        {!coarse && (
+        {!coarse && !customize && (
           <button
             className="ob-btn ob-btn-sm"
             aria-pressed={listening}
@@ -166,7 +203,7 @@ export function ShortcutsPanel({ editor, onClose, focusGroup, focusSeq }: Shortc
             Press a key
           </button>
         )}
-        <button
+        {!customize && <button
           className="ob-btn ob-btn-sm"
           onClick={() => {
             // Print the full list, not the current search.
@@ -179,8 +216,33 @@ export function ShortcutsPanel({ editor, onClose, focusGroup, focusSeq }: Shortc
           }}
         >
           Print
-        </button>
+        </button>}
       </div>
+      {customize && (
+        <div className="ob-kb-custom">
+          {confirmReset ? (
+            <p className="ob-kb-msg" role="group" aria-label="Reset all shortcuts">
+              {`Reset ${changed} shortcut${changed === 1 ? "" : "s"} to the defaults?`}{" "}
+              <button
+                className="ob-btn ob-btn-sm"
+                autoFocus
+                onClick={() => {
+                  keyOverridesStore.resetAll();
+                  setConfirmReset(false);
+                }}
+              >
+                Reset
+              </button>
+              <button className="ob-btn ob-btn-sm" onClick={() => setConfirmReset(false)}>Cancel</button>
+            </p>
+          ) : (
+            <p className="ob-kb-hint">
+              {changed ? `${changed} changed` : "Click a shortcut to change it. Saved on this device only."}{" "}
+              <button className="ob-btn ob-btn-sm" disabled={!changed} onClick={() => setConfirmReset(true)}>Reset all</button>
+            </p>
+          )}
+        </div>
+      )}
       {listening && (
         <p className="ob-kb-hint" aria-live="polite">
           {pressed
@@ -207,7 +269,9 @@ export function ShortcutsPanel({ editor, onClose, focusGroup, focusSeq }: Shortc
                       {r.when && <span className="ob-kb-when"> {r.when}</span>}
                     </dt>
                     <dd>
-                      {r.gesture ? (
+                      {customize && !r.gesture && canRebind(getBinding(r.id as ActionId)) ? (
+                        <RebindCell editor={editor} id={r.id as ActionId} label={r.label} clash={clashes.get(r.id)} />
+                      ) : r.gesture ? (
                         <kbd>{r.gesture}</kbd>
                       ) : (
                         keyPieces(r, p).map((parts, i) => (
@@ -217,6 +281,7 @@ export function ShortcutsPanel({ editor, onClose, focusGroup, focusSeq }: Shortc
                           </span>
                         ))
                       )}
+                      {customize && !r.gesture && !canRebind(getBinding(r.id as ActionId)) && <span className="ob-kb-when"> Fixed</span>}
                     </dd>
                   </div>
                 ))}

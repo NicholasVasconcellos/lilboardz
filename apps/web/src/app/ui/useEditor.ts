@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { UiActionId } from "@open-board/schema/keymap";
 import type { Editor, UiState } from "../engine/editor";
-import type { KeyHandler, ModalScope } from "../engine/keymap";
+import { keyOverridesVersion, onKeyOverridesChange, type KeyHandler, type ModalScope } from "../engine/keymap";
 
 export function useUi(editor: Editor): UiState {
   return useSyncExternalStore(editor.subscribeUi, editor.getUi);
@@ -23,4 +23,9 @@ export function useKeyScope(editor: Editor | null, scope: ModalScope, active: bo
     if (!editor || !active) return;
     return editor.keymap.pushScope(scope);
   }, [editor, scope, active]);
+}
+
+/** Re-renders when custom shortcuts change, so kbd() labels stay current. */
+export function useKeymapVersion(): number {
+  return useSyncExternalStore(onKeyOverridesChange, keyOverridesVersion);
 }

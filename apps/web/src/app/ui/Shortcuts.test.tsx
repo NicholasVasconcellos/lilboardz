@@ -7,6 +7,8 @@ import { Editor } from "../engine/editor";
 import { setPlatformForTests } from "../engine/platform";
 import { ShortcutsPanel, useShortcutsPanel, type ShortcutsPanelState } from "./Shortcuts";
 import { registerShortcutSection } from "./shortcutSections";
+import { keyOverridesStore } from "../prefs/keyOverrides";
+import { kbd } from "../engine/keymap";
 
 beforeAll(() => {
   const ctx = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10 }) : () => {}) });
@@ -21,10 +23,11 @@ beforeAll(() => {
 const cleanup: Array<() => void> = [];
 afterEach(() => {
   for (const f of cleanup.splice(0)) f();
+  keyOverridesStore.resetAll();
   setPlatformForTests(null);
 });
 
-function render(onClose = vi.fn(), focusGroup?: "Arrange") {
+function render(onClose = vi.fn(), focusGroup?: "Arrange", customize?: boolean) {
   const store = new BoardStore("test-board", { persist: false });
   const el = document.createElement("div");
   document.body.appendChild(el);
@@ -32,7 +35,7 @@ function render(onClose = vi.fn(), focusGroup?: "Arrange") {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
-  act(() => root.render(<ShortcutsPanel editor={ed} onClose={onClose} focusGroup={focusGroup} />));
+  act(() => root.render(<ShortcutsPanel editor={ed} onClose={onClose} focusGroup={focusGroup} customize={customize} />));
   cleanup.push(() => {
     act(() => root.unmount());
     host.remove();
@@ -152,6 +155,115 @@ describe("ShortcutsPanel", () => {
   it("focusGroup focuses that group's heading", () => {
     const { host } = render(vi.fn(), "Arrange");
     expect(document.activeElement).toBe(host.querySelector('[data-group="Arrange"] h3'));
+  });
+});
+
+describe("ShortcutsPanel customize mode", () => {
+  const press = (init: KeyboardEventInit) =>
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+    });
+  const row = (host: HTMLElement, label: string) =>
+    [...rows(host)].find((r) => r.querySelector("dt")!.firstChild!.textContent === label)!;
+  const changeBtn = (r: Element) => r.querySelector<HTMLButtonElement>(".ob-kb-change")!;
+  const live = (r: Element) => r.querySelector('.ob-sr-only[aria-live="assertive"]')!.textContent;
+
+  it("opens in customize mode with change buttons, Fixed rows and no press-a-key or print", () => {
+    setPlatformForTests("other");
+    const { host } = render(vi.fn(), undefined, true);
+    expect(changeBtn(row(host, "Hand (pan)")).getAttribute("aria-label")).toBe("Change shortcut for Hand (pan), now H");
+    expect(row(host, "Cancel, then deselect, then Select tool").textContent).toContain("Fixed");
+    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Press a key" || b.textContent === "Print")).toBe(false);
+    expect(btn(host, "Mac").disabled).toBe(true);
+    expect(btn(host, "Reset all").disabled).toBe(true);
+  });
+
+  it("the Customize toggle switches modes", () => {
+    const { host } = render();
+    expect(host.querySelector(".ob-kb-change")).toBeNull();
+    act(() => btn(host, "Customize").click());
+    expect(host.querySelector(".ob-kb-change")).not.toBeNull();
+  });
+
+  it("records a new key without running anything", () => {
+    setPlatformForTests("other");
+    const { host, ed } = render(vi.fn(), undefined, true);
+    ed.setTool("select");
+    act(() => changeBtn(row(host, "Hand (pan)")).click());
+    expect(row(host, "Hand (pan)").textContent).toContain("Press a key combo");
+    press({ key: "Shift", code: "ShiftLeft", shiftKey: true }); // lone modifier: keep waiting
+    press({ key: "k", code: "KeyK" });
+    expect(ed.tool).toBe("select");
+    expect(kbd("tool.hand")).toBe("K");
+    expect(live(row(host, "Hand (pan)"))).toBe("Hand (pan) is now K.");
+    expect(host.textContent).toContain("1 changed");
+    expect(row(host, "Hand (pan)").textContent).toContain("changed");
+  });
+
+  it("Esc cancels recording", () => {
+    setPlatformForTests("other");
+    const { host } = render(vi.fn(), undefined, true);
+    act(() => changeBtn(row(host, "Hand (pan)")).click());
+    press({ key: "Escape", code: "Escape" });
+    expect(kbd("tool.hand")).toBe("H");
+    expect(live(row(host, "Hand (pan)"))).toBe("Change cancelled.");
+  });
+
+  it("refuses reserved and modifier-less keys for app shortcuts", () => {
+    setPlatformForTests("other");
+    const { host } = render(vi.fn(), undefined, true);
+    act(() => changeBtn(row(host, "Save to file")).click());
+    press({ key: "w", code: "KeyW", ctrlKey: true });
+    expect(row(host, "Save to file").textContent).toContain("The browser uses Ctrl+W.");
+    press({ key: "j", code: "KeyJ" });
+    expect(row(host, "Save to file").textContent).toContain("needs Ctrl");
+    expect(kbd("file.save")).toBe("Ctrl+S");
+  });
+
+  it("a taken key asks to Replace, and Replace moves it", () => {
+    setPlatformForTests("other");
+    const { host } = render(vi.fn(), undefined, true);
+    act(() => changeBtn(row(host, "Hand (pan)")).click());
+    press({ key: "d", code: "KeyD", ctrlKey: true });
+    expect(row(host, "Hand (pan)").textContent).toContain("Ctrl+D is used by Duplicate.");
+    expect(kbd("tool.hand")).toBe("H");
+    act(() => btn(host, "Replace").click());
+    expect(kbd("tool.hand")).toBe("Ctrl+D");
+    expect(kbd("edit.duplicate")).toBeUndefined();
+    expect(row(host, "Duplicate").textContent).toContain("Not set");
+    expect(live(row(host, "Hand (pan)"))).toBe("Hand (pan) is now Ctrl+D. Duplicate has no shortcut.");
+  });
+
+  it("Cancel on a clash changes nothing", () => {
+    setPlatformForTests("other");
+    const { host } = render(vi.fn(), undefined, true);
+    act(() => changeBtn(row(host, "Hand (pan)")).click());
+    press({ key: "d", code: "KeyD", ctrlKey: true });
+    act(() => btn(host, "Cancel").click());
+    expect(kbd("tool.hand")).toBe("H");
+    expect(kbd("edit.duplicate")).toBe("Ctrl+D");
+  });
+
+  it("reset one row and reset all with an inline confirm", () => {
+    setPlatformForTests("other");
+    keyOverridesStore.rebind("tool.hand", "k");
+    keyOverridesStore.rebind("tool.pen", "j");
+    const { host } = render(vi.fn(), undefined, true);
+    expect(host.textContent).toContain("2 changed");
+    act(() => row(host, "Hand (pan)").querySelector<HTMLButtonElement>('[aria-label^="Reset Hand"]')!.click());
+    expect(kbd("tool.hand")).toBe("H");
+    act(() => btn(host, "Reset all").click());
+    expect(host.textContent).toContain("Reset 1 shortcut to the defaults?");
+    act(() => btn(host, "Reset").click());
+    expect(keyOverridesStore.count()).toBe(0);
+  });
+
+  it("search matches custom keys", () => {
+    setPlatformForTests("other");
+    keyOverridesStore.rebind("tool.hand", "mod+shift+k");
+    const { host } = render();
+    type(search(host), "ctrl shift k");
+    expect([...rows(host)].map((r) => r.querySelector("dt")!.textContent)).toContain("Hand (pan)");
   });
 });
 

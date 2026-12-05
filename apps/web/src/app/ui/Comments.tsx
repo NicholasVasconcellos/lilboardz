@@ -13,7 +13,7 @@ import { CommentStore, MAX_MENTION_NAMES, localAuthorId, splitMentions, type Thr
 import { imageToDataUrl } from "../comments/image";
 import { readIndex, requestOpenThread, saveBoard, takeOpenThread, type IndexedBoard } from "../comments/boardIndex";
 import { Icon } from "./icons";
-import { useAction, useUi } from "./useEditor";
+import { useAction, useUi, useKeymapVersion } from "./useEditor";
 import { kbd } from "../engine/keymap";
 
 type Pos = Pick<CommentThread, "x" | "y" | "anchor">;
@@ -717,6 +717,7 @@ function UpdatesPanel({
   onFocus(t: ThreadView): void;
   onNewComment(): void;
 }) {
+  useKeymapVersion(); // labels follow custom shortcuts
   const [tab, setTab] = useState<"here" | "elsewhere">("here");
   const [menu, setMenu] = useState<"filter" | "settings" | null>(null);
   const [others, setOthers] = useState<IndexedBoard[]>([]);
