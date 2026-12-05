@@ -21,6 +21,7 @@ import { DEFAULT_SANDBOX_LIMITS, zodMessage, type SandboxLimits } from './codemo
 import type { ScriptJobResult } from './codemode/worker.js';
 import { MAX_DOC_BYTES } from './schema.js';
 import { SnapshotStore } from './snapshots.js';
+import { PackSource } from './packs.js';
 import { LibraryStore } from './library.js';
 import {
   cleanLibraryName, createSpace, deleteSpace, findSpace, moveBoard, queryBoards, renameBoard, renameSpace, starBoard, touchBoard,
@@ -49,6 +50,8 @@ export interface ServiceOptions {
   undoDir?: string;
   /** Name collaborators see on the AI's chat messages, reactions, timers and votes. */
   agentName?: string;
+  /** Shape packs: a PackSource, or an https URL / directory with index.json (default: the public app). */
+  packs?: PackSource | string;
   /** Directory for per-user board libraries (stars, spaces). In memory when unset. */
   libraryDir?: string;
 }
@@ -70,6 +73,7 @@ export class BoardService {
   private readonly boardBudget: RateLimiter;
   private readonly snapshots: SnapshotStore;
   readonly agentName: string;
+  readonly packs: PackSource;
   readonly library: LibraryStore;
 
   constructor(o: ServiceOptions) {
@@ -85,6 +89,7 @@ export class BoardService {
     this.boardBudget = new RateLimiter(cpb, cpb / 60);
     this.snapshots = new SnapshotStore(o.undoDir);
     this.agentName = o.agentName?.trim().slice(0, 64) || 'AI assistant';
+    this.packs = o.packs instanceof PackSource ? o.packs : new PackSource(o.packs);
     this.library = new LibraryStore(o.libraryDir);
   }
 

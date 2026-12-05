@@ -34,6 +34,7 @@ function prodService() {
   return new BoardService({
     backend: prodBackend(),
     undoDir: process.env.OPENBOARD_MCP_UNDO_DIR,
+    packs: process.env.OPENBOARD_PACKS || undefined,
     libraryDir: process.env.OPENBOARD_MCP_LIBRARY_DIR,
     callsPerMinute: Number(process.env.OPENBOARD_MCP_CALLS_PER_MIN ?? 120),
     scriptsPerMinute: Number(process.env.OPENBOARD_MCP_SCRIPTS_PER_MIN ?? 20),
@@ -63,7 +64,7 @@ if (cmd === 'link') {
     allowAnyBoard: process.argv.includes('--allow-any-board') || process.env.OPENBOARD_ALLOW_ANY_BOARD === '1',
     displayName: process.env.OPENBOARD_AI_NAME,
   });
-  await startStdio(new BoardService({ backend, agentName: process.env.OPENBOARD_AI_NAME }), { principal: localPrincipal });
+  await startStdio(new BoardService({ backend, packs: process.env.OPENBOARD_PACKS || undefined, agentName: process.env.OPENBOARD_AI_NAME }), { principal: localPrincipal });
 } else if (cmd === 'http') {
   const url = env('OPENBOARD_MCP_URL');
   const http = createHttpServer({

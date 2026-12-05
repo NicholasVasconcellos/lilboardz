@@ -47,7 +47,7 @@ export const MAX_SHAPES_PER_BOARD = S.MAX_RECORDS;
 export const MAX_TOTAL_POINTS = S.MAX_TOTAL_POINTS;
 export const MAX_DOC_BYTES = 20 * 1024 * 1024;
 
-export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame', 'emoji', 'gif'] as const satisfies readonly S.ShapeType[];
+export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame', 'emoji', 'gif', 'icon'] as const satisfies readonly S.ShapeType[];
 export type ShapeType = (typeof SHAPE_TYPES)[number];
 export const ShapeTypeEnum = z.enum(SHAPE_TYPES);
 export type ShapeRecord = S.ShapeRecord;
@@ -65,11 +65,23 @@ const DEFAULTS: Record<ShapeType, Record<string, unknown>> = {
   frame: { w: 800, h: 600, name: 'Frame' },
   emoji: { w: 96, h: 96, sticker: false },
   gif: { w: 240, h: 180, provider: 'giphy', alt: '' },
+  icon: { w: 64, h: 64, name: 'Icon', color: 'black' },
 };
 
 const PROPS: Record<ShapeType, z.ZodObject<z.ZodRawShape>> = {
   sticky: S.StickyProps, text: S.TextProps, geo: S.GeoProps, arrow: S.ArrowProps, draw: S.DrawProps, frame: S.FrameProps, emoji: S.EmojiProps, gif: S.GifProps,
+  icon: S.IconProps,
 };
+
+/** Icons: models may pass any SVG; it is cleaned with the app's sanitizer before validation. */
+function cleanIconSvg(props: Record<string, unknown>) {
+  if (typeof props.svg !== 'string') return;
+  try {
+    props.svg = S.sanitizeSvg(props.svg).svg;
+  } catch (e) {
+    throw new z.ZodError([{ code: 'custom', path: ['svg'], message: e instanceof Error ? e.message : 'bad svg', input: '' }]);
+  }
+}
 
 /** MCP-side tightening on top of the shared schema. */
 function tighten(type: ShapeType, props: Record<string, unknown>) {
@@ -106,6 +118,7 @@ export function parseProps(type: ShapeType, input: unknown): Record<string, unkn
     if (size) { if (given.w === undefined) raw.w = size[0]; if (given.h === undefined) raw.h = size[1]; }
   }
   if (type === 'draw') normalizeDraw(raw);
+  if (type === 'icon') cleanIconSvg(raw);
   const out = PROPS[type].strict().parse(raw) as Record<string, unknown>;
   tighten(type, out);
   return out;
@@ -121,6 +134,7 @@ export function parsePartialProps(type: ShapeType, input: unknown): Record<strin
   const clears = Object.keys(raw).filter((k) => raw[k] === null);
   for (const k of clears) delete raw[k];
   if (type === 'draw') normalizeDraw(raw);
+  if (type === 'icon') cleanIconSvg(raw);
   const out = schema.parse(raw) as Record<string, unknown>;
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   tighten(type, out);

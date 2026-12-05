@@ -213,6 +213,7 @@ function placePatch(snap: Snap, nb: Box, flipX: boolean, flipY: boolean, rotatio
     case "sticky":
     case "geo":
     case "frame":
+    case "icon":
     case "emoji":
     case "gif":
       return { ...extra, x: nb.x, y: nb.y, props: { w, h } };

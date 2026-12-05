@@ -863,3 +863,34 @@ body {
   .ob-chip-title { max-width: 110px; }
 }
 .ob-share { gap: 6px; }
+/* Shape packs (inside the Shapes panel) */
+.ob-shapes-count { margin: 6px 0; font-size: 12px; color: var(--ob-muted); }
+.ob-pack + .ob-pack { margin-top: 10px; }
+.ob-pack-head { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+.ob-pack-toggle {
+  flex: 1; display: flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: transparent;
+  color: var(--ob-ink); font: inherit; font-weight: 650; text-align: left; cursor: pointer;
+}
+.ob-pack-toggle:focus-visible, .ob-shape-cell:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 1px; }
+.ob-pack-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-pack-chev { color: var(--ob-muted); font-size: 11px; }
+.ob-pack-license {
+  padding: 1px 6px; border-radius: 6px; background: #f1efe9; color: var(--ob-muted);
+  font-size: 11px; font-weight: 600; white-space: nowrap; max-width: 90px; overflow: hidden; text-overflow: ellipsis; cursor: help;
+}
+.ob-shape-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; }
+.ob-shape-cell {
+  aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 7px;
+  border: 0; border-radius: 8px; background: transparent; cursor: grab;
+}
+.ob-shape-cell:hover { background: #f1efe9; }
+.ob-shape-cell img { max-width: 100%; max-height: 100%; pointer-events: none; }
+.ob-add-shapes { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 14px; padding: 10px; border-radius: 10px; background: #f8f7f3; }
+.ob-add-shapes a { color: var(--ob-accent); }
+.ob-add-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ob-add-row .ob-pill { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.ob-pack-json { width: 100%; height: auto; padding: 6px 8px; box-sizing: border-box; resize: vertical; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.ob-add-shapes details summary { cursor: pointer; }
+/* Shapes panel sits right of the boards sidebar when both are open. */
+.ob-has-sidebar .ob-shapes { left: calc(max(12px, env(safe-area-inset-left)) + 292px); }
+.ob-shapes-top strong { flex: 1; }

@@ -16,6 +16,10 @@ import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
 import { useUi } from "./useEditor";
+import { draggingPackShape, PACK_DRAG_TYPE } from "./PackSections";
+import { setShapesPanelOpen, toggleShapesPanel } from "./ShapesPanel";
+import { filesFromDrop, isLooseSvgs, packFromPicked, svgShapes } from "../../packs/importer";
+import { library as packLibrary } from "../../packs/library";
 import { Sidebar } from "./Sidebar";
 import { library } from "../store/library";
 import { touchBoard } from "@open-board/schema";
@@ -201,6 +205,56 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     };
   }, [editor]);
 
+  // S toggles the shapes panel (when the board has focus).
+  useEffect(() => {
+    if (!editor) return;
+    const on = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "s" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (!editor.isCanvasTarget(e.target)) return;
+      e.preventDefault();
+      toggleShapesPanel();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [editor]);
+
+  /** Drops on the board: a shape from the panel, SVG files (placed), or a pack/folder/zip (imported). */
+  const onDragOver = useCallback((e: React.DragEvent) => {
+    const types = e.dataTransfer.types;
+    if (types.includes(PACK_DRAG_TYPE) || types.includes("Files")) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    }
+  }, []);
+  const onDrop = useCallback(async (e: React.DragEvent) => {
+    if (!editor) return;
+    const rect = editor.container.getBoundingClientRect();
+    const at = editor.screenToPage({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    if (e.dataTransfer.types.includes(PACK_DRAG_TYPE) && draggingPackShape) {
+      e.preventDefault();
+      editor.insertIcon(draggingPackShape.shape, draggingPackShape.pack, at);
+      return;
+    }
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    try {
+      const files = await filesFromDrop(e.dataTransfer);
+      if (files.length === 1 && files[0]!.path.endsWith(FILE_EXT)) return void openFile(files[0]!.file);
+      if (isLooseSvgs(files)) {
+        const shapes = await svgShapes(files);
+        if (!shapes.length) return editor.toast("Those SVG files couldn't be read.");
+        shapes.forEach((s, i) => editor.insertIcon(s, undefined, { x: at.x + i * 24, y: at.y + i * 24 }));
+        return;
+      }
+      const r = await packFromPicked(files);
+      await packLibrary.addUserPack(r.pack);
+      setShapesPanelOpen(true);
+      editor.toast(`Added "${r.pack.name}" with ${r.pack.shapes.length} shapes${r.skipped.length ? ` (${r.skipped.length} skipped)` : ""}.`);
+    } catch (err) {
+      editor.toast(err instanceof Error ? err.message : "Couldn't import that.");
+    }
+  }, [editor, openFile]);
+
   const contextActions = useMemo<ContextActions | null>(() => {
     if (!editor) return null;
     return {
@@ -234,7 +288,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
 
   return (
     <div className={rootClass}>
-      <div className="ob-stage" ref={stageRef} />
+      <div className="ob-stage" ref={stageRef} onDragOver={onDragOver} onDrop={(e) => void onDrop(e)} />
       {editor && actions && live && comments && session && (
         <>
           <TopBar editor={editor} actions={actions} live={live} boardId={boardId} sidebar={{ open: sidebar, toggle: () => setSidebar(!sidebar) }} session={session.s} recorder={session.rec} />

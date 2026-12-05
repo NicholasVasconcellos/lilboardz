@@ -9,9 +9,12 @@
  */
 import { z } from "zod";
 import { randomId } from "./ids";
+import { isSafeSvg } from "./svg";
 
 export { randomId } from "./ids";
 export * from "./room";
+export * from "./svg";
+export * from "./packs";
 export * from "./library";
 export * from "./comments";
 export * from "./meta";
@@ -120,6 +123,19 @@ export const DrawProps = z.object({
   color: Color, size: Size, isHighlighter: z.boolean(), isComplete: z.boolean(),
 });
 export const FrameProps = z.object({ w: dim, h: dim, name: z.string().max(200) });
+/**
+ * An SVG shape from a shape pack (or any imported SVG). The cleaned SVG is stored on the
+ * record so every peer can draw it without having the pack. `color` replaces currentColor.
+ */
+export const IconProps = z.object({
+  w: dim, h: dim,
+  svg: z.string().refine(isSafeSvg, "unsafe or invalid svg"),
+  name: z.string().max(200),
+  color: Color,
+  /** Where it came from (pack id / shape id), for search and swapping. */
+  pack: z.string().max(100).optional(),
+  shape: z.string().max(100).optional(),
+});
 
 /**
  * Emoji: one emoji (may be a ZWJ/skin-tone/flag/keycap sequence), drawn with the
@@ -161,6 +177,7 @@ export const ShapeRecord = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("arrow"), props: ArrowProps }),
   z.object({ ...base, type: z.literal("draw"), props: DrawProps }),
   z.object({ ...base, type: z.literal("frame"), props: FrameProps }),
+  z.object({ ...base, type: z.literal("icon"), props: IconProps }),
   z.object({ ...base, type: z.literal("emoji"), props: EmojiProps }),
   z.object({ ...base, type: z.literal("gif"), props: GifProps }),
 ]);
