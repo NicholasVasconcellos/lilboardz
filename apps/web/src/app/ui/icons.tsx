@@ -29,6 +29,12 @@ const P: Record<string, ReactNode> = {
   "line-straight": <path d="M5 19L19 5" />,
   "line-elbow": <path d="M5 19h7V5h7" />,
   "line-curved": <path d="M5 19C5 9 13 5 19 5" />,
+  comment: <path d="M12 20.5a8.5 8.5 0 10-7.4-4.3L3.5 20.5l4.4-1a8.5 8.5 0 004.1 1zM8.5 10.5h7M8.5 13.5h4.5" />,
+  image: <path d="M4.5 5.5h15v13h-15zM4.5 15.5l4-4 3.5 3.5 2.5-2.5 5 5M14.5 9.5h.01" />,
+  emoji: <path d="M20 12a8 8 0 11-8-8M8.5 14a4 4 0 007 0M9 9.5h.01M14.5 9.5h.01M18 3v5M15.5 5.5h5" />,
+  send: <path d="M12 19V5M6 11l6-6 6 6" />,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
   reverse: <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,
 };
 

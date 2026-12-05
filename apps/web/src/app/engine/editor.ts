@@ -25,7 +25,7 @@ import * as tools from "./tools";
 import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
 import type { Peer } from "../../sync/presence";
 
-export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "draw" | "eraser" | "frame";
+export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "draw" | "eraser" | "frame" | "comment";
 export type GeoKind = "rectangle" | "ellipse" | "triangle" | "diamond" | "rounded";
 export type FillKind = "none" | "semi" | "solid";
 export type DashKind = "solid" | "dashed" | "dotted";
@@ -146,6 +146,8 @@ export class Editor {
   private disposers: Array<() => void> = [];
   private uiListeners = new Set<() => void>();
   private cameraListeners = new Set<(c: Camera) => void>();
+  private frameListeners = new Set<() => void>();
+  private commentPlaceListeners = new Set<(p: Vec) => void>();
   private userCameraListeners = new Set<() => void>();
   /** Other people on the board: cursors and selections drawn on the overlay. */
   peers: readonly Peer[] = [];
@@ -222,6 +224,44 @@ export class Editor {
       this.cameraListeners.delete(l);
     };
   }
+  /** Called after every drawn frame (camera, shape or drag changes). DOM overlays reposition here. */
+  subscribeFrame(l: () => void) {
+    this.frameListeners.add(l);
+    return () => {
+      this.frameListeners.delete(l);
+    };
+  }
+  /** Clicks on the board with the comment tool (page coordinates). */
+  subscribeCommentPlace(l: (p: Vec) => void) {
+    this.commentPlaceListeners.add(l);
+    return () => {
+      this.commentPlaceListeners.delete(l);
+    };
+  }
+
+  /** Where a comment dropped at `p` sits: on the top shape there (as a 0..1 spot in its box), or free. */
+  commentAnchorAt(p: Vec): { x: number; y: number; anchor: { id: string; nx: number; ny: number } | null } {
+    const s = this.getShapeAt(p, { margin: 0 });
+    if (!s) return { x: p.x, y: p.y, anchor: null };
+    const g = this.geom(s);
+    const local = rotateAround(p, boxCenter(g.box), -g.rotation);
+    const nx = g.box.w ? (local.x - g.box.x) / g.box.w : 0.5;
+    const ny = g.box.h ? (local.y - g.box.y) / g.box.h : 0.5;
+    const clamp = (v: number) => Math.min(1, Math.max(0, v));
+    return { x: p.x, y: p.y, anchor: { id: s.id, nx: clamp(nx), ny: clamp(ny) } };
+  }
+
+  /** Page point of a comment anchor (follows moves, resizes, rotation and live drags); null if the shape is gone. */
+  commentAnchorPoint(a: { id: string; nx: number; ny: number }): Vec | null {
+    const s = this.store.getShape(a.id);
+    if (!s) return null;
+    const g = this.geom(s);
+    let p = rotateAround({ x: g.box.x + a.nx * g.box.w, y: g.box.y + a.ny * g.box.h }, boxCenter(g.box), g.rotation);
+    const t = this.transient;
+    if (t?.ids.has(a.id)) p = { x: p.x + t.dx, y: p.y + t.dy };
+    return p;
+  }
+
   /** Camera moves not made by follow mode (pan, zoom, fit...). */
   subscribeUserCamera(l: () => void) {
     this.userCameraListeners.add(l);
@@ -709,6 +749,7 @@ export class Editor {
       if (this.dirtyOverlay) this.renderOverlay();
       this.dirtyScene = false;
       this.dirtyOverlay = false;
+      for (const l of this.frameListeners) l();
     });
   }
 
@@ -1232,6 +1273,10 @@ export class Editor {
       return;
     }
     if (e.button !== 0) return;
+    if (this.tool === "comment") {
+      for (const l of this.commentPlaceListeners) l(info.page);
+      return;
+    }
     if (isDouble && this.tool === "select") {
       this.onDoubleClick(info);
       return;
@@ -1464,7 +1509,7 @@ export class Editor {
     if (e.shiftKey) return;
     const toolKeys: Record<string, [ToolId, GeoKind?]> = {
       v: ["select"], h: ["hand"], n: ["sticky"], t: ["text"], r: ["geo", "rectangle"], o: ["geo", "ellipse"],
-      d: ["geo", "diamond"], a: ["arrow"], p: ["draw"], e: ["eraser"], f: ["frame"],
+      d: ["geo", "diamond"], a: ["arrow"], p: ["draw"], e: ["eraser"], f: ["frame"], c: ["comment"],
     };
     const tk = toolKeys[key];
     if (tk) {

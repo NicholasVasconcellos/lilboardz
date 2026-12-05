@@ -5,7 +5,9 @@
  */
 import { BoardStore, bounds, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
-import { SHAPE_TYPES, type ShapeRecord, type ShapeType } from '../schema.js';
+import { SHAPE_TYPES, WORLD_LIMIT, type ShapeRecord, type ShapeType } from '../schema.js';
+import type { CommentAuthor } from '@open-board/schema';
+import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 
 export interface Limits {
   /** Max created + updated shapes per call or script. */
@@ -42,7 +44,14 @@ export class BoardApi {
   /** Set once a limit is hit. A poisoned run must never be committed, even if the caller caught the error. */
   poisoned = false;
   readonly changed = new Set<string>();
-  constructor(readonly store: BoardStore, readonly readonly: boolean, readonly limits: Limits = DEFAULT_LIMITS) {}
+  readonly commentStore: CommentsStore;
+  constructor(
+    readonly store: BoardStore, readonly readonly: boolean, readonly limits: Limits = DEFAULT_LIMITS,
+    /** Who new comments are from. */
+    readonly author: CommentAuthor = agentAuthor('anonymous'),
+  ) {
+    this.commentStore = new CommentsStore(store.doc);
+  }
 
   // ---------------- reads ----------------
 
@@ -113,7 +122,70 @@ export class BoardApi {
     return out.slice(0, this.limits.maxFind);
   }
 
+  /** Comment threads, oldest first. Default: open threads only. Pictures are not returned (hasImage flag). */
+  comments(q: CommentQuery = {}): { threads: ThreadView[]; total: number; nextOffset: number | null } {
+    const status = q.status ?? 'open';
+    if (!['open', 'resolved', 'all'].includes(status)) throw new BoardError('invalid_input', 'status must be open, resolved or all');
+    const needle = q.text?.toLowerCase();
+    const limit = Math.min(Math.max(1, q.limit ?? 50), this.limits.maxFind);
+    const offset = Math.max(0, q.offset ?? 0);
+    const hits = this.commentStore.threads().filter((t) => {
+      if (status === 'open' && t.resolved) return false;
+      if (status === 'resolved' && !t.resolved) return false;
+      if (q.shapeId && t.anchor?.id !== q.shapeId) return false;
+      if (needle && !t.comments.some((c) => c.text.toLowerCase().includes(needle))) return false;
+      return true;
+    });
+    return { threads: hits.slice(offset, offset + limit).map((t) => viewThread(t)), total: hits.length, nextOffset: offset + limit < hits.length ? offset + limit : null };
+  }
+
   // ---------------- writes ----------------
+
+  /** Start a comment thread pinned to a shape (top-right corner, moves with it) or at a board point. */
+  comment(input: { text: string; shapeId?: string; x?: number; y?: number }): string {
+    this.spend(1);
+    let pos: { x: number; y: number; anchor: { id: string; nx: number; ny: number } | null };
+    if (input.shapeId) {
+      const b = bounds(this.get(input.shapeId));
+      pos = { x: b.x + b.w, y: b.y, anchor: { id: input.shapeId, nx: 1, ny: 0 } };
+    } else {
+      const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= WORLD_LIMIT;
+      if (!ok(input.x) || !ok(input.y)) throw new BoardError('invalid_input', 'give shapeId, or x and y');
+      pos = { x: input.x, y: input.y, anchor: null };
+    }
+    const { threadId, commentId } = this.commentStore.createThread(pos, this.author, input.text);
+    this.changed.add(threadId).add(commentId);
+    return threadId;
+  }
+
+  reply(threadId: string, text: string): string {
+    this.spend(1);
+    const id = this.commentStore.reply(String(threadId), this.author, text);
+    this.changed.add(id);
+    return id;
+  }
+
+  resolveComment(threadId: string, resolved = true): string {
+    this.spend(1);
+    this.commentStore.setResolved(String(threadId), resolved !== false);
+    this.changed.add(String(threadId));
+    return String(threadId);
+  }
+
+  /** Delete a thread (with its replies) or a single reply. */
+  deleteComment(id: string): string[] {
+    this.assertWritable();
+    const t = String(id);
+    const n = t.startsWith('thread:') ? 1 + this.commentStore.thread(t).comments.length : 1;
+    if (this.deletes + n > this.limits.maxDeletes) {
+      this.poisoned = true;
+      throw new BoardError('limit_exceeded', `more than ${this.limits.maxDeletes} deletions in one call`);
+    }
+    const gone = this.commentStore.delete(t);
+    this.deletes += gone.length;
+    for (const k of gone) this.changed.add(k);
+    return gone;
+  }
 
   create(input: ShapeInput | ShapeInput[]): string[] {
     const list = Array.isArray(input) ? input : [input];

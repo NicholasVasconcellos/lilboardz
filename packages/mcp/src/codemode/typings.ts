@@ -23,6 +23,12 @@ declare const board: {
   connect(fromId:string,toId:string,props?:object): string; // bound arrow
   stickies(texts:string[],o?:{x?,y?,cols?,gap?,color?:Color,parentId?}): string[];
   arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // tidy grid
+  // Comments: threads pinned to a shape (moves with it) or to a board point.
+  comments(q?:{status?:'open'|'resolved'|'all'/*default open*/,shapeId?:string,text?:string,limit?,offset?}):{threads:{id,x,y,shapeId?,resolved,author,createdAt,comments:{id,author,text,hasImage?,createdAt}[]}[],total,nextOffset};
+  comment(c:{text:string,shapeId?:string,x?:number,y?:number}): string; // new thread id
+  reply(threadId:string,text:string): string;
+  resolveComment(threadId:string,resolved?:boolean/*default true*/): string;
+  deleteComment(id:string): string[];     // thread (with replies) or one reply
 };
 // console.log output and the return value (JSON) come back to you.
 // All writes save together only if the script finishes without throwing and without hitting a limit.`;

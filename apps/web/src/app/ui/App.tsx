@@ -12,6 +12,8 @@ import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
 import { useUi } from "./useEditor";
+import { CommentStore } from "../comments/store";
+import { CommentsLayer } from "./Comments";
 
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
@@ -40,6 +42,7 @@ function Board({ boardId }: { boardId: string }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [live, setLive] = useState<LiveSync | null>(null);
+  const [comments, setComments] = useState<CommentStore | null>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -50,6 +53,8 @@ function Board({ boardId }: { boardId: string }) {
     const unbind = bindPresence(ed, sync);
     setEditor(ed);
     setLive(sync);
+    const cms = new CommentStore(store.doc);
+    setComments(cms);
     const pending = pendingImport?.boardId === boardId ? pendingImport : null;
     if (pending) {
       pendingImport = null;
@@ -68,6 +73,7 @@ function Board({ boardId }: { boardId: string }) {
     return () => {
       disposed = true;
       unbind();
+      cms.destroy();
       sync.destroy();
       ed.destroy();
       store.destroy();
@@ -130,12 +136,13 @@ function Board({ boardId }: { boardId: string }) {
   return (
     <div className="ob-root">
       <div className="ob-stage" ref={stageRef} />
-      {editor && actions && live && (
+      {editor && actions && live && comments && (
         <>
           <TopBar editor={editor} actions={actions} live={live} />
           <FollowBanner live={live} />
           <StyleBar editor={editor} />
           <Toolbar editor={editor} />
+          <CommentsLayer editor={editor} live={live} comments={comments} />
           <EmptyState editor={editor} onOpen={actions.openFile} />
           <Toast editor={editor} />
         </>

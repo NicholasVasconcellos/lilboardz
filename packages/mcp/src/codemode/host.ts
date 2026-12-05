@@ -13,6 +13,11 @@ export function hostMethods(api: BoardApi): HostMethods {
     remove: (ids) => api.remove(ids as string[]),
     connect: (a, b, props) => api.connect(String(a), String(b), (props ?? {}) as Record<string, unknown>),
     stickies: (t, o) => api.stickies(t as string[], (o ?? {}) as Parameters<BoardApi['stickies']>[1]),
+    comments: (q) => api.comments((q ?? {}) as Parameters<BoardApi['comments']>[0]),
+    comment: (i) => api.comment((i ?? {}) as Parameters<BoardApi['comment']>[0]),
+    reply: (id, text) => api.reply(String(id), text as string),
+    resolveComment: (id, r) => api.resolveComment(String(id), r !== false),
+    deleteComment: (id) => api.deleteComment(String(id)),
     arrange: (ids, o) => api.arrange(ids as string[], (o ?? {}) as Parameters<BoardApi['arrange']>[1]),
   };
 }
