@@ -62,13 +62,8 @@ export async function exportPng(editor: Editor, ids?: Iterable<string> | null): 
 
 // ---------------------------------------------------------------------
 /** Characters XML 1.0 forbids (C0 controls except tab/LF/CR, lone surrogates, U+FFFE/FFFF). */
-const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-
-/** Escape text for an SVG/XML attribute or text node. */
-export const esc = (s: string) =>
-  s
-    .replace(XML_INVALID, "")
-    .replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
+export { esc } from "./esc";
+import { esc } from "./esc";
 const n = (v: number) => (Math.round(v * 100) / 100).toString();
 
 /** Id of the shared glass sheen gradient in exported SVG `<defs>`. */

@@ -35,7 +35,7 @@ function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
 import { CollabDoc } from '@open-board/schema/collab';
-import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, getKind, exportRowsOf, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
+import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
 
 /** An activity card as the model sees it (plan 01, 6.1). */
 export interface ActivityView {
@@ -362,6 +362,30 @@ export class BoardApi {
     if (o.w !== undefined || size) props.w = o.w ?? size!.w;
     if (o.h !== undefined || size) props.h = o.h ?? size!.h;
     return this.create({ type: 'activity', x, y, parentId: o.parentId, props })[0]!;
+  }
+
+  /**
+   * Kind-specific facilitator op that edits the card's definition (the kind's `defAction`, e.g. word
+   * cloud hide / unhide / merge / unmerge). Undoable; works on drafts; a live session republishes it.
+   * Returns the new def.
+   */
+  activityKindOp(id: string, payload: unknown): Record<string, unknown> {
+    const s = this.activityCard(id);
+    const def = parseDef((s.props as { def: unknown }).def);
+    const kind = def ? getKind(def.kind) : undefined;
+    if (!def || !kind?.defAction) throw new BoardError('invalid_input', 'this activity kind has no definition ops');
+    const op = kind.defAction.schema.safeParse(payload);
+    if (!op.success) throw new BoardError('invalid_input', `bad op: ${op.error.issues.map((i) => `${i.path.join('.') || 'payload'}: ${i.message}`).join('; ').slice(0, 300)}`);
+    let next: unknown;
+    try {
+      next = kind.defAction.apply(def, op.data);
+    } catch (e) {
+      throw new BoardError('invalid_input', e instanceof Error ? e.message : 'op failed');
+    }
+    const checked = kind.def.safeParse(next);
+    if (!checked.success) throw new BoardError('invalid_input', 'the op would make the definition invalid');
+    if (JSON.stringify(checked.data) !== JSON.stringify(def)) this.update({ id, props: { def: checked.data } });
+    return checked.data as Record<string, unknown>;
   }
 
   /**
