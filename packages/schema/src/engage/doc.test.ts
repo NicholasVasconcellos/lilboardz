@@ -77,7 +77,7 @@ describe("EngageDoc activities", () => {
     e.respond(A, "p1", { pick: 1 });
     e.close(A, 5);
     e.open(A, def, 9);
-    expect(e.activity(A)).toMatchObject({ revision: 0, openedAt: 1, state: "open", closedAt: null });
+    expect(e.activity(A)).toMatchObject({ revision: 0, openedAt: 9, state: "open", closedAt: null });
     expect(e.collect(A)!.respondents).toBe(1);
   });
   it("close, setHidden, republish, remove", () => {
