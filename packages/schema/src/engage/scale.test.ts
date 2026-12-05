@@ -155,6 +155,14 @@ describe("scale response", () => {
     expect(scaleKind.check!(d, { ratings: { a: 2 } })).toBe(true);
     expect(scaleKind.check!(d, { ratings: { zz: 2 } })).toMatch(/at least one/);
   });
+  it("checkSubmit: every rating is for a current statement and fits the steps", () => {
+    const d = base();
+    expect(scaleKind.checkSubmit!(d, { ratings: { a: 2 } })).toBe(true);
+    expect(scaleKind.checkSubmit!(d, { ratings: { a: 2, zz: 2 } })).toMatch(/not in this activity/);
+    expect(scaleKind.checkSubmit!(d, { ratings: { a: d.steps + 1 } })).toMatch(/1 to/);
+    // Reading is lenient: the valid rating still counts.
+    expect(scaleKind.check!(d, { ratings: { a: 2, zz: 2 } })).toBe(true);
+  });
 });
 
 describe("scale aggregate", () => {

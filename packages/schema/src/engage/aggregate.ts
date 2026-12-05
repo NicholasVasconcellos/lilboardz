@@ -45,13 +45,12 @@ export function collectResponses(
   revision: number,
 ): Collected {
   const prefix = activityId + "|";
+  // Only this activity's keys count toward the cap, sorted first, so every client reads the same set
+  // (Y.Map iteration order differs between clients; other activities' keys must not crowd these out).
   const keys: string[] = [];
-  let scanned = 0;
-  for (const k of responses.keys()) {
-    if (++scanned > MAX_RESPONSE_KEYS_READ) break;
-    if (k.startsWith(prefix)) keys.push(k);
-  }
+  for (const k of responses.keys()) if (k.startsWith(prefix)) keys.push(k);
   keys.sort(byCodeUnit);
+  if (keys.length > MAX_RESPONSE_KEYS_READ) keys.length = MAX_RESPONSE_KEYS_READ;
   const reserved = new Set<string>([MOD_SEGMENT, ...(kind.reservedKeys ?? [])]);
   const seen = new Map<string, number>();
   const out: ResponseEntry[] = [];

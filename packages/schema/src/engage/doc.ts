@@ -255,7 +255,10 @@ export class EngageDoc {
     if (pub.revealed === revealed && jsonEq(pub.def, def)) return;
     this.tx(() => this.activitiesMap.set(id, { ...pub, revealed, def }));
   }
-  /** Only when closed: revision + 1, deletes this activity's response keys, state stays closed. */
+  /**
+   * Only when closed: revision + 1, deletes this activity's response keys, state stays closed.
+   * Hidden results go back to the def's hideResults (the next Start is a fresh run).
+   */
   reset(id: string) {
     const pub = this.activity(id);
     if (!pub) return;
@@ -263,9 +266,10 @@ export class EngageDoc {
     // Not revealed any more: a kind with `toPublic` goes back to its redacted def.
     const pd = parseDef(pub.def);
     const def = pd ? publicDef(pd, false) : pub.def;
+    const hideResults = pd ? (pd.hideResults ?? false) : pub.hideResults;
     this.tx(() => {
       this.deleteKeys(id);
-      this.activitiesMap.set(id, { ...pub, def, revision: Math.min(MAX_REVISION, pub.revision + 1), revealed: false });
+      this.activitiesMap.set(id, { ...pub, def, hideResults, revision: Math.min(MAX_REVISION, pub.revision + 1), revealed: false });
     });
   }
   /** Card deleted from the board. */

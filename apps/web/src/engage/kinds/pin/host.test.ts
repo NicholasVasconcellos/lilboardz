@@ -69,6 +69,19 @@ describe("pin on the board host", () => {
     expect(t.def().revealCorrect).toBe(true);
     expect((e.activity(t.cardId)!.def as PinDef).correct).toHaveLength(1);
   });
+  it("reset hides the correct area again (board def and published def)", async () => {
+    const t = mk();
+    boardMedia(t.store.doc).set(REF.id, PNG);
+    t.setDef({ image: REF, correct: [{ shape: "rect", x: 0, y: 0, w: 0.5, h: 0.5 }] });
+    await t.host.start(t.cardId);
+    const e = t.host.engage!;
+    t.host.stop(t.cardId);
+    t.host.reveal(t.cardId);
+    expect((e.activity(t.cardId)!.def as PinDef).correct).toHaveLength(1);
+    t.host.reset(t.cardId);
+    expect(t.def().revealCorrect).toBe(false);
+    expect((e.activity(t.cardId)!.def as PinDef).correct).toEqual([]);
+  });
   it("pending capture: writes the picture; empty capture clears the source", async () => {
     const t = mk();
     t.setDef({ source: { type: "shapes", ids: [t.cardId] } });

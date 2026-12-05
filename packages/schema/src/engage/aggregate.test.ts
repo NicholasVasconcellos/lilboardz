@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { z } from "zod";
-import { MAX_RESPONDENTS, MAX_RESPONSE_BYTES } from "./constants";
+import { MAX_RESPONDENTS, MAX_RESPONSE_BYTES, MAX_RESPONSE_KEYS_READ } from "./constants";
 import { EngageDoc } from "./doc";
 import { registerKind, type ActivityKind } from "./registry";
 import { testKind } from "./testkind";
@@ -75,6 +75,15 @@ describe("collect and snapshot", () => {
     expect(a.capped).toBe(true);
     expect(a.responses.map((r) => r.key)).toEqual(b.responses.map((r) => r.key));
     expect(a.responses.at(-1)!.key).toBe("p0199");
+  });
+  it("the key read cap counts only this activity's keys, so other activities can't crowd them out", () => {
+    const e = setup();
+    e.doc.transact(() => {
+      for (let i = 0; i <= MAX_RESPONSE_KEYS_READ; i++) e.responses.set(`shape:otherOTHER|q${i}`, 0);
+    });
+    put(e, "p1", { rev: 0, at: 1, data: { pick: 0 } });
+    put(e, "p2", { rev: 0, at: 1, data: { pick: 1 } });
+    expect(e.collect(A)!.respondents).toBe(2);
   });
   it("anonymous drops names and colors written by a client", () => {
     const e = setup({ kind: "names", title: "N", anonymous: true });

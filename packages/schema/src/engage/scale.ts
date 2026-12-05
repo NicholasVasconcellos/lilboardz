@@ -177,6 +177,16 @@ export function normalizeScaleResponse(def: ScaleDef, data: unknown): ScaleRespo
   return n ? { ratings } : null;
 }
 
+/** New answers only: every rating is for a current statement and fits 1..steps. */
+export function checkScaleSubmit(def: ScaleDef, data: ScaleResponse): true | string {
+  const ids = new Set(def.statements.map((s) => s.id));
+  for (const [id, v] of Object.entries(data.ratings)) {
+    if (!ids.has(id)) return "that statement is not in this activity";
+    if (v < 1 || v > def.steps) return `ratings go from 1 to ${def.steps}`;
+  }
+  return true;
+}
+
 /** Positional ratings (MCP, demos): values[i] rates statement i; null or a missing tail = skip. Throws on bad input. */
 export function scaleFromList(def: ScaleDef, values: ReadonlyArray<number | null>): ScaleResponse {
   if (values.length > def.statements.length) {
@@ -348,6 +358,7 @@ export const scaleKind: ActivityKind<ScaleDef, ScaleResponse, ScaleResults> = {
   fromInput: scaleFromInput,
   responseInput: scaleResponseInput,
   check: (def, data) => (normalizeScaleResponse(def, data) ? true : "rate at least one statement"),
+  checkSubmit: checkScaleSubmit,
   examples: {
     def: {
       kind: "scale", title: "How was the workshop?", anonymous: true, hideResults: false, presenterCanAnswer: false,

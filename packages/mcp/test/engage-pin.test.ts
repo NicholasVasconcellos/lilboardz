@@ -142,7 +142,7 @@ describe('pin on image (MCP)', () => {
   });
 
   it('respond, results view, reveal, display, phones get the picture', async () => {
-    const { alice, doc, backend } = await ctx();
+    const { alice, doc, backend, store } = await ctx();
     const correct = [{ shape: 'ellipse', x: 0.4, y: 0.3, w: 0.2, h: 0.2 }];
     const r = await alice('create_activity', { def: { kind: 'pin', title: 'Q', imageBase64: b64(PNG), maxPins: 2, correct }, x: 0, y: 0 });
     const id = r.data.activity.id;
@@ -171,6 +171,11 @@ describe('pin on image (MCP)', () => {
     expect((await alice('activity', { id, action: 'set_display' })).error).toMatch(/needs display/);
     // core `reveal` maps to reveal_correct for pins
     expect((await alice('activity', { id, action: 'reveal' })).data.def.revealCorrect).toBe(true);
+    // Reset hides the correct area again: board def and published def.
+    await alice('activity', { id, action: 'stop' });
+    expect((await alice('activity', { id, action: 'reset' })).error).toBeUndefined();
+    expect((store().get(id)!.props as any).def.revealCorrect).toBe(false);
+    expect((engage.activity(id)!.def as any).correct).toEqual([]);
   });
 
   it('pin-only actions fail on other kinds; reveal without areas fails', async () => {

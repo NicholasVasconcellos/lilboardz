@@ -105,6 +105,17 @@ describe("EngageHost session", () => {
     expect(t.host.getView().activities[0]).toMatchObject({ state: "closed", respondents: 1, oldSession: true });
   });
 
+  it("endSession right after Stop still writes the final snapshot", async () => {
+    const t = mk();
+    const id = insertActivity(t.editor, "test")!;
+    await t.host.start(id);
+    vi.advanceTimersByTime(BRIDGE_INTERVAL_MS);
+    answer(t.host, id, "pa000001", 1);
+    t.host.stop(id);
+    t.host.endSession();
+    expect(t.results(id)).toMatchObject({ state: "closed", respondents: 1 });
+  });
+
   it("link replaced by another id: the host drops its doc and joins the new one", async () => {
     const t = mk();
     await t.host.startSession();
@@ -347,6 +358,29 @@ describe("EngageHost bridge", () => {
     t.store.undo();
     expect(t.store.getShape(id)).toBeTruthy();
     expect(t.host.getView().activities[0]!.state).toBe("closed");
+  });
+
+  it("deleting a card drops its timers and state; closing the doc clears pending writes", async () => {
+    const t = mk();
+    const id = insertActivity(t.editor, "test")!;
+    await t.host.start(id);
+    answer(t.host, id, "pa000001", 1);
+    answer(t.host, id, "pa000002", 1);
+    const inner = t.host as unknown as { prevState: Map<string, unknown>; timers: Map<string, unknown>; pending: Set<string>; lastRun: Map<string, unknown> };
+    expect(inner.prevState.has(id)).toBe(true);
+    expect(inner.pending.has(id)).toBe(true);
+    t.editor.deleteShapes([id]);
+    expect(inner.prevState.has(id)).toBe(false);
+    expect(inner.timers.has(id)).toBe(false);
+    expect(inner.pending.has(id)).toBe(false);
+    expect(inner.lastRun.has(id)).toBe(false);
+    const b = insertActivity(t.editor, "test")!;
+    await t.host.start(b);
+    answer(t.host, b, "pa000001", 1);
+    answer(t.host, b, "pa000002", 1);
+    expect(inner.pending.has(b)).toBe(true);
+    t.host.endSession();
+    expect(inner.pending.size).toBe(0);
   });
 
   it("respondent cap notice fires once", async () => {
