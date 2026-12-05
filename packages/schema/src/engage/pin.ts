@@ -253,6 +253,8 @@ export const pinKind: ActivityKind<PinDef, PinResponse, PinResults> = {
   csvRows: (def, s) => [["square", "pins"], ...pinExportRows(def, s).map((r) => [r.text.replace(/: .*$/, ""), String(r.value ?? "")])],
   check: (def, data) => (data.pins.length <= def.maxPins ? true : `at most ${def.maxPins} ${def.maxPins === 1 ? "pin" : "pins"} per person`),
   toPublic: pinToPublic,
+  // Areas follow def.revealCorrect, so the core reveal flag changes nothing; `source` never leaves the board.
+  toPublicRevealed: pinToPublic,
   input: PinInput,
   fromInput: (i: PinInput) => {
     const { imageFromShapeIds, imageBase64: _b, imageMediaId: _m, imageAlt, ...rest } = i;

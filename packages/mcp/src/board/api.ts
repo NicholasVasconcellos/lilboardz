@@ -35,7 +35,7 @@ function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
 import { CollabDoc } from '@open-board/schema/collab';
-import { boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, type PinInput } from '@open-board/schema/engage';
+import { boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, PinInput } from '@open-board/schema/engage';
 import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
 
 /** An activity card as the model sees it (plan 01, 6.1). */
@@ -100,6 +100,9 @@ const NEXT_GAP = 80;
 const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 /** Marker in `changed` for a board name/icon change (not a record id). */
 export const BOARD_META_ID = 'board:meta';
+
+/** The picture fields of a pin def (MCP input), checked for script callers. */
+const PIN_PICTURE_FIELDS = PinInput.pick({ imageBase64: true, imageMediaId: true, imageFromShapeIds: true, imageAlt: true });
 
 export class BoardApi {
   writes = 0;
@@ -372,10 +375,23 @@ export class BoardApi {
    */
   private pinPicture(input: PinInput): Record<string, unknown> {
     const { imageBase64, imageMediaId, imageFromShapeIds, imageAlt, ...rest } = input;
+    // Script callers skip the tool's input schema: check the picture fields here.
+    const fields = PIN_PICTURE_FIELDS.safeParse({ imageBase64, imageMediaId, imageFromShapeIds, imageAlt });
+    if (!fields.success) {
+      const issue = fields.error.issues[0]!;
+      throw new BoardError('invalid_input', `${issue.path.join('.') || 'def'}: ${issue.message}`);
+    }
     const given = [imageBase64, imageMediaId, imageFromShapeIds].filter((v) => v !== undefined).length;
     if (given > 1) throw new BoardError('invalid_input', 'pass at most one of imageBase64, imageMediaId, imageFromShapeIds');
     const alt = cleanText(imageAlt ?? '', 300);
     const out: Record<string, unknown> = { ...rest };
+    if (imageAlt !== undefined && (given === 0 || imageFromShapeIds !== undefined)) {
+      const image = rest.image;
+      if (given === 0 && image && typeof image === 'object') out.image = { ...image, alt };
+      else {
+        throw new BoardError('invalid_input', 'imageAlt needs a picture: pass imageBase64 or imageMediaId with it (a captured picture takes its frame\'s name; change the description in the app)');
+      }
+    }
     if (imageBase64 !== undefined) {
       let bytes: Uint8Array;
       try {

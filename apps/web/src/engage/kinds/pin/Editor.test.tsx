@@ -21,9 +21,10 @@ const base = PinDef.parse({ kind: "pin", title: "Q" });
 let off = () => {};
 afterEach(() => off());
 
-function mount(def: PinDef, ctx?: Partial<KindEditorCtx>) {
+function mount(def: PinDef, ctx?: Partial<KindEditorCtx>, cardDef?: () => unknown) {
   const doc = new Y.Doc();
-  off = attachPinMedia({ doc, render: () => {} });
+  const editor = cardDef ? ({ store: { getShape: (id: string) => (id === "shape:card01" ? { type: "activity", props: { def: cardDef() } } : undefined) } } as never) : undefined;
+  off = attachPinMedia({ doc, render: () => {}, editor });
   const onChange = vi.fn();
   const full: KindEditorCtx | undefined = ctx ? { cardId: "shape:card01", state: "draft", respondents: 0, reset: vi.fn(), confirm: vi.fn(), ...ctx } : undefined;
   const r = render(<PinEditor def={def} onChange={onChange} ctx={full} />);
@@ -58,6 +59,19 @@ describe("pin editor", () => {
     const m = mount(base);
     await upload(m.host);
     expect(m.onChange).toHaveBeenLastCalledWith(expect.objectContaining({ image: { ...REF, alt: "Floor plan" }, source: { type: "upload" } }));
+    m.unmount();
+  });
+  it("a finished upload keeps edits made to the card while it ran", async () => {
+    let resolve: (r: PinImageRef) => void = () => {};
+    vi.mocked(storePicture).mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+    let card: PinDef = base;
+    const m = mount(base, {}, () => card);
+    await upload(m.host);
+    card = { ...base, maxPins: 5, title: "Edited meanwhile" };
+    resolve(REF);
+    await flush();
+    await flush();
+    expect(m.onChange).toHaveBeenLastCalledWith(expect.objectContaining({ maxPins: 5, title: "Edited meanwhile", image: { ...REF, alt: "Floor plan" } }));
     m.unmount();
   });
   it("the board budget error shows", async () => {

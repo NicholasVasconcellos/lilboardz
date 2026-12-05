@@ -10,7 +10,7 @@ import {
 } from "@open-board/schema/engage";
 import type { KindEditorCtx, KindEditorUI } from "../types";
 import { onPinImageLoaded, pinBoardDoc, pinHost, pinImage } from "./boardImages";
-import { captureShapes, decodeUpload, storePicture } from "./image";
+import { MSG, captureShapes, decodeUpload, storePicture } from "./image";
 import { AreaEditor } from "./AreaEditor";
 import "./pin.css";
 
@@ -60,8 +60,16 @@ export function PinEditor({ def: raw, onChange, ctx }: { def: PinDef; onChange(d
     else fn();
   };
 
+  /** The card's def now (a capture or upload is async; others may have edited the card meanwhile). */
+  const currentDef = (): PinDef => {
+    const shape = ctx ? pinHost()?.editor?.store.getShape(ctx.cardId) : undefined;
+    const now = PinDef.safeParse((shape?.props as { def?: unknown } | undefined)?.def);
+    return now.success ? now.data : def;
+  };
+
   const setPicture = (ref: MediaRef, source: PinDef["source"], name: string) => {
-    onChange({ ...def, image: { ...ref, alt: def.image?.alt || cleanText(name, MAX_PIN_ALT) }, source });
+    const cur = currentDef();
+    onChange({ ...cur, image: { ...ref, alt: cur.image?.alt || cleanText(name, MAX_PIN_ALT) }, source });
   };
 
   const run = async (work: () => Promise<{ ref: MediaRef | string; source: PinDef["source"]; name: string } | string>) => {
@@ -73,6 +81,8 @@ export function PinEditor({ def: raw, onChange, ctx }: { def: PinDef; onChange(d
       if (typeof r === "string") setError(r);
       else if (typeof r.ref === "string") setError(r.ref);
       else setPicture(r.ref, r.source, r.name);
+    } catch {
+      if (alive.current) setError(MSG.capture);
     } finally {
       if (alive.current) setBusy(false);
     }

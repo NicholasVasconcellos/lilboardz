@@ -109,7 +109,7 @@ export class EngageHost implements EngageHostApi {
     this.onCollab();
     void editor.store.whenLoaded.then(() => {
       if (this.destroyed) return;
-      // Pin pictures no card references (undo stack is empty at load).
+      // Junk media entries, and pin pictures no card has referenced for a day.
       cleanupBoardMedia(editor.store.doc);
       this.offs.push(watchPendingCaptures(editor));
       this.onCollab();

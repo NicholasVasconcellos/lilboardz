@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { PinDef, aggregatePins, boardMedia, refFor, type PinImageRef } from "@open-board/schema/engage";
 import { fakePng } from "@open-board/schema/engage/testing";
 import type { CardEnv } from "../types";
-import { attachPinMedia } from "./boardImages";
+import { attachPinMedia, onPinImageLoaded, pinImage } from "./boardImages";
 import { COPY, pictureBox, pinCard, pinNote } from "./card";
 
 const PNG = fakePng(400, 200, 3000);
@@ -44,6 +44,35 @@ function withBoard(bytes = true) {
 }
 
 describe("pin card", () => {
+  it("a picture the browser can't decode shows as missing, not loading forever", () => {
+    const made: Array<{ onerror: (() => void) | null }> = [];
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      complete = false;
+      naturalWidth = 0;
+      decoding = "";
+      src = "";
+      constructor() {
+        made.push(this);
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    try {
+      withBoard();
+      let redraws = 0;
+      const off = onPinImageLoaded(() => redraws++);
+      expect(pinImage(REF).state).toBe("loading");
+      made[0]!.onerror!();
+      expect(redraws).toBe(1);
+      expect(pinImage(REF).state).toBe("missing");
+      off();
+    } finally {
+      create.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
   it("picture box keeps the aspect ratio (contain)", () => {
     expect(pictureBox(def(), { x: 0, y: 0, w: 400, h: 300 })).toEqual({ x: 0, y: 50, w: 400, h: 200 });
     const tall = def({ image: { ...REF, w: 100, h: 400 } });

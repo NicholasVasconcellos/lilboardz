@@ -20,6 +20,10 @@ export type PinImageMime = (typeof PIN_IMAGE_MIMES)[number];
 export const MEDIA_MAP = "engageMedia";
 /** Engage doc root map: mediaId -> Uint8Array. */
 export const ENGAGE_MEDIA_MAP = "media";
+/** Board doc root map: mediaId -> first time (ms) a load saw it unreferenced. Outside undo. */
+export const MEDIA_ORPHANS_MAP = "engageMediaOrphans";
+/** An unreferenced picture is kept this long, so undoing a card delete (any tab) or a capture in flight keeps it. */
+export const MEDIA_ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
 /** All pictures of one board. */
 export const MAX_BOARD_MEDIA_BYTES = 2_000_000;
 /** Pictures kept in the engage doc: one, so a late joiner's first sync stays under 256 KiB. */

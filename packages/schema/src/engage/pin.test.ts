@@ -5,8 +5,9 @@ import {
   pickerCounts, pinExportRows, pinKind, pinToPublic, squareCentre, squareOf, type PinResponse as Resp,
 } from "./pin";
 import { refFor } from "./media";
+import type { StoredDef } from "./types";
 import {
-  ENGAGE_MEDIA_MAP, MAX_BOARD_MEDIA_BYTES, MEDIA_MAP,
+  ENGAGE_MEDIA_MAP, MAX_BOARD_MEDIA_BYTES, MEDIA_MAP, MEDIA_ORPHANS_MAP, MEDIA_ORPHAN_GRACE_MS,
 } from "./media";
 import { boardMedia, cleanupBoardMedia, engageMedia, putBoardMedia, startBlocker, syncMedia } from "./mediaSync";
 import { createRig, fakePng, kindContract, recordIsValid } from "./testing";
@@ -188,6 +189,20 @@ describe("pin two-doc sync", () => {
     // No picture bytes in any board record (props stay small).
     expect(JSON.stringify(rig.record()).length).toBeLessThan(2000);
   });
+  it("the core reveal flag never publishes source; areas still follow revealCorrect", () => {
+    const correct = [{ shape: "rect" as const, x: 0, y: 0, w: 0.5, h: 0.5 }];
+    const { rig } = pinRig({ correct, source: { type: "shapes", ids: ["shape:frame01"] } });
+    rig.startSession();
+    rig.open();
+    bridge(rig);
+    rig.hostA.setRevealed(rig.cardId, true, rig.def() as StoredDef);
+    expect(pub(rig)).toMatchObject({ source: null, correct: [] });
+    bridge(rig);
+    expect(pub(rig)).toMatchObject({ source: null, correct: [] });
+    rig.setDef(rig.cardId, { ...rig.def(), revealCorrect: true });
+    bridge(rig);
+    expect(pub(rig)).toMatchObject({ source: null, correct });
+  });
   it("responses, update, hide, reveal, reset", () => {
     const { rig } = pinRig({ maxPins: 2, correct: [{ shape: "rect", x: 0, y: 0, w: 0.5, h: 0.5 }] });
     rig.startSession();
@@ -274,8 +289,27 @@ describe("pin two-doc sync", () => {
     expect(err).toMatch(/too many pictures/);
     expect(i * 150_000).toBeLessThanOrEqual(MAX_BOARD_MEDIA_BYTES + 150_000);
     rig.board.getMap(MEDIA_MAP).set("junk", 5);
-    const removed = cleanupBoardMedia(rig.board);
+    const t0 = 1_000_000;
+    const first = cleanupBoardMedia(rig.board, null, t0);
+    expect(first).toEqual(["junk"]);
+    // Unreferenced pictures survive the first load (another tab may undo a card delete).
+    expect(boardMedia(rig.board).size).toBe(i);
+    expect(cleanupBoardMedia(rig.board, null, t0 + MEDIA_ORPHAN_GRACE_MS - 1)).toEqual([]);
+    const removed = cleanupBoardMedia(rig.board, null, t0 + MEDIA_ORPHAN_GRACE_MS);
     expect(removed).not.toContain(ref.id);
+    expect(removed.length).toBe(i - 1);
     expect([...boardMedia(rig.board).keys()]).toEqual([ref.id]);
+    expect(rig.board.getMap(MEDIA_ORPHANS_MAP).size).toBe(0);
+  });
+  it("load cleanup forgets the orphan mark when a card references the picture again", () => {
+    const { rig } = pinRig();
+    const r = putBoardMedia(rig.board, fakePng(640, 480, 1000, 7));
+    if (typeof r === "string") throw new Error(r);
+    cleanupBoardMedia(rig.board, null, 0);
+    expect(rig.board.getMap(MEDIA_ORPHANS_MAP).get(r.id)).toBe(0);
+    // A card (e.g. restored by undo) references it again.
+    rig.setDef(rig.cardId, { ...rig.def(), image: r });
+    expect(cleanupBoardMedia(rig.board, null, MEDIA_ORPHAN_GRACE_MS * 2)).not.toContain(r.id);
+    expect(rig.board.getMap(MEDIA_ORPHANS_MAP).has(r.id)).toBe(false);
   });
 });

@@ -438,8 +438,10 @@ Bridge (01), with the additions for this kind:
   new snapshot equals the stored one (compare `JSON.stringify`), so an idle open activity writes nothing.
 - Cleanup, when the bridge starts and when a session ends: delete `media` entries in the engage doc that no
   published activity references or that fail the size cap.
-- Board media cleanup, on board load only (undo stack is empty then): delete `engageMedia` entries that no
-  `activity` record references. Never during a session, so undo cannot lose a picture.
+- Board media cleanup, on board load only: delete junk `engageMedia` entries, and pictures no `activity`
+  record has referenced for 24 hours. The first load that sees a picture unreferenced notes the time in the
+  board map `engageMediaOrphans` (outside undo); a reference clears the note. So another tab's undo of a card
+  delete, or a capture whose bytes are written before its def, keeps its picture.
 
 Participant (join page):
 - Reads `activities[current]`, validates with the registry, then waits for `media[def.image.id]`, runs
@@ -605,7 +607,7 @@ Two-doc sync (01's test file for bridge tests, new `describe("pin")`; board doc 
 - Publishing a third picture prunes the engage media map to `MAX_ENGAGE_MEDIA_ENTRIES`.
 - A participant doc overwrites `media[id]` with other bytes: `checkMedia` fails for readers and the bridge restores the bytes.
 - An idle open activity produces no further board writes (count transactions).
-- Board-load cleanup removes an unreferenced `engageMedia` entry and keeps a referenced one.
+- Board-load cleanup keeps an unreferenced `engageMedia` entry for 24 hours, then removes it; it keeps a referenced one.
 
 `apps/web/src/app/engine/activity/pinImage.test.ts` (canvas mocked, as in `export.test.ts`)
 - The ladder stops at the first blob under the cap and reports the final size; all rungs too big -> error result.
@@ -688,7 +690,7 @@ Performance, target 100 participants:
   The decoded picture is cached per media id with a pixel budget (pattern of `MAX_CACHE_PIXELS` in `media.ts`).
 - Join page: the picture is one `<img>` moved with a CSS transform; pins are absolutely positioned elements (at
   most 10 own). Other people's pins are drawn on one canvas overlay, not as elements.
-- Board doc growth: at most `MAX_BOARD_MEDIA_BYTES` (2 MB) of pictures; unreferenced ones are removed on load.
+- Board doc growth: at most `MAX_BOARD_MEDIA_BYTES` (2 MB) of pictures; ones unreferenced for 24 hours are removed on load.
 - Phone memory: a 1280 x 1280 picture decodes to about 6.5 MB. Fine.
 
 ## 12. Proposed change to 00
@@ -699,7 +701,9 @@ Performance, target 100 participants:
    rewritten on every results write, so a picture cannot live in `def`.
 2. Registry hook `toPublic?(def: D): D`, applied by the bridge on publish (default: identity). Reason: the
    published def is readable by every phone, and the correct area must stay private until reveal. Quiz (08)
-   has the same need for correct answers and should use the same hook.
+   has the same need for correct answers and should use the same hook. Optional `toPublicRevealed?(def)` is
+   what is published once the core `revealed` flag is set (default: the full def); pin uses `toPublic` there
+   too, so `source` never reaches phones.
 3. Kind-specific `activity` actions in MCP (`reveal_correct`, `hide_correct`, `set_display`). 00, 3.6 lists a
    fixed action set. Alternative with no change to 00: a generic `update_activity` that patches the def; if 01
    has one, use it and drop these three actions.

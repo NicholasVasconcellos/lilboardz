@@ -5,7 +5,7 @@
  * 220 screen px wide and during a drag.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { getKind } from "@open-board/schema/engage";
+import { getKind, type StoredDef } from "@open-board/schema/engage";
 import type { Editor } from "../../engine/editor";
 import { downloadBlob, safeFileName } from "../../engine/file";
 import type { EngageActivityView, EngageHostApi } from "../../../engage/hostTypes";
@@ -169,7 +169,9 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onSessionStarted, canAnswe
     : a.state === "closed" && !!getKind(a.kind)?.toPublic && !a.results?.revealed;
   const hidePinArea = () => {
     const s = editor.store.getShape(a.id);
-    if (s?.type === "activity") editor.store.update(a.id, { props: { def: { ...(s.props.def as object), revealCorrect: false } as never } });
+    if (s?.type !== "activity") return;
+    const def: StoredDef = { ...(s.props.def as StoredDef), revealCorrect: false };
+    editor.store.update(a.id, { props: { def } });
   };
 
   const items: MenuItem[] = [];

@@ -3,7 +3,9 @@ import type { Client } from '@modelcontextprotocol/client';
 import { CollabDoc } from '@open-board/schema/collab';
 import { EngageDoc, ENGAGE_MEDIA_MAP, MEDIA_MAP, MAX_PIN_IMAGE_BYTES, pinKind, refFor } from '@open-board/schema/engage';
 import { fakePng } from '@open-board/schema/engage/testing';
+import * as Y from 'yjs';
 import { BoardStore } from '../src/board/store.js';
+import { BoardApi } from '../src/board/api.js';
 import { setup, principal } from './helpers.js';
 import { connectClient, runKindContract } from './engage-harness.js';
 
@@ -58,6 +60,32 @@ describe('pin on image (MCP)', () => {
       expect(r.error, JSON.stringify(extra).slice(0, 80)).toMatch(/invalid_input|not_found|Input validation error/);
     }
     expect(store().shapes().filter((s) => s.type === 'activity')).toHaveLength(0);
+  });
+
+  it('script callers: picture fields are type-checked; imageAlt needs a picture', () => {
+    const doc = new Y.Doc();
+    const api = new BoardApi(new BoardStore(doc), false);
+    const frame = api.create({ type: 'frame', x: 0, y: 0, props: { w: 400, h: 300 } })[0]!;
+    const bad: Array<Record<string, unknown>> = [
+      { imageFromShapeIds: frame },
+      { imageFromShapeIds: 5 },
+      { imageFromShapeIds: [] },
+      { imageBase64: 42 },
+      { imageMediaId: 7 },
+      { imageBase64: b64(PNG), imageAlt: 9 },
+      { imageAlt: 'No picture given' },
+      { imageFromShapeIds: [frame], imageAlt: 'Captured later' },
+    ];
+    for (const extra of bad) {
+      let code: string | undefined;
+      try { api.createActivity({ kind: 'pin', title: 'Q', ...extra }); } catch (e) { code = (e as { code?: string }).code; }
+      expect(code, JSON.stringify(extra)).toBe('invalid_input');
+    }
+    // imageAlt applies to a picture ref passed as def.image.
+    const id = api.createActivity({ kind: 'pin', title: 'Q', imageBase64: b64(PNG) });
+    const image = (new BoardStore(doc).get(id)!.props as any).def.image;
+    const id2 = api.createActivity({ kind: 'pin', title: 'Q', image: { ...image, alt: '' }, imageAlt: 'Floor plan' });
+    expect((new BoardStore(doc).get(id2)!.props as any).def.image).toEqual({ ...image, alt: 'Floor plan' });
   });
 
   it('imageFromShapeIds is pending; start fails until a picture exists', async () => {

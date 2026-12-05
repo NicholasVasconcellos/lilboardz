@@ -7,7 +7,7 @@ import * as Y from "yjs";
 import { ROOT_MAP } from "../index";
 import { byCodeUnit } from "./aggregate";
 import type { EngageDoc } from "./doc";
-import { ENGAGE_MEDIA_MAP, MAX_BOARD_MEDIA_BYTES, MAX_ENGAGE_MEDIA_ENTRIES, MEDIA_MAP, checkMedia, refFor, type MediaRef } from "./media";
+import { ENGAGE_MEDIA_MAP, MAX_BOARD_MEDIA_BYTES, MAX_ENGAGE_MEDIA_ENTRIES, MEDIA_MAP, MEDIA_ORPHANS_MAP, MEDIA_ORPHAN_GRACE_MS, checkMedia, refFor, type MediaRef } from "./media";
 import { PinDef, PinImageRef } from "./pin";
 
 export const boardMedia = (doc: Y.Doc) => doc.getMap<unknown>(MEDIA_MAP);
@@ -62,14 +62,36 @@ export function putBoardMedia(board: Y.Doc, bytes: Uint8Array, origin: unknown =
 }
 
 /**
- * On board load only (empty undo stack): drop entries no activity card references, and junk.
- * Never during a session, so undoing a card delete keeps its picture. Returns removed ids.
+ * On board load: drop junk entries at once, and pictures no activity card has referenced for
+ * MEDIA_ORPHAN_GRACE_MS. The first load that sees a picture unreferenced only notes the time
+ * (side map, outside undo), so another tab's undo of a card delete, or a capture whose bytes are
+ * written before its def, keeps the picture. Returns removed ids.
  */
-export function cleanupBoardMedia(board: Y.Doc, origin: unknown = null): string[] {
+export function cleanupBoardMedia(board: Y.Doc, origin: unknown = null, now = Date.now()): string[] {
   const keep = referencedMedia(board);
   const map = boardMedia(board);
-  const drop = [...map.keys()].filter((k) => !keep.has(k) || !(map.get(k) instanceof Uint8Array));
-  if (drop.length) board.transact(() => drop.forEach((k) => map.delete(k)), origin);
+  const orphans = board.getMap<unknown>(MEDIA_ORPHANS_MAP);
+  const drop: string[] = [];
+  const mark: string[] = [];
+  const unmark: string[] = [];
+  for (const k of map.keys()) {
+    if (!(map.get(k) instanceof Uint8Array)) drop.push(k);
+    else if (keep.has(k)) {
+      if (orphans.has(k)) unmark.push(k);
+    } else {
+      const t = orphans.get(k);
+      if (typeof t !== "number" || !Number.isFinite(t) || t > now) mark.push(k);
+      else if (now - t >= MEDIA_ORPHAN_GRACE_MS) drop.push(k);
+    }
+  }
+  for (const k of orphans.keys()) if (!map.has(k) || drop.includes(k)) unmark.push(k);
+  if (drop.length || mark.length || unmark.length) {
+    board.transact(() => {
+      drop.forEach((k) => map.delete(k));
+      unmark.forEach((k) => orphans.delete(k));
+      mark.forEach((k) => orphans.set(k, now));
+    }, origin);
+  }
   return drop;
 }
 

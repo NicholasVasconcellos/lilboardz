@@ -16,6 +16,8 @@ const MAX_CACHED = 12;
 interface Entry {
   img: HTMLImageElement;
   url: string;
+  /** The browser couldn't decode the bytes (corrupt body behind a valid header). */
+  failed?: boolean;
 }
 const cache = new Map<string, Entry>();
 const listeners = new Set<() => void>();
@@ -83,9 +85,14 @@ export function pinImage(ref: PinImageRef | null | undefined): { state: "ready";
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: ref.mime }));
     const img = new Image();
     img.decoding = "async";
+    const entry: Entry = { img, url };
     img.onload = () => listeners.forEach((l) => l());
+    img.onerror = () => {
+      entry.failed = true;
+      listeners.forEach((l) => l());
+    };
     img.src = url;
-    e = { img, url };
+    e = entry;
     cache.set(ref.id, e);
     while (cache.size > MAX_CACHED) {
       const [k, v] = cache.entries().next().value!;
@@ -95,6 +102,7 @@ export function pinImage(ref: PinImageRef | null | undefined): { state: "ready";
     cache.delete(ref.id);
     cache.set(ref.id, e);
   }
+  if (e.failed) return { state: "missing" };
   return e.img.complete && e.img.naturalWidth > 0 ? { state: "ready", img: e.img } : { state: "loading" };
 }
 
