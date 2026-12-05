@@ -253,6 +253,25 @@ describe("flow play-through", () => {
     off();
   });
 
+  it("Space and arrows on a focused button belong to the button; Escape still stops", () => {
+    const ed = mk();
+    chain(ed);
+    ed.setSelection([id("1")]);
+    ed.playFlow();
+    const btn = document.createElement("button");
+    document.body.appendChild(btn);
+    for (const [k, code] of [[" ", "Space"], ["ArrowRight", "ArrowRight"]] as const) {
+      const e = new KeyboardEvent("keydown", { key: k, code, bubbles: true, cancelable: true });
+      btn.dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(false);
+    }
+    expect(ed.flow!.playing).toBe(true);
+    expect(ed.flow!.step).toBe(0);
+    btn.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+    expect(ed.flow).toBeNull();
+    btn.remove();
+  });
+
   it("starting a text edit stops the flow; switching to the sticky tool stops; hand tool does not", () => {
     const ed = mk();
     chain(ed);

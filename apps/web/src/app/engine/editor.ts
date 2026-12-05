@@ -529,7 +529,9 @@ export class Editor {
     const only = shapes.length === 1 ? shapes[0]! : null;
     if (only?.type === "arrow") {
       const e = edgeOf(only.id, this.bindingsOf(only.id), src);
-      return e?.from ? [e.from] : [];
+      // Two-way arrow with a loose start: start from its attached end.
+      const from = e?.from ?? (e && !e.directed ? e.to : undefined);
+      return from ? [from] : [];
     }
     if (only?.type === "frame") {
       return sources(this.flowGraph(), (id) => this.store.getShape(id)?.parentId === only.id);
@@ -607,7 +609,9 @@ export class Editor {
     const names: string[] = [];
     for (const id of f.current().nodes) {
       if (names.length >= 3) break;
-      const t = (this.store.getShape(id)?.props as { text?: unknown } | undefined)?.text;
+      const s = this.store.getShape(id);
+      if (!s || this.isHidden(s)) continue;
+      const t = (s.props as { text?: unknown }).text;
       if (typeof t !== "string") continue;
       const clean = t.replace(/\s+/g, " ").trim();
       if (clean) names.push(clean.length > 40 ? `${clean.slice(0, 39)}…` : clean);

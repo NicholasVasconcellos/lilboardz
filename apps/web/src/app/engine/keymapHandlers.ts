@@ -24,11 +24,16 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     if (!has()) return false;
     fn();
   };
-  /** Flow keys: only while a flow is open, and never inside a menu or dialog (their own keys win). */
-  const flow = (fn: () => void): KeyHandler => ({ event }) => {
+  /**
+   * Flow keys: only while a flow is open, and never inside a menu or dialog (their own keys win).
+   * Space and the arrows need the canvas focused: on a focused button (e.g. the player bar,
+   * reached by Tab) they belong to that control.
+   */
+  const flow = (fn: () => void, canvasOnly = true): KeyHandler => ({ event }) => {
     if (!editor.flow) return false;
     const el = event?.target as HTMLElement | null;
     if (el?.closest?.("[role=menu], [role=dialog], [role=listbox]")) return false;
+    if (canvasOnly && event && !editor.isCanvasTarget(event.target)) return false;
     fn();
   };
   const editingShape = () => {
@@ -144,7 +149,7 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "flow.toggle": flow(() => editor.flowCommand("toggle")),
     "flow.next": flow(() => editor.flowCommand("next")),
     "flow.prev": flow(() => editor.flowCommand("prev")),
-    "flow.stop": flow(() => editor.stopFlow()),
+    "flow.stop": flow(() => editor.stopFlow(), false),
     "flow.hold": flow(() => {}),
   };
 }
