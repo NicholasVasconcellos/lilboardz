@@ -208,6 +208,9 @@ describe("rankPoints, export, input", () => {
     expect(d.items[1]!.color).toBe("red");
     expect(d).toMatchObject({ total: 100, step: 10, mustSpendAll: false });
     expect(pointsFromInput(PointsInput.parse({ kind: "points", title: "Q", items: ["a", "b"], total: 20 })).step).toBe(10);
+    const kept = pointsFromInput(PointsInput.parse({ kind: "points", title: "Q", items: [{ id: "x1", text: "A" }, { id: "x1", text: "B" }] }));
+    expect(kept.items[0]!.id).toBe("x1");
+    expect(kept.items[1]!.id).not.toBe("x1");
     expect(clampStep(10, 12)).toBe(10);
     expect(clampStep(50, 30)).toBe(25);
     const bad: unknown[] = [

@@ -193,7 +193,8 @@ export const PointsInput = z
     kind: z.literal("points"),
     title: z.string().max(MAX_ACTIVITY_TITLE),
     items: z
-      .array(z.union([z.string().max(MAX_POINTS_ITEM_TEXT), z.object({ text: z.string().max(MAX_POINTS_ITEM_TEXT), color: Color.optional() })]))
+      .array(z.union([z.string().max(MAX_POINTS_ITEM_TEXT), // An item may carry its id (a full def read back from the board); ids are generated otherwise.
+        z.object({ id: ItemId.optional(), text: z.string().max(MAX_POINTS_ITEM_TEXT), color: Color.optional() })]))
       .min(MIN_POINTS_ITEMS)
       .max(MAX_POINTS_ITEMS),
     total: z.number().int().min(MIN_POINTS_TOTAL).max(MAX_POINTS_TOTAL).optional().describe(`default ${DEFAULT_POINTS_TOTAL}`),
@@ -218,11 +219,16 @@ export const newPointsItemId = () => randomId(8);
 
 export function pointsFromInput(input: PointsInput): PointsDef {
   const items: PointsItem[] = [];
+  const used = new Set<string>();
   for (const it of input.items) {
     const text = cleanText(typeof it === "string" ? it : it.text, MAX_POINTS_ITEM_TEXT);
     if (!text) continue;
     const color = typeof it === "string" ? undefined : it.color;
-    items.push(color ? { id: newPointsItemId(), text, color } : { id: newPointsItemId(), text });
+    const given = typeof it === "string" ? undefined : it.id;
+    let id = given && !used.has(given) ? given : newPointsItemId();
+    while (used.has(id)) id = newPointsItemId();
+    used.add(id);
+    items.push(color ? { id, text, color } : { id, text });
   }
   const total = input.total ?? DEFAULT_POINTS_TOTAL;
   return {
