@@ -42,6 +42,8 @@ export interface ShapeSummary {
   text?: string; emoji?: string; color?: string; parentId?: string; geo?: string; name?: string;
   /** Icons: "packId/shapeId" they came from. */
   pack?: string;
+  /** Icons: background box fill kind (left out when none). */
+  fill?: string;
   locked?: true; groupId?: string; link?: string;
   /** Open comment threads pinned to this shape. */
   comments?: number;
@@ -502,6 +504,7 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (typeof p.geo === 'string') o.geo = p.geo;
   if (s.type === 'frame' || s.type === 'icon') o.name = String(p.name ?? '');
   if (s.type === 'icon' && typeof p.pack === 'string') o.pack = `${p.pack}/${String(p.shape ?? '')}`;
+  if (s.type === 'icon' && typeof p.fill === 'string' && p.fill !== 'none') o.fill = p.fill;
   if (!s.parentId.startsWith('page:')) o.parentId = s.parentId;
   if (s.isLocked) o.locked = true;
   const g = groupOf(s);

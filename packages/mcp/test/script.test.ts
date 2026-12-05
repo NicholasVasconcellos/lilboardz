@@ -24,6 +24,18 @@ describe('code mode through the service (worker + staging)', () => {
     expect(new BoardStore(doc).shapes().length).toBe(7);
   });
 
+  it('sets an icon background and outline via board.update', async () => {
+    const { svc, doc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z" fill="currentColor"/></svg>';
+      const id = board.create({ type: 'icon', props: { svg, name: 'box' } })[0];
+      board.update({ id, props: { fill: 'solid', fillColor: 'white', strokeColor: 'grey' } });
+      return id;
+    `);
+    expect(r).toMatchObject({ ok: true, saved: true });
+    expect(new BoardStore(doc).get(r.result as string)!.props).toMatchObject({ fill: 'solid', fillColor: 'white', strokeColor: 'grey' });
+  });
+
   it('a throwing script saves nothing', async () => {
     const { svc, doc } = ctx;
     const before = new BoardStore(doc).shapes().length;
