@@ -108,6 +108,14 @@ describe("fixed contact points", () => {
     // Pushed out by the gap: away from the shape, off the outline.
     const out = contactPoint(tri, EDGE_MIDPOINTS.left);
     expect(pointInPolygon(out, tri.outline)).toBe(false);
+    // Vertex contacts (triangle apex, diamond tips, box corners) push straight out of the corner.
+    close(contactPoint(tri, EDGE_MIDPOINTS.top), { x: 50, y: -ARROW_GAP });
+    close(contactPoint(diamond, EDGE_MIDPOINTS.left), { x: -ARROW_GAP, y: 30 });
+    const corner = contactPoint(rect(0, 0, 100, 60), { x: 1, y: 1 });
+    close(corner, { x: 100 + ARROW_GAP / Math.SQRT2, y: 60 + ARROW_GAP / Math.SQRT2 });
+    // Reversed winding gives the same result.
+    const rev: ShapeGeom = { ...diamond, outline: [...diamond.outline].reverse() };
+    close(contactPoint(rev, EDGE_MIDPOINTS.left), { x: -ARROW_GAP, y: 30 });
   });
 
   it("pushes the gap outward on concave outlines", () => {

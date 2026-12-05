@@ -1,6 +1,6 @@
 import { CONNECTION_SIDES, SIDE_ANCHORS, type ArrowKind, type BindingRecord, type ShapeOf } from "@open-board/schema";
 import type { Vec } from "./camera";
-import { boxCenter, dist, pointInPolygon, rotateAround, segmentIntersection } from "./geom";
+import { boxCenter, dist, rotateAround, segmentIntersection } from "./geom";
 import type { ArrowEnds, ShapeGeom } from "./shapes";
 
 export const ARROW_GAP = 6;
@@ -52,28 +52,42 @@ export function pageToAnchor(g: ShapeGeom, p: Vec): { x: number; y: number } {
  */
 export function contactPoint(g: ShapeGeom, anchor: { x: number; y: number }, gap = ARROW_GAP): Vec {
   const ap = anchorPoint(g, anchor);
-  if (g.outline.length < 2) return ap;
-  const { point, seg } = nearestOnOutline(ap, g.outline);
+  const pts = g.outline;
+  if (pts.length < 2) return ap;
+  const { point, seg } = nearestOnOutline(ap, pts);
   if (!gap) return point;
-  const a = g.outline[seg]!;
-  const b = g.outline[(seg + 1) % g.outline.length]!;
-  const len = dist(a, b);
-  const c = boxCenter(g.box);
-  let nx: number, ny: number;
-  if (len > 0) {
-    nx = -(b.y - a.y) / len;
-    ny = (b.x - a.x) / len;
-    // Point the normal out of the shape (inside test also works for concave outlines).
-    if (pointInPolygon({ x: point.x + nx * 0.5, y: point.y + ny * 0.5 }, g.outline)) {
-      nx = -nx;
-      ny = -ny;
-    }
-  } else {
-    const d = dist(point, c) || 1;
-    nx = (point.x - c.x) / d;
-    ny = (point.y - c.y) / d;
+  // Outward normal from the outline's winding: right for concave shapes, no probe point needed.
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i]!;
+    const q = pts[(i + 1) % pts.length]!;
+    area += p.x * q.y - q.x * p.y;
   }
-  return { x: point.x + nx * gap, y: point.y + ny * gap };
+  const sign = area >= 0 ? 1 : -1;
+  const n = pts.length;
+  const normal = (i: number): Vec | null => {
+    const a = pts[((i % n) + n) % n]!;
+    const b = pts[(((i + 1) % n) + n) % n]!;
+    const len = dist(a, b);
+    return len > 0 ? { x: (sign * (b.y - a.y)) / len, y: (-sign * (b.x - a.x)) / len } : null;
+  };
+  let nv = normal(seg);
+  // On a vertex, use the bisector of the two edges' normals so the end clears the corner.
+  const a = pts[seg]!;
+  const b = pts[(seg + 1) % n]!;
+  const other = dist(point, a) < 1e-6 ? normal(seg - 1) : dist(point, b) < 1e-6 ? normal(seg + 1) : null;
+  if (nv && other) {
+    const sx = nv.x + other.x;
+    const sy = nv.y + other.y;
+    const l = Math.hypot(sx, sy);
+    if (l > 1e-6) nv = { x: sx / l, y: sy / l };
+  }
+  if (!nv) {
+    const c = boxCenter(g.box);
+    const d = dist(point, c) || 1;
+    nv = { x: (point.x - c.x) / d, y: (point.y - c.y) / d };
+  }
+  return { x: point.x + nv.x * gap, y: point.y + nv.y * gap };
 }
 
 /** The side midpoint whose contact point is nearest `p`. */
