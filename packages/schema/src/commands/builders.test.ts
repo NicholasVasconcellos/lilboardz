@@ -211,3 +211,83 @@ describe("flow", () => {
     expect(p.links).toEqual([]);
   });
 });
+
+describe("mindmap", () => {
+  it("branches split right then left, no overlaps", () => {
+    const p = planOf("#mindmap Goal, A, B, C, D, E");
+    const root = byRef(p, "root");
+    expect(root.props).toMatchObject({ geo: "ellipse", text: "Goal", w: 200, h: 100 });
+    const br = p.shapes.filter((s) => s.ref.startsWith("branch:"));
+    expect(br.map((b) => b.props.text)).toEqual(["A", "B", "C", "D", "E"]);
+    for (const b of br.slice(0, 3)) expect(b.x).toBeGreaterThan(root.x + 200);
+    for (const b of br.slice(3)) expect(b.x + 160).toBeLessThan(root.x);
+    const all = p.shapes.map(box);
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) expect(overlaps(all[i]!, all[j]!)).toBe(false);
+  });
+
+  it("links are curved from root", () => {
+    const p = planOf("#mindmap Goal, A, B");
+    expect(p.links).toEqual([
+      { from: "root", to: "branch:0", fromSide: "right", toSide: "left", props: { kind: "curved" } },
+      { from: "root", to: "branch:1", fromSide: "left", toSide: "right", props: { kind: "curved" } },
+    ]);
+  });
+
+  it("no branches builds just the root", () => {
+    const p = planOf("#mindmap");
+    expect(p.shapes.map((s) => s.ref)).toEqual(["root"]);
+    expect(p.links).toEqual([]);
+  });
+});
+
+describe("timeline", () => {
+  it("dots sit on the axis and labels alternate sides", () => {
+    const p = planOf("#timeline Jan, Feb, Mar");
+    const axis = byRef(p, "axis");
+    expect(axis.type).toBe("arrow");
+    expect(axis.props.end).toEqual({ x: 3 * 220, y: 0 });
+    for (let i = 0; i < 3; i++) {
+      const d = byRef(p, `dot:${i}`);
+      expect(d.y + 8).toBe(axis.y);
+      expect(d.props.fill).toBe("solid");
+      const l = byRef(p, `label:${i}`);
+      expect(l.type).toBe("text");
+      expect(l.props.text).toBe(["Jan", "Feb", "Mar"][i]);
+      if (i % 2 === 0) expect(l.y).toBeLessThan(axis.y);
+      else expect(l.y).toBeGreaterThan(axis.y);
+    }
+    expect(p.links).toEqual([]);
+  });
+
+  it("vertical orientation swaps axes", () => {
+    const p = planOf("#timeline A, B, orientation=vertical");
+    const axis = byRef(p, "axis");
+    expect(axis.props.end).toEqual({ x: 0, y: 440 });
+    expect(byRef(p, "dot:1").x + 8).toBe(axis.x);
+    expect(byRef(p, "label:0").x).toBeLessThan(axis.x);
+    expect(byRef(p, "label:1").x).toBeGreaterThan(axis.x);
+  });
+});
+
+describe("matrix", () => {
+  it("four quadrant frames in 2x2 with default names", () => {
+    const p = planOf("#matrix");
+    const q = [0, 1, 2, 3].map((i) => byRef(p, `q:${i}`));
+    expect(q.map((s) => s.props.name)).toEqual(["Quick wins", "Big bets", "Fill-ins", "Time sinks"]);
+    expect(q[1]!.x).toBe(q[0]!.x + 400);
+    expect(q[2]!.y).toBe(q[0]!.y + 400 + ROW_GUTTER);
+    for (const s of q) expect(s.parent).toBe("pool");
+    expect(byRef(p, "pool").props.name).toBe("Impact / Effort");
+    for (const s of q) expect(inside(box(s), box(byRef(p, "pool")))).toBe(true);
+  });
+
+  it("axis labels are text shapes", () => {
+    const p = planOf("#matrix Cost, Value, A, B");
+    expect(byRef(p, "xlabel")).toMatchObject({ type: "text" });
+    expect(byRef(p, "xlabel").props.text).toContain("Cost");
+    expect(byRef(p, "ylabel").props.text).toContain("Value");
+    expect(byRef(p, "q:0").props.name).toBe("A");
+    expect(byRef(p, "q:2").props.name).toBe("Fill-ins");
+    expect(p.select).toEqual(["pool", "xlabel", "ylabel"]);
+  });
+});
