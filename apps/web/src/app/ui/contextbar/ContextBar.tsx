@@ -9,6 +9,7 @@ import type { Editor, SelectionStyle } from "../../engine/editor";
 import { useUi } from "../useEditor";
 import { keepCanvasFocus } from "../Toolbar";
 import { PopoverContext } from "./parts";
+import { ArrowSection } from "./sections/ArrowSection";
 import { CommonSection } from "./sections/CommonSection";
 import { ShapeSection } from "./sections/ShapeSection";
 import { TextSection } from "./sections/TextSection";
@@ -83,7 +84,7 @@ export function ContextBar({ editor }: { editor: Editor }) {
   const sections: ReactNode[] = [];
   if (has("geo", "sticky", "text")) sections.push(<ShapeSection key="shape" editor={editor} sel={sel} />);
   if (has("geo", "sticky", "text")) sections.push(<TextSection key="text" editor={editor} sel={sel} />);
-  // Arrow controls: sections/ArrowSection.tsx (see the arrow toolbar work).
+  if (has("arrow") && sel.types.every((t) => t === "arrow")) sections.push(<ArrowSection key="arrow" editor={editor} sel={sel} />);
   sections.push(<CommonSection key="common" editor={editor} sel={sel} />);
 
   return (

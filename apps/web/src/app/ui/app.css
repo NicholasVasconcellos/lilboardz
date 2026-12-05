@@ -309,3 +309,4 @@ body {
 @media (max-width: 640px) {
   .ob-cb-pop { position: fixed; left: 8px; right: 8px; top: auto; bottom: 88px; width: auto !important; }
 }
+.ob-cb-btn-text { font-size: 13px; padding: 0 2px; }
