@@ -18,7 +18,8 @@ export interface ParticipantProps<D = any, R = any> {
 export interface KindJoinUI<D = any, R = any, S = any> {
   kind: string;
   Participant: React.FC<ParticipantProps<D, R>>;
-  ParticipantResults?: React.FC<{ def: D; results: S }>;
+  /** `mine`: this participant's latest sent answer (raw; parse before use), or null. */
+  ParticipantResults?: React.FC<{ def: D; results: S; mine?: unknown }>;
 }
 
 export interface CardEnv {

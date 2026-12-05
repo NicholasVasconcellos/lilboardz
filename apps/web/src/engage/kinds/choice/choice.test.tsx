@@ -94,7 +94,7 @@ describe("join page", () => {
     click(byText(j.host, "Send"));
     act(() => void vi.advanceTimersByTime(2000));
     expect(j.host.querySelector(".ob-choice-bars")).not.toBeNull();
-    expect([...j.host.querySelectorAll(".ob-choice-bars .ob-choice-sr")].map((e) => e.textContent)).toContain("Tacos: 1 answer, 100%");
+    expect([...j.host.querySelectorAll(".ob-choice-bars .ob-choice-sr")].map((e) => e.textContent)).toContain("Tacos (you): 1 answer, 100%");
     click(byText(j.host, "Change answer"));
     expect(inputs(j.host)[2]!.checked).toBe(true);
   });

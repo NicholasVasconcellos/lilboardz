@@ -3,7 +3,7 @@
  * labels. Reports picks with onChange (null until at least one); ActivityHost owns Send.
  */
 import { useId, useState } from "react";
-import { choiceLimit, type ChoiceDef, type ChoiceResponse, type ChoiceResults } from "@open-board/schema/engage";
+import { choiceLimit, readChoicePicks, type ChoiceDef, type ChoiceResponse, type ChoiceResults } from "@open-board/schema/engage";
 import type { KindJoinUI, ParticipantProps } from "../types";
 import { ChoiceBars } from "./ChoiceBars";
 import "./choice.css";
@@ -79,13 +79,14 @@ export function ChoiceParticipant({ def, value, onChange, disabled }: Participan
   );
 }
 
-export function ChoiceParticipantResults({ def, results }: { def: ChoiceDef; results: ChoiceResults }) {
+export function ChoiceParticipantResults({ def, results, mine }: { def: ChoiceDef; results: ChoiceResults; mine?: unknown }) {
   return (
     <ChoiceBars
       options={def.options.map((o) => o.text)}
       counts={results.counts}
       respondents={results.respondents}
       showAs={def.showAs}
+      mine={mine == null ? undefined : readChoicePicks(def, mine)}
     />
   );
 }
