@@ -3,6 +3,7 @@ import { DEFAULT_PAGE_ID, type ShapeOf, type ShapeRecord } from "@open-board/sch
 import type { RecordPatch, UndoStep } from "../store";
 import type { Box, Vec } from "./camera";
 import type { Editor, HandleId, Interaction, PointerInfo } from "./editor";
+import { bendFromDrag } from "./arrows";
 import { boundsOfPoints, boxCenter, dist, rotateAround, unionBoxes } from "./geom";
 import { snapBox } from "./snapping";
 import { STICKY_SIZE, FONT_SIZE, LINE_HEIGHT } from "./theme";
@@ -376,6 +377,26 @@ export class ArrowHandleInteraction implements Interaction {
   }
 }
 
+/** Drag an arrow's bend handle: curve it, or slide an elbow's middle segment. */
+export class ArrowBendInteraction implements Interaction {
+  private step: UndoStep;
+  constructor(private editor: Editor, private arrowId: string) {
+    this.step = editor.store.beginStep();
+  }
+  move(e: PointerInfo) {
+    const { editor } = this;
+    const arrow = editor.store.getShape(this.arrowId);
+    if (arrow?.type !== "arrow") return;
+    const [a, b] = editor.geom(arrow).outline as [Vec, Vec];
+    const props = bendFromDrag(arrow.props.kind, a, b, e.page);
+    editor.store.transact(() => editor.store.update(this.arrowId, { props }), { merge: this.step });
+  }
+  up() {}
+  cancel() {
+    rollback(this.editor, this.step);
+  }
+}
+
 export class ArrowCreateInteraction implements Interaction {
   private arrowId: string | null = null;
   private step: UndoStep;
@@ -673,6 +694,7 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
     const make = (): Interaction => {
       if (handle === "rotate") return new RotateInteraction(editor, e);
       if (handle === "start" || handle === "end") return new ArrowHandleInteraction(editor, [...editor.selection][0]!, handle);
+      if (handle === "mid") return new ArrowBendInteraction(editor, [...editor.selection][0]!);
       return new ResizeInteraction(editor, handle);
     };
     return new PointingInteraction(editor, e, make, () => {});

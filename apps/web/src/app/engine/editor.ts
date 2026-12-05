@@ -12,7 +12,7 @@ import {
   clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
   wheelZoomFactor, zoomAt, type Box, type Camera, type Vec,
 } from "./camera";
-import { resolveArrowEnds } from "./arrows";
+import { bendHandlePoint, resolveArrowEnds } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawDotGrid, drawShape, type RenderEnv } from "./render";
@@ -82,7 +82,7 @@ export interface PointerInfo {
   coalesced: Vec[];
 }
 
-export type HandleId = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "rotate" | "start" | "end";
+export type HandleId = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "rotate" | "start" | "end" | "mid";
 
 export interface Interaction {
   move(e: PointerInfo): void;
@@ -92,7 +92,7 @@ export interface Interaction {
 
 const HANDLE_CURSOR: Record<string, string> = {
   nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize",
-  n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", rotate: "grab", start: "pointer", end: "pointer",
+  n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", rotate: "grab", start: "pointer", end: "pointer", mid: "move",
 };
 
 /** Rebalance z-order keys before they reach this length (schema cap: 64). */
@@ -585,8 +585,12 @@ export class Editor {
     if (this.textEditor.editingId) return [];
     const s = f.single;
     if (s?.type === "arrow") {
-      const [a, b] = this.geom(s).outline as [Vec, Vec];
-      return [{ id: "start", p: a }, { id: "end", p: b }];
+      const g = this.geom(s);
+      const [a, b] = g.outline as [Vec, Vec];
+      const hs: Array<{ id: HandleId; p: Vec }> = [{ id: "start", p: a }, { id: "end", p: b }];
+      // Bend handle only when the arrow is long enough on screen to grab it apart from the ends.
+      if (!s.isLocked && dist(a, b) * this.camera.z > 40) hs.push({ id: "mid", p: bendHandlePoint(g.path ?? g.outline) });
+      return hs;
     }
     const { box, rotation } = f;
     const c = boxCenter(box);
@@ -799,6 +803,12 @@ export class Editor {
       for (const h of this.handles()) {
         const s = toS(h.p);
         ctx.beginPath();
+        if (h.id === "mid") {
+          ctx.arc(s.x, s.y, 5, 0, Math.PI * 2);
+          ctx.fillStyle = ACCENT;
+          ctx.fill();
+          continue;
+        }
         if (h.id === "rotate" || h.id === "start" || h.id === "end") ctx.arc(s.x, s.y, 5.5, 0, Math.PI * 2);
         else ctx.rect(s.x - 4.5, s.y - 4.5, 9, 9);
         ctx.fillStyle = "#ffffff";
@@ -927,7 +937,8 @@ export class Editor {
       const p = s.props as Record<string, unknown>;
       if (key === "color" && s.type === "sticky") this.styles.stickyColor = value as ColorName;
       // `kind` is optional on arrows, so `key in p` can miss it.
-      if (key in p || (s.type === "arrow" && ARROW_STYLE_KEYS.has(key))) patches.push([s.id, { props: { [key]: value } }]);
+      if (s.type === "arrow" && key === "kind") patches.push([s.id, { props: { kind: value, bend: 0 } }]);
+      else if (key in p || (s.type === "arrow" && ARROW_STYLE_KEYS.has(key))) patches.push([s.id, { props: { [key]: value } }]);
     }
     if (patches.length) this.store.updateMany(patches);
     this.emitUi();

@@ -56,8 +56,9 @@ const CURVE_STEPS = 32;
 
 /**
  * Page-space polyline the arrow is drawn along, from `a` to `b`.
- * straight: [a, b]. elbow: right-angle route (dominant axis first).
- * curved: quadratic curve; `bend` is the mid-point offset (0 = default curve).
+ * straight: [a, b]. elbow: right-angle route (dominant axis first); `bend`
+ * shifts the middle segment from halfway. curved: quadratic curve; `bend` is
+ * the mid-point offset from the chord (0 = default curve).
  */
 export function arrowRoute(kind: ArrowKind | undefined, a: Vec, b: Vec, bend: number): Vec[] {
   const dx = b.x - a.x;
@@ -65,10 +66,10 @@ export function arrowRoute(kind: ArrowKind | undefined, a: Vec, b: Vec, bend: nu
   if (kind === "elbow") {
     if (Math.abs(dx) < 0.5 || Math.abs(dy) < 0.5) return [a, b];
     if (Math.abs(dx) >= Math.abs(dy)) {
-      const mx = a.x + dx / 2;
+      const mx = a.x + dx / 2 + bend;
       return [a, { x: mx, y: a.y }, { x: mx, y: b.y }, b];
     }
-    const my = a.y + dy / 2;
+    const my = a.y + dy / 2 + bend;
     return [a, { x: a.x, y: my }, { x: b.x, y: my }, b];
   }
   if (kind === "curved") {
@@ -102,4 +103,29 @@ export function polylineMid(pts: readonly Vec[]): Vec {
     half -= d;
   }
   return pts[pts.length - 1]!;
+}
+
+/** Where the arrow's bend handle sits: middle of the elbow's middle segment, else halfway along. */
+export function bendHandlePoint(route: readonly Vec[]): Vec {
+  if (route.length === 4) return { x: (route[1]!.x + route[2]!.x) / 2, y: (route[1]!.y + route[2]!.y) / 2 };
+  return polylineMid(route);
+}
+
+/**
+ * Props for dragging the bend handle of an arrow from `a` to `b` to page point `p`.
+ * Elbow: moves the middle segment. Straight/curved: curves through `p`;
+ * dragging back near the chord snaps to straight.
+ */
+export function bendFromDrag(kind: ArrowKind | undefined, a: Vec, b: Vec, p: Vec): { kind: ArrowKind; bend: number } {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (kind === "elbow") {
+    const bend = Math.abs(dx) >= Math.abs(dy) ? p.x - (a.x + dx / 2) : p.y - (a.y + dy / 2);
+    return { kind, bend };
+  }
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return { kind: kind ?? "straight", bend: 0 };
+  const bend = (p.x - (a.x + b.x) / 2) * (-dy / len) + (p.y - (a.y + b.y) / 2) * (dx / len);
+  if (Math.abs(bend) < 4) return { kind: "straight", bend: 0 };
+  return { kind: "curved", bend };
 }
