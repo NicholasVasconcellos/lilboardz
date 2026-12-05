@@ -852,7 +852,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('poll', {
     title: 'Poll',
-    description: `Single-choice poll with written options; runs next to any dot vote and ends by itself. start (question, ${MIN_POLL_OPTIONS}-${MAX_POLL_OPTIONS} options, minutes ${MIN_POLL_MS / 60_000}-${MAX_POLL_MS / 60_000}, default 5; replaces any poll), vote (option: 0-based index of your choice, null withdraws), close (end it now; results stay), clear (remove poll and ballots). Read results with get_session.`,
+    description: `Single-choice poll with written options; runs next to any dot vote and ends by itself. start (question, ${MIN_POLL_OPTIONS}-${MAX_POLL_OPTIONS} options, minutes ${MIN_POLL_MS / 60_000}-${MAX_POLL_MS / 60_000}, default 5; replaces any poll), vote (option: 0-based index of your choice, null withdraws), close (end it now; results stay), clear (remove poll and ballots). Read results with get_session. For an audience joining from phones use create_activity kind choice.`,
     inputSchema: z.object({
       boardId,
       action: z.enum(['start', 'vote', 'close', 'clear']),

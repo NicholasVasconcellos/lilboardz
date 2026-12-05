@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { QA_MAX_PER_PERSON, QA_MAX_TEXT, QA_MIN_LENGTH, qaLive, type QaDef } from "@open-board/schema/engage";
 import type { EngageHostApi } from "../../hostTypes";
-import type { KindEditorUI } from "../types";
+import type { KindEditorProps, KindEditorUI } from "../types";
 import { PANEL_COPY, QaManage } from "./Panel";
 
 export const QA_EDITOR_COPY = {
@@ -41,7 +41,7 @@ export function pendingCount(def: QaDef, host?: EngageHostApi, id?: string): num
   return s ? s.questions.filter((q) => q.status === "pending").length : 0;
 }
 
-export function QaEditor({ def, onChange, activityId, host }: { def: QaDef; onChange(d: QaDef): void; activityId?: string; host?: EngageHostApi }) {
+export function QaEditor({ def, onChange, activityId, host, locked }: KindEditorProps<QaDef>) {
   const [confirmOff, setConfirmOff] = useState(0);
   const onReview = (on: boolean) => {
     const k = on ? 0 : pendingCount(def, host, activityId);
@@ -85,7 +85,7 @@ export function QaEditor({ def, onChange, activityId, host }: { def: QaDef; onCh
         {PER.map((n) => <option key={n} value={n}>{n}</option>)}
       </select>
       <label className="ob-pop-label" htmlFor="ob-qa-len">{QA_EDITOR_COPY.maxLength}</label>
-      <select id="ob-qa-len" className="ob-input" value={def.maxLength} onChange={(e) => onChange({ ...def, maxLength: Number(e.target.value) })}>
+      <select id="ob-qa-len" className="ob-input" disabled={locked} title={locked ? "Locked while the Q&A has questions. Stop and reset to change it." : undefined} value={def.maxLength} onChange={(e) => onChange({ ...def, maxLength: Number(e.target.value) })}>
         {LENGTHS.map((n) => <option key={n} value={n}>{n} characters</option>)}
       </select>
       <p className="ob-pop-help">{QA_EDITOR_COPY.anonymousHelp}</p>

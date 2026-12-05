@@ -15,6 +15,8 @@ export interface ParticipantProps<D = any, R = any> {
   /** Report the value; null means "not valid yet" (Send stays disabled). Never write to the doc. */
   onChange(v: R | null): void;
   disabled: boolean;
+  /** Stable per participant, activity and revision (per-person shuffles, saved drafts). */
+  seed?: string;
 }
 
 /** Props of a kind's full participant screen (kinds that write the doc themselves, like Q&A). */
@@ -36,7 +38,8 @@ export interface JoinScreenProps<D = any> {
 export interface KindJoinUI<D = any, R = any, S = any> {
   kind: string;
   Participant: React.FC<ParticipantProps<D, R>>;
-  ParticipantResults?: React.FC<{ def: D; results: S }>;
+  /** `mine`: this participant's latest sent answer (raw; parse before use), or null. */
+  ParticipantResults?: React.FC<{ def: D; results: S; mine?: unknown }>;
   /** Full screen instead of Participant + Send (the kind writes through `engage`). Used for background activities. */
   Screen?: React.FC<JoinScreenProps<D>>;
   /** Button text and badge for a background activity on the join page. */
@@ -57,6 +60,12 @@ export interface CardEnv {
   font(px: number, bold?: boolean): string;
   /** Results are hidden from the audience (only for kinds with `drawsHidden`). */
   hidden?: boolean;
+  /** Activity shape id (per-card state such as animations). */
+  id?: string;
+  /** Live canvas: animations may run. Off for exports. */
+  animate?: boolean;
+  /** Card state; draft when there are no results. */
+  state?: "draft" | "open" | "closed";
 }
 
 export interface KindCanvasUI<D = any, S = any> {
@@ -88,12 +97,22 @@ export interface KindManageProps {
   toast(msg: string): void;
 }
 
+export interface KindEditorProps<D = any> {
+  def: D;
+  onChange(def: D): void;
+  /** The activity has answers (open, or stopped with answers): only `liveFields` edits are safe. */
+  locked?: boolean;
+  /** Card id and host, so a kind can act on the live session first (Q&A stamps before review on). */
+  activityId?: string;
+  host?: EngageHostApi;
+}
+
 export interface KindEditorUI<D = any> {
   kind: string;
   icon: React.ReactNode;
   description: string;
-  /** Fields below the common ones. `activityId`/`host` let a kind act on the live session first. */
-  Editor: React.FC<{ def: D; onChange(def: D): void; activityId?: string; host?: EngageHostApi }>;
+  /** Fields below the common ones. */
+  Editor: React.FC<KindEditorProps<D>>;
   /** Side panel for running the activity (Q&A questions). Opened from the card bar. */
   Manage?: React.FC<KindManageProps>;
   /** Card bar button text for `Manage`, plus an optional badge from the card's results. */

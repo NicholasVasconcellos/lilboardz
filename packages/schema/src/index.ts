@@ -24,6 +24,8 @@ export * from "./engage/constants";
 export * from "./engage/types";
 export * from "./engage/registry";
 export * from "./engage/csv";
+export * from "./engage/choice";
+export * from "./tally";
 import "./engage/kinds";
 import { isStorableDef } from "./engage/registry";
 import { StoredSnapshot, type StoredDef } from "./engage/types";

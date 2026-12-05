@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { RESPONSES_MAP, qaAsk, qaKind, qaKeys, registerKind, type QaDef, type ResponseEnvelope } from "@open-board/schema/engage";
 import { testKind } from "@open-board/schema/engage/testkind";
 import { joinKinds } from "../join";
@@ -7,7 +7,8 @@ import { testJoin } from "../test/Participant";
 import { createShapeId } from "@open-board/schema";
 import { byText, click, type } from "../../../test/render";
 import { mountJoin } from "../../../join/testing";
-import { QA_JOIN_COPY, VOTE_COALESCE_MS } from "./Join";
+import { QA_JOIN_COPY, VOTE_COALESCE_MS } from "./JoinScreen";
+import { loadQaScreen } from "./Join";
 
 const def = (over: Partial<QaDef> = {}): QaDef => ({ ...qaKind.defaults(), title: "Ask the team", ...over });
 
@@ -40,6 +41,9 @@ function mount(over: Partial<QaDef> = {}, opts: Parameters<typeof mountJoin>[0] 
   return { ...j, tick, q, rows, keys, other, op, ask, openComposer, tab };
 }
 
+beforeAll(async () => {
+  await loadQaScreen();
+});
 beforeEach(() => {
   vi.useFakeTimers();
 });

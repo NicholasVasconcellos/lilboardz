@@ -58,7 +58,7 @@ export interface CardPill {
   eyeOff: boolean;
 }
 export type CardBody =
-  | { kind: "chart"; ui: KindCanvasUI | undefined; def: AnyDef; data: unknown | null; hidden?: boolean }
+  | { kind: "chart"; ui: KindCanvasUI | undefined; def: AnyDef; data: unknown | null; hidden?: boolean; state?: "draft" | "open" | "closed" }
   | { kind: "text"; text: string };
 export interface ActivityModel {
   label: string;
@@ -101,7 +101,7 @@ export function activityModel(s: ShapeOf<"activity">, ctx: EngageCardContext): A
     return {
       label, title,
       pill: { text: "Draft", tone: "muted", dot: false, eyeOff: false },
-      body: { kind: "chart", ui: canvasKinds.get(def.kind), def, data: null },
+      body: { kind: "chart", ui: canvasKinds.get(def.kind), def, data: null, state: "draft" },
       footer: "Not started",
     };
   }
@@ -112,7 +112,7 @@ export function activityModel(s: ShapeOf<"activity">, ctx: EngageCardContext): A
   const body: CardBody =
     results.hidden && !ui?.drawsHidden
       ? { kind: "text", text: "Results hidden" }
-      : { kind: "chart", ui, def, data, hidden: results.hidden };
+      : { kind: "chart", ui, def, data, hidden: results.hidden, state: open ? "open" : "closed" };
   let footer = answersText(results.respondents);
   if (ui?.footer) {
     try {
@@ -180,9 +180,10 @@ function layoutActivity(box: Box, title: string): ActivityLayout {
   };
 }
 
-const cardEnv = (b: Box, zoom: number, hidden = false): CardEnv => ({
-  ...b, zoom, ink: INK, accent: ACCENT, muted: FRAME_LABEL, hidden,
+const cardEnv = (b: Box, zoom: number, extra?: Pick<CardEnv, "id" | "animate" | "state" | "hidden">): CardEnv => ({
+  ...b, zoom, ink: INK, accent: ACCENT, muted: FRAME_LABEL,
   font: (px, b2) => cssFont(px, b2 ? bold() : regular()),
+  ...extra,
 });
 
 const pillColor = (p: CardPill) => (p.tone === "accent" ? ACCENT : FRAME_LABEL);
@@ -251,6 +252,8 @@ export interface CardDrawOpts {
   zoom: number;
   engage: EngageCardContext;
   frost?: boolean;
+  /** Live canvas (card animations). Off for exports. */
+  animate?: boolean;
 }
 
 export function drawActivity(ctx: CanvasRenderingContext2D, s: ShapeOf<"activity">, o: CardDrawOpts) {
@@ -282,7 +285,7 @@ export function drawActivity(ctx: CanvasRenderingContext2D, s: ShapeOf<"activity
       ctx.rect(b.x, b.y, b.w, b.h);
       ctx.clip();
       try {
-        m.body.ui.drawCard(ctx, m.body.def, m.body.data, cardEnv(b, o.zoom, m.body.hidden));
+        m.body.ui.drawCard(ctx, m.body.def, m.body.data, cardEnv(b, o.zoom, { id: s.id, animate: !!o.animate, state: m.body.state, hidden: m.body.hidden }));
       } catch {
         /* a kind's drawer must never break the board */
       }
@@ -427,7 +430,7 @@ export function activitySvg(s: ShapeOf<"activity">, engage: EngageCardContext = 
       l.lines.forEach((line, i) => (out += svgText(line, b.x + b.w / 2, top + i * l.lineHeight + l.lineHeight / 2, 14, regular(), FRAME_LABEL, "middle")));
     } else if (m.body.ui) {
       try {
-        out += m.body.ui.cardSvg(m.body.def, m.body.data, cardEnv(b, 1, m.body.hidden));
+        out += m.body.ui.cardSvg(m.body.def, m.body.data, cardEnv(b, 1, { id: s.id, animate: false, state: m.body.state, hidden: m.body.hidden }));
       } catch {
         /* skip a broken kind drawer */
       }
