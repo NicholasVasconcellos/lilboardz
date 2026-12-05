@@ -3,7 +3,7 @@
  * skip any, Clear to un-rate. The join shell owns Send, sent, closed and reset screens.
  * Text nodes only; no drag; native radios give arrow-key and screen-reader support.
  */
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   isSingleRating, normalizeScaleResponse, scaleFace, statementResult,
   type ScaleDef, type ScaleResponse, type ScaleResults,
@@ -23,13 +23,12 @@ export const SCALE_COPY = {
 /** Accessible name of value v (plan 05, 3.4). */
 export function optionName(def: ScaleDef, v: number): string {
   const of = def.steps;
-  if (def.style === "stars") return `${v} ${v === 1 ? "star" : "stars"} of ${of}`;
-  if (def.style === "faces") {
-    const f = scaleFace(of, v);
-    return f ? `${f.name}, ${v} of ${of}` : `${v} of ${of}`;
-  }
+  const face = def.style === "faces" ? scaleFace(of, v) : null;
+  const base =
+    def.style === "stars" ? `${v} ${v === 1 ? "star" : "stars"} of ${of}` : face ? `${face.name}, ${v} of ${of}` : `${v} of ${of}`;
+  // The visible end labels are aria-hidden, so the first and last option carry them (any style).
   const end = v === 1 ? def.minLabel : v === of ? def.maxLabel : "";
-  return end ? `${v} of ${of}, ${end}` : `${v} of ${of}`;
+  return end ? `${base}, ${end}` : base;
 }
 
 function Glyph({ def, v, chosen }: { def: ScaleDef; v: number; chosen: number | undefined }) {
@@ -44,7 +43,6 @@ export function ScaleParticipant({ def, value, onChange, disabled }: Participant
   const ratings = value?.ratings ?? {};
   const rated = def.statements.filter((s) => Object.hasOwn(ratings, s.id)).length;
   const [notice, setNotice] = useState(false);
-  const firstRadio = useRef<HTMLInputElement>(null);
 
   // Def republished while filling: keep ratings that still fit; say so when one was dropped.
   useEffect(() => {
@@ -72,7 +70,7 @@ export function ScaleParticipant({ def, value, onChange, disabled }: Participant
     <div className="ob-scale">
       <p className="ob-join-line">{single ? SCALE_COPY.helpSingle : SCALE_COPY.help}</p>
       {notice && <p className="ob-join-line ob-join-warn" role="status">{SCALE_COPY.updated}</p>}
-      {def.statements.map((s, i) => {
+      {def.statements.map((s) => {
         const chosen = Object.hasOwn(ratings, s.id) ? ratings[s.id] : undefined;
         const name = `${base}-${s.id}`;
         return (
@@ -82,7 +80,6 @@ export function ScaleParticipant({ def, value, onChange, disabled }: Participant
               {Array.from({ length: def.steps }, (_, j) => j + 1).map((v) => (
                 <label key={v} className={`ob-scale-opt ob-scale-${def.style}`}>
                   <input
-                    ref={i === 0 && v === 1 ? firstRadio : undefined}
                     type="radio"
                     name={name}
                     value={v}

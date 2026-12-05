@@ -10,7 +10,7 @@ import {
   type ScaleResponse, type ScaleResults,
 } from "@open-board/schema/engage";
 import { render, click, type, byText } from "../../../test/render";
-import { PALETTE, setActiveTheme } from "../../../app/engine/theme";
+import { ACTIVE_THEME, PALETTE, setActiveTheme } from "../../../app/engine/theme";
 import { scaleCard, scaleCardLayout } from "./card";
 import { ScaleEditor, SCALE_EDITOR_COPY } from "./Editor";
 import { ScaleParticipant, ScaleParticipantResults, SCALE_COPY, optionName } from "./Participant";
@@ -132,7 +132,7 @@ describe("scaleCard", () => {
   it("every theme and style: theme tokens only", () => {
     for (const t of THEMES) {
       setActiveTheme(t);
-      const allowed = new Set<unknown>(["INK", "MUTED", "", PALETTE.white.semi, ...SCALE_COLORS.map((c) => PALETTE[c].solid)]);
+      const allowed = new Set<unknown>(["INK", "MUTED", "", ACTIVE_THEME.ui.panel, ...SCALE_COLORS.map((c) => PALETTE[c].solid)]);
       for (const preset of Object.values(SCALE_PRESETS)) {
         const d = def({ ...preset });
         for (const r of [null, results(d, [{ a: 1, b: 2 }, { a: 3 }])]) {
@@ -189,6 +189,7 @@ describe("ScaleParticipant", () => {
     expect(radios(host)[2]!.getAttribute("aria-label")).toBe("3 of 5");
     expect(host.textContent).toContain("Strongly agree");
     expect(optionName(def({ ...SCALE_PRESETS.stars }), 3)).toBe("3 stars of 5");
+    expect(optionName(def({ ...SCALE_PRESETS.stars, minLabel: "Poor" }), 1)).toBe("1 star of 5, Poor");
     expect(optionName(def({ ...SCALE_PRESETS.faces }), 3)).toBe("Neutral, 3 of 5");
   });
 
@@ -298,13 +299,13 @@ describe("ScaleEditor", () => {
 
   it("preset sets steps, style, labels; editing a label shows Custom", () => {
     const { host, last } = setup();
-    const select = host.querySelector<HTMLSelectElement>("#ob-scale-preset")!;
+    const select = host.querySelector<HTMLSelectElement>("select")!;
     act(() => {
       select.value = "ten";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(last()).toMatchObject({ steps: 10, style: "numbers", minLabel: "Low", maxLabel: "High" });
-    type(host.querySelector("#ob-scale-min"), "Bad");
+    type(host.querySelector('input[id$="-min"]'), "Bad");
     expect(last().minLabel).toBe("Bad");
     expect(select.value).toBe("custom");
   });
@@ -343,7 +344,7 @@ describe("ScaleEditor", () => {
     expect(host.textContent).toContain(SCALE_EDITOR_COPY.locked);
     expect((byText(host, "Add statement") as HTMLButtonElement).disabled).toBe(true);
     expect((host.querySelector('[aria-label="Remove statement 1"]') as HTMLButtonElement).disabled).toBe(true);
-    expect((host.querySelector("#ob-scale-preset") as HTMLSelectElement).disabled).toBe(true);
+    expect((host.querySelector("select") as HTMLSelectElement).disabled).toBe(true);
     expect((byText(host, "Stars") as HTMLButtonElement).disabled).toBe(true);
     type(host.querySelector('[aria-label="Statement 1"]'), "Speed");
     expect(last().statements[0]).toEqual({ id: "a", text: "Speed" });

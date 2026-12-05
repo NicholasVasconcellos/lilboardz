@@ -9,7 +9,7 @@ import {
 } from "@open-board/schema/engage";
 import { esc } from "../../../app/engine/esc";
 import { measure } from "../../../app/engine/text";
-import { PALETTE } from "../../../app/engine/theme";
+import { ACTIVE_THEME, PALETTE } from "../../../app/engine/theme";
 import type { CardEnv, KindCanvasUI } from "../types";
 
 const ELLIPSIS = "…";
@@ -112,7 +112,7 @@ export function scaleCardLayout(def: ScaleDef, results: ScaleResults | null, box
 const NO_RESULTS = {};
 const cache = new WeakMap<object, WeakMap<object, { key: string; layout: ScaleLayout }>>();
 function layoutFor(def: ScaleDef, results: ScaleResults | null, env: CardEnv): ScaleLayout {
-  const key = `${env.x},${env.y},${env.w},${env.h}|${PALETTE.blue.solid}|${env.font(12)}`;
+  const key = `${env.x},${env.y},${env.w},${env.h}|${PALETTE.blue.solid}|${ACTIVE_THEME.ui.panel}|${env.font(12)}`;
   let byResults = cache.get(def);
   if (!byResults) cache.set(def, (byResults = new WeakMap()));
   const hit = byResults.get(results ?? NO_RESULTS);
@@ -142,7 +142,7 @@ export const scaleCard: KindCanvasUI<ScaleDef, ScaleResults> = {
       ctx.lineTo(m.x, m.y + MARKER / 2 + 1);
       ctx.lineTo(m.x - MARKER / 2 - 1, m.y);
       ctx.closePath();
-      ctx.fillStyle = PALETTE.white.semi;
+      ctx.fillStyle = ACTIVE_THEME.ui.panel;
       ctx.fill();
       ctx.beginPath();
       ctx.moveTo(m.x, m.y - MARKER / 2);
@@ -170,7 +170,7 @@ export const scaleCard: KindCanvasUI<ScaleDef, ScaleResults> = {
     }
     for (const m of l.markers) {
       const d = MARKER / 2;
-      out += `<path d="M${n(m.x)} ${n(m.y - d)}L${n(m.x + d)} ${n(m.y)}L${n(m.x)} ${n(m.y + d)}L${n(m.x - d)} ${n(m.y)}Z" fill="${esc(env.ink)}" stroke="${esc(PALETTE.white.semi)}" stroke-width="1.5"/>`;
+      out += `<path d="M${n(m.x)} ${n(m.y - d)}L${n(m.x + d)} ${n(m.y)}L${n(m.x)} ${n(m.y + d)}L${n(m.x - d)} ${n(m.y)}Z" fill="${esc(env.ink)}" stroke="${esc(ACTIVE_THEME.ui.panel)}" stroke-width="1.5"/>`;
     }
     for (const t of l.texts) {
       const anchor = t.align === "left" ? "start" : t.align === "right" ? "end" : "middle";

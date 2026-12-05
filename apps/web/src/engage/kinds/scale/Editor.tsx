@@ -4,7 +4,7 @@
  * dropped (the last row stays, as a single rating). While the activity is open, structural
  * controls (steps, style, add, remove, reorder) are disabled; text edits still apply.
  */
-import { useState } from "react";
+import { useId, useState } from "react";
 import { cleanText } from "@open-board/schema/collab";
 import {
   MAX_SCALE_FACE_STEPS, MAX_SCALE_LABEL, MAX_SCALE_STATEMENTS, MAX_SCALE_STATEMENT_TEXT, MAX_SCALE_STEPS, MIN_SCALE_STEPS,
@@ -59,6 +59,7 @@ function TextField(props: {
 }
 
 export function ScaleEditor({ def, onChange, state }: KindEditorProps<ScaleDef>) {
+  const uid = useId();
   const locked = state === "open";
   const emit = (next: ScaleDef) => {
     // Never write an invalid def (the card would show "Update needed").
@@ -85,8 +86,8 @@ export function ScaleEditor({ def, onChange, state }: KindEditorProps<ScaleDef>)
 
   return (
     <div className="ob-col ob-scale-editor">
-      <span className="ob-pop-label" id="ob-scale-st">Statements</span>
-      <ol className="ob-poll-edit" aria-labelledby="ob-scale-st">
+      <span className="ob-pop-label" id={`${uid}-st`}>Statements</span>
+      <ol className="ob-poll-edit" aria-labelledby={`${uid}-st`}>
         {def.statements.map((s, i) => (
           <li key={s.id} className="ob-row">
             <TextField
@@ -126,9 +127,9 @@ export function ScaleEditor({ def, onChange, state }: KindEditorProps<ScaleDef>)
       </button>
       {S >= MAX_SCALE_STATEMENTS && <p className="ob-pop-help">{SCALE_EDITOR_COPY.maxStatements}</p>}
 
-      <label className="ob-pop-label" htmlFor="ob-scale-preset">Labels</label>
+      <label className="ob-pop-label" htmlFor={`${uid}-preset`}>Labels</label>
       <select
-        id="ob-scale-preset"
+        id={`${uid}-preset`}
         className="ob-input ob-input-sm"
         value={preset}
         disabled={locked}
@@ -143,8 +144,8 @@ export function ScaleEditor({ def, onChange, state }: KindEditorProps<ScaleDef>)
         <option value="custom" disabled>Custom</option>
       </select>
 
-      <span className="ob-pop-label" id="ob-scale-steps">Steps</span>
-      <div className="ob-row" role="group" aria-labelledby="ob-scale-steps">
+      <span className="ob-pop-label" id={`${uid}-steps`}>Steps</span>
+      <div className="ob-row" role="group" aria-labelledby={`${uid}-steps`}>
         <button type="button" className="ob-btn ob-btn-sm" aria-label="Fewer steps" disabled={locked || def.steps <= MIN_SCALE_STEPS} onClick={() => setSteps(def.steps - 1)}>−</button>
         <output className="ob-scale-steps-n" aria-live="polite">{def.steps}</output>
         <button
@@ -159,8 +160,8 @@ export function ScaleEditor({ def, onChange, state }: KindEditorProps<ScaleDef>)
       </div>
       {def.style === "faces" && <p className="ob-pop-help">{SCALE_EDITOR_COPY.facesMax}</p>}
 
-      <span className="ob-pop-label" id="ob-scale-style">Style</span>
-      <div className="ob-row" role="group" aria-labelledby="ob-scale-style">
+      <span className="ob-pop-label" id={`${uid}-style`}>Style</span>
+      <div className="ob-row" role="group" aria-labelledby={`${uid}-style`}>
         {SCALE_STYLES.map((st) => (
           <button
             key={st}
@@ -175,10 +176,10 @@ export function ScaleEditor({ def, onChange, state }: KindEditorProps<ScaleDef>)
         ))}
       </div>
 
-      <label className="ob-pop-label" htmlFor="ob-scale-min">Low label</label>
-      <TextField id="ob-scale-min" value={def.minLabel} max={MAX_SCALE_LABEL} allowEmpty onText={(minLabel) => emit({ ...def, minLabel })} className="ob-input" />
-      <label className="ob-pop-label" htmlFor="ob-scale-max">High label</label>
-      <TextField id="ob-scale-max" value={def.maxLabel} max={MAX_SCALE_LABEL} allowEmpty onText={(maxLabel) => emit({ ...def, maxLabel })} className="ob-input" />
+      <label className="ob-pop-label" htmlFor={`${uid}-min`}>Low label</label>
+      <TextField id={`${uid}-min`} value={def.minLabel} max={MAX_SCALE_LABEL} allowEmpty onText={(minLabel) => emit({ ...def, minLabel })} className="ob-input" />
+      <label className="ob-pop-label" htmlFor={`${uid}-max`}>High label</label>
+      <TextField id={`${uid}-max`} value={def.maxLabel} max={MAX_SCALE_LABEL} allowEmpty onText={(maxLabel) => emit({ ...def, maxLabel })} className="ob-input" />
 
       {locked && <p className="ob-pop-help" role="note">{SCALE_EDITOR_COPY.locked}</p>}
     </div>

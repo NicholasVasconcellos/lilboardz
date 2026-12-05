@@ -164,13 +164,12 @@ export function scaleStructureChanged(a: ScaleDef, b: ScaleDef): boolean {
 export function normalizeScaleResponse(def: ScaleDef, data: unknown): ScaleResponse | null {
   const r = ScaleResponse.safeParse(data);
   if (!r.success) return null;
-  const known = new Set(def.statements.map((s) => s.id));
   const ratings: Record<string, number> = {};
   let n = 0;
   for (const s of def.statements) {
     if (!Object.hasOwn(r.data.ratings, s.id)) continue;
     const v = r.data.ratings[s.id]!;
-    if (known.has(s.id) && v >= 1 && v <= def.steps) {
+    if (v >= 1 && v <= def.steps) {
       ratings[s.id] = v;
       n++;
     }
