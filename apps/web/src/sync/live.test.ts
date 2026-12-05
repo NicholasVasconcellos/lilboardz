@@ -200,6 +200,8 @@ describe("presence (awareness)", () => {
 
   it("sanitizes hostile states", () => {
     expect(readPeer(1, null)).toBeNull();
+    expect(readPeer(1, { user: { name: "x", color: "#000000" }, hosting: true })?.hosting).toBe(true);
+    expect(readPeer(1, { user: { name: "x", color: "#000000" }, hosting: "yes" })).not.toHaveProperty("hosting");
     expect(readPeer(1, { user: { name: "", color: "#000000" } })).toBeNull();
     expect(readPeer(1, { user: { name: "x", color: "red; background:url(x)" } })).toBeNull();
     const p = readPeer(1, {

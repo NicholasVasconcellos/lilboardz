@@ -4,7 +4,7 @@
  *
  * Awareness state (JSON, one per client):
  *   { user: { name, color, isAgent? }, cursor: {x,y} | null, selection: string[], viewport: {x,y,w,h} | null,
- *     following: clientId | null }
+ *     following: clientId | null, hosting?: true }
  * Cursor and viewport are in page coordinates. Remote states are untrusted:
  * always read them through `readPeer`.
  */
@@ -23,6 +23,8 @@ export interface PresenceState {
   viewport: { x: number; y: number; w: number; h: number } | null;
   /** Client id of the peer this one follows. */
   following: number | null;
+  /** This client runs an engage session's bridge (host tab). Absent = false. */
+  hosting?: boolean;
 }
 
 export interface Peer extends PresenceState {
@@ -151,7 +153,9 @@ export function readPeer(clientId: number, state: unknown): Peer | null {
     ? s.selection.slice(0, MAX_SELECTION).filter((id): id is string => typeof id === "string" && /^shape:[A-Za-z0-9_-]{6,250}$/.test(id))
     : [];
   const following = typeof s.following === "number" && Number.isSafeInteger(s.following) ? s.following : null;
-  return { clientId, user: { name, color, isAgent: u.isAgent === true }, cursor, selection, viewport, following };
+  const peer: Peer = { clientId, user: { name, color, isAgent: u.isAgent === true }, cursor, selection, viewport, following };
+  if (s.hosting === true) peer.hosting = true;
+  return peer;
 }
 
 /** Valid remote peers, sorted by client id (stable avatar order), at most MAX_PEERS. */
