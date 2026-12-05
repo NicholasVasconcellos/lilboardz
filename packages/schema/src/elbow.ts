@@ -101,7 +101,7 @@ function clearY(y: number, boxes: Array<ElbowBox | undefined>): number {
   let gap: number | null = null;
   for (const p of bs) for (const q of bs) {
     const g = (p.y + p.h + q.y) / 2;
-    if (p.y + p.h < q.y && !inside(g) && (gap === null || Math.abs(g - y) < Math.abs(gap - y))) gap = g;
+    if (p !== q && p.y + p.h <= q.y && !inside(g) && (gap === null || Math.abs(g - y) < Math.abs(gap - y))) gap = g;
   }
   if (gap !== null) return gap;
   const top = Math.min(...bs.map((b) => b.y)) - ELBOW_STUB;
