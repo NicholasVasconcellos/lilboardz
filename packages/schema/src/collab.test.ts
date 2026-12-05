@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import {
-  CollabDoc, frameOrder, isHiddenPrivate, MAX_CHAT, MAX_POLL_MS, MAX_POLL_OPTION, MAX_POLL_OPTIONS, MAX_POLL_QUESTION, MAX_REACTIONS, MAX_TIMER_MS,
+  cleanText, CollabDoc, frameOrder, isHiddenPrivate, MAX_CHAT, MAX_POLL_MS, MAX_POLL_OPTION, MAX_POLL_OPTIONS, MAX_POLL_QUESTION, MAX_REACTIONS, MAX_TIMER_MS,
   MIN_POLL_MS, pollOpen, tally, timerRemaining, TIMER_SKEW_MS, type Author,
 } from "./collab";
 
@@ -11,6 +11,13 @@ const sync = (a: Y.Doc, b: Y.Doc) => {
   Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
   Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
 };
+
+describe("cleanText", () => {
+  it("strips control chars, bidi overrides/isolates and bidi marks (LRM, RLM, ALM)", () => {
+    expect(cleanText(" \u200eA\u200fn\u061cn\u202e\u2066\u0007 ", 10)).toBe("Ann");
+    expect(cleanText("héllo wörld", 5)).toBe("héllo");
+  });
+});
 
 describe("frameOrder", () => {
   it("reads rows left to right, top to bottom", () => {

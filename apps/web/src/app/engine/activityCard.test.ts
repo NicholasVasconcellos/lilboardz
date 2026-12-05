@@ -100,6 +100,22 @@ describe("activity card", () => {
     spy.mockRestore();
   });
 
+  it("same stored def object: drawCard gets the same parsed def and results every frame (kind caches hit)", () => {
+    const spy = vi.spyOn(testCard, "drawCard");
+    const s = card({ results: snap() });
+    draw(s);
+    draw(s);
+    const [a, b] = spy.mock.calls.slice(-2);
+    expect(b![1]).toBe(a![1]);
+    expect(b![2]).toBe(a![2]);
+    // A write replaces the def object: parsed again.
+    const t = { ...s, props: { ...s.props, def: { ...s.props.def, title: "New" } } } as ShapeOf<"activity">;
+    draw(t);
+    expect(spy.mock.calls.at(-1)![1]).not.toBe(a![1]);
+    expect((spy.mock.calls.at(-1)![1] as { title: string }).title).toBe("New");
+    spy.mockRestore();
+  });
+
   it("answers counter copy", () => {
     expect(draw(card({ results: snap({ respondents: 0 }) })).texts).toContain("No answers yet");
     expect(draw(card({ results: snap({ respondents: 1 }) })).texts).toContain("1 answer");

@@ -8,7 +8,7 @@ import { McpServer, type CallToolResult, type ScopeChallengeHandler } from '@mod
 import type { BoardService, EngageContext } from './session.js';
 import {
   PIN_RESULTS_NOTE, PinResults, pinResultsView, startBlocker,
-  MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, closeActivity, defAfterReset, fullResultsOf, getKind, mustResetFirst, listKinds, parseDef, publishedFor, readSnapshot, cardState,
+  MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, activityCsv, closeActivity, defAfterReset, fullResultsOf, getKind, mustResetFirst, listKinds, parseDef, publishedFor, readSnapshot, cardState,
   QA_MAX_TEXT, QA_MAX_QUESTIONS, QA_OPS, qaAsk, qaVote, qaWithdraw, qaLive, qaList,
   type ActivityKind, type ActivitySnapshot, type EngageDoc,
 } from '@open-board/schema/engage';
@@ -73,6 +73,8 @@ function needs(scope: string): ScopeChallengeHandler {
 
 /** Board content is written by other people; cap what one call can push into the model's context. */
 const MAX_RESULT_CHARS = 32_000;
+/** get_activity_results format csv: longer CSV is cut (the whole result must stay under MAX_RESULT_CHARS). */
+const MAX_CSV_CHARS = 24_000;
 function capped<T>(data: T): T | { truncated: true; preview: string } {
   const json = JSON.stringify(data);
   return json.length <= MAX_RESULT_CHARS ? data : { truncated: true, preview: json.slice(0, MAX_RESULT_CHARS) };
@@ -214,6 +216,7 @@ function engageSessionView(ctx: EngageContext) {
     title: s.title, startedAt: s.startedAt, by: who(s.by, ctx.me), joinUrl: ctx.joinUrl(),
     participants: ctx.handle?.participants() ?? null,
     current: s.current,
+    reactions: s.reactions,
     activities,
   };
 }
@@ -1028,16 +1031,26 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('engage_session', {
     title: 'Audience session',
-    description: `Live audience session for this board: people join on their phones with the join link (no account) and answer activity cards. start (optional title; returns the session with joinUrl; returns the live session unchanged if one is running), end (closes every activity; results stay on the cards), status. Share joinUrl with the audience; it never reveals the board. ${UNTRUSTED_NOTE}`,
+    description: `Live audience session for this board: people join on their phones with the join link (no account) and answer activity cards. start (optional title and reactions; returns the session with joinUrl; returns the live session unchanged if one is running), end (closes every activity; results stay on the cards), status, set_reactions (reactions: true|false turns the audience's emoji reactions on or off in the live session). Share joinUrl with the audience; it never reveals the board. ${UNTRUSTED_NOTE}`,
     inputSchema: z.object({
       boardId,
-      action: z.enum(['start', 'end', 'status']),
+      action: z.enum(['start', 'end', 'status', 'set_reactions']),
       title: z.string().max(MAX_SESSION_TITLE).optional().describe('For start (default: the board name)'),
+      reactions: z.boolean().optional().describe('For start (default true) and set_reactions: audience emoji reactions on or off'),
     }),
+    scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, guarded('engage_session', async ({ boardId, action, title }) => ok(capped(await svc.engage(p, boardId, action === 'status' ? 'read' : 'write', async (ctx) => {
+  }, guarded('engage_session', async ({ boardId, action, title, reactions }) => ok(capped(await svc.engage(p, boardId, action === 'status' ? 'read' : 'write', async (ctx) => {
     if (action === 'end') { ctx.end(); return { session: null }; }
-    if (action === 'start' && !ctx.engage) await ctx.start(title ?? ctx.board().info().name);
+    if (action === 'set_reactions') {
+      if (reactions === undefined) throw new BoardError('invalid_input', 'set_reactions needs reactions: true or false');
+      if (!ctx.engage) throw new BoardError('invalid_input', 'no live session; start one first');
+      ctx.engage.setReactions(reactions);
+    }
+    if (action === 'start' && !ctx.engage) {
+      const engage = await ctx.start(title ?? ctx.board().info().name);
+      if (reactions === false) engage.setReactions(false);
+    }
     ctx.bridge();
     return { session: engageSessionView(ctx) };
   })))));
@@ -1081,18 +1094,21 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   }, guarded('activity', async ({ boardId, id, action, payload, display }) => {
+    // One rate charge per call, however many service calls this action makes (pin and def ops: read, write, engage).
+    const once = svc.chargeOnce(p);
+    if (action === 'kind_op' && !payload) throw new BoardError('invalid_input', 'kind_op needs payload { op, ... }');
     if (action === 'reveal_correct' || action === 'hide_correct' || action === 'set_display' || action === 'reveal') {
       // Pin cards keep these on the board def (undoable); the bridge republishes them.
-      const pin = await svc.read(p, boardId, (api) => (api.activityCard(id).props as { def: { kind?: unknown } }).def.kind === 'pin');
+      const pin = await svc.read(once, boardId, (api) => (api.activityCard(id).props as { def: { kind?: unknown } }).def.kind === 'pin');
       if (pin) {
         if (action === 'set_display' && !display) throw new BoardError('invalid_input', 'set_display needs display: dots or heatmap');
         const patch = action === 'set_display' ? { display } : { revealCorrect: action !== 'hide_correct' };
-        await svc.write(p, boardId, (api) => api.updatePin(id, patch));
+        await svc.write(once, boardId, (api) => api.updatePin(id, patch));
         try {
-          return ok(await svc.engage(p, boardId, 'write', (ctx) => { ctx.bridge(); return { activity: activityViewOf(ctx, id), def: ctx.board().activityResults(id).def }; }));
+          return ok(await svc.engage(once, boardId, 'write', (ctx) => { ctx.bridge(); return { activity: activityViewOf(ctx, id), def: ctx.board().activityResults(id).def }; }));
         } catch (e) {
           if (!(e instanceof BoardError && e.code === 'unavailable')) throw e;
-          return ok(await svc.read(p, boardId, (api) => ({ activity: api.activityView(id), def: api.activityResults(id).def })));
+          return ok(await svc.read(once, boardId, (api) => ({ activity: api.activityView(id), def: api.activityResults(id).def })));
         }
       }
       if (action !== 'reveal') throw new BoardError('invalid_input', 'this action is for pin on image activities only');
@@ -1102,35 +1118,35 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
       // Export needs no live session: when the session's room can't be reached, use the stored snapshot.
       let full: unknown = null;
       try {
-        await svc.engage(p, boardId, 'write', (ctx) => {
+        await svc.engage(once, boardId, 'write', (ctx) => {
           const card = ctx.board().activityCard(id);
           if (ctx.engage?.activity(id)) full = fullResultsOf(ctx.engage, id, (card.props as { def: unknown }).def);
         });
       } catch (e) {
         if (!(e instanceof BoardError && e.code === 'unavailable')) throw e;
       }
-      const { result } = await svc.write(p, boardId, (api) => ({ exported: api.exportActivity(id, full ?? undefined), activity: api.activityView(id) }));
+      const { result } = await svc.write(once, boardId, (api) => ({ exported: api.exportActivity(id, full ?? undefined), activity: api.activityView(id) }));
       return ok({ activity: result.activity, exported: result.exported });
     }
     if (action === 'kind_op' && payload) {
       // Definition ops (word cloud hide/merge): an undoable board edit, also on drafts; then republish.
-      const defOp = await svc.read(p, boardId, (api) => {
+      const defOp = await svc.read(once, boardId, (api) => {
         const raw = (api.activityCard(id).props as { def: unknown }).def;
         const d = parseDef(raw);
         const k = d ? getKind(d.kind) : undefined;
         return !!k?.defAction && (!k.kindAction || k.defAction.schema.safeParse(payload).success);
       });
       if (defOp) {
-        await svc.write(p, boardId, (api) => api.activityKindOp(id, payload));
+        await svc.write(once, boardId, (api) => api.activityKindOp(id, payload));
         try {
-          return ok(await svc.engage(p, boardId, 'write', (ctx) => { ctx.bridge(); return { activity: activityViewOf(ctx, id) }; }));
+          return ok(await svc.engage(once, boardId, 'write', (ctx) => { ctx.bridge(); return { activity: activityViewOf(ctx, id) }; }));
         } catch (e) {
           if (!(e instanceof BoardError && e.code === 'unavailable')) throw e;
-          return ok({ activity: await svc.read(p, boardId, (api) => api.activityView(id)) });
+          return ok({ activity: await svc.read(once, boardId, (api) => api.activityView(id)) });
         }
       }
     }
-    const out = await svc.engage(p, boardId, 'write', async (ctx) => {
+    const out = await svc.engage(once, boardId, 'write', async (ctx) => {
       const card = ctx.board().activityCard(id);
       const def = (card.props as { def: Record<string, unknown> }).def as { kind: string } & Record<string, unknown>;
       const kind = getKind(def.kind);
@@ -1199,11 +1215,11 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     });
     if (action === 'reset') {
       // Board def fields a Reset puts back (pin: the correct area is hidden again); undoable, then republished.
-      const next = await svc.read(p, boardId, (api) => defAfterReset((api.activityCard(id).props as { def: unknown }).def));
+      const next = await svc.read(once, boardId, (api) => defAfterReset((api.activityCard(id).props as { def: unknown }).def));
       if (next) {
-        await svc.write(p, boardId, (api) => api.update({ id, props: { def: next } }));
+        await svc.write(once, boardId, (api) => api.update({ id, props: { def: next } }));
         try {
-          await svc.engage(p, boardId, 'write', (ctx) => { ctx.bridge(); });
+          await svc.engage(once, boardId, 'write', (ctx) => { ctx.bridge(); });
         } catch (e) {
           if (!(e instanceof BoardError && e.code === 'unavailable')) throw e;
         }
@@ -1265,15 +1281,16 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('get_activity_results', {
     title: 'Activity results',
-    description: `An activity card's definition, results and result rows (pin on image also gets pinResults: 6 x 6 square counts, hotspots, points as fractions) (also when results are hidden from the audience; hidden says so). qa cards in a live session also return questions (every status, pending first, at most 100, yours:true on your own, current:true on the shown one). Open-ended with a live session: every answer (hidden ones flagged hidden, yours flagged yours; limit caps the list). includeResponses: raw answers too, only for activities that are not anonymous and while the session is live, with pseudonymous participants (p1, p2, ...). ${UNTRUSTED_NOTE}`,
+    description: `An activity card's definition, results and result rows (pin on image also gets pinResults: 6 x 6 square counts, hotspots, points as fractions) (also when results are hidden from the audience; hidden says so). qa cards in a live session also return questions (every status, pending first, at most 100, yours:true on your own, current:true on the shown one). Open-ended with a live session: every answer (hidden ones flagged hidden, yours flagged yours; limit caps the list). includeResponses: raw answers too, only for activities that are not anonymous and while the session is live, with pseudonymous participants (p1, p2, ...). format csv: instead the results as CSV text (as the app's Download CSV; csv null when there are no results; long CSV is cut, truncated says so). ${UNTRUSTED_NOTE}`,
     inputSchema: z.object({
       boardId,
       id: z.string().max(80).describe('Activity card shape id'),
       includeResponses: z.boolean().optional(),
       limit: z.number().int().min(1).max(100).optional().describe('Raw answers to return (default 50); for kinds with item lists (open-ended), items in results (default 100)'),
+      format: z.enum(['json', 'csv']).optional().describe('csv: the results as CSV text instead (default json)'),
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, guarded('get_activity_results', async ({ boardId, id, includeResponses, limit }) => ok(capped(await svc.engage(p, boardId, 'read', (ctx) => {
+  }, guarded('get_activity_results', async ({ boardId, id, includeResponses, limit, format }) => ok(capped(await svc.engage(p, boardId, 'read', (ctx) => {
     ctx.bridge();
     const card = ctx.board().activityCard(id);
     const raw = (card.props as { def: Record<string, unknown> }).def;
@@ -1287,6 +1304,11 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     }
     // Kinds with fullResults: every item from the live session (hidden ones flagged), `yours` on your own.
     const full = ctx.engage?.activity(id) ? fullResultsOf(ctx.engage, id, raw) : null;
+    if (format === 'csv') {
+      const csv = snap || full ? activityCsv(raw, full ?? snap!.data) : null;
+      const cut = csv !== null && csv.length > MAX_CSV_CHARS;
+      return { activity: out.activity, csv: cut ? csv.slice(0, csv.lastIndexOf('\n', MAX_CSV_CHARS - 1) + 1) : csv, ...(cut ? { truncated: true } : {}), note: UNTRUSTED_NOTE };
+    }
     if (full) {
       const mine = new Set(ctx.engage!.myResponses(id, ctx.me.key).map((r) => r.key.split('|').pop()));
       const r = full as { answers?: Array<{ id: string }> };

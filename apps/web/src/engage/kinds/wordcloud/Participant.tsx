@@ -4,7 +4,9 @@
  * No app imports (join bundle). Everything is rendered as React text nodes.
  */
 import { useId, useMemo, useRef, useState } from "react";
-import { classic, getTheme } from "@open-board/schema";
+// Leaf modules: the theme library (index) would add every theme to the join page.
+import { classic } from "@open-board/schema/themes/classic";
+import { dark } from "@open-board/schema/themes/dark";
 import {
   CLOUD_COLORS, CLOUD_PAD, MAX_WORD_CHARS, layoutCloud, normalizeWord, splitEntries,
   type WordCloudDef, type WordCloudResponse, type WordCloudResults,
@@ -139,7 +141,7 @@ export function WordCloudParticipant({ def, value, onChange, disabled }: Partici
 
 function joinColors(): string[] {
   const darkMode = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
-  const pal = (darkMode ? getTheme("dark") : classic).palette;
+  const pal = (darkMode ? dark : classic).palette;
   return CLOUD_COLORS.map((c) => pal[c].solid);
 }
 

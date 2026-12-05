@@ -92,6 +92,10 @@ describe("join page import graph", () => {
     expect(files.filter((f) => /engage\/kinds\/(canvas|editor)\.tsx?$/.test(f))).toEqual([]);
   });
 
+  it("does not import board-only kind modules (editors, canvas cards, panels, review)", () => {
+    expect(files.filter((f) => /engage\/kinds\/[^/]+\/(Editor|AreaEditor|card|Panel|Review)\./.test(f))).toEqual([]);
+  });
+
   it("uses only allowed packages", () => {
     expect([...bare].filter((b) => !ALLOWED.has(b))).toEqual([]);
     expect(bare.has("lean-qr")).toBe(false);

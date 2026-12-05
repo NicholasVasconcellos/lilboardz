@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { z } from "zod";
 import { MAX_REACTIONS } from "../collab";
-import { MAX_ACTIVITIES, MAX_RESPONSE_BYTES } from "./constants";
+import { MAX_ACTIVITIES, MAX_ACTIVITY_KEYS_READ, MAX_RESPONSE_BYTES, MAX_RESPONSE_KEYS_READ } from "./constants";
 import { EngageDoc } from "./doc";
 import { registerKind, type ActivityKind } from "./registry";
 import { testKind } from "./testkind";
@@ -120,6 +120,47 @@ describe("EngageDoc activities", () => {
     expect(list.length).toBe(MAX_ACTIVITIES);
     expect(list[0]!.id).toBe("shape:act00000");
   });
+  it("activities() checks at most MAX_ACTIVITY_KEYS_READ ids, invalid ones included", () => {
+    const e = setup();
+    e.doc.transact(() => {
+      for (let i = 0; i < MAX_ACTIVITY_KEYS_READ; i++) e.activitiesMap.set(`shape:aaa${String(i).padStart(5, "0")}`, { junk: true });
+    });
+    e.open("shape:zzzzzz", def, 1);
+    expect(e.activities()).toEqual([]);
+    // Same result on another peer with a different insertion order (sorted, not map order).
+    const other = new EngageDoc(new Y.Doc());
+    Y.applyUpdate(other.doc, Y.encodeStateAsUpdate(e.doc));
+    expect(other.activities()).toEqual([]);
+    e.doc.transact(() => {
+      for (let i = 0; i < 10; i++) e.activitiesMap.delete(`shape:aaa${String(i).padStart(5, "0")}`);
+    });
+    expect(e.activities().map((a) => a.id)).toEqual(["shape:zzzzzz"]);
+  });
+  it("activities() is cached until the map changes, also inside a transaction", () => {
+    const e = setup();
+    e.open(A, def, 1);
+    const first = e.activities();
+    expect(e.activities()).toEqual(first);
+    first.pop(); // callers can't corrupt the cache
+    expect(e.activities().length).toBe(1);
+    e.doc.transact(() => {
+      e.open(B, def, 2);
+      expect(e.activities().map((a) => a.id)).toEqual([A, B]);
+    });
+    e.activitiesMap.delete(A);
+    expect(e.activities().map((a) => a.id)).toEqual([B]);
+  });
+  it("activities() is fresh inside observers added before the first read (remote change)", () => {
+    const e = setup();
+    const seen: string[][] = [];
+    e.subscribe(() => seen.push(e.activities().map((a) => a.id)));
+    e.open(A, def, 1);
+    const host = new EngageDoc(new Y.Doc(), "h");
+    Y.applyUpdate(host.doc, Y.encodeStateAsUpdate(e.doc));
+    host.open(B, def, 2);
+    Y.applyUpdate(e.doc, Y.encodeStateAsUpdate(host.doc));
+    expect(seen.at(-1)).toEqual([A, B]);
+  });
 });
 
 describe("EngageDoc respond", () => {
@@ -160,6 +201,16 @@ describe("EngageDoc respond", () => {
     expect(e.myResponses(B, "p1").map((r) => r.key)).toEqual(["p1|i1", "p1|i2"]);
     e.retract(B, "p1", "i1");
     expect(e.myResponses(B, "p1").map((r) => r.key)).toEqual(["p1|i2"]);
+  });
+  it("myResponses stops scanning item keys after MAX_RESPONSE_KEYS_READ", () => {
+    const e = setup();
+    e.open(B, { kind: "multi2", title: "M" } as never, 1);
+    e.doc.transact(() => {
+      for (let i = 0; i < MAX_RESPONSE_KEYS_READ; i++) e.responses.set(`${A}|junk${i}`, 1);
+    });
+    e.respond(B, "p1", { t: "a" }, undefined, { itemId: "i1" });
+    expect(e.responses.has(`${B}|p1|i1`)).toBe(true);
+    expect(e.myResponses(B, "p1")).toEqual([]);
   });
 });
 

@@ -8,6 +8,7 @@ export const MAX_ACTIVITY_TITLE = 200;
 export const MAX_SESSION_TITLE = 80;
 export const MAX_PARTICIPANT_NAME = 32; // same as MAX_USER_NAME
 export const MAX_ACTIVITIES = 50; // published activities read per session
+export const MAX_ACTIVITY_KEYS_READ = 1000; // activity entries checked per read, invalid ones included
 export const MAX_RESPONDENTS = 200; // participants counted per activity
 export const MAX_ITEMS_PER_PARTICIPANT = 20; // upper bound for multi-item kinds
 export const MAX_RESPONSE_BYTES = 4096; // JSON length of one envelope

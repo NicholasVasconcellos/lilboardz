@@ -9,6 +9,7 @@ import {
   type EngageDoc, type QaDef, type QaLive, type QaQuestion,
 } from "@open-board/schema/engage";
 import type { JoinScreenProps } from "../types";
+import { readThrottle } from "../../throttle";
 import "./join.css";
 
 export const QA_JOIN_COPY = {
@@ -47,23 +48,22 @@ export const VOTE_HOLD_MS = 1000;
 /** A second tap on the same vote inside this window is coalesced. */
 export const VOTE_COALESCE_MS = 300;
 export const PAGE = 50;
-const READ_DEBOUNCE_MS = 250;
+/** Re-read the list: at once, then after a quiet 250 ms, at least once a second while changes keep coming. */
+const READ_WAIT_MS = 250;
+const READ_MAX_WAIT_MS = 1000;
 
 type Tab = "questions" | "answered" | "mine";
 
-/** Live state of the activity, re-read on doc changes (debounced). */
+/** Live state of the activity, re-read on doc changes (throttled). */
 function useQa(engage: EngageDoc, id: string): QaLive | null {
   const [s, setS] = useState(() => qaLive(engage, id));
   useEffect(() => {
     setS(qaLive(engage, id));
-    let t: ReturnType<typeof setTimeout> | undefined;
-    const off = engage.subscribe(() => {
-      clearTimeout(t);
-      t = setTimeout(() => setS(qaLive(engage, id)), READ_DEBOUNCE_MS);
-    });
+    const t = readThrottle(() => setS(qaLive(engage, id)), READ_WAIT_MS, READ_MAX_WAIT_MS);
+    const off = engage.subscribe(t);
     return () => {
       off();
-      clearTimeout(t);
+      t.cancel();
     };
   }, [engage, id]);
   return s;
