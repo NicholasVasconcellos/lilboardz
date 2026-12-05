@@ -87,6 +87,12 @@ function revealedFlag(pub: { def: unknown; revealed: boolean }): boolean {
   return d && getKind(d.kind)?.toPublic ? pub.revealed : false;
 }
 
+/** Kinds whose closed snapshot follows moderation and Hide/Show (registry `refreshClosed`). */
+function refreshesClosed(def: unknown): boolean {
+  const d = parseDef(def);
+  return !!(d && getKind(d.kind)?.refreshClosed);
+}
+
 /**
  * Engage to board: the snapshot to store for one activity, or undefined for "leave as is".
  * A closed activity whose board snapshot is already closed for the same session and
@@ -106,6 +112,7 @@ export function nextSnapshot(
   if (pub.state === "closed" && !current && pub.revision > 0 && (engage.collect(id)?.respondents ?? 0) === 0) return undefined;
   if (
     current &&
+    !refreshesClosed(pub.def) &&
     pub.state === "closed" &&
     current.state === "closed" &&
     current.session === s.id &&

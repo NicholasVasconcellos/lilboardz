@@ -7,6 +7,7 @@ import { choiceKind } from "./choice";
 import { wordcloudKind } from "./wordcloud";
 import { rankingKind } from "./ranking";
 import { pointsKind } from "./points";
+import { openKind } from "./open";
 import { scaleKind } from "./scale";
 import { leaderboardKind, quizKind } from "./quiz";
 
@@ -15,6 +16,7 @@ const PRODUCTION_KINDS: ActivityKind[] = [
   wordcloudKind,
   rankingKind,
   pointsKind,
+  openKind,
   scaleKind,
   quizKind,
   leaderboardKind,

@@ -5,6 +5,7 @@
 import type { z } from "zod";
 import type { ColorName } from "../colors";
 import { KIND_RE, MAX_DEF_BYTES } from "./constants";
+import type { EngageDoc } from "./doc";
 import type { AnyDef, PublishedActivity, ResponseEnvelope, StoredDef } from "./types";
 
 export interface ExportRow {
@@ -39,6 +40,8 @@ export interface AggregateCtx {
   full?: boolean;
   /** PublishedActivity.openedAt (host clock), when known. */
   openedAt?: number;
+  /** Results are hidden from the audience (kinds may withhold text from the board snapshot). */
+  hidden?: boolean;
 }
 
 /** Positioned export (00, 5.4; plan 07). Coordinates relative to the new frame's top left. */
@@ -63,6 +66,8 @@ export interface KindActionCtx<D> {
   /** Write (or with undefined, delete) a facilitator key `${activityId}|mod|${suffix}`. */
   setMod(suffix: string, value: unknown): void;
   getMod(suffix: string): unknown;
+  /** Current-revision participant entries (validated, capped, as `aggregate` gets them). */
+  entries?(): ResponseEntry[];
   now: number;
 }
 export interface KindAction<D = any, P extends { op: string } = { op: string }> {
@@ -160,6 +165,35 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   background?(def: D): boolean;
   /** First key segments this kind writes besides participant keys (for example "stamp", "up"). */
   reservedKeys?: readonly string[];
+  /**
+   * Closed snapshots are recomputed instead of frozen (moderation and Hide/Show after Stop).
+   * The kind's aggregate must drop late answers itself (using ctx.closedAt).
+   */
+  refreshClosed?: boolean;
+  /**
+   * Participant ops beyond one plain answer (add with generated id, remove, like). Used by MCP
+   * respond_activity instead of `respond` / `retract` (with or without itemId, so the kind's
+   * guards always apply). Returns extra output fields; throws with a message.
+   */
+  respondOp?(
+    engage: EngageDoc,
+    activityId: string,
+    participantKey: string,
+    input: unknown,
+    who: { name?: string; color?: string },
+    now: number,
+    itemId?: string,
+  ): Record<string, unknown>;
+  /**
+   * Extra check of the board snapshot's `data` (record schema): false makes `parseRecord`
+   * reject the activity record, e.g. a peer's snapshot over the kind's size cap.
+   */
+  snapshotOk?(data: unknown): boolean;
+  /**
+   * Uncapped results straight from the engage doc (every item, moderation flags), for export,
+   * CSV, review and MCP when a live session is at hand. Null when not published.
+   */
+  fullResults?(engage: EngageDoc, activityId: string, boardDef?: unknown): S | null;
 }
 
 const registry = new Map<string, ActivityKind>();
@@ -223,6 +257,13 @@ export function isStorableDef(v: unknown): v is StoredDef {
   if (jsonLength(v) > MAX_DEF_BYTES) return false;
   const k = getKind(v.kind);
   return k ? k.def.safeParse(v).success : true;
+}
+
+/** Record-schema check of a stored snapshot's data against the kind's `snapshotOk` (true when none). */
+export function isStorableResults(def: unknown, data: unknown): boolean {
+  if (data === null || data === undefined || !isPlainObject(def) || typeof def.kind !== "string") return true;
+  const k = getKind(def.kind);
+  return !k?.snapshotOk || k.snapshotOk(data);
 }
 
 /** Snapshot data for a def: parsed by the kind, or null. */

@@ -66,6 +66,10 @@ export interface EngageHostApi {
   /** Kinds with `kindAction`. */
   kindOp(shapeId: string, payload: unknown): void;
   exportStickies(shapeId: string): { frameId: string; count: number } | null;
+  /** Kinds with `fullResults`: uncapped results from the live engage doc (host tabs), else null. */
+  liveResults(shapeId: string): unknown | null;
+  /** Called on any change to the live engage doc's activities or responses (host tabs). */
+  subscribeLive(l: () => void): () => void;
   csv(shapeId: string): string | null;
   setReactions(on: boolean): void;
   setAutostart(on: boolean): void;

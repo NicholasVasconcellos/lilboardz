@@ -46,11 +46,30 @@ export interface KindScreenProps<D = any, S = any> {
   onScreen?(screen: "J5" | "J6" | "J7"): void;
 }
 
+/**
+ * Props of a kind that runs its own participant screen (several answers, remove, likes):
+ * it writes to the engage doc itself, through the schema helpers.
+ */
+export interface SessionProps<D = any> {
+  def: D;
+  activityId: string;
+  engage: EngageDoc;
+  me: { key: string; name: string | null; color: string };
+  state: "open" | "closed";
+  /** Results hidden from the audience. */
+  hidden: boolean;
+  online: boolean;
+  /** Renders the screen heading (an `<h1>` on the join page). */
+  heading(text: string): React.ReactNode;
+}
+
 export interface KindJoinUI<D = any, R = any, S = any> {
   kind: string;
   Participant: React.FC<ParticipantProps<D, R>>;
   /** Optional: replaces the generic answer / Send / results flow with the kind's own screens. */
   Screen?: React.FC<KindScreenProps<D, S>>;
+  /** Optional: replaces the send / sent / closed screens with the kind's own (open-ended). */
+  Session?: React.FC<SessionProps<D>>;
   /** `mine`: this participant's latest sent answer (raw; parse before use), or null. */
   ParticipantResults?: React.FC<{ def: D; results: S; mine?: unknown }>;
 }
@@ -84,6 +103,14 @@ export interface KindCanvasUI<D = any, S = any> {
   summary(def: D, results: S | null): string;
 }
 
+export interface ReviewProps {
+  /** The board editor (app side); typed loosely so this file stays free of app imports. */
+  editor: any;
+  host: any;
+  shapeId: string;
+  onClose(): void;
+}
+
 export interface KindEditorProps<D = any> {
   def: D;
   onChange(def: D): void;
@@ -103,6 +130,10 @@ export interface KindEditorUI<D = any> {
   hideCommon?: ReadonlyArray<"anonymous" | "hideResults" | "presenterCanAnswer">;
   /** Label of the title field (default "Question"). */
   titleLabel?: string;
+  /** Optional facilitator review dialog (open-ended: every answer, hide/show, add as sticky). */
+  Review?: React.FC<ReviewProps>;
+  /** Menu label that opens Review ("Review answers"). */
+  reviewLabel?: string;
 }
 
 /** A tiny keyed registry. register() returns unregister. */
