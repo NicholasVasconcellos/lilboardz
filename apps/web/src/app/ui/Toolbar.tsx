@@ -40,9 +40,6 @@ const GEOS: Array<{ id: GeoKind; label: string; action?: ActionId }> = [
   { id: "diamond", label: "Diamond", action: "tool.diamond" },
 ];
 
-// Lives in its own module so FlowPlayerBar (mounted here) can use it without an import cycle.
-export { keepCanvasFocus };
-
 const LABELS: Record<ToolbarItemId, string> = {
   ...(Object.fromEntries(TOOLS.map((t) => [t.id, t.label])) as Record<ToolId, string>),
   emoji: "Emoji, stickers & GIFs",

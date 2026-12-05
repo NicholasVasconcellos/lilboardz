@@ -12,7 +12,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Editor, SelectionStyle } from "../../engine/editor";
 import { useAction, useUi } from "../useEditor";
-import { keepCanvasFocus } from "../Toolbar";
+import { keepCanvasFocus } from "../canvasFocus";
 import { PopoverContext } from "./parts";
 import { LiveEditContext } from "./ColorPicker";
 import { CbIcon } from "./icons";

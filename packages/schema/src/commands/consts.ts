@@ -7,7 +7,7 @@ export const MAX_PLAN_SHAPES = 200;
 export const MAX_PLAN_LINKS = 200;
 /** Most lanes / columns. */
 export const MAX_LANES = 20;
-/** Gap between chained shapes; same as the web app's QUICK_GAP (editor.ts). */
+/** Gap between chained shapes; same as PLACE_GAP (placement.ts). */
 export const GAP = 80;
 /** Sticky note side. */
 export const STICKY = 200;

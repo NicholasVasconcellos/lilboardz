@@ -114,12 +114,13 @@ export function buildGraph(edges: readonly GraphEdge[]): Graph {
     if (id === undefined) return;
     let l = byNode.get(id);
     if (!l) byNode.set(id, (l = []));
-    if (!l.includes(e)) l.push(e);
+    l.push(e);
   };
   for (const e of edges) {
     byArrow.set(e.arrowId, e);
     add(e.from, e);
-    add(e.to, e);
+    // A self-loop is listed once for its node.
+    if (e.to !== e.from) add(e.to, e);
   }
   return { edges: [...edges], byNode, byArrow };
 }

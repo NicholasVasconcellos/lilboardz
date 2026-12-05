@@ -37,6 +37,14 @@ describe("edgeDirection", () => {
   });
 });
 
+describe("buildGraph", () => {
+  it("lists a self-loop once for its node and parallel arrows each once", () => {
+    const g = graph([["a1", "A", "A"], ["a2", "A", "B"], ["a3", "A", "B"]]);
+    expect(g.byNode.get("A")!.map((e) => e.arrowId)).toEqual(["a1", "a2", "a3"]);
+    expect(g.byNode.get("B")!.map((e) => e.arrowId)).toEqual(["a2", "a3"]);
+  });
+});
+
 describe("graphEdges", () => {
   it("builds from/to from start and end bindings", () => {
     expect(graphEdges(board([["a1", "A", "B"]]))).toEqual([{ arrowId: "a1", from: "A", to: "B", directed: true, reversed: false }]);

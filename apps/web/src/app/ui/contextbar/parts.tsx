@@ -4,7 +4,7 @@
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { COLOR_ORDER, swatch, type ColorName } from "../../engine/theme";
-import { keepCanvasFocus } from "../Toolbar";
+import { keepCanvasFocus } from "../canvasFocus";
 import { isHexColor, type NamedColor } from "@open-board/schema";
 import { ColorPicker, useRecentColors } from "./ColorPicker";
 

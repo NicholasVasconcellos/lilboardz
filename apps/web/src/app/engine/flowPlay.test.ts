@@ -149,6 +149,21 @@ describe("FlowPlayer", () => {
     expect(finishedAt).toBeLessThanOrEqual(4000 + FLOW.END_HOLD_MS + 32);
   });
 
+  it("reduced: idleMs says how long nothing changes; a tick with that maxDt lands on the next step", () => {
+    const p = new FlowPlayer(ORDER, { reduced: true, now: 0 });
+    expect(p.idleMs()).toBe(FLOW.REDUCED_STEP_MS);
+    p.tick(300);
+    expect(p.idleMs()).toBe(FLOW.REDUCED_STEP_MS - 100); // default clamp: 100 ms
+    const wait = p.idleMs();
+    expect(p.tick(300 + wait, wait).stepChanged).toBe(true);
+    expect(p.step).toBe(1);
+    p.setSpeed(2);
+    expect(p.idleMs()).toBe(FLOW.REDUCED_STEP_MS / 2);
+    p.pause();
+    expect(p.idleMs()).toBe(0);
+    expect(new FlowPlayer(ORDER, { reduced: false, now: 0 }).idleMs()).toBe(0);
+  });
+
   it("lit() grows by step and shrinks on step back", () => {
     const p = new FlowPlayer(ORDER, { reduced: false, now: 0 });
     expect([...p.lit().nodes]).toEqual(["A"]);
