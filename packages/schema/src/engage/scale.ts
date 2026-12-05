@@ -325,7 +325,7 @@ export function scaleResponseInput(def: ScaleDef, input: unknown): ScaleResponse
   const r = ScaleResponse.safeParse(input);
   if (!r.success) throw new Error("ratings must be a list by statement position (null = skip) or an object by statement id");
   for (const [id, v] of Object.entries(r.data.ratings)) {
-    if (!def.statements.some((s) => s.id === id)) throw new Error(`unknown statement id ${id}`);
+    if (!def.statements.some((s) => s.id === id)) throw new Error(`unknown statement id ${id}; or send ratings as a list by statement position, e.g. [4, null]`);
     if (v > def.steps) throw new Error(`rating must be 1 to ${def.steps}`);
   }
   return r.data;
