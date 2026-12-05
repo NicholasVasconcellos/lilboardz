@@ -525,7 +525,8 @@ export class BoardApi {
 
   /** Snap shapes into a grid, keeping their reading order and the typical existing gap. */
   tidy(ids: string[], opts: { gap?: number; cols?: number } = {}): OrganizeResult {
-    return this.organize(ids, { op: 'tidy', ...(opts ?? {}) });
+    const o = opts ?? {};
+    return this.organize(ids, { op: 'tidy', gap: o.gap, cols: o.cols });
   }
 
   /** Arrange shapes joined by arrows into a flow (default right). Resets bends; arrow ends face the flow. */

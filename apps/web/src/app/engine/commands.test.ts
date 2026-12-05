@@ -407,7 +407,7 @@ describe("arrange: align, distribute, tidy, auto-layout", () => {
     expect(PARITY_IDS.map((n) => pos(ed, n))).toEqual(PARITY_LAYOUT);
   });
 });
-const PARITY_TIDY = [[0, -20], [0, 200], [420, -20], [0, 480], [420, 480], [380, 240], [0, 700], [110, 730]];
+const PARITY_TIDY = [[0, -20], [220, -20], [440, -20], [0, 260], [220, 260], [820, 20], [440, 260], [550, 290]];
 const PARITY_LAYOUT = [[0, 0], [180, 0], [360, -85], [0, 345], [0, 575], [330, 95], [180, 295], [290, 325]];
 
 describe("style and content", () => {

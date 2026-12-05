@@ -168,6 +168,13 @@ describe("tidyMoves", () => {
     expect(new Set(Object.values(after).map((b) => b.y)).size).toBe(3);
     expect(overlapping(Object.values(after))).toBe(false);
   });
+  it("a short item top-aligned with tall ones stays in their row", () => {
+    const units = [u("a", 0, 0, 200, 200), u("b", 260, 0, 100, 40), u("c", 400, 0, 200, 200)];
+    const after = apply(units, tidyMoves(units));
+    expect(new Set(Object.values(after).map((b) => b.y)).size).toBe(1);
+    expect(after.a!.x).toBeLessThan(after.b!.x);
+    expect(after.b!.x).toBeLessThan(after.c!.x);
+  });
   it("a single clean row stays one row", () => {
     const units = [u("a", 0, 0), u("b", 140, 4), u("c", 280, -3), u("d", 420, 2)];
     const after = apply(units, tidyMoves(units));

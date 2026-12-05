@@ -168,15 +168,17 @@ export function tidyMoves(units: readonly LayoutUnit[], opts: { gap?: number; co
   const sorted = [...idx].sort((p, q) => cy(p.b) - cy(q.b) || cx(p.b) - cx(q.b) || p.i - q.i);
 
   // 1. Rows: an item joins the current row while its center is above the bottom of
-  // the row's first item (measuring from the first item, not the growing row, stops a
-  // staircase of items from chaining into one row).
+  // the row's first item, or it overlaps that item vertically by at least half the
+  // smaller height (a tall item top-aligned with a short one). Measuring from the first
+  // item, not the growing row, stops a staircase of items from chaining into one row.
   const rows: Array<typeof idx> = [];
-  let rowBottom = -Infinity;
+  let first: LayoutBox | null = null;
   for (const it of sorted) {
     const row = rows[rows.length - 1];
-    if (!row || cy(it.b) >= rowBottom) {
+    const overlap = first ? Math.min(it.b.y + it.b.h, first.y + first.h) - Math.max(it.b.y, first.y) : -Infinity;
+    if (!row || !first || (cy(it.b) >= first.y + first.h && overlap < 0.5 * Math.min(it.b.h, first.h))) {
       rows.push([it]);
-      rowBottom = it.b.y + it.b.h;
+      first = it.b;
     } else row.push(it);
   }
   // 2. Each row left to right.
