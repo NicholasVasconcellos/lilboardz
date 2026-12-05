@@ -103,6 +103,8 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   defaults(): D;
   aggregate(def: D, responses: ResponseEntry<R>[], ctx: AggregateCtx): S; // pure
   exportRows(def: D, results: S): ExportRow[]; // pure
+  /** Default card size in page px (else ACTIVITY_DEFAULT_W x ACTIVITY_DEFAULT_H). */
+  size?: { w: number; h: number };
   /** Small valid examples; used by the MCP tool description and by the contract tests. */
   examples: { def: D; responses: R[] };
 

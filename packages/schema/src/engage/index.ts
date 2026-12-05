@@ -13,6 +13,7 @@ export * from "./wordcloud";
 export * from "./wordcloudLayout";
 export * from "./ranking";
 export * from "./points";
+export * from "./matrix";
 export * from "./scale";
 export * from "./media";
 export * from "./pin";
