@@ -111,20 +111,20 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     // ---- Text (scope "text": the board text editor has focus) ----
     "text.finish": ({ event }) => {
       // Fast build: Esc on an empty new shape removes it (and its arrow).
-      if (event?.key === "Escape" && editor.flowEscape()) return;
+      if (event?.key === "Escape" && !event.isComposing && editor.flowEscape()) return;
       editor.textEditor.finish();
     },
     "text.finishFrameName": () => {
       if (editingShape()?.type !== "frame") return false;
       editor.textEditor.finish();
     },
-    "text.nextSticky": () => {
-      if (editor.flowRepeat(false)) return;
+    "text.nextSticky": ({ event }) => {
+      if (!event?.isComposing && editor.flowRepeat(false)) return;
       if (editingShape()?.type !== "sticky") return false;
       editor.textEditor.nextSticky(1);
     },
-    "text.prevSticky": () => {
-      if (editor.flowRepeat(true)) return;
+    "text.prevSticky": ({ event }) => {
+      if (!event?.isComposing && editor.flowRepeat(true)) return;
       if (editingShape()?.type !== "sticky") return false;
       editor.textEditor.nextSticky(-1);
     },

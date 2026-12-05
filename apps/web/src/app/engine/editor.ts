@@ -1105,16 +1105,20 @@ export class Editor {
     const frame = this.frameAt(boxCenter(box), new Set());
     if (frame) shape.parentId = frame.id;
     const arrow = this.flowArrow(from, box, arrowIndex);
+    const bindings = [
+      this.makeBinding(arrow.id, "start", from.id, EDGE_MIDPOINTS[dir]),
+      this.makeBinding(arrow.id, "end", shape.id, EDGE_MIDPOINTS[OPPOSITE_SIDE[dir]]),
+    ];
     const step = this.store.beginStep();
     this.store.transact(() => {
       this.store.put([shape, arrow]);
-      this.store.put([
-        this.makeBinding(arrow.id, "start", from.id, EDGE_MIDPOINTS[dir]),
-        this.makeBinding(arrow.id, "end", shape.id, EDGE_MIDPOINTS[OPPOSITE_SIDE[dir]]),
-      ]);
+      this.store.put(bindings);
     }, { merge: step });
-    // Board full: the store refused the write.
-    if (!this.store.getShape(shape.id)) return null;
+    // Board full: the store refused some of the write. Never leave half a link behind.
+    if (!this.allStored([shape.id, arrow.id, ...bindings.map((b) => b.id)])) {
+      this.store.rollbackStep(step);
+      return null;
+    }
     this.quickId = shape.id;
     this.quickHover = null;
     this.flowSwitchEdit(shape.id, box, step);
@@ -1185,6 +1189,10 @@ export class Editor {
     return true;
   }
 
+  private allStored(ids: readonly string[]): boolean {
+    return ids.every((id) => !!this.store.get(id));
+  }
+
   /** True if some arrow is bound to both shapes. */
   private joined(a: string, b: string): boolean {
     for (const arrowId of this.arrowsBoundTo(a)) {
@@ -1200,14 +1208,17 @@ export class Editor {
     if (!this.joined(anchor.id, targetId)) {
       const [arrowIndex] = this.indexAbove(1) as [string];
       const arrow = this.flowArrow(anchor, this.geom(target).box, arrowIndex);
+      const bindings = [
+        this.makeBinding(arrow.id, "start", anchor.id, EDGE_MIDPOINTS[dir]),
+        this.makeBinding(arrow.id, "end", targetId, EDGE_MIDPOINTS[OPPOSITE_SIDE[dir]]),
+      ];
       const step = this.store.beginStep();
       this.store.transact(() => {
         this.store.put([arrow]);
-        this.store.put([
-          this.makeBinding(arrow.id, "start", anchor.id, EDGE_MIDPOINTS[dir]),
-          this.makeBinding(arrow.id, "end", targetId, EDGE_MIDPOINTS[OPPOSITE_SIDE[dir]]),
-        ]);
+        this.store.put(bindings);
       }, { merge: step });
+      // Board full: drop a half-made link (the store already toasted).
+      if (!this.allStored([arrow.id, ...bindings.map((b) => b.id)])) this.store.rollbackStep(step);
     }
     this.flowSwitchEdit(targetId, tbox);
     this.flow = { fork: null, current: targetId, prev: anchor.id, lastDir: dir, step: null };
@@ -1217,7 +1228,7 @@ export class Editor {
 
   /** Tab / Shift+Tab during a session: Next in the last / opposite direction. */
   flowRepeat(back: boolean): boolean {
-    if (!this.flow) return false;
+    if (!this.flow || this.textEditor.composing) return false;
     const d = this.flow.lastDir;
     this.flowNext(back ? OPPOSITE_SIDE[d] : d);
     return true;
@@ -1238,7 +1249,7 @@ export class Editor {
   /** Esc in the textarea. True if it rolled back an empty new shape (caller must not stop again). */
   flowEscape(): boolean {
     const f = this.flow;
-    if (!f?.step) return false;
+    if (!f?.step || this.textEditor.composing) return false;
     const s = this.store.getShape(f.current);
     if (!s || String((s.props as { text?: unknown }).text ?? "").trim() !== "") return false;
     const { prev, step } = f;
@@ -1253,7 +1264,7 @@ export class Editor {
 
   /** Fast build keys. `where`: the canvas, or the label textarea. True if the key was consumed. */
   flowKey(e: KeyboardEvent | null, dir: QuickDir, branch: boolean, where: "canvas" | "edit"): boolean {
-    if (e?.isComposing) return false;
+    if (e?.isComposing || this.textEditor.composing) return false;
     if (where === "edit") {
       if (!this.flow) return false;
       this.flowNext(dir, { branch });

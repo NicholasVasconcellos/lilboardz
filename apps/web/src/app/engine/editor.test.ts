@@ -765,6 +765,35 @@ describe("fast build", () => {
     expect(ed.getUi().flow).toBe("chain");
   });
 
+  it("board full mid-write leaves no half-made shape or arrow and keeps the selection", () => {
+    const ed = mk();
+    ready(ed);
+    // Room for the shape and the arrow, not the bindings.
+    const store = ed.store as unknown as { fits: (r: { id: string }) => boolean };
+    const fits = vi.spyOn(store, "fits").mockImplementation((r) => !r.id.startsWith("binding:"));
+    const before = ed.store.shapes().length;
+    const e = alt(ed, "right", false, "canvas");
+    fits.mockRestore();
+    expect(e.defaultPrevented).toBe(true);
+    expect(ed.store.shapes().length).toBe(before);
+    expect(ed.textEditor.editingId).toBeNull();
+    expect([...ed.selection]).toEqual([A]);
+    expect(ed.flow).toBeNull();
+  });
+
+  it("Tab during an IME composition does not add a shape", () => {
+    const ed = mk();
+    ready(ed);
+    alt(ed, "right", false, "canvas");
+    const b = ed.textEditor.editingId!;
+    ed.textEditor.el.dispatchEvent(new CompositionEvent("compositionstart"));
+    editKey(ed, "Tab");
+    alt(ed, "right");
+    expect(ed.textEditor.editingId).toBe(b);
+    expect(arrows(ed)).toHaveLength(1);
+    ed.textEditor.el.dispatchEvent(new CompositionEvent("compositionend"));
+  });
+
   it("repeated Alt+Arrow in the textarea chains A→B→C", () => {
     const ed = mk();
     ready(ed);
