@@ -32,11 +32,8 @@ export const ShapeId = z.string().regex(/^shape:[A-Za-z0-9_-]{6,}$/);
 export const BindingId = z.string().regex(/^binding:[A-Za-z0-9_-]{6,}$/);
 export const PageId = z.string().regex(/^page:[A-Za-z0-9_-]{1,}$/);
 
-export const COLORS = [
-  "yellow", "orange", "red", "pink", "violet", "blue", "light-blue",
-  "green", "light-green", "grey", "black", "white",
-] as const;
-export const Color = z.enum(COLORS);
+export { COLORS, Color } from "./colors";
+import { Color } from "./colors";
 export const Size = z.enum(["s", "m", "l", "xl"]);
 export const Align = z.enum(["start", "middle", "end"]);
 export const Fill = z.enum(["none", "semi", "solid", "white"]);
