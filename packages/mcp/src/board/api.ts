@@ -577,7 +577,7 @@ export class BoardApi {
     // Template: the shape at the other end, unless the caller picked a type.
     const otherId = ends.bound[terminal === 'end' ? 'start' : 'end'];
     const other = otherId ? this.store.get(otherId) : undefined;
-    const copy = !o.type && (other?.type === 'geo' || other?.type === 'sticky') ? other : undefined;
+    const copy = !o.type && o.geo === undefined && (other?.type === 'geo' || other?.type === 'sticky') ? other : undefined;
     const type: 'geo' | 'sticky' = copy ? (copy.type as 'geo' | 'sticky') : o.type ?? 'geo';
     let props: Record<string, unknown> = {
       ...(copy ? (copy.props as Record<string, unknown>) : {}),

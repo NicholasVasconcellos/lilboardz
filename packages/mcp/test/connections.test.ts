@@ -167,6 +167,15 @@ describe('addShapeAtArrowEnd', () => {
     expect(api.get(st.id).type).toBe('sticky');
   });
 
+  it('a geo kind without a type skips copying the other end', () => {
+    const { api } = fresh();
+    const [src] = api.create({ type: 'sticky', x: -300, y: -100 });
+    const a = looseArrow(api);
+    store(api).bindTerminal(a, 'start', src!, { x: 1, y: 0.5 });
+    const r = api.addShapeAtArrowEnd(a, { geo: 'diamond' });
+    expect(api.get(r.id)).toMatchObject({ type: 'geo', props: { geo: 'diamond' } });
+  });
+
   it('defaults to the start when only the start is loose', () => {
     const { api } = fresh();
     const a = looseArrow(api);

@@ -296,6 +296,17 @@ describe("arrow end add", () => {
     expect(ed.arrowAddAt({ x: 222 + 15, y: 0 }, true)).toEqual({ id: ARROW, terminal: "end" });
   });
 
+  it("a hovered arrow's + yields to a resize handle of another selected shape", () => {
+    const ed = setup();
+    ed.store.put([geo("shape:other001", 222, -30)]);
+    ed.setSelection(["shape:other001"]);
+    ed.arrowAddId = ARROW;
+    const dots = ed.arrowAddDots();
+    expect(dots.map((d) => d.terminal)).toEqual(["start"]);
+    // The handle wins the press.
+    expect(ed.arrowAddAt({ x: 222, y: 0 })).toBeNull();
+  });
+
   it("hovering an unselected loose arrow sets arrowAddId; leaving the keep-alive area clears it", () => {
     const ed = setup();
     ed.setSelection([]);

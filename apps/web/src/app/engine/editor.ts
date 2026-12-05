@@ -1400,7 +1400,9 @@ export class Editor {
     const t = this.arrowAddTarget();
     if (!t) return [];
     const z = this.camera.z;
-    const handles = this.selection.has(t.arrow.id) ? this.handles() : [];
+    // Handles of whatever is selected (this arrow, or another shape when the arrow is only hovered).
+    const handles = this.handles();
+    const own = this.selection.has(t.arrow.id);
     const out: Array<{ id: string; terminal: "start" | "end"; p: Vec }> = [];
     for (const terminal of t.terminals) {
       const { tip, aim } = this.arrowEndInfo(t.arrow, terminal);
@@ -1409,7 +1411,7 @@ export class Editor {
       const u = len > 1e-9 ? { x: dx / len, y: dy / len } : { x: terminal === "end" ? 1 : -1, y: 0 };
       const p = { x: tip.x + (u.x * ARROW_ADD_OFFSET) / z, y: tip.y + (u.y * ARROW_ADD_OFFSET) / z };
       // Other handles (bend, future segment handles) win when close.
-      if (handles.some((h) => h.id !== terminal && dist(h.p, p) * z < 16)) continue;
+      if (handles.some((h) => !(own && h.id === terminal) && dist(h.p, p) * z < 16)) continue;
       out.push({ id: t.arrow.id, terminal, p });
     }
     return out;
