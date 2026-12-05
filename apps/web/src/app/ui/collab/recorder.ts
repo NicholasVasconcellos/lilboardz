@@ -6,6 +6,37 @@ export type RecState = { status: "idle" } | { status: "recording"; startedAt: nu
 
 const TYPES = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
 
+const SOUND_KEY = "ob:rec-sound";
+
+/** "Record sound" preference, per device. Default on. */
+let soundMem: boolean | null = null;
+export function loadRecSound(): boolean {
+  if (soundMem !== null) return soundMem;
+  try {
+    soundMem = localStorage.getItem(SOUND_KEY) !== "0";
+  } catch {
+    soundMem = true;
+  }
+  return soundMem;
+}
+export function saveRecSound(on: boolean): void {
+  soundMem = on;
+  try {
+    localStorage.setItem(SOUND_KEY, on ? "1" : "0");
+  } catch {
+    /* storage blocked: keep the in-memory choice only */
+  }
+  for (const l of soundListeners) l();
+}
+const soundListeners = new Set<() => void>();
+/** For useSyncExternalStore: both record buttons share the sound choice. */
+export function subscribeRecSound(l: () => void): () => void {
+  soundListeners.add(l);
+  return () => {
+    soundListeners.delete(l);
+  };
+}
+
 export function recordingSupported(): boolean {
   return typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
 }
@@ -37,8 +68,11 @@ export class ScreenRecorder {
   private abortStart = false;
   private destroyed = false;
 
-  /** Start recording. A second call while starting or recording does nothing; after destroy() too. */
-  async start(opts: { mic: boolean }): Promise<void> {
+  /**
+   * Start recording. `audio` (default true) asks for tab/system audio; `mic` adds the microphone.
+   * A second call while starting or recording does nothing; after destroy() too.
+   */
+  async start(opts: { mic: boolean; audio?: boolean }): Promise<void> {
     if (this.rec || this.starting || this.destroyed) return;
     this.starting = true;
     this.abortStart = false;
@@ -51,7 +85,7 @@ export class ScreenRecorder {
     try {
       const display = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: 30 },
-        audio: true,
+        audio: opts.audio ?? true,
         // Chrome hints: offer this tab first.
         preferCurrentTab: true,
         selfBrowserSurface: "include",

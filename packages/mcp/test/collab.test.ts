@@ -34,7 +34,7 @@ describe('collaboration tools', () => {
     const { svc } = setup();
     await connect(svc, principal());
     const names = (await open[0]!.listTools()).tools.map((t) => t.name);
-    expect(names.slice(-8)).toEqual(['get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'presentation', 'private_mode', 'set_board_note']);
+    expect(names.slice(-9)).toEqual(['get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'presentation', 'capture_slide', 'private_mode', 'set_board_note']);
     expect(names[0]).toBe('list_boards');
   });
 
@@ -114,6 +114,36 @@ describe('collaboration tools', () => {
     expect((await alice('voting', { action: 'clear' })).data.vote).toBeNull();
     expect(collab.vote()).toBeNull();
     expect(collab.ballotsOf()).toEqual([]);
+  });
+
+  it('capture_slide: the presented frame, an explicit frame, or the whole board', async () => {
+    const { alice, svc } = await board();
+    const { result: [a, b] } = await svc.write(principal('alice'), 'b1', (api) => api.create([
+      { type: 'frame', x: 0, y: 0, props: { name: 'A' } },
+      { type: 'frame', x: 1000, y: 0, props: { name: 'B' } },
+    ]));
+    const { result: [inA, inB] } = await svc.write(principal('alice'), 'b1', (api) => api.create([
+      { type: 'sticky', x: 20, y: 20, parentId: a, props: { text: 'in A' } },
+      { type: 'sticky', x: 1020, y: 20, parentId: b, props: { text: 'in B' } },
+    ]));
+
+    // Not presenting: whole board.
+    const whole = (await alice('capture_slide')).data;
+    expect(whole).toMatchObject({ frameId: null, slide: null, total: 2, shapeCount: 4 });
+    expect(whole.box).toMatchObject({ x: 0, y: 0 });
+    expect(whole.note).toMatch(/user content/);
+
+    await alice('presentation', { action: 'start', frameId: b });
+    const cur = (await alice('capture_slide')).data;
+    expect(cur).toMatchObject({ frameId: b, frameName: 'B', slide: 2, total: 2, shapeCount: 1, box: { x: 1000, y: 0 } });
+    expect(cur.shapes.map((s: any) => s.id)).toEqual([inB]);
+
+    const explicit = (await alice('capture_slide', { frameId: a })).data;
+    expect(explicit).toMatchObject({ frameId: a, slide: 1 });
+    expect(explicit.shapes.map((s: any) => s.id)).toEqual([inA]);
+
+    expect((await alice('capture_slide', { frameId: inA })).error).toMatch(/not_found/);
+    expect((await alice('capture_slide', { frameId: 'shape:nope' })).error).toMatch(/not_found/);
   });
 
   it('presentation: frames in reading order, next/prev clamp, goto, stop', async () => {

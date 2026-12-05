@@ -55,3 +55,35 @@ describe("ScreenRecorder", () => {
     expect(r.getState().status).toBe("idle");
   });
 });
+
+describe("recording sound", () => {
+  it("sound off asks for no tab audio and never prompts for the mic", async () => {
+    const m = mockDisplay();
+    const r = new ScreenRecorder(() => {});
+    const p = r.start({ mic: false, audio: false });
+    expect(m.getDisplayMedia).toHaveBeenCalledWith(expect.objectContaining({ audio: false }));
+    const { stream } = fakeStream();
+    m.resolve(stream);
+    await expect(p).rejects.toThrow(); // jsdom has no MediaRecorder
+    expect((navigator.mediaDevices as unknown as { getUserMedia: ReturnType<typeof vi.fn> }).getUserMedia).not.toHaveBeenCalled();
+  });
+  it("asks for tab audio by default", () => {
+    const m = mockDisplay();
+    const r = new ScreenRecorder(() => {});
+    void r.start({ mic: false }).catch(() => {});
+    expect(m.getDisplayMedia).toHaveBeenCalledWith(expect.objectContaining({ audio: true }));
+    r.destroy();
+  });
+  it("remembers the sound choice per device, default on", async () => {
+    vi.resetModules();
+    localStorage.removeItem("ob:rec-sound");
+    const a = await import("./recorder");
+    expect(a.loadRecSound()).toBe(true);
+    a.saveRecSound(false);
+    expect(localStorage.getItem("ob:rec-sound")).toBe("0");
+    vi.resetModules();
+    const b = await import("./recorder");
+    expect(b.loadRecSound()).toBe(false);
+    b.saveRecSound(true);
+  });
+});

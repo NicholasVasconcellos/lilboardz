@@ -9,6 +9,7 @@ Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Co
   - `timer` `{action: start|pause|resume|add|stop, minutes?}`.
   - `voting` `{action: start|vote|close|clear, title?, votesPerPerson?, shapeIds?}`: `vote` sets the AI's own ballot.
   - `presentation` `{action: start|next|prev|goto|stop, frameId?}`: frames are slides in reading order; next/prev stop at the ends.
+  - `capture_slide` `{frameId?}`: read-only. What a screenshot of a slide shows, as data: the frame (default the presented one, else the whole board), slide n of total, box, and the shapes directly in it. Screenshots (PNG) and screen recordings themselves are made in the app's presentation bar and stay on the user's device.
   - `private_mode` `{action: start|reveal}`: while on, every new shape (the AI's included, from create_shapes, connect_shapes and run_board_script) gets `meta.private = {session, key}` and is hidden from everyone but its author until reveal.
   - `set_board_note` `{text}`: replaces the shared board note (max 10000 chars, last writer wins; `""` clears).
 

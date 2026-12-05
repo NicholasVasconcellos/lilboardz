@@ -1,15 +1,22 @@
 /** Session overlays: timer pill, voting bar, private-mode banner, presentation bars, reactions. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CELEBRATE, type Reaction } from "@open-board/schema/collab";
 import type { Editor } from "../../engine/editor";
 import type { BoardSession } from "../../../sync/session";
 import { Icon } from "../icons";
 import { useUi } from "../useEditor";
 import { chime, useSession } from "./useSession";
-import { TimerReadout, PRESENT_KEYS } from "./CollabBar";
+import { TimerReadout, PRESENT_KEYS, RecClock, startRecording } from "./CollabBar";
+import { loadRecSound, recordingSupported, saveRecSound, subscribeRecSound, type ScreenRecorder } from "./recorder";
 import { shapeLabel } from "./labels";
 
-export function SessionOverlays({ editor, session }: { editor: Editor; session: BoardSession }) {
+export function SessionOverlays({ editor, session, recorder, onScreenshot }: {
+  editor: Editor;
+  session: BoardSession;
+  recorder: ScreenRecorder;
+  /** Save a PNG of these shapes (the current slide), or of the whole board when null. */
+  onScreenshot: (ids: string[] | null) => void;
+}) {
   const view = useSession(session);
   usePresentShortcut(session, editor);
   useTimerAlarm(session, editor);
@@ -48,7 +55,7 @@ export function SessionOverlays({ editor, session }: { editor: Editor; session: 
         )}
         {view.presentation && !view.presenting && <ViewerChip session={session} />}
       </div>
-      {view.presenting && <PresenterBar session={session} />}
+      {view.presenting && <PresenterBar session={session} editor={editor} recorder={recorder} onScreenshot={onScreenshot} />}
       <ReactionsLayer session={session} />
     </>
   );
@@ -105,8 +112,16 @@ function ViewerChip({ session }: { session: BoardSession }) {
   );
 }
 
-function PresenterBar({ session }: { session: BoardSession }) {
+export function PresenterBar({ session, editor, recorder, onScreenshot }: {
+  session: BoardSession;
+  editor: Editor;
+  recorder: ScreenRecorder;
+  onScreenshot: (ids: string[] | null) => void;
+}) {
   useSession(session);
+  const rec = useSyncExternalStore(recorder.subscribe, recorder.getState);
+  const sound = useSyncExternalStore(subscribeRecSound, loadRecSound);
+  const canRecord = recordingSupported();
   const slides = session.slides();
   const i = session.slideIndex();
   const frame = i >= 0 ? slides[i] : null;
@@ -139,6 +154,33 @@ function PresenterBar({ session }: { session: BoardSession }) {
           <Icon name="fullscreen" />
         </button>
       )}
+      <button className="ob-btn" aria-label="Save screenshot of this slide" title="Save screenshot of this slide" onClick={() => onScreenshot(frame ? [frame.id] : null)}>
+        <Icon name="camera" />
+      </button>
+      {canRecord &&
+        (rec.status === "recording" ? (
+          <button className="ob-btn ob-rec-on" aria-label="Stop recording and save" title="Stop recording and save" onClick={() => recorder.stop()}>
+            <span className="ob-rec-dot" aria-hidden="true" />
+            <RecClock startedAt={rec.startedAt} />
+          </button>
+        ) : (
+          <button className="ob-btn" aria-label="Record screen" title="Record screen" onClick={() => startRecording(recorder, editor)}>
+            <Icon name="record" />
+          </button>
+        ))}
+      {canRecord && (
+        <button
+          className="ob-btn"
+          aria-label="Record sound"
+          aria-pressed={sound}
+          title={rec.status === "recording" ? "Sound can't change while recording" : `Record sound: ${sound ? "on" : "off"}`}
+          disabled={rec.status === "recording"}
+          onClick={() => saveRecSound(!sound)}
+        >
+          <Icon name={sound ? "sound" : "sound-off"} />
+        </button>
+      )}
+      <span className="ob-sep" />
       <button className="ob-pill ob-pill-sm" onClick={() => session.stopPresenting()} title={`Stop presenting · ${PRESENT_KEYS} or Esc`}>
         Stop presenting
       </button>

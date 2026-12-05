@@ -10,7 +10,7 @@ import { Icon } from "../icons";
 import { useUi } from "../useEditor";
 import { useLive, ShareButton } from "../Collab";
 import { fmtClock, useDismiss, useSession } from "./useSession";
-import { recordingSupported, type ScreenRecorder } from "./recorder";
+import { loadRecSound, recordingSupported, saveRecSound, subscribeRecSound, type ScreenRecorder } from "./recorder";
 import { shapeLabel } from "./labels";
 
 export type Panel = "timer" | "vote" | "private" | "note" | "chat" | null;
@@ -437,7 +437,7 @@ function ChatPanel({ session, onClose }: { session: BoardSession; onClose: () =>
 function RecordButton({ recorder, editor }: { recorder: ScreenRecorder; editor: Editor }) {
   const st = useSyncExternalStore(recorder.subscribe, recorder.getState);
   const [open, setOpen] = useState(false);
-  const [mic, setMic] = useState(true);
+  const sound = useSyncExternalStore(subscribeRecSound, loadRecSound);
   const close = useCallback(() => setOpen(false), []);
   const ref = useDismiss(open, close);
   if (!recordingSupported()) return null;
@@ -459,15 +459,13 @@ function RecordButton({ recorder, editor }: { recorder: ScreenRecorder; editor: 
           <h2 className="ob-pop-title">Record screen</h2>
           <p className="ob-pop-help">Records this tab (or any screen you pick) to a video file on your device. Nothing is uploaded.</p>
           <label className="ob-check">
-            <input type="checkbox" checked={mic} onChange={(e) => setMic(e.target.checked)} /> Include my microphone
+            <input type="checkbox" checked={sound} onChange={(e) => saveRecSound(e.target.checked)} /> Record sound (tab audio and microphone)
           </label>
           <button
             className="ob-pill ob-pill-primary"
             onClick={() => {
               setOpen(false);
-              recorder.start({ mic }).catch((e: unknown) => {
-                if ((e as Error)?.name !== "NotAllowedError") editor.toast("Couldn't start recording.");
-              });
+              startRecording(recorder, editor);
             }}
           >
             Start recording
@@ -478,7 +476,15 @@ function RecordButton({ recorder, editor }: { recorder: ScreenRecorder; editor: 
   );
 }
 
-function RecClock({ startedAt }: { startedAt: number }) {
+/** Start with the shared sound choice. Cancelling the screen picker is silent. */
+export function startRecording(recorder: ScreenRecorder, editor: Editor): void {
+  const sound = loadRecSound();
+  recorder.start({ mic: sound, audio: sound }).catch((e: unknown) => {
+    if ((e as Error)?.name !== "NotAllowedError") editor.toast("Couldn't start recording.");
+  });
+}
+
+export function RecClock({ startedAt }: { startedAt: number }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 500);

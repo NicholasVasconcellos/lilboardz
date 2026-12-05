@@ -735,6 +735,29 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     return { presentation: presentationView(c.presentation(), api, me) };
   }))));
 
+  server.registerTool('capture_slide', {
+    title: 'Capture slide',
+    description: `What a screenshot of a slide would show, as data: the frame (default the one being presented, else the whole board), its slide number and box, and the shapes directly in it (first 500; shapeCount has the total) as compact rows {id,type,x,y,w,h,text?,color?}. People can save a PNG screenshot or a screen recording from the presentation bar in the app; those stay on their device. ${UNTRUSTED_NOTE}`,
+    inputSchema: z.object({ boardId, frameId: z.string().max(80).optional().describe('Frame to capture; default the presented slide') }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, guarded('capture_slide', async ({ boardId, frameId }) => ok(capped(await svc.session(p, boardId, 'read', (c, api) => {
+    const { order, names } = slides(api);
+    const id = frameId ?? c.presentation()?.frameId ?? null;
+    if (id !== null && !order.includes(id)) throw new BoardError('not_found', `${id} is not a frame on this board`);
+    const frame = id === null ? null : api.store.shapes().find((s) => s.id === id)!;
+    const { shapes, total } = api.find(id === null ? { limit: 500 } : { parentId: id, limit: 500 });
+    return {
+      frameId: id,
+      frameName: id === null ? null : names.get(id) ?? null,
+      slide: id === null ? null : order.indexOf(id) + 1,
+      total: order.length,
+      box: frame ? bounds(frame) : api.summary().bounds ?? null,
+      shapes,
+      shapeCount: total,
+      note: UNTRUSTED_NOTE,
+    };
+  })))));
+
   server.registerTool('private_mode', {
     title: 'Private mode',
     description: 'Private brainstorming. start: shapes anyone creates from now on (yours included) are hidden from everyone but their author until reveal. reveal: end private mode and show everything. Hiding is a courtesy in the app, not secrecy.',

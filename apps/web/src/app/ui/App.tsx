@@ -37,6 +37,12 @@ import { getDefaultThemeId, markFreshBoard, takeFreshBoard } from "./themePrefs"
 
 installChrome();
 
+/** Local time for file names: 2026-12-05-1432-07. */
+function fileStamp(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}-${p(d.getSeconds())}`;
+}
+
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
   const id = readBoardIdFromHash(location.hash);
@@ -122,9 +128,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     setComments(cms);
     const bs = new BoardSession(ed, sync);
     const rec = new ScreenRecorder((blob, ext) => {
-      const d = new Date();
-      const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}-${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`;
-      downloadBlob(blob, `${safeFileName(store.getName())}-recording-${stamp}.${ext}`);
+      downloadBlob(blob, `${safeFileName(store.getName())}-recording-${fileStamp()}.${ext}`);
       ed.toast("Recording saved to your downloads");
     });
     setSession({ s: bs, rec });
@@ -312,7 +316,18 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       {editor && actions && live && comments && session && (
         <>
           <TopBar editor={editor} actions={actions} live={live} boardId={boardId} sidebar={{ open: sidebar, toggle: () => setSidebar(!sidebar) }} session={session.s} recorder={session.rec} />
-          <SessionOverlays editor={editor} session={session.s} />
+          <SessionOverlays
+            editor={editor}
+            session={session.s}
+            recorder={session.rec}
+            onScreenshot={(ids) => {
+              void exportPng(editor, ids).then((blob) => {
+                if (!blob) return editor.toast("Nothing to capture yet.");
+                downloadBlob(blob, `${safeFileName(editor.store.getName())}-screenshot-${fileStamp()}.png`);
+                editor.toast("Screenshot saved to your downloads");
+              }, () => editor.toast("Couldn't save the screenshot."));
+            }}
+          />
           {sidebar && (
             <Sidebar editor={editor} live={live} boardId={boardId} onClose={() => setSidebar(false)} onNewBoard={actions.newBoard} />
           )}
