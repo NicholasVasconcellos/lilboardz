@@ -550,9 +550,10 @@ function normalizeChord(b: KeyBinding, chord: string, p: KeyPlatform): string {
   const mode = b.match ?? defaultMatch(c);
   const dropShift = mode === "key" && isSymbol(c.key);
   const mods = MODS.filter((m) => c[m] && !(m === "shift" && dropShift));
-  // Compare by key, whatever the match mode: "mod+g" by key and by code is one press.
-  // Symbols that share a physical key fold together ("?" is Shift+"/", "+" is Shift+"=").
-  const key = ({ plus: "=", "?": "/", "#": "3" } as Record<string, string>)[c.key] ?? c.key;
+  // Compare by key token, whatever the match mode: "mod+g" by key and by code is one press.
+  // By code, a symbol is its physical key ("?" by code is the "/" key, shift as written).
+  // By key, symbols stay apart: "?" and "/" (or "+" and "=") are different presses.
+  const key = mode === "code" ? ({ plus: "=", "?": "/", "#": "3" } as Record<string, string>)[c.key] ?? c.key : c.key;
   return [...mods, key].join("+");
 }
 

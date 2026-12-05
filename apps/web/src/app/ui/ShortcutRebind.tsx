@@ -200,7 +200,18 @@ export function RebindCell({ editor, id, label, clash }: { editor: Editor; id: A
         <span className="ob-kb-msg">{refusalText(st.refused.why, st.refused.chord)}</span>
       )}
       {st.s === "conflict" && (
-        <span className="ob-kb-msg" role="group" aria-label="Shortcut already used">
+        <span
+          className="ob-kb-msg"
+          role="group"
+          aria-label="Shortcut already used"
+          onKeyDown={(e) => {
+            // Esc = Cancel here; don't let it reach the panel (which would close).
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            e.stopPropagation();
+            done("Change cancelled.");
+          }}
+        >
           {st.clashes.every((c) => c.canReplace) ? (
             <>
               {formatChord(st.chord, platform())} is used by {st.clashes.map((c) => c.label).join(", ")}.{" "}
@@ -208,7 +219,6 @@ export function RebindCell({ editor, id, label, clash }: { editor: Editor; id: A
                 ref={replaceBtn}
                 className="ob-btn ob-btn-sm"
                 onClick={() => (st.reset ? resetReplacing(st.clashes) : save(st.chord, st.clashes))}
-                onKeyDown={(e) => e.key === "Escape" && done("Change cancelled.")}
               >
                 Replace
               </button>

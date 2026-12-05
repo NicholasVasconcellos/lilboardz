@@ -303,6 +303,9 @@ describe("overrides (plan 01b)", () => {
   it("conflictsFor ignores other scopes and marks locked actions as not replaceable", () => {
     expect(conflictsFor("tool.hand", "mod+d", {}, "other").map((x) => x.id)).toEqual(["edit.duplicate"]);
     expect(conflictsFor("tool.hand", "mod+d", {}, "other")[0]!.canReplace).toBe(true);
+    // "/" and "?" are different presses: no clash with Keyboard shortcuts ("?").
+    expect(conflictsFor("tool.hand", "/", {}, "other").map((x) => x.id)).not.toContain("view.shortcuts");
+    expect(conflictsFor("tool.hand", "?", {}, "other").map((x) => x.id)).toContain("view.shortcuts");
     // pageup only lives in the present scope: no board clash.
     expect(conflictsFor("tool.hand", "pageup", {}, "other")).toEqual([]);
     const arrows = conflictsFor("tool.hand", "left", {}, "other");

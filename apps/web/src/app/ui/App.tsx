@@ -42,7 +42,6 @@ import { getDefaultThemeId, markFreshBoard, takeFreshBoard } from "./themePrefs"
 
 installChrome();
 
-/** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 let clashWarned = false;
 /** Once per session: custom keys that clash with other keys (plan 01b §3.5). */
 function warnKeyClashes(ed: Editor) {
@@ -54,6 +53,7 @@ function warnKeyClashes(ed: Editor) {
   ed.toast(`${n} custom shortcut${n === 1 ? "" : "s"} clash with other keys. Open Settings > Advanced.`);
 }
 
+/** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
   const id = readBoardIdFromHash(location.hash);
   if (id) return id;

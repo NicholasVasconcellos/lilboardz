@@ -244,6 +244,19 @@ describe("ShortcutsPanel customize mode", () => {
     expect(kbd("edit.duplicate")).toBe("Ctrl+D");
   });
 
+  it("Esc on a clash cancels and keeps the panel open", () => {
+    setPlatformForTests("other");
+    const { host, onClose } = render(vi.fn(), undefined, true);
+    act(() => changeBtn(row(host, "Hand (pan)")).click());
+    press({ key: "d", code: "KeyD", ctrlKey: true });
+    act(() => {
+      btn(host, "Replace").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(live(row(host, "Hand (pan)"))).toBe("Change cancelled.");
+    expect(kbd("tool.hand")).toBe("H");
+  });
+
   it("reset one row and reset all with an inline confirm", () => {
     setPlatformForTests("other");
     keyOverridesStore.rebind("tool.hand", "k");
