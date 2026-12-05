@@ -107,8 +107,11 @@ function embedFromUrl(props: Record<string, unknown>, given: Record<string, unkn
   props.source = ref.source;
   if (given.title === undefined) props.title = ref.title;
   if (create) {
-    if (given.w === undefined) props.w = ref.w;
-    if (given.h === undefined) props.h = ref.h;
+    // A missing side follows the provider's ratio (16:9 video, 4:3 docs), like the app's insert.
+    const gw = typeof given.w === 'number' && given.w > 0 ? given.w : undefined;
+    const gh = typeof given.h === 'number' && given.h > 0 ? given.h : undefined;
+    if (given.w === undefined) props.w = gh !== undefined ? Math.min(1e6, Math.max(1, Math.round((gh * ref.w) / ref.h))) : ref.w;
+    if (given.h === undefined) props.h = gw !== undefined ? Math.min(1e6, Math.max(1, Math.round((gw * ref.h) / ref.w))) : ref.h;
   }
   delete props.url;
 }

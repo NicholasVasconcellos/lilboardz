@@ -311,6 +311,12 @@ describe('web embeds', () => {
     const [t] = api.create({ type: 'embed', props: { url: `https://youtu.be/${YT}`, title: 'Demo', w: 320, h: 180 } });
     expect(api.get(t!).props).toMatchObject({ title: 'Demo', w: 320, h: 180 });
 
+    // only one side given: the other follows the provider's ratio
+    const [ow] = api.create({ type: 'embed', props: { url: `https://youtu.be/${YT}`, w: 320 } });
+    expect(api.get(ow!).props).toMatchObject({ w: 320, h: 180 });
+    const [oh] = api.create({ type: 'embed', props: { url: 'https://example.org/page', h: 300 } });
+    expect(api.get(oh!).props).toMatchObject({ w: 400, h: 300 });
+
     // http, localhost, IP and javascript: urls are rejected with a clear message
     for (const url of ['http://example.com/', 'https://localhost/x', 'https://10.0.0.1/', 'javascript:alert(1)', 42]) {
       expect(() => api.create({ type: 'embed', props: { url } }), String(url)).toThrow(/url must be an https page link/);
