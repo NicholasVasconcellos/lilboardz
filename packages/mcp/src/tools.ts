@@ -7,7 +7,7 @@ import * as S from '@open-board/schema';
 import { McpServer, type CallToolResult, type ScopeChallengeHandler } from '@modelcontextprotocol/server';
 import type { BoardService, EngageContext } from './session.js';
 import {
-  MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, getKind, listKinds, parseDef, publishedFor, readSnapshot, cardState,
+  MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, closeActivity, getKind, listKinds, parseDef, publishedFor, readSnapshot, cardState,
   type ActivityKind, type ActivitySnapshot,
 } from '@open-board/schema/engage';
 import { resultsOf, type ActivityView } from './board/api.js';
@@ -217,7 +217,9 @@ function engageSessionView(ctx: EngageContext) {
 }
 
 const kindLine = (k: ActivityKind) => `${k.kind} (${k.label}), e.g. ${JSON.stringify(k.examples.def)}`;
-const responseLine = (k: ActivityKind) => `${k.kind}: ${k.examples.responses.slice(0, 3).map((r) => JSON.stringify(r)).join(' or ')}${k.keys === 'multi' ? ' (one per itemId)' : ''}`;
+const responseLine = (k: ActivityKind) => !k.examples.responses.length
+  ? `${k.kind}: nothing to answer`
+  : `${k.kind}: ${k.examples.responses.slice(0, 3).map((r) => JSON.stringify(r)).join(' or ')}${k.keys === 'multi' ? ' (one per itemId)' : ''}${k.fillResponse ? ' (time fields are optional: measured from the start)' : ''}${!k.canChange ? ' (final: cannot be changed)' : ''}`;
 
 /** def input for create_activity, built from the registered kinds (plan 01, 6.1). */
 function defInput(kinds: ActivityKind[]): z.ZodType {
@@ -940,6 +942,23 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     return { session: engageSessionView(ctx) };
   })))));
 
+  /** Participant keys never leave the server: per-player lists (quiz scores, leaderboard rows) get `you` instead. */
+  const withoutKeys = <T extends { results: unknown }>(r: T, me: string): T => {
+    if (!r.results || typeof r.results !== 'object') return r;
+    const res = { ...(r.results as Record<string, unknown>) };
+    for (const f of ['scores', 'rows']) {
+      const list = res[f];
+      if (Array.isArray(list)) {
+        res[f] = list.slice(0, 50).map((x) => {
+          if (!x || typeof x !== 'object' || !('key' in x)) return x;
+          const { key, ...rest } = x as { key: unknown } & Record<string, unknown>;
+          return { ...rest, you: key === me };
+        });
+      }
+    }
+    return { ...r, results: res };
+  };
+
   server.registerTool('create_activity', {
     title: 'Create activity',
     description: `Add an audience activity card (a draft) to the board. Start it with the activity tool; people answer on their phones. ${kindHelp} Common fields: title (required), anonymous (default true: no names stored), hideResults (start with results hidden), presenterCanAnswer. Without x, y it goes inside frameId or to the right of the board's content.`,
@@ -960,7 +979,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('activity', {
     title: 'Run activity',
-    description: `Control an activity card by its shape id. start (starts a session first when none is live and returns joinUrl; reopens a stopped card of this session; clears results from an earlier session; stops any other running card), stop, hide_results, show_results (what the audience sees; you still read results), reset (stopped cards only: clears all answers, back to draft; cannot be undone), export_stickies (results as a frame of stickies right of the card; undoable), reveal (kinds with hidden answers, e.g. quiz: show them), kind_op (kind-specific facilitator op: payload { op, ... }).`,
+    description: `Control an activity card by its shape id. start (starts a session first when none is live and returns joinUrl; reopens a stopped card of this session; clears results from an earlier session; stops any other running card), stop, hide_results, show_results (what the audience sees; you still read results), reset (stopped cards only: clears all answers, back to draft; cannot be undone; a quiz must be reset before it can run again; a leaderboard has no reset or hide: it sums the revealed quizzes of the session), export_stickies (results as a frame of stickies right of the card; undoable), reveal (kinds with hidden answers, e.g. quiz, after stop: show the correct answers and scores; a timed quiz stops by itself when time runs out),  kind_op (kind-specific facilitator op: payload { op, ... }).`,
     inputSchema: z.object({
       boardId,
       id: z.string().max(80).describe('Activity card shape id'),
@@ -990,6 +1009,9 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
         const engage = ctx.engage ?? await ctx.start(ctx.board().info().name);
         const snap = readSnapshot(card.results);
         if (snap && snap.session !== ctx.link?.sessionId) ctx.setResults(id, null);
+        else if (snap && kind?.noControls?.includes('reopen') && engage.activity(id)?.state === 'closed') {
+          throw new BoardError('invalid_input', 'this activity cannot be reopened; reset it first, then start it again');
+        }
         engage.open(id, publishedFor(def, engage.activity(id)?.revealed ?? false));
         ctx.bridge();
         return { activity: activityViewOf(ctx, id), joinUrl: ctx.joinUrl() };
@@ -999,10 +1021,11 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
       switch (action) {
         case 'stop':
           if (!engage || !pub) throw new BoardError('invalid_input', 'activity is not running in a live session');
-          engage.close(id);
+          closeActivity(engage, id, def);
           break;
         case 'hide_results':
         case 'show_results': {
+          if (kind?.noControls?.includes('hide')) throw new BoardError('invalid_input', `${kind.label} has no hidden results`);
           const hidden = action === 'hide_results';
           if (engage && pub) engage.setHidden(id, hidden);
           else {
@@ -1013,6 +1036,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
           break;
         }
         case 'reset':
+          if (kind?.noControls?.includes('reset')) throw new BoardError('invalid_input', `${kind.label} cannot be reset; reset its source activities instead`);
           if (engage && pub) {
             if (pub.state === 'open') throw new BoardError('invalid_input', 'stop the activity first');
             engage.reset(id);
@@ -1022,6 +1046,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
         case 'reveal':
           if (!kind?.toPublic) throw new BoardError('invalid_input', 'this activity kind has nothing to reveal');
           if (!engage || !pub) throw new BoardError('invalid_input', 'start the activity first');
+          if (pub.state === 'open') throw new BoardError('invalid_input', 'stop the activity first');
           engage.setRevealed(id, true, def);
           break;
         case 'kind_op':
@@ -1050,13 +1075,18 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, guarded('respond_activity', async ({ boardId, id, response, itemId, retract }) => ok(await svc.engage(p, boardId, 'write', (ctx) => {
     const card = ctx.board().activityCard(id);
+    ctx.bridge(); // a timed activity that ran out closes before this answer
     const engage = ctx.engage;
     const pub = engage?.activity(id);
     if (!engage || !pub || pub.state !== 'open') throw new BoardError('invalid_input', 'activity is not open');
     if (retract) engage.retract(id, ctx.me.key, itemId);
     else {
       if (response === undefined) throw new BoardError('invalid_input', 'response is required');
-      engage.respond(id, ctx.me.key, response, { name: ctx.me.name, color: ctx.me.color }, { itemId });
+      const d = parseDef((card.props as { def: unknown }).def);
+      const kind = d && getKind(d.kind);
+      if (kind && !kind.canChange && engage.myResponses(id, ctx.me.key).length) throw new BoardError('invalid_input', 'already answered');
+      const filled = d && kind?.fillResponse ? kind.fillResponse(d, response, { openedAt: pub.openedAt, now: Date.now() }) : response;
+      engage.respond(id, ctx.me.key, filled, { name: ctx.me.name, color: ctx.me.color }, { itemId });
     }
     ctx.bridge();
     const def = (card.props as { def: unknown }).def;
@@ -1079,7 +1109,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     const raw = (card.props as { def: Record<string, unknown> }).def;
     const def = parseDef(raw);
     const snap = ctx.liveSnapshot(id);
-    const out: Record<string, unknown> = { activity: activityViewOf(ctx, id, snap), def: def ?? raw, ...resultsOf(raw, snap) };
+    const out: Record<string, unknown> = { activity: activityViewOf(ctx, id, snap), def: def ?? raw, ...withoutKeys(resultsOf(raw, snap), ctx.me.key) };
     if (includeResponses) {
       const engage = ctx.engage;
       const c = engage?.activity(id) ? engage.collect(id, { def: raw }) : null;

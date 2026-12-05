@@ -443,8 +443,8 @@ export const quizKind: ActivityKind<QuizDef, QuizAnswer, QuizResults> = {
   revealOnClose: (def) => def.reveal === "auto",
   fillResponse(def, data, { openedAt, now }) {
     if (!data || typeof data !== "object" || Array.isArray(data) || "elapsedMs" in data) return data;
-    const limit = def.timeLimitSec === null ? MAX_QUIZ_ELAPSED_MS : def.timeLimitSec * 1000;
-    return { ...data, elapsedMs: Math.round(clamp(now - openedAt, 0, limit)) };
+    // Not clamped to the limit: a late answer must stay late so it is never stamped.
+    return { ...data, elapsedMs: Math.round(clamp(now - openedAt, 0, MAX_QUIZ_ELAPSED_MS)) };
   },
   aggregate: aggregateQuiz,
   exportRows: quizExportRows,

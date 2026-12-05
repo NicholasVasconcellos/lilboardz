@@ -210,7 +210,7 @@ describe("MCP input and export", () => {
   });
   it("fillResponse adds the elapsed time from openedAt", () => {
     expect(quizKind.fillResponse!(def(), { option: 1 }, { openedAt: 1000, now: 3500 })).toEqual({ option: 1, elapsedMs: 2500 });
-    expect(quizKind.fillResponse!(def(), { option: 1 }, { openedAt: 0, now: 99_000 })).toEqual({ option: 1, elapsedMs: 30_000 });
+    expect(quizKind.fillResponse!(def(), { option: 1 }, { openedAt: 0, now: 99_000 })).toEqual({ option: 1, elapsedMs: 99_000 });
   });
   it("csv has one row per player after the reveal", () => {
     const r = aggregateQuiz(def(), [], ctx({ extra: [stamp("ana", 1, 2100)] }));
