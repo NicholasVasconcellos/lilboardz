@@ -54,7 +54,7 @@ body {
   user-select: text; -webkit-user-select: text;
 }
 /* Live web embed (engine/embedLayer.ts): one iframe over the active embed card. */
-.ob-embed { position: absolute; left: 0; top: 0; transform-origin: 0 0; touch-action: auto; z-index: 1; }
+.ob-embed { position: absolute; left: 0; top: 0; transform-origin: 0 0; touch-action: auto; z-index: var(--ob-z-raised); }
 .ob-embed-frame {
   position: relative; box-sizing: border-box; background: #fff;
   border: 1px solid var(--ob-line); border-radius: 8px; overflow: hidden;
