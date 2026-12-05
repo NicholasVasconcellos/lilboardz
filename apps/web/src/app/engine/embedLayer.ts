@@ -150,15 +150,17 @@ export class EmbedLayer {
   sync() {
     if (!this.activeId) return;
     const s = this.shape(this.activeId);
-    if (!s || JSON.stringify(s.props.source) !== this.activeSource) {
+    // Hidden counts as gone: a peer made it private, so this viewer must not keep showing it.
+    const visible = s && !this.editor.isHidden(s) ? s : null;
+    if (!visible || JSON.stringify(visible.props.source) !== this.activeSource) {
       this.stop();
-      this.stoppedByChange = !!s;
+      this.stoppedByChange = !!visible;
       return;
     }
     const z = this.editor.camera.z;
-    const p = this.editor.pageToScreen({ x: s.x, y: s.y });
-    const w = s.props.w * z;
-    const h = s.props.h * z;
+    const p = this.editor.pageToScreen({ x: visible.x, y: visible.y });
+    const w = visible.props.w * z;
+    const h = visible.props.h * z;
     const W = this.editor.width;
     const H = this.editor.height;
     if (p.x + w <= 0 || p.y + h <= 0 || p.x >= W || p.y >= H) {

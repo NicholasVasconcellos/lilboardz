@@ -132,6 +132,18 @@ describe("EmbedLayer", () => {
     expect(frames()).toHaveLength(0);
   });
 
+  it("closes without a toast when a peer makes it private", () => {
+    const ed = mk();
+    ed.setHidden((s) => s.meta.secret === true);
+    ed.store.put([embed("shape:embed01")]);
+    ed.embeds.start("shape:embed01");
+    const m = ed.store.doc.getMap(ROOT_MAP).get("shape:embed01") as Y.Map<unknown>;
+    ed.store.doc.transact(() => m.set("meta", { secret: true }), "remote");
+    expect(ed.embeds.activeId).toBeNull();
+    expect(ed.embeds.stoppedByChange).toBe(false);
+    expect(frames()).toHaveLength(0);
+  });
+
   it("closes when its source changes", () => {
     const ed = mk();
     ed.store.put([embed("shape:embed01")]);
