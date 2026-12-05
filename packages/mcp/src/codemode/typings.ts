@@ -31,6 +31,7 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 //  joincard {w=360,h=420,hideQr=false} — shows people how to join the live audience session
 //  icon   {svg:'<svg viewBox=...>…</svg>' (cleaned; currentColor follows color),name,color,fill?:'none'|'semi'|'solid'|'white'(background box, default none),fillColor?:Color(default white),strokeColor?:Color(box outline),w=64,h=64} — for pack shapes use the add_pack_shapes tool
 type ActivityDef={kind:string,title:string,anonymous?:boolean/*default true*/,hideResults?:boolean,presenterCanAnswer?:boolean,...}; // kinds and examples: create_activity tool
+// kind 'choice' (Multiple choice): {kind:'choice',title,options:{text:string}[] /*2-12, text<=80*/,maxVotes?:number/*1-20 picks per person, default 1*/,showAs?:'count'|'percent',chart?:'bars'|'donut' /*donut only with maxVotes 1*/}; response {picks:number[]} (0-based, distinct, <= maxVotes); results {respondents,votes,counts:number[],percents:number[]}
 //  points (100 points): {kind:'points',title,items:(string|{text,color?})[]/*2..10*/,total?:number/*10..1000, default 100*/,step?:1|5|10|25|50|100/*default 10*/,mustSpendAll?:boolean}; results {respondents,total,unspentAvg,items:{id,sum,avg,givers}[]} in def order
 type Activity={id:string,kind:string,title:string,state:'draft'|'open'|'closed',hidden:boolean,revision:number,respondents:number};
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
