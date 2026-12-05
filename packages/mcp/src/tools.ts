@@ -5,12 +5,17 @@
 import { z } from 'zod';
 import * as S from '@open-board/schema';
 import { McpServer, type CallToolResult, type ScopeChallengeHandler } from '@modelcontextprotocol/server';
-import type { BoardService } from './session.js';
+import type { BoardService, EngageContext } from './session.js';
+import {
+  MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, getKind, listKinds, parseDef, publishedFor, readSnapshot, cardState,
+  type ActivityKind, type ActivitySnapshot,
+} from '@open-board/schema/engage';
+import { resultsOf, type ActivityView } from './board/api.js';
 import type { Principal } from './auth/principal.js';
 import { SCOPES } from './auth/principal.js';
 import { BoardError } from './errors.js';
 import { BOARD_ICONS, MAX_BOARD_NAME, ShapeTypeEnum, SHAPE_TYPES, SHAPE_CATEGORIES, shapeKinds } from './schema.js';
-import { THEMES } from '@open-board/schema';
+import { THEMES, cleanText } from '@open-board/schema';
 import { zodMessage } from './codemode/sandbox.js';
 import { BOARD_API_DTS } from './codemode/typings.js';
 import { boardIdFromLink } from './board/webrtc.js';
@@ -35,7 +40,8 @@ For many edits in one go, prefer run_board_script: one script, one atomic change
 For icons (UML, Kubernetes, brand logos, general icons) use search_pack_shapes then add_pack_shapes; import_shape_pack adds your own SVG set.
 Every change you make can be reverted with undo_last_change. ${UNTRUSTED_NOTE}
 Live session: get_session shows the timer, presentation, vote, poll, private mode, board note and recent chat. Use send_chat_message,
-send_reaction, timer, voting, poll, presentation, private_mode and set_board_note to facilitate. Session actions are seen live by everyone and are not undoable.`;
+send_reaction, timer, voting, poll, presentation, private_mode and set_board_note to facilitate. Session actions are seen live by everyone and are not undoable.
+Engage: engage_session starts a live audience session and returns the join link; create_activity adds an activity card; activity starts, stops, hides, resets and exports; get_activity_results reads answers.`;
 
 const boardId = z.string().min(1).max(512).describe('Board id from list_boards, or a board link');
 const box = z.object({ x: z.number(), y: z.number(), w: z.number().nonnegative(), h: z.number().nonnegative() });
@@ -181,6 +187,45 @@ function asInput<T>(fn: () => T): T {
   }
 }
 function noPresentation(): never { throw new BoardError('invalid_input', 'nobody is presenting; start with action "start"'); }
+
+// ---------------- engage (audience activities) ----------------
+
+/** Card view with the live session's published state (hidden, revision) and an optional fresher snapshot. */
+function activityViewOf(ctx: EngageContext, id: string, snap?: ActivitySnapshot | null): ActivityView {
+  const v = ctx.board().activityView(id);
+  const pub = ctx.engage?.activity(id);
+  const out = { ...v };
+  if (snap !== undefined) {
+    out.state = cardState(snap, ctx.engage ? ctx.link?.sessionId ?? null : null);
+    out.respondents = snap?.respondents ?? 0;
+    if (snap) { out.hidden = snap.hidden; out.revision = snap.rev; }
+  }
+  if (pub) { out.hidden = pub.hideResults; out.revision = pub.revision; }
+  return out;
+}
+
+function engageSessionView(ctx: EngageContext) {
+  const s = ctx.engage?.session();
+  if (!s || !ctx.link) return null;
+  const activities = ctx.board().activities().slice(0, MAX_ACTIVITIES).map((a) => activityViewOf(ctx, a.id));
+  return {
+    title: s.title, startedAt: s.startedAt, by: who(s.by, ctx.me), joinUrl: ctx.joinUrl(),
+    participants: ctx.handle?.participants() ?? null,
+    current: s.current,
+    activities,
+  };
+}
+
+const kindLine = (k: ActivityKind) => `${k.kind} (${k.label}), e.g. ${JSON.stringify(k.examples.def)}`;
+const responseLine = (k: ActivityKind) => `${k.kind}: ${k.examples.responses.slice(0, 3).map((r) => JSON.stringify(r)).join(' or ')}${k.keys === 'multi' ? ' (one per itemId)' : ''}`;
+
+/** def input for create_activity, built from the registered kinds (plan 01, 6.1). */
+function defInput(kinds: ActivityKind[]): z.ZodType {
+  const member = (k: ActivityKind) => (k.input && k.fromInput ? k.input : k.def) as z.ZodObject<{ kind: z.ZodLiteral<string> }>;
+  if (kinds.length === 0) return z.object({ kind: z.string() }).passthrough();
+  if (kinds.length === 1) return member(kinds[0]!);
+  return z.discriminatedUnion('kind', kinds.map(member) as unknown as [z.ZodObject<{ kind: z.ZodLiteral<string> }>, ...z.ZodObject<{ kind: z.ZodLiteral<string> }>[]]);
+}
 
 
 export function buildServer(svc: BoardService, p: Principal): McpServer {
@@ -684,10 +729,10 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('get_session', {
     title: 'Get live session',
-    description: `Live session state: timer (with remainingMs), presentation (current frame, slide n of total), vote (with results and voters), poll (question, options with votes, open or ended, remainingMs, yourChoice), privateMode, privateHiddenCount (shapes made in the current private session; people other than each shape's author can't see them until reveal, but you can), boardNote (the shared note) and the last chat messages. ${UNTRUSTED_NOTE}`,
+    description: `Live session state: timer (with remainingMs), presentation (current frame, slide n of total), vote (with results and voters), poll (question, options with votes, open or ended, remainingMs, yourChoice), privateMode, privateHiddenCount (shapes made in the current private session; people other than each shape's author can't see them until reveal, but you can), boardNote (the shared note), engage (live audience session: active, participants, current activity; details with engage_session) and the last chat messages. ${UNTRUSTED_NOTE}`,
     inputSchema: z.object({ boardId, chatLimit: z.number().int().min(0).max(100).optional().describe('Chat messages to return, newest last (default 20)') }),
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, guarded('get_session', async ({ boardId, chatLimit }) => ok(capped(await svc.session(p, boardId, 'read', (c, api, me) => ({
+  }, guarded('get_session', async ({ boardId, chatLimit }) => ok(capped(await svc.session(p, boardId, 'read', async (c, api, me, doc) => ({
     you: { name: me.name },
     timer: timerView(c.timer(), me),
     presentation: presentationView(c.presentation(), api, me),
@@ -697,6 +742,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     privateHiddenCount: privateHiddenCount(c, api),
     boardNote: noteView(c, me),
     chat: chatView(c, chatLimit ?? 20, me),
+    engage: await svc.engageStatus(p, doc),
     note: UNTRUSTED_NOTE,
   }))))));
 
@@ -872,6 +918,180 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     const n = c.setNote(text, me);
     return { length: [...n.text].length, at: n.at };
   }))));
+
+
+  // ---------------- engage: live audience sessions and activity cards ----------------
+  const kinds = listKinds();
+  const kindHelp = kinds.length ? `Kinds: ${kinds.map(kindLine).join('; ')}.` : 'No activity kinds are available on this server.';
+
+  server.registerTool('engage_session', {
+    title: 'Audience session',
+    description: `Live audience session for this board: people join on their phones with the join link (no account) and answer activity cards. start (optional title; returns the session with joinUrl; returns the live session unchanged if one is running), end (closes every activity; results stay on the cards), status. Share joinUrl with the audience; it never reveals the board. ${UNTRUSTED_NOTE}`,
+    inputSchema: z.object({
+      boardId,
+      action: z.enum(['start', 'end', 'status']),
+      title: z.string().max(MAX_SESSION_TITLE).optional().describe('For start (default: the board name)'),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, guarded('engage_session', async ({ boardId, action, title }) => ok(capped(await svc.engage(p, boardId, action === 'status' ? 'read' : 'write', async (ctx) => {
+    if (action === 'end') { ctx.end(); return { session: null }; }
+    if (action === 'start' && !ctx.engage) await ctx.start(title ?? ctx.board().info().name);
+    ctx.bridge();
+    return { session: engageSessionView(ctx) };
+  })))));
+
+  server.registerTool('create_activity', {
+    title: 'Create activity',
+    description: `Add an audience activity card (a draft) to the board. Start it with the activity tool; people answer on their phones. ${kindHelp} Common fields: title (required), anonymous (default true: no names stored), hideResults (start with results hidden), presenterCanAnswer. Without x, y it goes inside frameId or to the right of the board's content.`,
+    inputSchema: z.object({
+      boardId,
+      def: defInput(kinds).describe('Activity definition; kind selects the activity type'),
+      x: z.number().optional(), y: z.number().optional(),
+      w: z.number().positive().max(10_000).optional(), h: z.number().positive().max(10_000).optional(),
+      frameId: z.string().max(80).optional().describe('Frame to put the card in'),
+    }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, guarded('create_activity', async ({ boardId, def, x, y, w, h, frameId }) => {
+    if (!kinds.length) throw new BoardError('invalid_input', 'no activity kinds are available');
+    const { result } = await svc.write(p, boardId, (api) => api.activityView(api.createActivity(def, { x, y, w, h, parentId: frameId })));
+    return ok({ activity: result });
+  }));
+
+  server.registerTool('activity', {
+    title: 'Run activity',
+    description: `Control an activity card by its shape id. start (starts a session first when none is live and returns joinUrl; reopens a stopped card of this session; clears results from an earlier session; stops any other running card), stop, hide_results, show_results (what the audience sees; you still read results), reset (stopped cards only: clears all answers, back to draft; cannot be undone), export_stickies (results as a frame of stickies right of the card; undoable), reveal (kinds with hidden answers, e.g. quiz: show them), kind_op (kind-specific facilitator op: payload { op, ... }).`,
+    inputSchema: z.object({
+      boardId,
+      id: z.string().max(80).describe('Activity card shape id'),
+      action: z.enum(['start', 'stop', 'hide_results', 'show_results', 'reset', 'export_stickies', 'reveal', 'kind_op']),
+      payload: z.record(z.string(), z.unknown()).optional().describe('For kind_op: { op, ... } as the kind defines'),
+    }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  }, guarded('activity', async ({ boardId, id, action, payload }) => {
+    if (action === 'export_stickies') {
+      // Refresh the card's snapshot from a live session first, then a staged, budgeted, undoable write.
+      await svc.engage(p, boardId, 'write', (ctx) => { ctx.board().activityCard(id); });
+      const { result } = await svc.write(p, boardId, (api) => ({ exported: api.exportActivity(id), activity: api.activityView(id) }));
+      return ok({ activity: result.activity, exported: result.exported });
+    }
+    return ok(await svc.engage(p, boardId, 'write', async (ctx) => {
+      const card = ctx.board().activityCard(id);
+      const def = (card.props as { def: Record<string, unknown> }).def as { kind: string } & Record<string, unknown>;
+      const kind = getKind(def.kind);
+      if (action === 'start') {
+        if (!parseDef(def)) throw new BoardError('invalid_input', 'this card\'s definition is not valid here (unknown kind or bad fields); edit it first');
+        const engage = ctx.engage ?? await ctx.start(ctx.board().info().name);
+        const snap = readSnapshot(card.results);
+        if (snap && snap.session !== ctx.link?.sessionId) ctx.setResults(id, null);
+        engage.open(id, publishedFor(def, engage.activity(id)?.revealed ?? false));
+        ctx.bridge();
+        return { activity: activityViewOf(ctx, id), joinUrl: ctx.joinUrl() };
+      }
+      const engage = ctx.engage;
+      const pub = engage?.activity(id) ?? null;
+      switch (action) {
+        case 'stop':
+          if (!engage || !pub) throw new BoardError('invalid_input', 'activity is not running in a live session');
+          engage.close(id);
+          break;
+        case 'hide_results':
+        case 'show_results': {
+          const hidden = action === 'hide_results';
+          if (engage && pub) engage.setHidden(id, hidden);
+          else {
+            const snap = readSnapshot(card.results);
+            if (!snap) throw new BoardError('invalid_input', 'this activity has no results yet; start it first');
+            ctx.setResults(id, { ...snap, hidden });
+          }
+          break;
+        }
+        case 'reset':
+          if (engage && pub) {
+            if (pub.state === 'open') throw new BoardError('invalid_input', 'stop the activity first');
+            engage.reset(id);
+          }
+          ctx.setResults(id, null);
+          break;
+        case 'reveal':
+          if (!kind?.toPublic) throw new BoardError('invalid_input', 'this activity kind has nothing to reveal');
+          if (!engage || !pub) throw new BoardError('invalid_input', 'start the activity first');
+          engage.setRevealed(id, true, def);
+          break;
+        case 'kind_op':
+          if (!kind?.kindAction) throw new BoardError('invalid_input', 'this activity kind has no extra actions');
+          if (!payload) throw new BoardError('invalid_input', 'kind_op needs payload { op, ... }');
+          if (!engage || !pub) throw new BoardError('invalid_input', 'start the activity first');
+          engage.kindAction(id, payload, def);
+          break;
+      }
+      ctx.bridge();
+      return { activity: activityViewOf(ctx, id) };
+    }));
+  }));
+
+  server.registerTool('respond_activity', {
+    title: 'Answer activity',
+    description: `Answer a running activity as a participant (for demos and tests), as yourself: one answer per person (you), replaced when you answer again; retract:true withdraws it. Your name is stored only when the activity is not anonymous. response by kind: ${kinds.length ? kinds.map(responseLine).join('; ') : 'no kinds available'}.`,
+    inputSchema: z.object({
+      boardId,
+      id: z.string().max(80).describe('Activity card shape id'),
+      response: z.unknown().optional().describe('The answer; its shape depends on the activity kind'),
+      itemId: z.string().max(64).optional().describe('Multi-answer kinds: which of your answers'),
+      retract: z.boolean().optional(),
+    }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, guarded('respond_activity', async ({ boardId, id, response, itemId, retract }) => ok(await svc.engage(p, boardId, 'write', (ctx) => {
+    const card = ctx.board().activityCard(id);
+    const engage = ctx.engage;
+    const pub = engage?.activity(id);
+    if (!engage || !pub || pub.state !== 'open') throw new BoardError('invalid_input', 'activity is not open');
+    if (retract) engage.retract(id, ctx.me.key, itemId);
+    else {
+      if (response === undefined) throw new BoardError('invalid_input', 'response is required');
+      engage.respond(id, ctx.me.key, response, { name: ctx.me.name, color: ctx.me.color }, { itemId });
+    }
+    ctx.bridge();
+    const def = (card.props as { def: unknown }).def;
+    return { accepted: true, respondents: engage.collect(id, { def })?.respondents ?? 0 };
+  }))));
+
+  server.registerTool('get_activity_results', {
+    title: 'Activity results',
+    description: `An activity card's definition, results and result rows (also when results are hidden from the audience; hidden says so). includeResponses: raw answers too, only for activities that are not anonymous and while the session is live, with pseudonymous participants (p1, p2, ...). ${UNTRUSTED_NOTE}`,
+    inputSchema: z.object({
+      boardId,
+      id: z.string().max(80).describe('Activity card shape id'),
+      includeResponses: z.boolean().optional(),
+      limit: z.number().int().min(1).max(100).optional().describe('Raw answers to return (default 50)'),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, guarded('get_activity_results', async ({ boardId, id, includeResponses, limit }) => ok(capped(await svc.engage(p, boardId, 'read', (ctx) => {
+    ctx.bridge();
+    const card = ctx.board().activityCard(id);
+    const raw = (card.props as { def: Record<string, unknown> }).def;
+    const def = parseDef(raw);
+    const snap = ctx.liveSnapshot(id);
+    const out: Record<string, unknown> = { activity: activityViewOf(ctx, id, snap), def: def ?? raw, ...resultsOf(raw, snap) };
+    if (includeResponses) {
+      const engage = ctx.engage;
+      const c = engage?.activity(id) ? engage.collect(id, { def: raw }) : null;
+      if (!def || def.anonymous) out.responsesNote = 'not available: the activity is anonymous';
+      else if (!c) out.responsesNote = 'not available: the activity is not in a live session';
+      else {
+        const alias = new Map<string, string>();
+        for (const r of c.responses) { const k = r.key.split('|')[0]!; if (!alias.has(k)) alias.set(k, `p${alias.size + 1}`); }
+        out.responses = c.responses.slice(0, limit ?? 50).map((r) => {
+          const name = r.env.name ? cleanText(r.env.name, MAX_PARTICIPANT_NAME) : '';
+          return { participant: alias.get(r.key.split('|')[0]!)!, ...(name ? { name } : {}), at: r.env.at, data: r.env.data };
+        });
+      }
+    }
+    out.note = UNTRUSTED_NOTE;
+    return out;
+  })))));
 
   server.registerResource('board-api', 'openboard://docs/board-api.d.ts', {
     title: 'Board script API', description: 'Type definitions for run_board_script', mimeType: 'text/plain',

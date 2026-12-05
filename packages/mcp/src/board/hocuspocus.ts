@@ -9,7 +9,7 @@ import * as Y from 'yjs';
 import { SignJWT } from 'jose';
 import { hkdfSync, randomUUID } from 'node:crypto';
 import { HocuspocusProvider } from '@hocuspocus/provider';
-import type { BoardBackend, BoardHandle, BoardInfo } from './backend.js';
+import type { BoardBackend, BoardHandle, BoardInfo, EngageHandle } from './backend.js';
 import type { Principal, Role } from '../auth/principal.js';
 import { BoardError } from '../errors.js';
 
@@ -90,6 +90,11 @@ export class HocuspocusBackend implements BoardBackend {
   async roleOf(p: Principal, boardId: string) {
     const r = await this.api<{ role: Role | null }>('/api/internal/mcp/role', { user: p.userId, board: boardId });
     return r.role;
+  }
+
+  /** Audience sessions run peer to peer only for now. */
+  async openEngage(): Promise<EngageHandle> {
+    throw new BoardError('unavailable', 'engage sessions need link mode for now');
   }
 
   async open(p: Principal, boardId: string): Promise<BoardHandle> {

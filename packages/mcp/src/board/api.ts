@@ -33,6 +33,21 @@ function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
   return { ...i, props };
 }
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
+import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
+import { CollabDoc } from '@open-board/schema/collab';
+import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
+
+/** An activity card as the model sees it (plan 01, 6.1). */
+export interface ActivityView {
+  id: string; kind: string; title: string;
+  state: CardState; hidden: boolean; revision: number; respondents: number;
+}
+/** Activity cards listed by activities(). */
+export const MAX_ACTIVITY_LIST = 200;
+/** Result rows returned per activity. */
+export const MAX_RESULT_ROWS = 100;
+/** Gap between existing content and a new card placed without x, y. */
+const PLACE_GAP = 80;
 
 export interface Limits {
   /** Max created + updated shapes per call or script. */
@@ -50,6 +65,8 @@ export interface ShapeSummary {
   text?: string; emoji?: string; color?: string; parentId?: string; geo?: string; name?: string;
   /** Icons: "packId/shapeId" they came from. */
   pack?: string;
+  /** Activity cards: the activity kind. */
+  kind?: string;
   /** Icons: background box fill kind (left out when none). */
   fill?: string;
   locked?: true; groupId?: string; link?: string;
@@ -277,6 +294,92 @@ export class BoardApi {
       this.changed.add(s.id);
       return s.id;
     });
+  }
+
+  // ---------------- audience activities (engage) ----------------
+  // Board-side only: cards, their stored results snapshot and export. Running a live session
+  // (start, answers) is done with the engage tools, which also refresh the snapshot.
+
+  /** The activity card record, or not_found / invalid_input. */
+  activityCard(id: string): ShapeRecord & { results?: unknown } {
+    const s = this.get(String(id));
+    if (s.type !== 'activity') throw new BoardError('invalid_input', `${id} is not an activity card`);
+    return s as ShapeRecord & { results?: unknown };
+  }
+
+  /** Stored results snapshot of a card (null for a draft). */
+  activitySnapshot(id: string): ActivitySnapshot | null {
+    return readSnapshot(this.activityCard(id).results);
+  }
+
+  /** View of one card from the board alone: state against the board's live session link. */
+  activityView(id: string): ActivityView {
+    const s = this.activityCard(id);
+    const raw = (s.props as { def: Record<string, unknown> }).def;
+    const def = parseDef(raw);
+    const results = readSnapshot(s.results);
+    const live = new CollabDoc(this.store.doc, null).engage()?.sessionId ?? null;
+    return {
+      id: s.id,
+      kind: String(raw.kind),
+      title: cleanText(def?.title ?? raw.title, MAX_ACTIVITY_TITLE),
+      state: cardState(results, live),
+      hidden: results?.hidden ?? def?.hideResults ?? false,
+      revision: results?.rev ?? 0,
+      respondents: results?.respondents ?? 0,
+    };
+  }
+
+  /** Activity cards on the board, in board order. */
+  activities(): Array<ActivityView & Bounds> {
+    return this.store.shapes().filter((s) => s.type === 'activity').slice(0, MAX_ACTIVITY_LIST)
+      .map((s) => ({ ...this.activityView(s.id), ...round(bounds(s)) }));
+  }
+
+  /** Def, results (the kind's schema; null for a draft) and result rows from the card's stored snapshot. */
+  activityResults(id: string): { activity: ActivityView; def: Record<string, unknown>; results: unknown; rows: Array<{ text: string; value?: number }> } {
+    const s = this.activityCard(id);
+    const raw = (s.props as { def: Record<string, unknown> }).def;
+    const snap = readSnapshot(s.results);
+    return { activity: this.activityView(id), def: parseDef(raw) ?? raw, ...resultsOf(raw, snap) };
+  }
+
+  /**
+   * Add an activity card (a draft) with a definition of a registered kind. Strings are cleaned and the
+   * kind's schema applies its defaults. Without x, y it goes inside the frame (parentId) or to the
+   * right of the board's content. Returns the card id.
+   */
+  createActivity(def: unknown, o: { x?: number; y?: number; w?: number; h?: number; parentId?: string } = {}): string {
+    let { x, y } = o;
+    if (x === undefined || y === undefined) {
+      const parent = o.parentId ? this.get(o.parentId) : undefined;
+      const b = parent ? null : this.summary().bounds;
+      const at = parent ? { x: parent.x + 40, y: parent.y + 40 } : b ? { x: b.x + b.w + PLACE_GAP, y: b.y } : { x: 0, y: 0 };
+      x ??= at.x; y ??= at.y;
+    }
+    const props: Record<string, unknown> = { def };
+    if (o.w !== undefined) props.w = o.w;
+    if (o.h !== undefined) props.h = o.h;
+    return this.create({ type: 'activity', x, y, parentId: o.parentId, props })[0]!;
+  }
+
+  /**
+   * Export a card's stored results as a new frame to the right of the card: the kind's own layout,
+   * or one sticky per result row. Returns the frame id and the number of shapes in it.
+   */
+  exportActivity(id: string): { frameId: string; stickies: number } {
+    const s = this.activityCard(id);
+    const snap = readSnapshot(s.results);
+    const plan = snap ? planExport((s.props as { def: unknown }).def, snap.data) : null;
+    if (!plan) throw new BoardError('invalid_input', 'no results to export');
+    const b = bounds(s);
+    const fx = b.x + b.w + EXPORT_OFFSET, fy = b.y;
+    const [frameId] = this.create({ type: 'frame', x: fx, y: fy, props: { name: plan.frame.name.slice(0, 200) || 'Results', w: plan.frame.w, h: plan.frame.h } });
+    const shapes = plan.shapes.slice(0, MAX_EXPORT_STICKIES);
+    const ids = shapes.length
+      ? this.create(shapes.map((sh) => ({ type: sh.type, x: fx + sh.x, y: fy + sh.y, parentId: frameId!, props: sh.props as Record<string, unknown> })))
+      : [];
+    return { frameId: frameId!, stickies: ids.length };
   }
 
   // ---------------- themes ----------------
@@ -658,6 +761,13 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (typeof p.color === 'string') o.color = p.color;
   if (typeof p.geo === 'string') o.geo = p.geo;
   if (s.type === 'frame' || s.type === 'icon') o.name = String(p.name ?? '');
+  if (s.type === 'activity') {
+    const def = (p.def ?? {}) as Record<string, unknown>;
+    const title = cleanText(def.title, MAX_ACTIVITY_TITLE);
+    if (title) o.text = title;
+    if (typeof def.kind === 'string') o.kind = def.kind;
+  }
+  if (s.type === 'joincard') o.name = 'Join instructions';
   if (s.type === 'icon' && typeof p.pack === 'string') o.pack = `${p.pack}/${String(p.shape ?? '')}`;
   if (s.type === 'icon' && typeof p.fill === 'string' && p.fill !== 'none') o.fill = p.fill;
   if (!s.parentId.startsWith('page:')) o.parentId = s.parentId;
@@ -722,11 +832,19 @@ function union(list: Bounds[]): Bounds {
 }
 function searchText(s: ShapeRecord): string {
   const p = s.props as Record<string, unknown>;
-  return [p.text, p.name, p.emoji, p.alt].filter((v) => typeof v === 'string').join(' ');
+  const title = s.type === 'activity' ? (p.def as Record<string, unknown> | undefined)?.title : undefined;
+  return [p.text, p.name, p.emoji, p.alt, title].filter((v) => typeof v === 'string').join(' ');
 }
 function intersects(a: Bounds, b: Bounds) {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
 }
 function round(b: Bounds): Bounds {
   return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) };
+}
+
+/** Results data (the kind's schema) and up to MAX_RESULT_ROWS plain rows for a def and snapshot. */
+export function resultsOf(def: unknown, snap: ActivitySnapshot | null | undefined): { results: unknown; rows: Array<{ text: string; value?: number }> } {
+  if (!snap) return { results: null, rows: [] };
+  const rows = (exportRowsOf(def, snap.data) ?? []).slice(0, MAX_RESULT_ROWS).map((r) => (r.value === undefined ? { text: r.text } : { text: r.text, value: r.value }));
+  return { results: parseResults(def, snap.data), rows };
 }

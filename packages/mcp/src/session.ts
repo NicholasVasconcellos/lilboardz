@@ -11,7 +11,9 @@ import { createHash } from 'node:crypto';
 import { CollabDoc, type Author } from '@open-board/schema/collab';
 import { BoardApi, DEFAULT_LIMITS, type Limits } from './board/api.js';
 import { BoardStore } from './board/store.js';
-import type { BoardBackend } from './board/backend.js';
+import type { BoardBackend, EngageHandle } from './board/backend.js';
+import { EngageDoc, boardViewOf, nextSnapshot, peersOf, syncDefs, writeResults, type ActivitySnapshot, type EngageLink } from '@open-board/schema/engage';
+import { createEngageId, randomId } from '@open-board/schema';
 import { ROLE_RANK, SCOPES, type Principal, type Role } from './auth/principal.js';
 import { BoardError } from './errors.js';
 import { RateLimiter } from './ratelimit.js';
@@ -53,6 +55,38 @@ export interface ServiceOptions {
   agentName?: string;
   /** Directory for per-user board libraries (stars, spaces). In memory when unset. */
   libraryDir?: string;
+  /** Public web app URL, for join links (default https://lilboardz.com). */
+  appUrl?: string;
+}
+
+/** What an engage tool works with (BoardService.engage). */
+export interface EngageContext {
+  readonly collab: CollabDoc;
+  readonly me: Author;
+  /** The board's live session link, or null. Read from the board, never from tool input. */
+  readonly link: EngageLink | null;
+  /** The live session's engage doc, or null when no session is live. */
+  readonly engage: EngageDoc | null;
+  readonly handle: EngageHandle | null;
+  /** True when this call may write (bridge, session state). */
+  readonly canWrite: boolean;
+  /** A fresh read-only view of the live board. */
+  board(): BoardApi;
+  /** Start a new session (new engage id) and link it from the board. */
+  start(title: string): Promise<EngageDoc>;
+  /** End the live session. After the final bridge pass the board link is cleared. */
+  end(): void;
+  /** One bridge pass now (defs to the engage doc, results to the board). Returns changed card ids. */
+  bridge(): string[];
+  /** Set or clear a card's results (outside undo). */
+  setResults(id: string, snap: ActivitySnapshot | null): void;
+  /** Join link for the live session. */
+  joinUrl(): string | null;
+  /**
+   * A card's results as they stand now: the stored board snapshot, or a fresh one from the live
+   * session (what the next bridge pass would write). Never writes.
+   */
+  liveSnapshot(id: string): ActivitySnapshot | null;
 }
 
 /** Color of the AI's presence, chat and reactions (matches the link-mode awareness color). */
@@ -74,6 +108,7 @@ export class BoardService {
   readonly packs: PackSource;
   readonly agentName: string;
   readonly library: LibraryStore;
+  readonly appUrl: string;
 
   constructor(o: ServiceOptions) {
     this.backend = o.backend;
@@ -90,6 +125,7 @@ export class BoardService {
     this.packs = o.packs instanceof PackSource ? o.packs : new PackSource(o.packs);
     this.agentName = o.agentName?.trim().slice(0, 64) || 'AI assistant';
     this.library = new LibraryStore(o.libraryDir);
+    this.appUrl = (o.appUrl?.trim() || 'https://lilboardz.com').replace(/\/+$/, '');
   }
 
   /** How this principal's AI shows up in chat, votes and reactions. The key is stable per user and client, and reveals neither. */
@@ -153,18 +189,138 @@ export class BoardService {
    * `api` is a read-only view of the board's shapes (to resolve frames and vote targets).
    * Plain errors from CollabDoc are board-side validation errors and map to invalid_input.
    */
-  async session<T>(p: Principal, boardId: string, need: 'read' | 'write', fn: (c: CollabDoc, api: BoardApi, me: Author) => T): Promise<T> {
+  async session<T>(p: Principal, boardId: string, need: 'read' | 'write', fn: (c: CollabDoc, api: BoardApi, me: Author, doc: Y.Doc) => T | Promise<T>): Promise<T> {
     this.rate(p);
     await this.authorize(p, boardId, need);
     const h = await this.backend.open(p, boardId);
     try {
       const c = new CollabDoc(h.doc, need === 'write' ? { source: 'mcp-collab', userId: p.userId } : null);
       try {
-        return fn(c, new BoardApi(new BoardStore(h.doc), true, this.limits), this.agentAuthor(p));
+        return await fn(c, new BoardApi(new BoardStore(h.doc), true, this.limits), this.agentAuthor(p), h.doc);
       } catch (e) {
         if (e instanceof BoardError || zodMessage(e) || !(e instanceof Error)) throw e;
         throw new BoardError('invalid_input', e.message);
       }
+    } finally { h.release(); }
+  }
+
+  /** Join link for an engage id. */
+  joinUrl(engageId: string): string { return `${this.appUrl}/join/#${engageId}`; }
+
+  /**
+   * Audience sessions (plan 01, section 6). Like `session()`, runs on the live board doc, outside the
+   * staged diff, the change budget and undo. Reads the session link from the board (never from tool
+   * input), opens the engage doc, runs `fn`, then one bridge pass: defs to the engage doc and results
+   * onto the board, with origin { source: 'mcp-engage', userId }. So with no browser host, results on
+   * the board refresh on every engage tool call. Read-only callers (viewers, read scope) never write.
+   */
+  async engage<T>(p: Principal, boardId: string, need: 'read' | 'write', fn: (ctx: EngageContext) => T | Promise<T>): Promise<T> {
+    this.rate(p);
+    const role = await this.authorize(p, boardId, need);
+    const canWrite = need === 'write' || (ROLE_RANK[role] >= ROLE_RANK.editor && p.scopes.has(SCOPES.write));
+    const h = await this.backend.open(p, boardId);
+    const origin = { source: 'mcp-engage', userId: p.userId };
+    const me = this.agentAuthor(p);
+    const collab = new CollabDoc(h.doc, canWrite ? { source: 'mcp-collab', userId: p.userId } : null);
+    let link = collab.engage();
+    let handle: EngageHandle | null = null;
+    let engage: EngageDoc | null = null;
+    let clearLink = false;
+    try {
+      if (link && this.backend.openEngage) {
+        try {
+          handle = await this.backend.openEngage(p, link.engageId, { create: false, key: me.key });
+        } catch (e) {
+          // A link whose session is gone (memory backend, another process) reads as no session.
+          if (!(e instanceof BoardError && e.code === 'not_found')) throw e;
+        }
+        const s = handle ? new EngageDoc(handle.doc).session() : null;
+        if (handle && s && s.id === link.sessionId && s.endedAt === null) engage = new EngageDoc(handle.doc, canWrite ? origin : null);
+      }
+      const bridge = (): string[] => {
+        if (!engage || !canWrite) return [];
+        const view = boardViewOf(h.doc);
+        syncDefs(view, engage);
+        const changed: string[] = [];
+        for (const { id, pub } of engage.activities()) {
+          const card = view.activity(id);
+          if (!card) continue;
+          // Reset sets the board results to null: the card stays a draft until it is started again.
+          if (card.results === null && pub.state === 'closed') continue;
+          const next = nextSnapshot(card.results, engage, id, { def: card.def, peers: peersOf(view, id) });
+          if (next !== undefined && writeResults(h.doc, id, next, origin)) changed.push(id);
+        }
+        return changed;
+      };
+      const svc = this;
+      const ctx: EngageContext = {
+        collab, me, canWrite,
+        get link() { return link; },
+        get engage() { return engage; },
+        get handle() { return handle; },
+        board: () => new BoardApi(new BoardStore(h.doc), true, this.limits),
+        async start(title: string) {
+          if (!canWrite) throw new BoardError('forbidden', 'starting a session needs editor access');
+          if (!svc.backend.openEngage) throw new BoardError('unavailable', 'this server cannot host audience sessions');
+          const engageId = createEngageId();
+          const next = await svc.backend.openEngage(p, engageId, { create: true, key: me.key });
+          handle?.release();
+          handle = next;
+          engage = new EngageDoc(next.doc, origin);
+          const sess = engage.startSession(randomId(), title, me);
+          link = collab.setEngage({ engageId, sessionId: sess.id, by: me, startedAt: sess.startedAt });
+          return engage;
+        },
+        end() {
+          if (!engage) return;
+          if (!canWrite) throw new BoardError('forbidden', 'ending a session needs editor access');
+          engage.endSession();
+          clearLink = true;
+        },
+        bridge,
+        setResults(id, snap) {
+          if (!canWrite) throw new BoardError('forbidden', 'needs editor access');
+          writeResults(h.doc, id, snap, origin);
+        },
+        joinUrl: () => (link && engage ? this.joinUrl(link.engageId) : null),
+        liveSnapshot(id) {
+          const view = boardViewOf(h.doc);
+          const card = view.activity(id);
+          if (!card) return null;
+          const pub = engage?.activity(id);
+          if (!engage || !pub || (card.results === null && pub.state === 'closed')) return card.results;
+          const next = nextSnapshot(card.results, engage, id, { def: card.def, peers: peersOf(view, id) });
+          return next === undefined ? card.results : next;
+        },
+      };
+      let out: T;
+      try {
+        out = await fn(ctx);
+      } catch (e) {
+        if (e instanceof BoardError || zodMessage(e) || !(e instanceof Error)) throw e;
+        throw new BoardError('invalid_input', e.message);
+      }
+      bridge();
+      if (clearLink) { collab.clearEngage(); engage = null; link = null; }
+      return out;
+    } finally {
+      handle?.release();
+      h.release();
+    }
+  }
+
+  /** get_session's engage line: null without a link; active only when the linked session is live. */
+  async engageStatus(p: Principal, doc: Y.Doc): Promise<{ active: boolean; participants: number | null; current: string | null } | null> {
+    const link = new CollabDoc(doc, null).engage();
+    if (!link) return null;
+    const off = { active: false, participants: null, current: null };
+    if (!this.backend.openEngage) return off;
+    let h: EngageHandle;
+    try { h = await this.backend.openEngage(p, link.engageId, { create: false, key: this.agentAuthor(p).key }); } catch { return off; }
+    try {
+      const s = new EngageDoc(h.doc).session();
+      if (!s || s.id !== link.sessionId || s.endedAt !== null) return off;
+      return { active: true, participants: h.participants(), current: s.current };
     } finally { h.release(); }
   }
 
