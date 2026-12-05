@@ -13,6 +13,7 @@ import { Icon } from "../icons";
 import { useUi } from "../useEditor";
 import { useLive, ShareButton } from "../Collab";
 import { fmtClock, fmtLeft, focusChipExpand, useDismiss, useSession } from "./useSession";
+import { beginRecording } from "./RecordingBar";
 import { recordingSupported, type ScreenRecorder } from "./recorder";
 import { shapeLabel } from "./labels";
 
@@ -688,9 +689,7 @@ function RecordButton({ recorder, editor }: { recorder: ScreenRecorder; editor: 
             className="ob-pill ob-pill-primary"
             onClick={() => {
               setOpen(false);
-              recorder.start({ mic }).catch((e: unknown) => {
-                if ((e as Error)?.name !== "NotAllowedError") editor.toast("Couldn't start recording.");
-              });
+              void beginRecording(recorder, editor, { mic });
             }}
           >
             Start recording
