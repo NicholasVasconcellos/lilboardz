@@ -4,10 +4,12 @@
  * Each plan (02 to 11) adds one import and one entry below.
  */
 import { makeUiRegistry, type KindJoinUI } from "./types";
+import { qaJoin } from "./qa/Join";
 
 export const joinKinds = makeUiRegistry<KindJoinUI>();
 
 const KINDS: KindJoinUI[] = [
   // choiceJoin,
+  qaJoin,
 ];
 for (const k of KINDS) joinKinds.register(k);

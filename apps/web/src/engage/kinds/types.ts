@@ -5,6 +5,7 @@
  *   editor.ts editor forms (app side panel)
  */
 import type React from "react";
+import type { EngageDoc } from "@open-board/schema/engage";
 import type { EngageHostApi } from "../hostTypes";
 
 export interface ParticipantProps<D = any, R = any> {
@@ -16,10 +17,31 @@ export interface ParticipantProps<D = any, R = any> {
   disabled: boolean;
 }
 
+/** Props of a kind's full participant screen (kinds that write the doc themselves, like Q&A). */
+export interface JoinScreenProps<D = any> {
+  engage: EngageDoc;
+  activityId: string;
+  def: D;
+  participantKey: string;
+  /** Participant name (null = none set). */
+  name: string | null;
+  color: string;
+  online: boolean;
+  /** Renders the screen heading (an `<h1>` on the join page). */
+  heading(text: string): React.ReactNode;
+  /** Ask for a name ("Add your name"). Omitted: no link. */
+  onChangeName?(): void;
+}
+
 export interface KindJoinUI<D = any, R = any, S = any> {
   kind: string;
   Participant: React.FC<ParticipantProps<D, R>>;
   ParticipantResults?: React.FC<{ def: D; results: S }>;
+  /** Full screen instead of Participant + Send (the kind writes through `engage`). Used for background activities. */
+  Screen?: React.FC<JoinScreenProps<D>>;
+  /** Button text and badge for a background activity on the join page. */
+  backgroundLabel?: string;
+  badge?(engage: EngageDoc, activityId: string): { count: number; dot: boolean } | null;
 }
 
 export interface CardEnv {

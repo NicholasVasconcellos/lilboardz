@@ -1091,4 +1091,4 @@ html .ob-root :is(.ob-menu, .ob-pop, .ob-cm, .ob-picker, .ob-dialog, .ob-welcome
 .ob-qa-row .ob-qa-actions { margin-top: 6px; }
 .ob-qa-confirm { border: 1px solid var(--ob-line); border-radius: 10px; padding: 8px 10px; }
 .ob-qa-confirm p { margin: 0 0 6px; font-size: 13px; }
-.ob-engage-badge { display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 4px; border-radius: 8px; background: var(--ob-accent); color: #fff; font-size: 11px; line-height: 16px; text-align: center; }
+.ob-engage-badge { display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 4px; border-radius: 8px; background: var(--ob-accent); color: var(--ob-on-accent); font-size: 11px; line-height: 16px; text-align: center; }

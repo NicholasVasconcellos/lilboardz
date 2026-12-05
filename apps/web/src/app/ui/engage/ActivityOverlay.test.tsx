@@ -155,4 +155,28 @@ describe("ActivityOverlay", () => {
     expect(picked[0]).toBe("shape:c14");
     expect(picked).not.toContain("shape:tiny");
   });
+
+  it("qa: Questions button with the review badge opens the manage panel; a second Q&A start asks first", () => {
+    const host = fakeHost(
+      liveView({
+        activities: [
+          activityView({ id: "shape:qa1", kind: "qa", state: "open", results: { session: "s", rev: 0, state: "open", hidden: false, respondents: 1, data: { counts: { pending: 2 } } } }),
+          activityView({ id: "shape:qa2", kind: "qa", state: "draft", title: "Second" }),
+        ],
+      }),
+    );
+    const editor = fakeEditor([{ id: "shape:qa1" }, { id: "shape:qa2" }]);
+    const onManage = vi.fn();
+    out = render(<ActivityOverlay editor={editor} host={host} meKey="x" onEdit={vi.fn()} onAnswer={vi.fn()} onManage={onManage} />);
+    const q = out.host.querySelector<HTMLElement>('button[aria-label^="Questions:"]')!;
+    expect(q.textContent).toContain("2");
+    click(q);
+    expect(onManage).toHaveBeenCalledWith("shape:qa1");
+    click(out.host.querySelector('button[aria-label="Start activity: Second"]'));
+    expect(host.start).not.toHaveBeenCalled();
+    const dlg = out.host.querySelector('[role="alertdialog"]')!;
+    expect(dlg.textContent).toContain("Another Q&A is open. Close it and open this one?");
+    click(byText(dlg, "Close and open"));
+    expect(host.start).toHaveBeenCalledWith("shape:qa2");
+  });
 });
