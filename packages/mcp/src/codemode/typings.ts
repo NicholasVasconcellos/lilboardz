@@ -45,6 +45,11 @@ declare const board: {
   deleteComment(id:string): string[];     // thread (with replies) or one reply
   info(): {name:string,icon:string};
   setInfo(p:{name?:string,icon?:string/*emoji from update_board's list, '' removes*/}): {name:string,icon:string};
+  // Themes restyle the whole board (colors, fonts, effects). New shapes get the theme's defaults.
+  themes(): {id,name,description,mode,current:boolean,defaults}[];
+  theme(): string;                        // current theme id
+  setTheme(id:string,o?:{applyToAll?:boolean,colors?:boolean}): {theme:string,restyled:string[]};
+  applyTheme(o?:{ids?:string[],colors?:boolean/*also reset colors*/}): string[]; // restyle to theme defaults
 };
 // console.log output and the return value (JSON) come back to you.
 // All writes save together only if the script finishes without throwing and without hitting a limit.`;
