@@ -13,7 +13,7 @@ import {
 import { roughD, roundedRectD } from "./rough";
 import { ensureThemeFonts } from "./fonts";
 import { textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
-import { layoutText, type TextLayout } from "./text";
+import { invalidateTextMetrics, layoutText, type TextLayout } from "./text";
 import { iconColor, preloadIcons } from "./iconImages";
 import { svgDataUrl, tintSvg } from "@open-board/schema";
 import { FRAME_TITLE, frameTitleScale, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
@@ -56,6 +56,8 @@ export async function exportPng(editor: Editor, ids?: Iterable<string> | null): 
   ctx.setTransform(scale, 0, 0, scale, -b.x * scale, -b.y * scale);
   await preloadIcons(shapes);
   await ensureThemeFonts(ACTIVE_THEME);
+  // Fonts may have just loaded: measure text with them now, not on the next frame.
+  invalidateTextMetrics();
   const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false, animate: false, stillMedia: true, exporting: true };
   beginGlassFrame(Infinity);
   for (const s of shapes) drawShape(ctx, s, env);

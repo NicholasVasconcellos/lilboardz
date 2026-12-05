@@ -89,7 +89,7 @@
 }
 [data-theme="paper"] .ob-brand { font-size: 22px; }
 
-/* Text inputs: inked underline, like writing on a line. */
+/* Text inputs: ink border on focus. */
 [data-theme="paper"] .ob-name:focus { border-color: var(--paper-ink); }
 
 /* Toast: an inked label. */
