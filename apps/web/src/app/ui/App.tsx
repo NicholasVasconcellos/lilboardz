@@ -32,6 +32,7 @@ import { captureFileName } from "./collab/capture";
 import { Minimap } from "./Minimap";
 import { ShortcutsDialog } from "./Shortcuts";
 import { DefaultStylesDialog } from "./DefaultStylesDialog";
+import { IntroDialog } from "./IntroDialog";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon, StyleDefaults } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
@@ -332,6 +333,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           {p.minimap && <Minimap editor={editor} />}
           {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
           {defaultStyles && <DefaultStylesDialog editor={editor} onClose={() => setDefaultStyles(false)} />}
+          <IntroDialog />
         </>
       )}
       <input
