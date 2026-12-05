@@ -80,6 +80,7 @@ function selectionEntries(editor: Editor, actions: ContextActions): Entry[] {
     rotateMenu(editor),
     "sep",
   );
+  entries.push({ label: "Connect", keys: ["L"], disabled: !cmd.canConnect(editor), run: () => void cmd.connectShapes(editor) });
   if (cmd.isSingleGroup(editor)) entries.push({ label: "Ungroup", keys: ["mod", "shift", "G"], run: () => cmd.ungroup(editor) });
   else {
     entries.push({ label: "Group", keys: ["mod", "G"], disabled: n < 2, run: () => cmd.group(editor) });

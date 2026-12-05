@@ -13,6 +13,8 @@ const GROUPS: Array<[string, Array<[string, string]>]> = [
     [`${mod} C / X / V`, "Copy, cut, paste"], ["Delete", "Delete"], ["Enter", "Edit text"],
     ["Arrows", "Nudge (Shift: 10px)"], ["] / [", "Bring to front / send to back"], ["Esc", "Deselect"],
     ["Shift R", "Rotate 90° right (Alt: left)"], ["Shift H / V", "Flip horizontal / vertical"],
+    // R3-01: move to keymap
+    ["L", "Connect selected shapes"], [`${mod} G`, "Group"], [`${mod} Shift G`, "Ungroup"],
   ]],
   ["View", [
     ["Space + drag", "Pan"], [`${mod} + / -`, "Zoom in / out"], [`${mod} 0`, "Zoom to 100%"],
