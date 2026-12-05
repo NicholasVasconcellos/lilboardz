@@ -431,7 +431,7 @@ describe("editing while others edit", () => {
     connect(a.doc, b.doc);
     const ed = mkEditor(a);
     const ptr = (x: number, y: number): PointerInfo => ({
-      screen: { x, y }, page: { x, y }, shift: false, alt: false, mod: false, button: 0,
+      screen: { x, y }, page: { x, y }, shift: false, alt: false, mod: false, toggle: false, button: 0,
       pointerType: "mouse", pressure: 0.5, coalesced: [],
     });
     for (const make of [
