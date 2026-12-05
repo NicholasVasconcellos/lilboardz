@@ -228,6 +228,21 @@ describe("listing and search", () => {
   });
 });
 
+describe("create.command (text commands, plan 09)", () => {
+  const b = getBinding("create.command");
+  const hit = (e: Partial<KeyEventLike>, p: "mac" | "other" = "other") => allChordsOf(b, p).some((c) => matchChord(ev(e), c, p, b.match));
+  it("create.command dispatches on '/' and on Shift+3 ('#'), not on Mod+/", () => {
+    expect(hit({ key: "/", code: "Slash" })).toBe(true);
+    expect(hit({ key: "#", code: "Digit3", shiftKey: true })).toBe(true);
+    expect(hit({ key: "#", code: "Backslash" })).toBe(true); // UK layout
+    expect(hit({ key: "/", code: "Digit7", shiftKey: true })).toBe(true); // German layout
+    expect(hit({ key: "/", code: "Slash", ctrlKey: true })).toBe(false);
+    expect(hit({ key: "/", code: "Slash", metaKey: true }, "mac")).toBe(false);
+    expect(hit({ key: "#", code: "Digit3", altKey: true, shiftKey: true })).toBe(false);
+    expect(hit({ key: "?", code: "Slash", shiftKey: true })).toBe(false);
+  });
+});
+
 describe("overrides (plan 01b)", () => {
   const b = (id: string) => getBinding(id as never);
 

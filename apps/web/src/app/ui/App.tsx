@@ -37,6 +37,7 @@ import type { ActionId, KeyGroup } from "@open-board/schema/keymap";
 import { isRebound, keyOverrideConflicts } from "../engine/keymap";
 // Loads this device's custom keys before the first key press.
 import "../prefs/keyOverrides";
+import { CommandBarHost, OPEN_COMMAND_BAR } from "./commandbar/CommandBarHost";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
@@ -224,6 +225,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         location.hash = id;
       },
       showShortcuts: (opts?: { group?: KeyGroup; customize?: boolean }) => setShortcuts(opts ?? {}),
+      showCommandBar: () => window.dispatchEvent(new Event(OPEN_COMMAND_BAR)),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
         const json = serializeBoard(store.getName(), visibleRecords());
@@ -335,6 +337,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <Toast editor={editor} />
           {p.minimap && <Minimap editor={editor} />}
           {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} focusSeq={shortcuts.seq} customize={shortcuts.customize} onClose={() => setShortcuts(false)} />}
+          <CommandBarHost editor={editor} />
         </>
       )}
       <input

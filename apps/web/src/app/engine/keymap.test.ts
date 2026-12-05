@@ -425,6 +425,39 @@ describe("shortcut behavior (real handlers)", () => {
     expect(ed.textEditor.editingId).toBeNull();
   });
 
+  it("create.command dispatches on '/' and on Shift+3 ('#'), not on Mod+/", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    const open = vi.fn();
+    const shortcuts = vi.fn();
+    ed.keymap.register("create.command", open);
+    ed.keymap.register("view.shortcuts", shortcuts);
+    ed.focus();
+    const t = document.activeElement ?? window;
+    t.dispatchEvent(new KeyboardEvent("keydown", { key: "/", code: "Slash", bubbles: true, cancelable: true }));
+    t.dispatchEvent(new KeyboardEvent("keydown", { key: "#", code: "Digit3", shiftKey: true, bubbles: true, cancelable: true }));
+    expect(open).toHaveBeenCalledTimes(2);
+    t.dispatchEvent(new KeyboardEvent("keydown", { key: "/", code: "Slash", ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(shortcuts).toHaveBeenCalledOnce();
+  });
+
+  it("create.command does not fire while editing text or in an input", () => {
+    setPlatformForTests("other");
+    const ed = mk();
+    const open = vi.fn();
+    ed.keymap.register("create.command", open);
+    ed.store.put([sticky("shape:aaaaaa01")]);
+    ed.textEditor.start("shape:aaaaaa01", true);
+    ed.textEditor.el.dispatchEvent(new KeyboardEvent("keydown", { key: "#", code: "Digit3", shiftKey: true, bubbles: true, cancelable: true }));
+    ed.textEditor.stop();
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "/", code: "Slash", bubbles: true, cancelable: true }));
+    input.remove();
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it("tool keys pick tools; mod+0 and shift+1 zoom", () => {
     setPlatformForTests("mac");
     const ed = mk();
