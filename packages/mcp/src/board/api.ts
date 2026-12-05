@@ -8,11 +8,12 @@ import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
 import {
-  DEFAULT_THEME_ID, anchorDirection, applyStyleDefaults, cardinal, elbowLayout, getTheme, mergeStyleDefaults, patchStyleDefaults,
-  resolveStyleDefaults, themeStyleDefaults, THEMES, themePatch,
-  type BoardTheme, type ResolvedStyleDefaults, type StyleDefaults, type ThemeDefaults, type Typography,
+  DEFAULT_THEME_ID, anchorDirection, applyStyleDefaults, beginSegmentDrag, cardinal, elbowLayout, getTheme, lanesFromPage, lanesToPage, manualRouteFits, mapLanes,
+  MAX_ROUTE_LANES, mergeStyleDefaults, patchStyleDefaults, resolveStyleDefaults, routeFromLanes, themeStyleDefaults, THEMES, themePatch,
+  type BoardTheme, type ManualRoute, type ResolvedStyleDefaults, type StyleDefaults, type ThemeDefaults, type Typography,
 } from '@open-board/schema';
 import * as Shapes from '@open-board/shapes';
+import { resetAspectBox } from '@open-board/shapes';
 import { z } from 'zod';
 
 export interface ThemeInfo {
@@ -388,6 +389,15 @@ export class BoardApi {
    * their side; legacy ends approximate the side facing the other end.
    */
   private elbowAxis(arrow: ShapeRecord, a0: Pt, b0: Pt, bend: number): 'x' | 'y' {
+    const g = this.elbowEnds(arrow, a0, b0);
+    return elbowLayout(g.a, g.b, bend, g.da, g.db, g.boxes).axis;
+  }
+
+  /**
+   * An arrow's ends as the app routes them: bound ends at their anchor (box
+   * point), with the side's outward direction and the shape's box.
+   */
+  private elbowEnds(arrow: ShapeRecord, a0: Pt, b0: Pt) {
     const bs = this.store.bindings().filter((x) => x.fromId === arrow.id);
     const end = (terminal: 'start' | 'end') => {
       const bd = bs.find((x) => x.terminal === terminal);
@@ -411,7 +421,43 @@ export class BoardApi {
       return cardinal({ x: (other.x - e.c.x) / Math.max(e.box.w, 1), y: (other.y - e.c.y) / Math.max(e.box.h, 1) });
     };
     const da = dirOf(ea, b), db = dirOf(eb, a);
-    return elbowLayout(a, b, bend, da, db, { a: da && ea?.box, b: db && eb?.box }).axis;
+    return { a, b, da, db, boxes: { a: da && ea?.box, b: db && eb?.box } };
+  }
+
+  /** Page points an elbow connector is drawn through (its hand-edited route, else the automatic one). */
+  connectorRoute(arrowId: string): Pt[] {
+    const s = this.get(String(arrowId));
+    if (s.type !== 'arrow') throw new BoardError('invalid_input', `${s.id} is not an arrow`);
+    const p = s.props as { kind?: string; bend?: number; route?: ManualRoute };
+    const [a0, b0] = arrowEnds(s);
+    const g = this.elbowEnds(s, a0, b0);
+    if (p.kind !== 'elbow') return [g.a, g.b];
+    if (p.route && manualRouteFits(p.route, g.da, g.db)) return routeFromLanes(g.a, g.b, lanesToPage(p.route, { x: s.x, y: s.y }));
+    return elbowLayout(g.a, g.b, Number(p.bend ?? 0), g.da, g.db, g.boxes).route;
+  }
+
+  /**
+   * Shift segment `segment` (0 = the one leaving the start) of an elbow connector
+   * sideways to `to`: the new x of a vertical segment, or y of a horizontal one.
+   * Neighbours stretch, the ends stay attached; the first/last segment gets a
+   * short jog at its end (the app's segment drag). Returns the new route.
+   */
+  moveConnectorSegment(arrowId: string, segment: number, to: number): Pt[] {
+    const s = this.get(String(arrowId));
+    if (s.type !== 'arrow' || (s.props as { kind?: string }).kind !== 'elbow') throw new BoardError('invalid_input', `${s.id} is not an elbow connector (kind: 'elbow')`);
+    if (s.isLocked) throw new BoardError('locked', `${s.id} is locked; unlock it first with isLocked:false`);
+    const route = this.connectorRoute(s.id);
+    if (!Number.isInteger(segment) || segment < 0 || segment > route.length - 2) {
+      throw new BoardError('invalid_input', `segment must be 0..${route.length - 2}`);
+    }
+    if (typeof to !== 'number' || !Number.isFinite(to) || Math.abs(to) > WORLD_LIMIT) throw new BoardError('invalid_input', 'to must be a finite coordinate');
+    const drag = beginSegmentDrag(route, segment);
+    if (!drag) throw new BoardError('invalid_input', 'this connector has no straight segments to move');
+    if (drag.route.lanes.length > MAX_ROUTE_LANES) throw new BoardError('limit_exceeded', `a route has at most ${MAX_ROUTE_LANES} inner segments`);
+    const lanes = [...drag.route.lanes];
+    lanes[drag.lane] = to;
+    this.update({ id: s.id, props: { route: lanesFromPage({ axis: drag.route.axis, lanes }, { x: s.x, y: s.y }) } });
+    return this.connectorRoute(s.id);
   }
 
   /** Bound arrow between two shapes. `ends` picks where each end touches (side, 'auto' or {x,y}); default: facing side midpoints. */
@@ -426,6 +472,9 @@ export class BoardApi {
   setConnectionAnchor(arrowId: string, terminal: 'start' | 'end', anchor: AnchorInput): { x: number; y: number } {
     this.spend(1);
     const r = this.store.setConnectionAnchor(String(arrowId), terminal, anchor);
+    // A moved end re-routes automatically, like the app.
+    const a = this.store.get(String(arrowId));
+    if (a && (a.props as { route?: unknown }).route) this.store.update({ id: a.id, props: { route: null } });
     this.changed.add(String(arrowId));
     return r;
   }
@@ -444,6 +493,21 @@ export class BoardApi {
       const p = a.props as Record<string, unknown>;
       return { id: a.id, props: { arrowheadStart: p.arrowheadEnd, arrowheadEnd: p.arrowheadStart } };
     }));
+  }
+
+  /**
+   * Restore shapes' natural aspect ratio (the ratio they get when placed with a click; the app's
+   * "Reset aspect ratio"). Keeps each center and longer side. Skips locked shapes, shapes without a
+   * fixed ratio (text, arrows, drawings, frames, GIFs) and ones already at it. Returns changed ids.
+   */
+  resetAspect(ids: string | string[]): string[] {
+    const list = (Array.isArray(ids) ? ids : [ids]).map(String);
+    const patches: ShapePatch[] = [];
+    for (const s of list.map((id) => this.get(id))) {
+      const b = s.isLocked ? null : resetAspectBox(s);
+      if (b) patches.push({ id: s.id, x: b.x, y: b.y, props: { w: b.w, h: b.h } } as ShapePatch);
+    }
+    return patches.length ? this.update(patches) : [];
   }
 
   /**
@@ -592,7 +656,10 @@ export class BoardApi {
     return this.update(items.map((s): ShapePatch => {
       if (s.type === 'arrow') {
         const [a, b] = arrowEnds(s);
-        return arrowPatch(s.id, rot(a, pivot, t), rot(b, pivot, t));
+        const patch = arrowPatch(s.id, rot(a, pivot, t), rot(b, pivot, t));
+        // A hand-edited elbow route doesn't survive a turn: back to automatic.
+        if ((s.props as { route?: unknown }).route) patch.props!.route = null;
+        return patch;
       }
       const c = mid(bounds(s));
       const nc = rot(c, pivot, t);
@@ -626,6 +693,11 @@ export class BoardApi {
         const bend = Number(p.bend ?? 0), dx = b.x - a.x, dy = b.y - a.y;
         if (p.kind === 'curved') patch.props!.bend = -(bend !== 0 ? bend : Math.hypot(dx, dy) * 0.25);
         else if (p.kind === 'elbow' && (this.elbowAxis(s, a, b, bend) === 'x') === h) patch.props!.bend = -bend;
+        if (p.route) {
+          // Mirror a hand-edited route's lanes (page space), relative to the new origin.
+          const abs = lanesToPage(p.route as ManualRoute, { x: s.x, y: s.y });
+          patch.props!.route = lanesFromPage(mapLanes(abs, (x) => mirror({ x, y: 0 }).x, (y) => mirror({ x: 0, y }).y), mirror(a));
+        }
         return patch;
       }
       flipped.add(s.id);

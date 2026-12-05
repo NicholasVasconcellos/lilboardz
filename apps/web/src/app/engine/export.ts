@@ -16,7 +16,7 @@ import { iconColor, preloadIcons } from "./iconImages";
 import { svgDataUrl, tintSvg } from "@open-board/schema";
 import { PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import {
-  ACTIVE_THEME, CANVAS_BG, FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, LABEL_BG, OUTLINE, PALETTE,
+  ACTIVE_THEME, CANVAS_BG, FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, LABEL_BG, OUTLINE, PALETTE, swatch,
   STICKY_PADDING, STROKE_WIDTH,
 } from "./theme";
 import { beginGlassFrame, paintBackground } from "./effects";
@@ -143,7 +143,7 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
   const open = `<g${rotAttr(g)}${op}>`;
   switch (s.type) {
     case "sticky": {
-      const sw = PALETTE[s.props.color];
+      const sw = swatch(s.props.color);
       const { x, y } = s;
       const { w, h } = s.props;
       const inner = { x: x + STICKY_PADDING, y: y + STICKY_PADDING, w: w - STICKY_PADDING * 2, h: h - STICKY_PADDING * 2 };
@@ -173,7 +173,7 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       const a = route[0]!;
       const b = route[route.length - 1]!;
       const w = STROKE_WIDTH[s.props.size];
-      const color = PALETTE[s.props.color].solid;
+      const color = swatch(s.props.color).solid;
       const head = (tip: Vec, from: Vec, kind: string) => {
         if (kind === "arrow") {
           const [p0, p1, p2] = arrowHeadPoints(tip, from, w);
@@ -198,7 +198,7 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       if (!o.length) return "";
       const d = "M" + o.map((p) => `${n(p[0]! + s.x)},${n(p[1]! + s.y)}`).join("L") + "Z";
       const alpha = s.props.isHighlighter ? ` fill-opacity="0.35"` : "";
-      return `${open}<path d="${d}" fill="${PALETTE[s.props.color].solid}"${alpha}/></g>`;
+      return `${open}<path d="${d}" fill="${swatch(s.props.color).solid}"${alpha}/></g>`;
     }
     case "icon": {
       // Embedded as an image: the icon's SVG stays isolated from the exported document.

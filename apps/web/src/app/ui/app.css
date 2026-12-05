@@ -106,7 +106,41 @@ body {
   pointer-events: none;
 }
 .ob-toolbar-wrap > .ob-island { position: static; pointer-events: auto; }
-.ob-toolbar { overflow-x: auto; scrollbar-width: none; }
+.ob-toolbar { overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+
+/* Customizing the toolbar: wiggle, drag along the bar, hide into the tray */
+.ob-tb-item { position: relative; display: inline-flex; flex: none; border-radius: 9px; }
+/* Lifted items need to show above the bar, but only when the bar fits; on narrow screens it keeps scrolling. */
+@media (min-width: 680px) { .ob-toolbar.is-editing { overflow: visible; } }
+.ob-toolbar.is-editing .ob-tb-item, .ob-tb-tray .ob-tb-item {
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+  transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 0.18s;
+}
+.ob-toolbar.is-editing .ob-tb-item > .ob-btn { animation: ob-wiggle 0.3s ease-in-out infinite alternate; cursor: inherit; }
+.ob-toolbar.is-editing .ob-tb-item:nth-child(2n) > .ob-btn { animation-duration: 0.34s; animation-delay: -0.17s; }
+.ob-tb-item.is-dragging { z-index: var(--ob-z-raised); cursor: grabbing; transition: opacity 0.18s; scale: 1.12; }
+.ob-tb-item.is-dragging > .ob-btn {
+  animation: none !important; background: var(--ob-panel); box-shadow: 0 10px 24px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.12);
+}
+.ob-tb-item.is-leaving { opacity: 0.55; }
+.ob-tb-x {
+  position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 50%; background: var(--ob-ink); color: var(--ob-bg); cursor: pointer;
+  animation: ob-pop 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.ob-tb-item.is-dragging .ob-tb-x { display: none; }
+.ob-tb-tray { max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: center; animation: ob-tray-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.ob-tb-hint { padding: 0 10px; font-size: 13px; color: var(--ob-muted, inherit); opacity: 0.75; white-space: nowrap; }
+.ob-tb-done { color: var(--ob-accent); }
+.ob-tb-menu-anchor { position: absolute; bottom: calc(100% + 8px); pointer-events: auto; }
+.ob-tb-menu-anchor > .ob-menu { position: relative; top: auto; left: auto; width: 220px; transform: translateX(-50%); }
+.ob-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ob-reduce-motion .ob-toolbar.is-editing .ob-tb-item > .ob-btn, .ob-reduce-motion .ob-tb-x, .ob-reduce-motion .ob-tb-tray { animation: none; }
+.ob-reduce-motion .ob-tb-item { transition: none !important; }
+@keyframes ob-wiggle { from { transform: rotate(-1.8deg); } to { transform: rotate(1.8deg); } }
+@keyframes ob-pop { from { transform: scale(0); } }
+@keyframes ob-tray-in { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
 
 /* Style bar */
 .ob-stylebar {
@@ -223,6 +257,8 @@ body {
   .ob-name { width: 120px; }
   .ob-topright .ob-zoom, .ob-topright .ob-sep { display: none; }
   .ob-stylebar { top: auto; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px); }
+  /* It sits where the hidden-tools tray opens. */
+  .ob-root:has(.ob-tb-tray) .ob-stylebar { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
@@ -337,6 +373,20 @@ body {
 }
 .ob-cb-cell:hover { background: var(--ob-hover); }
 .ob-cb-cell[aria-pressed="true"] { background: var(--ob-accent-soft); color: var(--ob-accent); }
+/* "More shapes": search on top, one scroll area of labeled sections. */
+.ob-cb-search {
+  width: 100%; height: 34px; padding: 0 10px; box-sizing: border-box;
+  border: 1px solid var(--ob-line); border-radius: 9px; background: var(--ob-bg, transparent); color: var(--ob-ink); font: inherit;
+}
+.ob-cb-search:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 1px; }
+.ob-cb-shapes-scroll { max-height: min(440px, 55vh); min-height: 0; flex: 0 1 auto; overflow-y: auto; margin: 0 -4px; padding: 0 4px; overscroll-behavior: contain; }
+.ob-cb-shapes-section + .ob-cb-shapes-section { margin-top: 10px; }
+.ob-cb-shapes-head {
+  position: sticky; top: 0; margin: 0 0 4px; padding: 4px 2px;
+  background: var(--ob-panel); color: var(--ob-muted); font-size: 12px; font-weight: 600; letter-spacing: .02em;
+}
+.ob-cb-grid-wide { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
+.ob-cb-shapes-empty { margin: 16px 0; text-align: center; color: var(--ob-muted); font-size: 13px; }
 .ob-cb-hr { border: 0; border-top: 1px solid var(--ob-line); margin: 2px 0; width: 100%; }
 .ob-cb-item {
   display: flex; align-items: center; gap: 10px; width: 100%;
@@ -1026,3 +1076,77 @@ html .ob-root :is(.ob-menu, .ob-pop, .ob-cm, .ob-picker, .ob-dialog, .ob-welcome
   background-color: var(--ob-bg);
   background-image: linear-gradient(var(--ob-panel), var(--ob-panel));
 }
+
+/* Full color picker (context bar color popovers) */
+.ob-cb-custom { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--ob-line); }
+/* "More colors": rainbow ring with a plus, drawn inside the swatch box (no border to clip). */
+.ob-swatch-more {
+  position: relative; border: 0;
+  background: conic-gradient(from 0deg, #f33, #fc3, #3c6, #3cf, #36f, #c3f, #f33);
+}
+.ob-swatch-more::after {
+  content: ""; position: absolute; inset: 4px; border-radius: 50%;
+  background:
+    linear-gradient(var(--ob-ink), var(--ob-ink)) center / 10px 2px no-repeat,
+    linear-gradient(var(--ob-ink), var(--ob-ink)) center / 2px 10px no-repeat,
+    var(--ob-panel);
+}
+.ob-swatch-more[aria-expanded="true"]::after {
+  background: linear-gradient(var(--ob-ink), var(--ob-ink)) center / 10px 2px no-repeat, var(--ob-panel);
+}
+.ob-cpick { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 2px 2px; }
+.ob-cpick-wheel {
+  position: relative; flex: none; border-radius: 50%; cursor: crosshair; touch-action: none;
+  background:
+    radial-gradient(circle closest-side, #fff 0, rgba(255, 255, 255, 0) 100%),
+    conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
+.ob-cpick-wheel:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 3px; }
+.ob-cpick-shade { position: absolute; inset: 0; border-radius: 50%; background: #000; pointer-events: none; }
+.ob-cpick-thumb {
+  position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
+  border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 1px 4px rgba(0, 0, 0, 0.3); pointer-events: none;
+}
+.ob-cpick-bright {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 14px; margin: 0;
+  border-radius: 7px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1); cursor: pointer;
+}
+.ob-cpick-bright::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: transparent;
+  border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+.ob-cpick-bright::-moz-range-thumb {
+  width: 12px; height: 12px; border-radius: 50%; background: transparent;
+  border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.ob-cpick-row { display: flex; align-items: center; gap: 8px; width: 100%; }
+.ob-cpick-preview { flex: none; width: 30px; height: 30px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
+.ob-cpick-hex {
+  flex: 1; min-width: 0; height: 32px; padding: 0 8px; border: 1px solid var(--ob-line); border-radius: 8px;
+  background: var(--ob-panel); color: var(--ob-ink); font: 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em;
+}
+.ob-cpick-hex:focus { outline: 2px solid var(--ob-accent); outline-offset: -1px; }
+.ob-cpick-drop {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 32px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--ob-ink); cursor: pointer;
+}
+.ob-cpick-drop:hover, .ob-cpick-drop[aria-pressed="true"] { background: var(--ob-hover); }
+.ob-cpick-drop:focus-visible { outline: 2px solid var(--ob-accent); }
+
+/* Eyedropper fallback (no native EyeDropper): full-screen layer with a magnifier loupe. */
+.ob-eyedrop { position: fixed; inset: 0; z-index: var(--ob-z-toast); cursor: crosshair; outline: none; }
+.ob-eyedrop-loupe {
+  position: absolute; left: 0; top: 0; width: 132px; height: 132px; pointer-events: none;
+  border-radius: 50%; overflow: visible;
+}
+.ob-eyedrop-loupe canvas {
+  display: block; border-radius: 50%; image-rendering: pixelated;
+  box-shadow: 0 0 0 4px var(--ob-eyedrop-color, #000), 0 0 0 5px rgba(255, 255, 255, 0.9), 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.ob-eyedrop-label {
+  position: absolute; left: 50%; top: calc(100% + 12px); transform: translateX(-50%);
+  padding: 3px 8px; border-radius: 6px; background: rgba(20, 20, 24, 0.85); color: #fff;
+  font: 12px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap;
+}
+.ob-cb-pop:has(.ob-cpick) { max-height: calc(100vh - 24px); overflow-y: auto; }

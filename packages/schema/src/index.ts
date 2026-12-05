@@ -36,7 +36,14 @@ export const COLORS = [
   "yellow", "orange", "red", "pink", "violet", "blue", "light-blue",
   "green", "light-green", "grey", "black", "white",
 ] as const;
-export const Color = z.enum(COLORS);
+export type NamedColor = (typeof COLORS)[number];
+/** Custom color: lowercase or uppercase `#rrggbb`. */
+export const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+export type HexColor = `#${string}`;
+/** A palette name (follows the board theme) or a fixed custom `#rrggbb` color. */
+export type ColorValue = NamedColor | HexColor;
+export const isHexColor = (v: unknown): v is HexColor => typeof v === "string" && HEX_COLOR_RE.test(v);
+export const Color = z.union([z.enum(COLORS), z.string().regex(HEX_COLOR_RE, "expected a palette color name or #rrggbb") as unknown as z.ZodType<HexColor>]);
 export const Size = z.enum(["s", "m", "l", "xl"]);
 export const Align = z.enum(["start", "middle", "end"]);
 export const Fill = z.enum(["none", "semi", "solid", "white"]);
@@ -121,6 +128,12 @@ export const ArrowProps = z.object({
   arrowheadStart: Arrowhead,
   arrowheadEnd: Arrowhead,
   text: z.string().max(MAX_TEXT),
+  /**
+   * Elbow only: a hand-edited route (segments dragged by the user). Lanes are
+   * relative to the arrow's x (vertical segments) or y (horizontal ones).
+   * Missing = automatic routing. See `ManualRoute` in ./elbow.
+   */
+  route: z.object({ axis: z.enum(["x", "y"]), lanes: z.array(coord).max(32) }).optional(),
 });
 export const DrawProps = z.object({
   points: z.array(z.tuple([coord, coord, finite.min(0).max(1)])).max(20_000),

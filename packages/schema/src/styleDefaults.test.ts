@@ -5,6 +5,9 @@ import {
 } from "./index";
 
 describe("parseStyleDefaults", () => {
+  it("keeps custom hex colors and drops bad ones", () => {
+    expect(parseStyleDefaults({ sticky: { color: "#12abEF" }, geo: { fillColor: "#xyz" } })).toEqual({ sticky: { color: "#12abEF" } });
+  });
   it("reads garbage as empty", () => {
     for (const v of [null, undefined, "x", 5, [], { sticky: 5 }, { sticky: [] }]) expect(parseStyleDefaults(v)).toEqual({});
   });

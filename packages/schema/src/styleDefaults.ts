@@ -7,12 +7,12 @@
  */
 import { z } from "zod";
 import type { BoardTheme } from "./theme";
-import type { COLORS, FONTS } from "./index";
+import type { ColorValue, FONTS } from "./index";
 // Value imports from ./index are only read inside functions: index.ts re-exports this file,
 // so touching them at module top level would hit the temporal dead zone.
 import * as S from "./index";
 
-type ColorName = (typeof COLORS)[number];
+type ColorName = ColorValue;
 type FontName = (typeof FONTS)[number];
 type SizeName = "s" | "m" | "l" | "xl";
 type AlignName = "start" | "middle" | "end";
