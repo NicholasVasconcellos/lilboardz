@@ -940,6 +940,15 @@ describe("fast build", () => {
     expect(arrows(ed)).toHaveLength(1);
   });
 
+  it("does not move into a shape hidden from this user (private mode)", () => {
+    const ed = mk();
+    ready(ed, geo(A), geo("shape:aaaaaa02", 200, 0, { meta: { secret: true } }));
+    ed.setHidden((s) => s.meta.secret === true);
+    alt(ed, "right", false, "canvas");
+    expect(ed.textEditor.editingId).not.toBe("shape:aaaaaa02");
+    expect(nonArrows(ed)).toHaveLength(3);
+  });
+
   it("creates past the slot when two shapes sit in it", () => {
     const ed = mk();
     ready(ed, geo(A), geo("shape:aaaaaa02", 180, -40, { props: { ...geo(A).props, w: 40, h: 40 } }), geo("shape:aaaaaa03", 240, 40, { props: { ...geo(A).props, w: 40, h: 40 } }));

@@ -1167,8 +1167,10 @@ export class Editor {
     if (this.interaction) return false;
     if (!fork) {
       const n = slotNeighbor(this.geom(anchor).box, dir, this.placeBlockers(anchor, dir, "chain"));
-      if (n && this.quickEligible(this.store.getShape(n.id))) {
-        this.flowReuse(anchor, n.id, dir);
+      const t = n ? this.store.getShape(n.id) : null;
+      // Never move into a shape hidden from this user (private mode): it would show its text.
+      if (this.quickEligible(t) && !this.isHidden(t)) {
+        this.flowReuse(anchor, t.id, dir);
         return true;
       }
     }
