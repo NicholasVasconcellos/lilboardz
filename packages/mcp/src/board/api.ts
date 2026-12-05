@@ -7,6 +7,23 @@ import { BoardStore, bounds, type BoardInfo, type ShapeInput, type ShapePatch, t
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
+import { DEFAULT_THEME_ID, getTheme, THEMES, themePatch, type ThemeDefaults } from '@open-board/schema';
+
+export interface ThemeInfo { id: string; name: string; description: string; mode: string; current: boolean; defaults: ThemeDefaults }
+
+/** Fill props the caller left out with the theme's defaults for that type. */
+function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
+  const def = (d as unknown as Record<string, Record<string, unknown> | undefined>)[i.type];
+  if (!def) return i;
+  const props = { ...(i.props ?? {}) } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(def)) {
+    if (v === undefined || k in props) continue;
+    if (k === 'font' && v === 'sans') continue;
+    if (k === 'fillColor' && 'color' in props) continue;
+    props[k] = v;
+  }
+  return { ...i, props };
+}
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 
 export interface Limits {
@@ -225,7 +242,58 @@ export class BoardApi {
   create(input: ShapeInput | ShapeInput[]): string[] {
     const list = Array.isArray(input) ? input : [input];
     this.spend(list.length);
-    return list.map((i) => { const s = this.store.create(i); this.changed.add(s.id); return s.id; });
+    const theme = this.themedDefaults();
+    return list.map((i) => {
+      const s = this.store.create(theme ? withThemeDefaults(i, theme) : i);
+      this.changed.add(s.id);
+      return s.id;
+    });
+  }
+
+  // ---------------- themes ----------------
+
+  /** The theme library, with the board's current theme marked. */
+  themes(): ThemeInfo[] {
+    const cur = this.store.themeId();
+    return THEMES.map((t) => ({ id: t.id, name: t.name, description: t.description, mode: t.mode, current: t.id === cur, defaults: t.defaults }));
+  }
+
+  /** Board theme id. */
+  theme(): string {
+    return this.store.themeId();
+  }
+
+  /**
+   * Set the board theme: everyone sees the new look and new shapes get its defaults.
+   * applyToAll also restyles existing shapes (colors only with colors:true).
+   */
+  setTheme(id: string, opts: { applyToAll?: boolean; colors?: boolean } = {}): { theme: string; restyled: string[] } {
+    this.spend(1);
+    if (this.store.setThemeId(String(id))) this.changed.add(BOARD_META_ID);
+    const restyled = opts.applyToAll ? this.applyTheme({ colors: opts.colors }) : [];
+    return { theme: this.store.themeId(), restyled };
+  }
+
+  /** Restyle shapes (all, or ids) to the board theme's defaults. Locked shapes are skipped. Returns changed ids. */
+  applyTheme(opts: { ids?: string[]; colors?: boolean } = {}): string[] {
+    this.assertWritable();
+    const theme = getTheme(this.store.themeId());
+    const shapes = opts.ids ? opts.ids.map((id) => this.get(String(id))) : this.store.shapes();
+    const patches: ShapePatch[] = [];
+    for (const s of shapes) {
+      if (s.isLocked) continue;
+      const p = themePatch(s as { type: string; props: Record<string, unknown> }, theme, { colors: opts.colors === true });
+      if (!p) continue;
+      for (const k of Object.keys(p)) if (p[k] === undefined) p[k] = null; // null clears an optional prop
+      patches.push({ id: s.id, props: p });
+    }
+    return patches.length ? this.update(patches) : [];
+  }
+
+  /** Theme defaults for new shapes, or null on the default theme (keeps classic creation unchanged). */
+  private themedDefaults(): ThemeDefaults | null {
+    const id = this.store.themeId();
+    return id === DEFAULT_THEME_ID ? null : getTheme(id).defaults;
   }
 
   update(patch: ShapePatch | ShapePatch[]): string[] {

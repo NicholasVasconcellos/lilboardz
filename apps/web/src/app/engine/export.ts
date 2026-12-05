@@ -15,8 +15,10 @@ import { iconColor, preloadIcons } from "./iconImages";
 import { svgDataUrl, tintSvg } from "@open-board/schema";
 import { PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import {
-  FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, PALETTE, STICKY_PADDING, STROKE_WIDTH,
+  ACTIVE_THEME, CANVAS_BG, FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, LABEL_BG, OUTLINE, PALETTE,
+  STICKY_PADDING, STROKE_WIDTH,
 } from "./theme";
+import { paintBackground } from "./effects";
 
 const PAD = 32;
 const MAX_SIDE = 8192;
@@ -46,8 +48,7 @@ export async function exportPng(editor: Editor, ids?: Iterable<string> | null): 
   canvas.height = Math.max(1, Math.round(b.h * scale));
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  paintBackground(ctx, canvas.width, canvas.height, ACTIVE_THEME.canvas.background);
   ctx.setTransform(scale, 0, 0, scale, -b.x * scale, -b.y * scale);
   await preloadIcons(shapes);
   const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false, animate: false };
@@ -125,8 +126,12 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       const { x, y } = s;
       const { w, h } = s.props;
       const inner = { x: x + STICKY_PADDING, y: y + STICKY_PADDING, w: w - STICKY_PADDING * 2, h: h - STICKY_PADDING * 2 };
-      return `${open}<rect x="${n(x + 2)}" y="${n(y + 5)}" width="${n(w)}" height="${n(h)}" fill="rgba(40,32,10,0.10)"/>`
-        + `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="${sw.note}"${s.props.color === "white" ? ' stroke="#d8d5cc"' : ""}/>`
+      const tok = ACTIVE_THEME.sticky;
+      const rx = tok.radius ? ` rx="${n(tok.radius)}"` : "";
+      const sh = tok.shadow;
+      const border = tok.border === undefined ? (s.props.color === "white" ? OUTLINE : null) : tok.border;
+      return `${open}` + (sh ? `<rect x="${n(x + sh.x)}" y="${n(y + sh.y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(sh.color)}"/>` : "")
+        + `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${rx} fill="${esc(sw.note)}"${border ? ` stroke="${esc(border)}"` : ""}/>`
         + (s.props.text ? svgText(stickyLayout(s), inner, s.props.align, textPaint(s).color, true, textStyleOf(s.props)) : "")
         + `</g>`;
     }
@@ -159,7 +164,7 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
         const l = layoutText(s.props.text, FONT_SIZE[s.props.size], 240);
         const m = polylineMid(route);
         const box = { x: m.x - l.width / 2, y: m.y - l.height / 2, w: l.width, h: l.height };
-        label = `<rect x="${n(box.x - 4)}" y="${n(box.y - 2)}" width="${n(box.w + 8)}" height="${n(box.h + 4)}" fill="#ffffff"/>` + svgText(l, box, "middle", color, false);
+        label = `<rect x="${n(box.x - 4)}" y="${n(box.y - 2)}" width="${n(box.w + 8)}" height="${n(box.h + 4)}" fill="${esc(LABEL_BG)}"/>` + svgText(l, box, "middle", color, false);
       }
       const pts = route.map((p) => `${n(p.x)},${n(p.y)}`).join(" ");
       return `${open}<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="${n(w)}" stroke-linecap="round" stroke-linejoin="round"${dashAttr(s.props.dash, w)}/>`
@@ -208,5 +213,5 @@ export function exportSvg(editor: Editor, ids?: Iterable<string> | null): string
   if (!b) return null;
   const body = shapes.map((s) => shapeToSvg(s, editor.geom(s))).join("\n");
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n(b.x)} ${n(b.y)} ${n(b.w)} ${n(b.h)}" width="${n(b.w)}" height="${n(b.h)}" font-family="${esc(FONT_FAMILY)}">\n`
-    + `<rect x="${n(b.x)}" y="${n(b.y)}" width="${n(b.w)}" height="${n(b.h)}" fill="#ffffff"/>\n${body}\n</svg>`;
+    + `<rect x="${n(b.x)}" y="${n(b.y)}" width="${n(b.w)}" height="${n(b.h)}" fill="${esc(CANVAS_BG)}"/>\n${body}\n</svg>`;
 }

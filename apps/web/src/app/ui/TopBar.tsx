@@ -1,3 +1,4 @@
+import { ThemePicker } from "./ThemePicker";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BOARD_ICONS, type BoardIcon } from "@open-board/schema";
 import { APP_NAME, LICENSE, REPO_URL } from "../../config";
@@ -377,6 +378,7 @@ export function TopBar({ editor, actions, live, boardId, sidebar, session, recor
         <BoardName editor={editor} />
         <MainMenu editor={editor} actions={actions} />
         <ExportButton editor={editor} actions={actions} />
+        <ThemePicker editor={editor} />
       </div>
       <CollabBar editor={editor} live={live} session={session} recorder={recorder} />
       <div className="ob-island ob-zoombar">

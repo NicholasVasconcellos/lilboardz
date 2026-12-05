@@ -1,0 +1,180 @@
+/**
+ * Board themes: one token set that restyles the whole board.
+ *
+ * A board's theme id is stored in the doc's META_MAP under `theme` (synced to
+ * peers). Records keep named colors (`"yellow"`), so a theme remaps every
+ * object at render time without rewriting records. `defaults` are the
+ * schema-level props new objects get, and what "apply to all objects" writes.
+ *
+ * Add a theme: create `themes/<id>.ts` exporting a `BoardTheme`, then list it
+ * in `themes/index.ts`. All colors are CSS color strings (`#rrggbb`,
+ * `rgba(...)`). Lengths are page px unless noted.
+ */
+import { z } from "zod";
+import type { COLORS, FONTS } from "./index";
+
+type ColorName = (typeof COLORS)[number];
+type FontName = (typeof FONTS)[number];
+
+/** Theme ids as stored in board meta. Unknown ids fall back to the default theme. */
+export const ThemeId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+export const THEME_META_KEY = "theme";
+
+export interface Swatch {
+  /** Strokes, text and solid fills. */
+  solid: string;
+  /** Light ("semi") fill. */
+  semi: string;
+  /** Sticky note paper. */
+  note: string;
+  /** Text on the sticky note. */
+  noteText: string;
+}
+
+/** Drop shadow. x/y/blur in page px (scaled with zoom). Skipped when zoomed far out. */
+export interface ShadowToken { color: string; x: number; y: number; blur: number }
+
+/** Canvas background paint (screen space). */
+export type BackgroundToken =
+  | { kind: "solid"; color: string }
+  /** Linear gradient across the viewport; angle in degrees (0 = left to right, 90 = top to bottom). */
+  | { kind: "linear"; angle: number; stops: [offset: number, color: string][] }
+  /** Base color plus soft radial blobs; x/y/r are fractions of the viewport (r of its larger side). */
+  | { kind: "blobs"; color: string; blobs: { x: number; y: number; r: number; color: string }[] };
+
+export interface GridToken {
+  kind: "dots" | "lines" | "none";
+  color: string;
+  /** Base cell size in page px (default 24). */
+  size?: number;
+}
+
+/**
+ * How filled objects (stickies, filled shapes, frames) are painted. All fields
+ * optional; omit for flat paint.
+ */
+export interface SurfaceToken {
+  /** Corner radius in page px (rectangles, stickies, frames). */
+  radius?: number;
+  shadow?: ShadowToken | null;
+  /** Vertical gradient: top lightened, bottom darkened by these amounts (0..1). */
+  gradient?: { lighten: number; darken: number } | null;
+  /** Rim light: highlight on top/left edges, shade on bottom/right. width in page px. */
+  bevel?: { highlight: string; shade: string; width: number } | null;
+  /** Pseudo-3D back face offset down-right by `depth` page px, `darken` (0..1) of the fill. */
+  extrude?: { depth: number; darken: number } | null;
+  /** Translucent fill (0..1 alpha on the fill) plus a 1px inner highlight border. */
+  glass?: { alpha: number; highlight: string } | null;
+  /** Organic, hand-made outline: wobble amplitude in page px (0 = crisp). Seeded per shape. */
+  wobble?: number;
+  /** Override border color for the surface (null = no border). Omit to keep the object's own. */
+  border?: string | null;
+}
+
+/** App chrome (toolbars, panels, menus). Applied as CSS custom properties on :root. */
+export interface UiToken {
+  bg: string;          // --ob-bg (page behind the canvas)
+  panel: string;       // --ob-panel (islands, menus, popovers)
+  line: string;        // --ob-line (borders, separators)
+  ink: string;         // --ob-ink (text, icons)
+  muted: string;       // --ob-muted (secondary text)
+  accent: string;      // --ob-accent (active tool, focus, selection)
+  accentSoft: string;  // --ob-accent-soft (active button bg)
+  radius: number;      // --ob-radius in CSS px
+  shadow: string;      // --ob-shadow (CSS box-shadow value)
+  /** Backdrop blur behind panels in CSS px (0 = none). --ob-blur */
+  blur: number;
+  font: FontName;      // --ob-font (from `fonts`)
+}
+
+/** Props new objects get, and that "apply to all objects" writes. Only listed keys change. */
+export interface ThemeDefaults {
+  sticky: { color: ColorName; font?: FontName };
+  geo: { color: ColorName; fill: "none" | "semi" | "solid" | "white"; fillColor?: ColorName; dash: "solid" | "dashed" | "dotted"; font?: FontName; strokeWidth?: number };
+  text: { color: ColorName; font?: FontName };
+  arrow: { color: ColorName; dash: "solid" | "dashed" | "dotted"; kind: "straight" | "elbow" | "curved" };
+  draw: { color: ColorName };
+}
+
+export interface BoardTheme {
+  id: string;
+  name: string;
+  /** One line for the picker. */
+  description: string;
+  /** Light or dark: picks readable fallbacks (e.g. text on clear shapes). */
+  mode: "light" | "dark";
+  canvas: { background: BackgroundToken; grid: GridToken };
+  /** Every named color. Keep all 12 keys. */
+  palette: Record<ColorName, Swatch>;
+  /** CSS font stacks per font slot. System fonts only (CSP blocks font downloads). */
+  fonts: Record<FontName, string>;
+  ink: {
+    /** Default text on clear/semi shapes and frame contents. */
+    text: string;
+    /** Background behind arrow labels. */
+    labelBg: string;
+    /** Outline for objects whose color blends into the canvas (e.g. "white" stickies/strokes). Default: frame.border. */
+    outline?: string;
+  };
+  sticky: SurfaceToken;
+  geo: SurfaceToken;
+  frame: SurfaceToken & { fill: string; border: string; label: string };
+  /** Arrows and freehand. */
+  line: { shadow?: ShadowToken | null };
+  /** On-canvas UI: selection, handles, snap guides. */
+  canvasUi: { selection: string; handleFill: string; snapGuide: string };
+  ui: UiToken;
+  defaults: ThemeDefaults;
+}
+
+const color = z.string().min(1).max(80);
+const shadow = z.object({ color, x: z.number(), y: z.number(), blur: z.number().min(0) });
+const surface = z.object({
+  radius: z.number().min(0).optional(),
+  shadow: shadow.nullable().optional(),
+  gradient: z.object({ lighten: z.number().min(0).max(1), darken: z.number().min(0).max(1) }).nullable().optional(),
+  bevel: z.object({ highlight: color, shade: color, width: z.number().min(0) }).nullable().optional(),
+  extrude: z.object({ depth: z.number().min(0), darken: z.number().min(0).max(1) }).nullable().optional(),
+  glass: z.object({ alpha: z.number().min(0).max(1), highlight: color }).nullable().optional(),
+  wobble: z.number().min(0).optional(),
+  border: color.nullable().optional(),
+});
+const swatch = z.object({ solid: color, semi: color, note: color, noteText: color });
+
+/** Runtime check for theme files (used in tests). */
+export const BoardThemeSchema = z.object({
+  id: ThemeId,
+  name: z.string().min(1).max(40),
+  description: z.string().max(200),
+  mode: z.enum(["light", "dark"]),
+  canvas: z.object({
+    background: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("solid"), color }),
+      z.object({ kind: z.literal("linear"), angle: z.number(), stops: z.array(z.tuple([z.number().min(0).max(1), color])).min(2) }),
+      z.object({ kind: z.literal("blobs"), color, blobs: z.array(z.object({ x: z.number(), y: z.number(), r: z.number().positive(), color })).max(12) }),
+    ]),
+    grid: z.object({ kind: z.enum(["dots", "lines", "none"]), color, size: z.number().positive().optional() }),
+  }),
+  palette: z.object({
+    yellow: swatch, orange: swatch, red: swatch, pink: swatch, violet: swatch, blue: swatch,
+    "light-blue": swatch, green: swatch, "light-green": swatch, grey: swatch, black: swatch, white: swatch,
+  }),
+  fonts: z.object({ sans: z.string(), serif: z.string(), mono: z.string(), hand: z.string() }),
+  ink: z.object({ text: color, labelBg: color, outline: color.optional() }),
+  sticky: surface,
+  geo: surface,
+  frame: surface.extend({ fill: color, border: color, label: color }),
+  line: z.object({ shadow: shadow.nullable().optional() }),
+  canvasUi: z.object({ selection: color, handleFill: color, snapGuide: color }),
+  ui: z.object({
+    bg: color, panel: color, line: color, ink: color, muted: color, accent: color, accentSoft: color,
+    radius: z.number().min(0), shadow: z.string().max(300), blur: z.number().min(0), font: z.enum(["sans", "serif", "mono", "hand"]),
+  }),
+  defaults: z.object({
+    sticky: z.object({ color: z.string(), font: z.string().optional() }),
+    geo: z.object({ color: z.string(), fill: z.enum(["none", "semi", "solid", "white"]), fillColor: z.string().optional(), dash: z.enum(["solid", "dashed", "dotted"]), font: z.string().optional(), strokeWidth: z.number().optional() }),
+    text: z.object({ color: z.string(), font: z.string().optional() }),
+    arrow: z.object({ color: z.string(), dash: z.enum(["solid", "dashed", "dotted"]), kind: z.enum(["straight", "elbow", "curved"]) }),
+    draw: z.object({ color: z.string() }),
+  }),
+});

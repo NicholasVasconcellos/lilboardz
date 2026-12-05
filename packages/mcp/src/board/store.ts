@@ -5,6 +5,7 @@
  * Writes run in a Yjs transaction tagged with an origin naming the actor.
  */
 import * as Y from 'yjs';
+import { getTheme, isThemeId, THEME_META_KEY, THEMES } from '@open-board/schema';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
   BOARD_ICONS, DEFAULT_PAGE, MAX_BOARD_NAME, META_KEY, parseBoardIcon, parseBoardName, MAX_SHAPES_PER_BOARD, MAX_TOTAL_POINTS, Meta, ParentId, RECORDS_KEY, SHAPE_TYPES, WORLD_LIMIT,
@@ -83,6 +84,19 @@ export class BoardStore {
         if (icon) this.meta.set('icon', icon); else this.meta.delete('icon');
       }
     });
+    return true;
+  }
+
+  /** Board theme id (unknown or missing ids resolve to the default theme). */
+  themeId(): string {
+    return getTheme(this.meta.get(THEME_META_KEY)).id;
+  }
+
+  /** Set the board theme. Returns true if it changed. */
+  setThemeId(id: string): boolean {
+    if (!isThemeId(id)) throw new BoardError('invalid_input', `unknown theme "${id}"; use one of: ${THEMES.map((t) => t.id).join(', ')}`);
+    if (this.meta.get(THEME_META_KEY) === id) return false;
+    this.transact(() => this.meta.set(THEME_META_KEY, id));
     return true;
   }
 

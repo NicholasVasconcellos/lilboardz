@@ -32,18 +32,23 @@ import { Minimap } from "./Minimap";
 import { ShortcutsDialog } from "./Shortcuts";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon } from "@open-board/schema";
+import { installChrome } from "./themeChrome";
+import { getDefaultThemeId, markFreshBoard, takeFreshBoard } from "./themePrefs";
+
+installChrome();
 
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
   const id = readBoardIdFromHash(location.hash);
   if (id) return id;
   const fresh = newBoardId();
+  markFreshBoard(fresh);
   history.replaceState(null, "", `${location.pathname}${location.search}#${fresh}`);
   return fresh;
 }
 
 /** Records waiting to be loaded into a freshly created board (Open file). */
-let pendingImport: { boardId: string; name: string; icon?: BoardIcon | ""; records: AnyRecord[]; overLimit: number } | null = null;
+let pendingImport: { boardId: string; name: string; icon?: BoardIcon | ""; records: AnyRecord[]; theme?: string; overLimit: number } | null = null;
 
 export function App() {
   const [boardId, setBoardId] = useState(readBoardId);
@@ -107,6 +112,12 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     const untrack = trackInLibrary(store, boardId);
     setEditor(ed);
     setLive(sync);
+    // New boards start with the user's default theme (never overwrite a shared board's theme).
+    if (takeFreshBoard(boardId) && !(pendingImport?.boardId === boardId && pendingImport.theme)) {
+      void store.whenLoaded.then(() => {
+        if (!disposed && store.getThemeId() === undefined && store.size === 0) store.initThemeId(getDefaultThemeId());
+      });
+    }
     const cms = new CommentStore(store.doc);
     setComments(cms);
     const bs = new BoardSession(ed, sync);
@@ -126,6 +137,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           store.put(pending.records);
           if (pending.name) store.setName(pending.name);
           if (pending.icon) store.setIcon(pending.icon);
+          if (pending.theme) store.setThemeId(pending.theme);
         });
         store.undoManager.clear();
         ed.zoomToFit();
@@ -161,6 +173,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     try {
       const parsed = parseBoardFile(await file.text());
       const id = createBoardId();
+      markFreshBoard(id);
       pendingImport = { boardId: id, name: parsed.name, records: parsed.records, overLimit: parsed.overLimit };
       location.hash = id;
     } catch (err) {
@@ -178,12 +191,14 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     const scope = () => (editor.selection.size ? [...editor.selection] : null);
     return {
       newBoard: () => {
-        location.hash = createBoardId();
+        const id = createBoardId();
+        markFreshBoard(id);
+        location.hash = id;
       },
       duplicateBoard: () => {
         const id = createBoardId();
         const records = [...store.all()];
-        pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0 };
+        pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0, theme: store.getThemeId() };
         location.hash = id;
       },
       showShortcuts: () => setShortcuts(true),

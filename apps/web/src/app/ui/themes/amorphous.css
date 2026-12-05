@@ -1,0 +1,32 @@
+/* Extra chrome for the amorphous theme. Scope every rule to [data-theme="amorphous"]. Owned by the amorphous theme thread. */
+
+/* Islands: soft, slightly lopsided pebbles with a painterly rim. */
+[data-theme="amorphous"] .ob-island {
+  border-radius: 26px 30px 24px 32px / 30px 24px 32px 26px;
+  border-color: rgba(217, 182, 160, 0.55);
+  background-image: linear-gradient(160deg, rgba(255, 236, 222, 0.55), rgba(240, 226, 250, 0.35));
+}
+
+/* Active buttons: a little paint blob instead of a box. */
+[data-theme="amorphous"] .ob-btn[aria-pressed="true"],
+[data-theme="amorphous"] .ob-cb-btn[aria-pressed="true"],
+[data-theme="amorphous"] .ob-cb-btn[aria-expanded="true"],
+[data-theme="amorphous"] .ob-cb-cell[aria-pressed="true"],
+[data-theme="amorphous"] .ob-cb-item[aria-pressed="true"] {
+  border-radius: 46% 54% 42% 58% / 55% 45% 55% 45%;
+  background: radial-gradient(circle at 35% 30%, #fde6f0, var(--ob-accent-soft) 70%);
+}
+[data-theme="amorphous"] .ob-btn:hover,
+[data-theme="amorphous"] .ob-cb-btn:hover { border-radius: 48% 52% 45% 55% / 52% 48% 52% 48%; }
+
+/* Primary pills: warm berry-to-coral wash. */
+[data-theme="amorphous"] .ob-pill-primary {
+  background: linear-gradient(135deg, #c4467c, #d0612f);
+  border-color: transparent;
+}
+
+/* Swatches: pebbles, not perfect circles. */
+[data-theme="amorphous"] .ob-swatch { border-radius: 52% 48% 56% 44% / 46% 56% 44% 54%; }
+
+/* Menus and popovers follow the islands. */
+[data-theme="amorphous"] .ob-menu { border-radius: 22px 26px 20px 28px; }

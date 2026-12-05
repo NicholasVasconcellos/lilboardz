@@ -10,9 +10,11 @@ import { cssFont, fontSizeOf, PLAIN, textStyleOf, type TextStyle } from "./textS
 import { drawEmoji, drawGif } from "./media";
 import { iconColor, iconImage } from "./iconImages";
 import {
-  ACCENT, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, PALETTE, STICKY_MIN_FONT,
-  STICKY_PADDING, STROKE_WIDTH, font, type ColorName,
+  ACCENT, ACTIVE_THEME, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, HANDLE_FILL, INK, LABEL_BG,
+  OUTLINE, PALETTE, STICKY_MIN_FONT, STICKY_PADDING, STROKE_WIDTH, font, type ColorName,
 } from "./theme";
+import { densify, EFFECT_MIN_ZOOM, ellipseRing, fillSurface, luminance, rectSurfacePath, wobblePath } from "./effects";
+import type { SurfaceToken } from "@open-board/schema";
 
 export interface RenderEnv {
   zoom: number;
@@ -74,18 +76,18 @@ export function textPaint(s: ShapeOf<"sticky"> | ShapeOf<"text"> | ShapeOf<"geo"
   return { color: PALETTE[s.props.color].solid, highlight };
 }
 
-function luminance(hex: string): number {
-  const n = parseInt(hex.slice(1), 16);
-  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
-    const x = v / 255;
-    return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
-}
-export const readableOn = (bg: string) => (luminance(bg) > 0.4 ? "#1d1f23" : "#ffffff");
-
+const contrast = (a: string, b: string) => {
+  const la = luminance(a), lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+};
+/** Readable text on a fill: theme ink, dark or white, whichever contrasts most (WCAG ratio). */
+export const readableOn = (bg: string) => {
+  let best = INK;
+  for (const c of ["#1d1f23", "#ffffff"]) if (contrast(c, bg) > contrast(best, bg) + 0.01) best = c;
+  return best;
+};
 function geoFill(s: ShapeOf<"geo">, fw: { solid: string; semi: string }): string | null {
-  return s.props.fill === "solid" ? fw.solid : s.props.fill === "semi" ? fw.semi : s.props.fill === "white" ? "#ffffff" : null;
+  return s.props.fill === "solid" ? fw.solid : s.props.fill === "semi" ? fw.semi : s.props.fill === "white" ? PALETTE.white.semi : null;
 }
 
 export function geoColors(s: ShapeOf<"geo">) {
@@ -93,10 +95,10 @@ export function geoColors(s: ShapeOf<"geo">) {
   const fw = PALETTE[(s.props.fillColor ?? s.props.color) as ColorName];
   const parts = shapeParts(s.props.geo, s.props.w, s.props.h);
   // Open shapes have no fill; labels under the shape sit on the board.
-  if (parts.def.open || parts.text.y >= s.props.h) return { fill: parts.def.open ? null : geoFill(s, fw), stroke: s.props.color === "white" ? "#c9c6bd" : sw.solid, text: "#1d1f23" };
+  if (parts.def.open || parts.text.y >= s.props.h) return { fill: parts.def.open ? null : geoFill(s, fw), stroke: s.props.color === "white" ? OUTLINE : sw.solid, text: INK };
   const fill = geoFill(s, fw);
-  const stroke = s.props.color === "white" ? "#c9c6bd" : sw.solid;
-  const text = s.props.fill === "solid" ? readableOn(fw.solid) : "#1d1f23";
+  const stroke = s.props.color === "white" ? OUTLINE : sw.solid;
+  const text = s.props.fill === "solid" ? readableOn(fw.solid) : s.props.fill === "white" ? readableOn(PALETTE.white.semi) : INK;
   return { fill, stroke, text };
 }
 
@@ -245,17 +247,17 @@ function drawBadges(ctx: CanvasRenderingContext2D, s: ShapeRecord, box: Box, zoo
     const cy = b.box.y + r;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = HANDLE_FILL;
     ctx.fill();
     ctx.lineWidth = 1 / zoom;
-    ctx.strokeStyle = "#c9c6bd";
+    ctx.strokeStyle = OUTLINE;
     ctx.stroke();
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(1 / zoom, 1 / zoom);
     {
       // Two linked rounded bars.
-      ctx.strokeStyle = "#1d1f23";
+      ctx.strokeStyle = readableOn(HANDLE_FILL);
       ctx.lineWidth = 1.6;
       ctx.lineCap = "round";
       ctx.rotate(-Math.PI / 4);
@@ -284,17 +286,18 @@ function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number) {
   ctx.lineCap = "round";
   const dash = def.dash ?? s.props.dash;
   const fill = def.open ? null : c.fill;
-  const strokeBody = () => {
+  const strokeBody = (path?: Path2D) => {
+    const stroke = () => (path ? ctx.stroke(path) : ctx.stroke());
     if (sw > 0) {
       if (dash !== "solid" && z > 0.25) ctx.setLineDash(dashArray(dash, sw));
-      ctx.stroke();
+      stroke();
       ctx.setLineDash([]);
     } else if (!fill && z > 0.2) {
       // No border and no fill: a faint outline so the shape stays findable.
       ctx.lineWidth = 1 / z;
-      ctx.strokeStyle = "rgba(29, 31, 35, 0.18)";
+      ctx.strokeStyle = OUTLINE;
       ctx.setLineDash([4 / z, 4 / z]);
-      ctx.stroke();
+      stroke();
       ctx.setLineDash([]);
       ctx.lineWidth = sw;
       ctx.strokeStyle = c.stroke;
@@ -317,13 +320,13 @@ function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number) {
       }
     }
   } else {
+    const tok = ACTIVE_THEME.geo;
+    const path = geoSurfacePath(s, tok);
+    if (fill) fillSurface(ctx, path, { x: s.x, y: s.y, w: s.props.w, h: s.props.h }, fill, tok, z);
     ctx.beginPath();
-    trace(ctx, parts.body, s.x, s.y);
-    if (fill) {
-      ctx.fillStyle = fill;
-      ctx.fill();
-    }
-    strokeBody();
+    ctx.lineWidth = sw;
+    ctx.strokeStyle = c.stroke;
+    strokeBody(path);
   }
   // Details on a solid fill would vanish in the border color; use a readable one.
   const detail = s.props.fill === "solid" && fill ? readableOn(fill) : c.stroke;
@@ -343,6 +346,36 @@ function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number) {
   }
 }
 
+/** Geo outline with theme radius/wobble applied. Hit-testing still uses the plain geometry. */
+export function geoSurfacePath(s: ShapeOf<"geo">, tok: SurfaceToken): Path2D {
+  const b = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
+  const geo = s.props.geo;
+  if (geo === "rectangle" || (geo === "rounded" && tok.wobble)) return rectSurfacePath(b, { ...tok, radius: geo === "rounded" ? Math.max(tok.radius ?? 0, 24) : tok.radius }, s.id);
+  if (tok.wobble && geo === "ellipse") return wobblePath(ellipseRing(b), tok.wobble, s.id, true);
+  if (tok.wobble) {
+    // Straight-edged single outlines (diamond, hexagon, star...) get organic edges too.
+    const body = shapeParts(geo, b.w, b.h).body;
+    if (body.filter((o) => o[0] === "M").length === 1 && body.every((o) => o[0] === "M" || o[0] === "L" || o[0] === "Z")) {
+      const pts = body.filter((o) => o[0] !== "Z").map((o) => ({ x: (o[1] as number) + b.x, y: (o[2] as number) + b.y }));
+      if (pts.length >= 3) return wobblePath(densify(pts, 24), tok.wobble, s.id, true);
+    }
+  }
+  const p = new Path2D();
+  traceGeo(p, s);
+  return p;
+}
+
+function lineShadow(ctx: CanvasRenderingContext2D, z: number) {
+  const sh = ACTIVE_THEME.line.shadow;
+  if (!sh || z < EFFECT_MIN_ZOOM) return;
+  const m = ctx.getTransform?.();
+  const k = m ? Math.hypot(m.a, m.b) || 1 : 1;
+  ctx.shadowColor = sh.color;
+  ctx.shadowBlur = sh.blur * k;
+  ctx.shadowOffsetX = sh.x * k;
+  ctx.shadowOffsetY = sh.y * k;
+}
+
 export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: RenderEnv) {
   const g = env.geom(s);
   ctx.save();
@@ -354,23 +387,19 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       const sw = PALETTE[s.props.color];
       const { x, y } = s;
       const { w, h } = s.props;
-      if (z > 0.3) {
-        ctx.fillStyle = "rgba(40, 32, 10, 0.10)";
-        ctx.fillRect(x + 2, y + 5, w, h);
-      }
-      ctx.fillStyle = sw.note;
-      ctx.fillRect(x, y, w, h);
-      if (s.props.color === "white") {
-        ctx.strokeStyle = "#d8d5cc";
+      const tok = ACTIVE_THEME.sticky;
+      const path = rectSurfacePath({ x, y, w, h }, tok, s.id);
+      fillSurface(ctx, path, { x, y, w, h }, sw.note, tok, z);
+      const border = tok.border === undefined ? (s.props.color === "white" ? OUTLINE : null) : tok.border;
+      if (border) {
+        ctx.strokeStyle = border;
         ctx.lineWidth = 1 / z;
-        ctx.strokeRect(x, y, w, h);
+        ctx.stroke(path);
       }
       if (env.editingId !== s.id && s.props.text && z * 200 > 24) {
         const inner = { x: x + STICKY_PADDING, y: y + STICKY_PADDING, w: w - STICKY_PADDING * 2, h: h - STICKY_PADDING * 2 };
         ctx.save();
-        ctx.beginPath();
-        ctx.rect(x, y, w, h);
-        ctx.clip();
+        ctx.clip(path);
         const paint = textPaint(s);
         drawLines(ctx, stickyLayout(s), inner, s.props.align, paint.color, z, true, textStyleOf(s.props), paint.highlight);
         ctx.restore();
@@ -398,7 +427,8 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       const a = route[0]!;
       const b = route[route.length - 1]!;
       const sw = STROKE_WIDTH[s.props.size];
-      const color = PALETTE[s.props.color].solid;
+      const color = s.props.color === "white" ? OUTLINE : PALETTE[s.props.color].solid;
+      lineShadow(ctx, z);
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
       ctx.lineWidth = sw;
@@ -432,7 +462,8 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
         const l = layoutText(s.props.text, FONT_SIZE[s.props.size], 240);
         const m = polylineMid(route);
         const box = { x: m.x - l.width / 2, y: m.y - l.height / 2, w: l.width, h: l.height };
-        ctx.fillStyle = "#ffffff";
+        ctx.shadowColor = "transparent";
+        ctx.fillStyle = LABEL_BG;
         ctx.fillRect(box.x - 4, box.y - 2, box.w + 8, box.h + 4);
         drawLines(ctx, l, box, "middle", color, z, false);
       }
@@ -440,6 +471,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
     }
     case "draw": {
       const color = PALETTE[s.props.color].solid;
+      if (!s.props.isHighlighter) lineShadow(ctx, z);
       ctx.translate(s.x, s.y);
       ctx.fillStyle = color;
       if (s.props.isHighlighter) ctx.globalAlpha *= 0.35;
@@ -467,11 +499,12 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
     case "frame": {
       const { x, y } = s;
       const { w, h } = s.props;
-      ctx.fillStyle = FRAME_BG;
-      ctx.fillRect(x, y, w, h);
+      const tok = ACTIVE_THEME.frame;
+      const path = rectSurfacePath({ x, y, w, h }, tok, s.id);
+      fillSurface(ctx, path, { x, y, w, h }, FRAME_BG, tok, z);
       ctx.strokeStyle = FRAME_BORDER;
       ctx.lineWidth = 1 / z;
-      ctx.strokeRect(x, y, w, h);
+      ctx.stroke(path);
       if (env.editingId !== s.id) {
         const lb = frameLabelBox(s, z);
         ctx.font = font(FRAME_LABEL_PX / z, 500);

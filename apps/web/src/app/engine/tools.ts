@@ -9,7 +9,7 @@ import { bendFromDrag } from "./arrows";
 import { boundsOfPoints, boxCenter, dist, rotateAround, unionBoxes } from "./geom";
 import { snapBox } from "./snapping";
 import { keepsAspect } from "./shapes";
-import { STICKY_SIZE, FONT_SIZE, LINE_HEIGHT } from "./theme";
+import { STICKY_SIZE, FONT_SIZE, LINE_HEIGHT, themeFont, geoStrokeDefault } from "./theme";
 
 const SNAP_PX = 8;
 const dragThreshold = (e: PointerInfo) => (e.pointerType === "touch" ? 6 : 4);
@@ -547,13 +547,13 @@ export class CreateBoxInteraction implements Interaction {
     const base = editor.baseShape(b.x, b.y);
     switch (this.kind) {
       case "sticky":
-        return { ...base, type: "sticky", props: { w: STICKY_SIZE, h: STICKY_SIZE, color: styles.stickyColor, size: "m", align: "middle", text: "" } };
+        return { ...base, type: "sticky", props: { w: STICKY_SIZE, h: STICKY_SIZE, color: styles.stickyColor, size: "m", align: "middle", text: "", ...themeFont("sticky") } };
       case "text":
-        return { ...base, type: "text", props: { w: Math.max(b.w, 20), color: styles.color, size: styles.size, align: "start", autoSize: !dragged, text: "" } };
+        return { ...base, type: "text", props: { w: Math.max(b.w, 20), color: styles.color, size: styles.size, align: "start", autoSize: !dragged, text: "", ...themeFont("text") } };
       case "geo":
         return {
           ...base, type: "geo",
-          props: { w: b.w, h: b.h, geo: styles.geo, color: styles.color, fill: styles.fill, dash: styles.dash, size: styles.size, align: "middle", text: "" },
+          props: { w: b.w, h: b.h, geo: styles.geo, color: styles.color, fill: styles.fill, dash: styles.dash, size: styles.size, align: "middle", text: "", ...themeFont("geo"), ...geoStrokeDefault() },
         };
       case "frame":
         return { ...base, index: editor.indexBelow(1)[0]!, type: "frame", props: { w: b.w, h: b.h, name: "Frame" } };
