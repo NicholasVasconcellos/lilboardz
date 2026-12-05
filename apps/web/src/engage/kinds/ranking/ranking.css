@@ -1,0 +1,53 @@
+/* Ranking activity (join page and board panels). --ob-* tokens only; 44 px targets. */
+.ob-rank-head { font-size: 14px; font-weight: 700; margin: 12px 0 6px; color: var(--ob-ink); }
+.ob-rank-help, .ob-rank-hint { color: var(--ob-ink); }
+.ob-rank-list, .ob-rank-pool, .ob-rank-res { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ob-rank-empty {
+  min-height: 44px; display: flex; align-items: center; justify-content: center; padding: 8px 12px;
+  border: 1px dashed var(--ob-line); border-radius: var(--ob-radius, 12px); color: var(--ob-ink); opacity: 0.75;
+}
+.ob-rank-row {
+  display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 2px 4px;
+  border: 1px solid var(--ob-line); border-radius: var(--ob-radius, 12px);
+  background: var(--ob-panel); color: var(--ob-ink);
+  touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.ob-rank-lifted { border-color: var(--ob-accent); box-shadow: var(--ob-shadow); transform: scale(1.02); position: relative; z-index: 1; }
+.ob-rank-num { min-width: 24px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ob-rank-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ob-rank-tools { display: flex; }
+.ob-rank-btn {
+  min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 8px; background: none; color: var(--ob-ink); cursor: pointer; padding: 0;
+}
+.ob-rank-btn[aria-disabled="true"] { opacity: 0.35; cursor: default; }
+.ob-rank-btn:focus-visible, .ob-rank-chip:focus-visible { outline: 3px solid var(--ob-accent); outline-offset: 2px; }
+.ob-rank-handle { touch-action: none; cursor: grab; }
+.ob-rank-handle[aria-pressed="true"] { color: var(--ob-accent); }
+.ob-rank-pool { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.ob-rank-chip { width: 100%; }
+@media (max-width: 359px) {
+  .ob-rank-row { flex-wrap: wrap; }
+  .ob-rank-tools { width: 100%; justify-content: flex-end; }
+}
+.ob-rank-res-row { display: flex; align-items: center; gap: 10px; color: var(--ob-ink); }
+.ob-rank-badge {
+  min-width: 32px; height: 32px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1.5px solid var(--ob-ink); border-radius: 16px; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 13px;
+}
+.ob-rank-res-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ob-rank-bar { display: block; height: 4px; border-radius: 2px; background: var(--ob-line); overflow: hidden; }
+.ob-rank-fill { display: block; height: 100%; background: var(--ob-accent); }
+.ob-rank-avg { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.ob-rank-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@media (prefers-reduced-motion: reduce) { .ob-rank-lifted { transform: none; } }
+/* Board editor (definition fields). */
+.ob-rank-edit-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ob-rank-edit-line { display: flex; align-items: center; gap: 2px; }
+.ob-rank-edit-line .ob-input { flex: 1; min-width: 0; }
+.ob-rank-edit-btn {
+  min-width: 28px; min-height: 28px; border: 0; border-radius: 6px; background: none;
+  color: var(--ob-ink); font: inherit; cursor: pointer;
+}
+.ob-rank-edit-btn:disabled { opacity: 0.35; cursor: default; }
+.ob-rank-edit-btn:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 1px; }

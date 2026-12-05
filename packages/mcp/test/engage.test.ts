@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { z } from 'zod';
 import type { Client } from '@modelcontextprotocol/client';
 import { CollabDoc, COLLAB_MAP } from '@open-board/schema/collab';
-import { CommonDef, EngageDoc, MAX_RESPONDENTS, RESPONSES_MAP, registerKind, getKind, withoutProductionKinds, type ActivityKind } from '@open-board/schema/engage';
+import { CommonDef, EngageDoc, MAX_RESPONDENTS, RESPONSES_MAP, registerKind, suspendKinds, getKind, listKinds, type ActivityKind } from '@open-board/schema/engage';
 import { testKind } from '@open-board/schema/engage/testkind';
 import { MemoryBackend } from '../src/board/backend.js';
 import { BoardService } from '../src/session.js';
@@ -149,7 +149,7 @@ describe('engage tools', () => {
 
     it('a kind this server does not have is refused', async () => {
       for (const u of unregister) u();
-      const restore = withoutProductionKinds();
+      const restore = suspendKinds();
       try {
         const { alice } = await ctx();
         expect((await alice('create_activity', { def: { kind: 'test', title: 'x' } })).error).toMatch(/no activity kinds are available/);

@@ -291,6 +291,10 @@ export class EngageDoc {
       const c = kind.check(def, value);
       if (c !== true) throw new Error(c);
     }
+    if (kind.checkSubmit) {
+      const c = kind.checkSubmit(def, value);
+      if (c !== true) throw new Error(c);
+    }
     let key = `${id}|${participantKey}`;
     if (kind.keys === "multi") {
       const itemId = opts?.itemId;

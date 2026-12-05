@@ -142,7 +142,7 @@ describe("EngagePanel", () => {
   });
 
   it("Add activity lists registered kinds and inserts one; Add join card inserts a join card", () => {
-    un.push(registerKind(testKind));
+    un.push(suspendKinds(), registerKind(testKind));
     const { el, editor } = mount();
     click(byText(el, "Add activity"));
     const item = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.includes("Test activity"))!;

@@ -10,6 +10,7 @@ export * from "./doc";
 export * from "./bridge";
 export * from "./wordcloud";
 export * from "./wordcloudLayout";
+export * from "./ranking";
 export * from "./points";
-export { withoutProductionKinds } from "./kinds";
+import "./kinds";
 export { Reaction, REACTION_EMOJIS, type ReactionEmoji, MAX_REACTIONS } from "../collab";

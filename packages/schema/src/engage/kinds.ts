@@ -5,22 +5,14 @@
 import { registerKind, type ActivityKind } from "./registry";
 import { choiceKind } from "./choice";
 import { wordcloudKind } from "./wordcloud";
+import { rankingKind } from "./ranking";
 import { pointsKind } from "./points";
 
 const PRODUCTION_KINDS: ActivityKind[] = [
   choiceKind,
   wordcloudKind,
+  rankingKind,
   pointsKind,
 ];
 
-let offs = PRODUCTION_KINDS.map((k) => registerKind(k));
-
-/** Tests only: unregister every production kind. Returns a function that registers them again. */
-export function withoutProductionKinds(): () => void {
-  offs.forEach((off) => off());
-  offs = [];
-  return () => {
-    offs.forEach((off) => off());
-    offs = PRODUCTION_KINDS.map((k) => registerKind(k));
-  };
-}
+for (const k of PRODUCTION_KINDS) registerKind(k);
