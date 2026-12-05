@@ -23,6 +23,7 @@ import { ACCENT, CANVAS_BG, FONT_FAMILY, GRID_DOT, SNAP_GUIDE, STICKY_SIZE, type
 import { TextEditor } from "./textEditor";
 import * as tools from "./tools";
 import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
+import { expandGroups, handleCommandKey } from "./commands";
 import type { Peer } from "../../sync/presence";
 import { safeLinkHref } from "../../security/links";
 
@@ -105,6 +106,13 @@ const QUICK_DOT_OFFSET = 22;
 /** Page units between a shape and the one quick-create makes. */
 export const QUICK_GAP = 80;
 
+/** Right-click on the board: where, and what it hit (null = empty canvas). */
+export interface ContextMenuRequest {
+  client: Vec;
+  page: Vec;
+  targetId: string | null;
+}
+
 export interface Interaction {
   move(e: PointerInfo): void;
   up(e: PointerInfo): void;
@@ -174,6 +182,7 @@ export class Editor {
   private disposers: Array<() => void> = [];
   private uiListeners = new Set<() => void>();
   private cameraListeners = new Set<(c: Camera) => void>();
+  private contextMenuListeners = new Set<(r: ContextMenuRequest) => void>();
   private userCameraListeners = new Set<() => void>();
   /** Other people on the board: cursors and selections drawn on the overlay. */
   peers: readonly Peer[] = [];
@@ -250,6 +259,13 @@ export class Editor {
       this.cameraListeners.delete(l);
     };
   }
+  subscribeContextMenu(l: (r: ContextMenuRequest) => void) {
+    this.contextMenuListeners.add(l);
+    return () => {
+      this.contextMenuListeners.delete(l);
+    };
+  }
+
   /** Camera moves not made by follow mode (pan, zoom, fit...). */
   subscribeUserCamera(l: () => void) {
     this.userCameraListeners.add(l);
@@ -571,7 +587,9 @@ export class Editor {
   }
 
   /** Topmost shape at a page point. */
-  getShapeAt(p: Vec, opts: { margin?: number; filter?: (s: ShapeRecord) => boolean; includeLocked?: boolean } = {}): ShapeRecord | null {
+  getShapeAt(
+    p: Vec, opts: { margin?: number; filter?: (s: ShapeRecord) => boolean; includeLocked?: boolean } = {},
+  ): ShapeRecord | null {
     const margin = (opts.margin ?? 8) / this.camera.z;
     const frameLabelPad = 30 / this.camera.z;
     // Frame titles sit above the frame, so look a little further down for frames.
@@ -647,6 +665,7 @@ export class Editor {
     const f = this.selectionFrame();
     if (!f) return [];
     if (this.textEditor.editingId) return [];
+    // Locked shapes can be selected (to unlock them) but not resized.
     if (this.selectedShapes().every((x) => x.isLocked)) return [];
     const s = f.single;
     if (s?.type === "arrow") {
@@ -1393,7 +1412,7 @@ export class Editor {
   }
 
   deleteSelection() {
-    this.deleteShapes(this.selection);
+    this.deleteShapes([...this.selection].filter((id) => !this.store.getShape(id)?.isLocked));
   }
 
   nudge(dx: number, dy: number) {
@@ -1464,11 +1483,21 @@ export class Editor {
     if (!shapes.length) return [];
     const idMap = new Map<string, string>();
     for (const s of shapes) idMap.set(s.id, createShapeId());
+    // Copies form their own groups, never joining the originals'.
+    const groupMap = new Map<string, string>();
+    const regroup = (meta: Record<string, unknown>) => {
+      const g = meta.groupId;
+      if (typeof g !== "string" || !g) return meta;
+      if (!groupMap.has(g)) groupMap.set(g, createShapeId().slice("shape:".length));
+      return { ...meta, groupId: groupMap.get(g)! };
+    };
     const sorted = [...shapes].sort((a, b) => compareIndex(a.index, b.index));
     const keys = this.indexAbove(sorted.length);
     const out: AnyRecord[] = sorted.map((s, i) => {
       const parent = idMap.get(s.parentId);
-      return { ...s, id: idMap.get(s.id)!, parentId: parent ?? DEFAULT_PAGE_ID, index: keys[i]!, x: s.x + dx, y: s.y + dy } as ShapeRecord;
+      return {
+        ...s, id: idMap.get(s.id)!, parentId: parent ?? DEFAULT_PAGE_ID, index: keys[i]!, x: s.x + dx, y: s.y + dy, meta: regroup(s.meta),
+      } as ShapeRecord;
     });
     for (const b of bindings) {
       const from = idMap.get(b.fromId);
@@ -1567,7 +1596,7 @@ export class Editor {
     on(el, "pointermove", this.onPointerMove);
     on(el, "pointerup", this.onPointerUp);
     on(el, "pointercancel", this.onPointerCancel);
-    on(el, "contextmenu", (e: Event) => e.preventDefault());
+    on(el, "contextmenu", this.onContextMenu);
     on(this.container, "wheel", this.onWheel, { passive: false });
     on(this.container, "gesturestart", this.onGesture, { passive: false } as AddEventListenerOptions);
     on(this.container, "gesturechange", this.onGesture, { passive: false } as AddEventListenerOptions);
@@ -1705,6 +1734,24 @@ export class Editor {
     this.textEditor.start(s.id, false, step);
   }
 
+  private onContextMenu = (e: MouseEvent) => {
+    e.preventDefault();
+    if (this.interaction || this.pinch) return;
+    if (this.textEditor.editingId) this.textEditor.stop();
+    const info = this.pointerInfo(e);
+    const hit = this.tool === "select" || this.tool === "hand"
+      ? this.getShapeAt(info.page, { includeLocked: true })
+      : null;
+    if (this.tool !== "select") this.setTool("select");
+    if (hit) {
+      if (!this.selection.has(hit.id)) this.setSelection(expandGroups(this, [hit.id]));
+    } else {
+      this.setSelection([]);
+    }
+    const req = { client: { x: e.clientX, y: e.clientY }, page: info.page, targetId: hit?.id ?? null };
+    for (const l of this.contextMenuListeners) l(req);
+  };
+
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const r = this.overlayCanvas.getBoundingClientRect();
@@ -1767,6 +1814,7 @@ export class Editor {
       e.preventDefault();
       return;
     }
+    if (handleCommandKey(this, e)) return;
     if (mod) {
       switch (key) {
         case "z":
@@ -1900,6 +1948,7 @@ export class Editor {
     this.uiListeners.clear();
     this.cameraListeners.clear();
     this.userCameraListeners.clear();
+    this.contextMenuListeners.clear();
   }
 
   // Helpers for interactions
