@@ -109,6 +109,10 @@ describe('HTTP transport', () => {
     expect((inSpace.structuredContent as { boards: Array<{ id: string; starred: boolean }> }).boards).toMatchObject([{ id: 'b1', starred: true }]);
     const created = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'sticky', props: { text: 'from MCP' } }] } });
     expect(created.isError).toBeFalsy();
+    const node = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'node', props: { text: 'node' } }] } });
+    expect(node.isError).toBeFalsy();
+    const nodeId = (node.structuredContent as { ids: string[] }).ids[0]!;
+    expect(new BoardStore(ctx.doc).get(nodeId)!.type).toBe('sticky');
     const renamed = await c.callTool({ name: 'update_board', arguments: { boardId: 'b1', name: 'Retro', icon: 'rocket' } });
     expect(renamed.structuredContent).toMatchObject({ name: 'Retro', icon: 'rocket' });
     for (const bad of ['<b>', 'unicorn', '🚀']) {

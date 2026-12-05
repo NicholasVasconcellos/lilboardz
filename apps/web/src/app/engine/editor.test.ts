@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor, INDEX_SOFT_MAX, type PointerInfo } from "./editor";
@@ -8,7 +8,15 @@ import { distToPolyline } from "./geom";
 import { surfaceOutline } from "./render";
 import { setActiveTheme } from "./theme";
 import type { Vec } from "./camera";
+import * as hover from "./hover";
+import { exportSvg } from "./export";
 import { ArrowCreateInteraction, ArrowHandleInteraction, TranslateInteraction } from "./tools";
+
+// Record what the overlay hands to the hover painter.
+vi.mock("./hover", async (orig) => {
+  const m = await orig<typeof import("./hover")>();
+  return { ...m, drawHover: vi.fn() };
+});
 
 // jsdom has no 2D canvas or ResizeObserver; the engine only needs no-op stand-ins.
 beforeAll(() => {
@@ -515,5 +523,188 @@ describe("pack shape placement", () => {
     ed.armIcon(icon);
     ed.setTool("select");
     expect(ed.pendingIcon).toBeNull();
+  });
+});
+
+describe("theme hover", () => {
+  afterEach(() => setActiveTheme(getTheme("classic")));
+  const geoShape = (id: string, geo: string, x = 0): ShapeOf<"geo"> => ({
+    id, type: "geo", parentId: "page:main", index: "a0", x, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 120, h: 80, geo, color: "black", fill: "white", dash: "solid", size: "m", align: "middle", text: "" } as ShapeOf<"geo">["props"],
+  });
+  const target = (ed: Editor) => (ed as unknown as { hoverTarget(): { id: string } | null }).hoverTarget()?.id ?? null;
+
+  it("hover target skips selected, editing, hidden, faded and interacting shapes", () => {
+    const ed = mk();
+    const id = "shape:aaaaaa01";
+    ed.store.put([sticky(id, "a0")]);
+    ed.hoverId = id;
+    expect(target(ed)).toBeNull(); // boards open on a placing tool: no hover
+    ed.setTool("select");
+    ed.hoverId = id;
+    expect(target(ed)).toBe(id);
+    ed.setTool("sticky");
+    expect(target(ed)).toBeNull(); // a stale hover id never draws on another tool
+    ed.setTool("select");
+    ed.hoverId = id;
+    ed.setSelection([id]);
+    expect(target(ed)).toBeNull();
+    ed.setSelection([]);
+    ed.faded.add(id);
+    expect(target(ed)).toBeNull();
+    ed.faded.clear();
+    ed.setHidden(() => true);
+    expect(target(ed)).toBeNull();
+    ed.setHidden(null);
+    ed.hoverId = id;
+    ed.interaction = new TranslateInteraction(ed, ptr(10, 10));
+    expect(target(ed)).toBeNull();
+    ed.interaction = null;
+    ed.textEditor.start(id, false);
+    expect(target(ed)).toBeNull();
+    ed.textEditor.stop();
+    ed.hoverId = id;
+    expect(target(ed)).toBe(id);
+  });
+
+  it("hover follows the themed outline", () => {
+    const ed = mk();
+    ed.applyTheme("amorphous");
+    ed.setTool("select");
+    const id = "shape:aaaaaa01";
+    ed.store.put([geoShape(id, "ellipse")]);
+    ed.hoverId = id;
+    const draw = vi.mocked(hover.drawHover);
+    draw.mockClear();
+    (ed as unknown as { renderOverlay(): void }).renderOverlay();
+    expect(draw).toHaveBeenCalledTimes(1);
+    const [, pts, closed, paint] = draw.mock.calls[0]!;
+    const s = ed.store.getShape(id)!;
+    const want = ed.contactGeom(s).outline.map((p) => ed.pageToScreen(p));
+    expect(closed).toBe(true);
+    expect(pts).toEqual(want);
+    expect(pts.length).toBeGreaterThan(4);
+    expect(paint.shadow).toEqual(getTheme("amorphous").hover!.shadow);
+  });
+
+  it("no hover drawn while the shape is selected", () => {
+    const ed = mk();
+    const id = "shape:aaaaaa01";
+    ed.store.put([sticky(id, "a0")]);
+    ed.hoverId = id;
+    ed.setSelection([id]);
+    const draw = vi.mocked(hover.drawHover);
+    draw.mockClear();
+    (ed as unknown as { renderOverlay(): void }).renderOverlay();
+    expect(draw).not.toHaveBeenCalled();
+  });
+
+  it("hover never reaches exports", () => {
+    const ed = mk();
+    ed.applyTheme("glass");
+    ed.store.put([sticky("shape:aaaaaa01", "a0")]);
+    ed.hoverId = null;
+    const plain = exportSvg(ed);
+    ed.hoverId = "shape:aaaaaa01";
+    expect(exportSvg(ed)).toBe(plain);
+    expect(plain).toBeTruthy();
+  });
+});
+
+describe("theme default node", () => {
+  afterEach(() => setActiveTheme(getTheme("classic")));
+  const dbl = (ed: Editor, x = 500, y = 500) => (ed as unknown as { onDoubleClick(p: PointerInfo): void }).onDoubleClick(ptr(x, y));
+  const created = (ed: Editor) => ed.store.getShape([...ed.selection][0]!)!;
+
+  it("classic: board opens on the Shape tool with rectangle; double-click empty canvas creates a sticky", () => {
+    const ed = mk();
+    expect(ed.tool).toBe("geo");
+    expect(ed.styles.geo).toBe("rectangle");
+    expect(ed.defaultNode()).toEqual({ type: "sticky" });
+    dbl(ed);
+    expect(created(ed).type).toBe("sticky");
+  });
+
+  it("amorphous: pristine board switches to the Sticky tool; double-click creates a sticky", async () => {
+    const ed = mk();
+    ed.store.setThemeId("amorphous");
+    expect(ed.tool).toBe("sticky");
+    await Promise.resolve(); // UI state is published in a microtask
+    expect(ed.getUi().tool).toBe("sticky");
+    dbl(ed);
+    expect(created(ed).type).toBe("sticky");
+  });
+
+  it("3d: pristine tool stays Shape with kind rounded; double-click creates a rounded geo with strokeWidth 0 and starts editing it", () => {
+    const ed = mk();
+    ed.store.setThemeId("3d");
+    expect(ed.tool).toBe("geo");
+    expect(ed.styles.geo).toBe("rounded");
+    dbl(ed);
+    const s = created(ed) as ShapeOf<"geo">;
+    expect(s.type).toBe("geo");
+    expect(s.props.geo).toBe("rounded");
+    expect(s.props.strokeWidth).toBe(0);
+    expect(ed.textEditor.editingId).toBe(s.id);
+  });
+
+  it("after the user picks a tool, a theme change does not change the tool", () => {
+    const ed = mk();
+    ed.setTool("select");
+    ed.applyTheme("amorphous");
+    expect(ed.tool).toBe("select");
+    ed.setTool("geo");
+    ed.applyTheme("classic");
+    ed.applyTheme("amorphous");
+    expect(ed.tool).toBe("geo");
+  });
+
+  it("theme change resets the picked kind, but not while the Shape tool is armed", () => {
+    const ed = mk();
+    ed.setTool("geo", "diamond");
+    ed.applyTheme("3d");
+    expect(ed.styles.geo).toBe("diamond");
+    ed.setTool("select");
+    ed.applyTheme("classic");
+    expect(ed.styles.geo).toBe("rectangle");
+  });
+
+  it("remote theme change (store meta write) behaves like a local one", () => {
+    const ed = mk();
+    ed.store.setThemeId("3d");
+    expect(ed.styles.geo).toBe("rounded");
+    expect(ed.defaultNode()).toEqual({ type: "geo", geo: "rounded" });
+  });
+
+  it("renaming the board keeps the picked kind", () => {
+    const ed = mk();
+    ed.setTool("geo", "star");
+    ed.setTool("select");
+    ed.store.setName("Renamed");
+    expect(ed.styles.geo).toBe("star");
+  });
+
+  it("unknown theme kind falls back to rectangle", () => {
+    const ed = mk();
+    const t = getTheme("3d");
+    const bad = { ...t, defaults: { ...t.defaults, geo: { ...t.defaults.geo, geo: "nope" } } };
+    (ed as unknown as { useThemeDefaults(t: unknown): void }).useThemeDefaults(bad);
+    expect(ed.styles.geo).toBe("rectangle");
+    expect(ed.defaultNode()).toEqual({ type: "geo", geo: "rectangle" });
+  });
+
+  it("quickCreate still copies the source type on a sticky-node theme", () => {
+    const ed = mk();
+    ed.applyTheme("amorphous");
+    ed.store.put([{ ...sticky("shape:aaaaaa01", "a0"), type: "geo", props: { w: 120, h: 80, geo: "ellipse", color: "black", fill: "white", dash: "solid", size: "m", align: "middle", text: "" } } as unknown as ShapeOf<"geo">]);
+    const id = ed.quickCreate("shape:aaaaaa01", "right")!;
+    expect(ed.store.getShape(id)!.type).toBe("geo");
+  });
+
+  it("createGeo applies the theme stroke width", () => {
+    const ed = mk();
+    ed.applyTheme("glass");
+    const s = ed.createGeo("rectangle", { x: 0, y: 0 });
+    expect(s.props.strokeWidth).toBe(2);
   });
 });

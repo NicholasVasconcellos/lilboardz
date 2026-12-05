@@ -259,4 +259,5 @@ export const MAX_TOTAL_POINTS = 500_000;
 export const MAX_TOTAL_SVG_BYTES = 8_000_000;
 
 export * from "./theme";
+export * from "./defaultNode";
 export { THEMES, DEFAULT_THEME_ID, classic, getTheme, isThemeId, themePatch, type ThemePatchOptions } from "./themes";

@@ -26,6 +26,7 @@ export function hostMethods(api: BoardApi): HostMethods {
     deleteComment: (id) => api.deleteComment(String(id)),
     info: () => api.info(),
     themes: () => api.themes(),
+    defaultNode: () => api.defaultNode(),
     theme: () => api.theme(),
     setTheme: (id, o) => api.setTheme(String(id), (o ?? {}) as Parameters<BoardApi['setTheme']>[1]),
     applyTheme: (o) => api.applyTheme((o ?? {}) as Parameters<BoardApi['applyTheme']>[0]),

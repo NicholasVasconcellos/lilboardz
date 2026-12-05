@@ -6,6 +6,10 @@
  * object at render time without rewriting records. `defaults` are the
  * schema-level props new objects get, and what "apply to all objects" writes.
  *
+ * `hover` is drawn on the overlay canvas only (pointer feedback, never exported).
+ * `defaults.node` / `defaults.geo.geo` say what a "new node" is on the theme
+ * (double-click, the tool a board opens with, agents' `type: 'node'`).
+ *
  * Add a theme: create `themes/<id>.ts` exporting a `BoardTheme`, then list it
  * in `themes/index.ts`. All colors are CSS color strings (`#rrggbb`,
  * `rgba(...)`). Lengths are page px unless noted.
@@ -77,6 +81,18 @@ export interface SurfaceToken {
   border?: string | null;
 }
 
+/** How a hovered object is marked (drawn on the overlay only; never exported). */
+export interface HoverToken {
+  /** Outline along the drawn edge. Omit = canvasUi.selection at half strength, 1.5px. null = none. width in screen px. */
+  ring?: { color: string; width: number } | null;
+  /** Soft halo outside the surface. blur in page px. Stickies and shapes only. */
+  glow?: { color: string; blur: number } | null;
+  /** Extra drop shadow outside the surface (page px): reads as raised. Stickies and shapes only. */
+  shadow?: ShadowToken | null;
+  /** Fade-in in ms (0 = instant, max 200). Ignored under reduced motion. */
+  fadeMs?: number;
+}
+
 /** App chrome (toolbars, panels, menus). Applied as CSS custom properties on :root. */
 export interface UiToken {
   bg: string;          // --ob-bg (page behind the canvas)
@@ -114,8 +130,12 @@ export type Typography = Record<"sticky" | "geo" | "text" | "label", TypeToken>;
 
 /** Props new objects get, and that "apply to all objects" writes. Only listed keys change. */
 export interface ThemeDefaults {
+  /** What a new node is: double-click, the tool a board opens with, agents' `type:'node'`. Omit to keep the app's built-in behaviour. */
+  node?: "sticky" | "geo";
   sticky: { color: ColorName; font?: FontName };
-  geo: { color: ColorName; fill: "none" | "semi" | "solid" | "white"; fillColor?: ColorName; dash: "solid" | "dashed" | "dotted"; font?: FontName; strokeWidth?: number };
+  geo: { color: ColorName; fill: "none" | "semi" | "solid" | "white"; fillColor?: ColorName; dash: "solid" | "dashed" | "dotted"; font?: FontName; strokeWidth?: number;
+    /** Shape kind the Shape tool starts on, and the kind of a geo node. Built-in ids only. Omit = rectangle. */
+    geo?: string };
   text: { color: ColorName; font?: FontName };
   arrow: { color: ColorName; dash: "solid" | "dashed" | "dotted"; kind: "straight" | "elbow" | "curved" };
   draw: { color: ColorName };
@@ -150,6 +170,8 @@ export interface BoardTheme {
   line: { shadow?: ShadowToken | null };
   /** On-canvas UI: selection, handles, snap guides. */
   canvasUi: { selection: string; handleFill: string; snapGuide: string };
+  /** Hover feedback for objects under the pointer. Omit = thin selection-colour ring. */
+  hover?: HoverToken;
   ui: UiToken;
   defaults: ThemeDefaults;
 }
@@ -206,13 +228,20 @@ export const BoardThemeSchema = z.object({
   frame: surface.extend({ fill: color, border: color, label: color }),
   line: z.object({ shadow: shadow.nullable().optional() }),
   canvasUi: z.object({ selection: color, handleFill: color, snapGuide: color }),
+  hover: z.object({
+    ring: z.object({ color, width: z.number().min(0).max(6) }).nullable().optional(),
+    glow: z.object({ color, blur: z.number().min(0).max(40) }).nullable().optional(),
+    shadow: shadow.nullable().optional(),
+    fadeMs: z.number().min(0).max(200).optional(),
+  }).optional(),
   ui: z.object({
     bg: color, panel: color, line: color, ink: color, muted: color, accent: color, accentSoft: color,
     radius: z.number().min(0), shadow: z.string().max(300), blur: z.number().min(0), font: z.enum(["sans", "serif", "mono", "hand"]),
   }),
   defaults: z.object({
+    node: z.enum(["sticky", "geo"]).optional(),
     sticky: z.object({ color: z.string(), font: z.string().optional() }),
-    geo: z.object({ color: z.string(), fill: z.enum(["none", "semi", "solid", "white"]), fillColor: z.string().optional(), dash: z.enum(["solid", "dashed", "dotted"]), font: z.string().optional(), strokeWidth: z.number().optional() }),
+    geo: z.object({ color: z.string(), fill: z.enum(["none", "semi", "solid", "white"]), fillColor: z.string().optional(), dash: z.enum(["solid", "dashed", "dotted"]), font: z.string().optional(), strokeWidth: z.number().optional(), geo: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/).optional() }),
     text: z.object({ color: z.string(), font: z.string().optional() }),
     arrow: z.object({ color: z.string(), dash: z.enum(["solid", "dashed", "dotted"]), kind: z.enum(["straight", "elbow", "curved"]) }),
     draw: z.object({ color: z.string() }),

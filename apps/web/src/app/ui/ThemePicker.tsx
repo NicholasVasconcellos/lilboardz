@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { THEMES, type BoardTheme } from "@open-board/schema";
+import { getShapeDef, hasShape } from "@open-board/shapes";
 import type { Editor } from "../engine/editor";
 import { backgroundCss } from "../engine/effects";
 import { useUi } from "./useEditor";
@@ -69,6 +70,7 @@ export function ThemePicker({ editor }: { editor: Editor }) {
                   {t.id === def && <span className="ob-theme-badge">Default</span>}
                 </span>
                 <span className="ob-theme-desc">{t.description}</span>
+                {t.defaults.node && <span className="ob-theme-desc ob-theme-node">Starts with: {startsWith(t)}</span>}
               </button>
             ))}
           </div>
@@ -107,4 +109,11 @@ export function ThemePicker({ editor }: { editor: Editor }) {
       )}
     </div>
   );
+}
+
+/** The theme's default node, in words ("Sticky note", "Rounded rectangle"). */
+export function startsWith(t: BoardTheme): string {
+  if (t.defaults.node === "sticky") return "Sticky note";
+  const kind = t.defaults.geo.geo ?? "rectangle";
+  return getShapeDef(hasShape(kind) ? kind : "rectangle").label;
 }
