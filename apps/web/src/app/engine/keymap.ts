@@ -7,7 +7,10 @@
  *
  * Scopes, in the order they are checked:
  *  - modal scopes (pushScope, latest first) and "app": window capture phase.
- *    Modal scopes skip typing targets; "app" runs for any target.
+ *    Modal scopes skip typing targets, menus, dialogs and listboxes; their arrows and
+ *    Space need the canvas focused, and Esc goes to an open popup or embed first.
+ *    While "flow" is pushed, "present" is skipped. "app" runs for any target.
+ *  - No scope runs during IME composition.
  *  - "board": the editor's bubble listener, after its target rules.
  *  - "text": the board text editor's own keydown handler.
  */
@@ -59,7 +62,7 @@ let clashes: { v: number; p: KeyPlatform; list: Array<[string, string, string]> 
  * Returns what was dropped.
  */
 export function setKeyOverrides(o: unknown): DroppedOverride[] {
-  const { overrides: clean, dropped } = sanitizeOverrides(o);
+  const { overrides: clean, dropped } = sanitizeOverrides(o, KEYMAP, platform());
   overrides = clean;
   overridesVersion++;
   for (const fn of overrideListeners) fn();
@@ -155,6 +158,14 @@ export function isTypingTarget(t: EventTarget | null): boolean {
   return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable || el.tagName === "SELECT";
 }
 
+/** An IME is composing: the key belongs to it. */
+function isComposing(e: KeyboardEvent): boolean {
+  return e.isComposing || e.keyCode === 229;
+}
+
+const POPUP_ROLES = "[role=menu], [role=dialog], [role=listbox]";
+const SLIDE_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "Spacebar"];
+
 export class KeymapDispatcher {
   private handlers = new Map<ActionId, KeyHandler[]>();
   private scopes: ModalScope[] = [];
@@ -215,14 +226,37 @@ export class KeymapDispatcher {
     };
   }
 
+  /**
+   * Whether modal scopes (presenting, flow) may take this key. Menus, dialogs and
+   * listboxes keep their own keys; arrows and Space on a focused control belong to it;
+   * Esc closes an open popup or embed before it leaves a mode.
+   */
+  private modalKey(e: KeyboardEvent): boolean {
+    if (isTypingTarget(e.target)) return false;
+    const el = e.target as HTMLElement | null;
+    if (el?.closest?.(POPUP_ROLES)) return false;
+    if ((SLIDE_KEYS.includes(e.key) || e.code === "Space") && !this.editor.isCanvasTarget(e.target)) return false;
+    if (e.key === "Escape") {
+      if (this.editor.embeds.activeId) return false;
+      if (typeof document !== "undefined" && document.querySelector(`[aria-haspopup][aria-expanded="true"], [role=menu]`)) return false;
+    }
+    return true;
+  }
+
   /** Capture-phase entry: modal scopes, then "app". */
   dispatchCapture(e: KeyboardEvent): boolean {
     if (this.runIntercept(e)) return true;
+    if (isComposing(e)) return false;
     const order: KeyScope[] = [];
-    if (!isTypingTarget(e.target)) {
-      for (let i = this.scopes.length - 1; i >= 0; i--) order.push(this.scopes[i]!);
-      // A flow play-through outranks every other modal scope (e.g. presenting), whatever the push order.
-      order.sort((a, b) => Number(b === "flow") - Number(a === "flow"));
+    if (this.scopes.length && this.modalKey(e)) {
+      // A flow play-through outranks every other modal scope, and while it is open the
+      // presenter's slide keys stay off (a flow key that doesn't apply must not change slides).
+      const flow = this.scopes.includes("flow");
+      if (flow) order.push("flow");
+      for (let i = this.scopes.length - 1; i >= 0; i--) {
+        const s = this.scopes[i]!;
+        if (s !== "flow" && !(flow && s === "present") && !order.includes(s)) order.push(s);
+      }
     }
     order.push("app");
     const done = this.dispatchIn(order, e);
@@ -233,12 +267,14 @@ export class KeymapDispatcher {
   /** Bubble-phase entry: "board". Caller has already applied the target rules. */
   dispatchBoard(e: KeyboardEvent): boolean {
     if (this.runIntercept(e)) return true;
+    if (isComposing(e)) return false;
     return this.dispatchIn(["board"], e);
   }
 
   /** Called by TextEditor.onKeyDown: "text". */
   dispatchText(e: KeyboardEvent): boolean {
     if (this.runIntercept(e)) return true;
+    if (isComposing(e)) return false;
     return this.dispatchIn(["text"], e);
   }
 
@@ -289,8 +325,10 @@ export class KeymapDispatcher {
     const p = this.getPlatform();
     const idx = this.table();
     for (const s of scopes) {
+      // Mac text editing: Ctrl+B, Ctrl+A... keep their native meaning; "mod" is Cmd only.
+      const opts = { cmdOnly: s === "text" };
       for (const c of idx.get(s) ?? []) {
-        if (!matchChord(e, c.chord, p, c.binding.match)) continue;
+        if (!matchChord(e, c.chord, p, c.binding.match, opts)) continue;
         if (c.binding.repeat === false && e.repeat) {
           // Held toggle: swallow the repeat so it doesn't type or scroll.
           if (this.latest(c.id)) {

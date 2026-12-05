@@ -481,6 +481,8 @@ export interface KeyEventLike {
   metaKey: boolean;
   altKey: boolean;
   shiftKey: boolean;
+  /** KeyboardEvent.getModifierState: AltGr presses are never shortcuts. */
+  getModifierState?(key: string): boolean;
 }
 
 function codeOf(token: string): string {
@@ -495,20 +497,34 @@ function isSymbol(token: string): boolean {
 
 function defaultMatch(c: Chord): "key" | "code" {
   if (c.alt) return "code";
+  // Shift changes the typed symbol ("[" becomes "{"), so a shifted symbol is a physical key.
+  if (c.shift && isSymbol(c.key)) return "code";
   if (c.shift && /^[0-9]$/.test(c.key)) return "code";
   return "key";
 }
 
+/** Match mode of a chord: shift + symbol is always by physical key, whatever `match` says. */
+function modeOf(c: Chord, match?: "key" | "code"): "key" | "code" {
+  if (c.shift && isSymbol(c.key)) return "code";
+  return match ?? defaultMatch(c);
+}
+
+export interface MatchOptions {
+  /** Mac only: "mod" is Cmd alone, so Ctrl keeps its native meaning (text editing: Ctrl+B, Ctrl+A...). */
+  cmdOnly?: boolean;
+}
+
 /** True when the event is exactly this chord on this platform. */
-export function matchChord(e: KeyEventLike, chord: string, p: KeyPlatform, match?: "key" | "code"): boolean {
+export function matchChord(e: KeyEventLike, chord: string, p: KeyPlatform, match?: "key" | "code", opts: MatchOptions = {}): boolean {
+  if (e.getModifierState?.("AltGraph")) return false;
   const c = parseChord(chord);
-  let mode = match ?? defaultMatch(c);
+  let mode = modeOf(c, match);
   // Non-Latin layouts (Cyrillic, Greek...): fall back to the physical key.
   if (mode === "key" && e.key.length === 1 && e.key.codePointAt(0)! > 127) mode = "code";
   // Modifiers: exact set.
   if (c.mod) {
     if (p === "mac") {
-      if (!(e.metaKey || e.ctrlKey)) return false;
+      if (opts.cmdOnly ? !e.metaKey || (e.ctrlKey && !c.ctrl) : !(e.metaKey || e.ctrlKey)) return false;
     } else {
       if (!e.ctrlKey || (e.metaKey && !c.meta)) return false;
     }
@@ -517,7 +533,8 @@ export function matchChord(e: KeyEventLike, chord: string, p: KeyPlatform, match
     if (e.metaKey !== c.meta) return false;
   }
   if (e.altKey !== c.alt) return false;
-  const ignoreShift = mode === "key" && isSymbol(c.key);
+  // "?" or "+" by key: Shift is how the symbol is typed. A chord that names Shift matches by code.
+  const ignoreShift = mode === "key" && isSymbol(c.key) && !c.shift;
   if (!ignoreShift && e.shiftKey !== c.shift) return false;
   if (mode === "code") return e.code === codeOf(c.key);
   if (c.key === "space") return e.code === "Space";
@@ -579,8 +596,13 @@ function normalizeChord(b: KeyBinding, chord: string, p: KeyPlatform): string {
     c.ctrl = false;
     c.mod = true;
   }
-  const mode = b.match ?? defaultMatch(c);
-  const dropShift = mode === "key" && isSymbol(c.key);
+  const mode = modeOf(c, b.match);
+  // By code, Shift + "/" or "=" types "?" or "+": name it like the key-mode chord for that press.
+  const typed = mode === "code" && c.shift
+    ? ({ "/": "?", "?": "?", "=": "plus", plus: "plus", "#": "#" } as Record<string, string>)[c.key]
+    : undefined;
+  if (typed) return [...MODS.filter((m) => c[m] && m !== "shift"), typed].join("+");
+  const dropShift = mode === "key" && isSymbol(c.key) && !c.shift;
   const mods = MODS.filter((m) => c[m] && !(m === "shift" && dropShift));
   // Compare by key token, whatever the match mode: "mod+g" by key and by code is one press.
   // By code, a symbol is its physical key ("?" by code is the "/" key, shift as written).
@@ -720,7 +742,9 @@ export function canRebind(b: KeyBinding): boolean {
   return b.dispatch !== false && b.listed !== false && !!b.keys?.length && !REBIND_LOCKED.has(b.id);
 }
 
-export type ChordRefusal = "locked" | "bad-chord" | "kept-key" | "reserved" | "needs-mod";
+export type ChordRefusal = "locked" | "bad-chord" | "kept-key" | "reserved" | "needs-mod" | "text-key";
+
+const TEXT_NAV_KEYS = ["left", "right", "up", "down", "backspace", "delete"];
 
 function canonical(chord: string): string | null {
   try {
@@ -731,8 +755,11 @@ function canonical(chord: string): string | null {
   }
 }
 
-/** Why `chord` can't be this action's key, or null when it can. */
-export function checkOverrideChord(b: KeyBinding, chord: string): ChordRefusal | null {
+/**
+ * Why `chord` can't be this action's key, or null when it can. With a platform, also
+ * refuses combos that platform needs for typing (Ctrl+Alt is AltGr outside Mac).
+ */
+export function checkOverrideChord(b: KeyBinding, chord: string, p?: KeyPlatform): ChordRefusal | null {
   if (!canRebind(b)) return "locked";
   const norm = canonical(chord);
   if (!norm) return "bad-chord";
@@ -740,7 +767,13 @@ export function checkOverrideChord(b: KeyBinding, chord: string): ChordRefusal |
   if (c.key === "escape" || c.key === "tab" || norm === "enter" || norm === "space") return "kept-key";
   if (c.ctrl || c.meta || RESERVED_CHORDS.includes(norm)) return "reserved";
   const scopes = scopesOf(b);
-  if ((scopes.includes("app") || scopes.includes("text")) && !c.mod) return "needs-mod";
+  if (scopes.includes("app") || scopes.includes("text")) {
+    if (!c.mod) return "needs-mod";
+    // Word and line moves and deletes while typing (Ctrl/Cmd + arrows, Backspace, Delete).
+    if (TEXT_NAV_KEYS.includes(c.key)) return "text-key";
+    // Ctrl+Alt+letter types characters on many non-Mac layouts. A default chord stays allowed.
+    if (p && p !== "mac" && c.alt && /^[a-z]$/.test(c.key) && !allChordsOf(b, p).includes(norm)) return "text-key";
+  }
   return null;
 }
 
@@ -754,6 +787,7 @@ export interface DroppedOverride {
 export function sanitizeOverrides(
   raw: unknown,
   map: readonly KeyBinding[] = KEYMAP,
+  p?: KeyPlatform,
 ): { overrides: KeyOverrideMap; dropped: DroppedOverride[] } {
   const overrides: Record<string, readonly string[]> = {};
   const dropped: DroppedOverride[] = [];
@@ -780,7 +814,7 @@ export function sanitizeOverrides(
     }
     const ok: string[] = [];
     for (const chord of v as string[]) {
-      const why = checkOverrideChord(b, chord);
+      const why = checkOverrideChord(b, chord, p);
       if (why) {
         dropped.push({ id, chord, reason: why });
         continue;

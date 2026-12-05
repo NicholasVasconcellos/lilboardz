@@ -132,7 +132,7 @@ export const Coach = forwardRef<CoachHandle, CoachProps>(function Coach(props, h
       e.stopPropagation();
       e.preventDefault();
       props.onExit();
-    } else if (e.key === "F6") {
+    } else if (editor.keymap.resolve(e.nativeEvent).includes("tutorial.focusCoach")) {
       e.preventDefault();
       editor.focus();
     }

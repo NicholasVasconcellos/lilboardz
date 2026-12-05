@@ -175,6 +175,20 @@ describe("matchChord", () => {
     expect(matchChord(ctrlZ, "mod+z", "other")).toBe(true);
     expect(matchChord(cmdZ, "mod+z", "other")).toBe(false);
   });
+  it("AltGr presses never match", () => {
+    const altGr = { key: "e", code: "KeyE", ctrlKey: true, altKey: true, getModifierState: (k: string) => k === "AltGraph" };
+    expect(matchChord(ev(altGr), "mod+alt+e", "other")).toBe(false);
+    expect(matchChord(ev({ ...altGr, getModifierState: () => false }), "mod+alt+e", "other")).toBe(true);
+  });
+  it("cmdOnly: on Mac, mod is Cmd alone (Ctrl keeps its text meaning)", () => {
+    const cmdB = ev({ key: "b", code: "KeyB", metaKey: true });
+    const ctrlB = ev({ key: "b", code: "KeyB", ctrlKey: true });
+    expect(matchChord(cmdB, "mod+b", "mac", undefined, { cmdOnly: true })).toBe(true);
+    expect(matchChord(ctrlB, "mod+b", "mac", undefined, { cmdOnly: true })).toBe(false);
+    expect(matchChord(ev({ key: "b", code: "KeyB", metaKey: true, ctrlKey: true }), "mod+b", "mac", undefined, { cmdOnly: true })).toBe(false);
+    expect(matchChord(ctrlB, "mod+b", "mac")).toBe(true);
+    expect(matchChord(ctrlB, "mod+b", "other", undefined, { cmdOnly: true })).toBe(true);
+  });
   it("shift+digit matches by code", () => {
     expect(matchChord(ev({ key: "!", code: "Digit1", shiftKey: true }), "shift+1", "other")).toBe(true);
   });
@@ -343,6 +357,52 @@ describe("overrides (plan 01b)", () => {
     ];
     expect(chordConflicts(map, ["other"])).toEqual([]);
     expect(chordConflicts(map, ["mac"]).length).toBe(1);
+  });
+
+  it("a recorded Shift+[ or Shift+- matches its press, and only that press", () => {
+    const braceL = ev({ key: "{", code: "BracketLeft", shiftKey: true });
+    const under = ev({ key: "_", code: "Minus", shiftKey: true });
+    for (const p of ["mac", "other"] as const) {
+      expect(eventChord(braceL, p)).toBe("shift+[");
+      expect(eventChord(under, p)).toBe("shift+-");
+      expect(checkOverrideChord(b("tool.hand"), "shift+[")).toBeNull();
+      expect(checkOverrideChord(b("tool.hand"), "shift+-")).toBeNull();
+      expect(matchChord(braceL, "shift+[", p)).toBe(true);
+      expect(matchChord(under, "shift+-", p)).toBe(true);
+      // An explicit match: "key" (kept for default chords) still matches the shifted symbol.
+      expect(matchChord(braceL, "shift+[", p, "key")).toBe(true);
+      // The unshifted key is a different press, both ways.
+      expect(matchChord(ev({ key: "[", code: "BracketLeft" }), "shift+[", p)).toBe(false);
+      expect(matchChord(braceL, "[", p)).toBe(false);
+      expect(matchChord(under, "-", p)).toBe(false);
+    }
+  });
+
+  it("Shift+symbol conflicts only with the same press", () => {
+    // "[" is Send to back; Shift+[ is a different press.
+    expect(conflictsFor("tool.hand", "shift+[", {}, "other").map((x) => x.id)).not.toContain("arrange.back");
+    expect(conflictsFor("tool.hand", "[", {}, "other").map((x) => x.id)).toContain("arrange.back");
+    expect(conflictsFor("tool.hand", "shift+-", {}, "other")).toEqual([]);
+    // Shift+/ is the "?" press.
+    expect(conflictsFor("tool.hand", "shift+/", {}, "other").map((x) => x.id)).toContain("view.shortcuts");
+    expect(overrideConflicts({ "tool.hand": ["shift+["], "tool.pen": ["shift+["] }, "other").length).toBeGreaterThan(0);
+  });
+
+  it("checkOverrideChord keeps typing keys for app and text actions", () => {
+    for (const c of ["mod+left", "mod+shift+right", "mod+alt+up", "mod+alt+shift+down", "mod+backspace", "mod+delete", "mod+shift+backspace"]) {
+      expect(checkOverrideChord(b("text.bold"), c), c).toBe("text-key");
+      expect(checkOverrideChord(b("file.save"), c), c).toBe("text-key");
+    }
+    // Board actions may use them.
+    expect(checkOverrideChord(b("tool.hand"), "mod+left")).toBeNull();
+    // Ctrl+Alt+letter is AltGr outside Mac.
+    expect(checkOverrideChord(b("file.save"), "mod+alt+k", "other")).toBe("text-key");
+    expect(checkOverrideChord(b("text.bold"), "mod+alt+shift+k", "other")).toBe("text-key");
+    expect(checkOverrideChord(b("file.save"), "mod+alt+k", "mac")).toBeNull();
+    expect(checkOverrideChord(b("file.save"), "mod+alt+1", "other")).toBeNull();
+    // A default chord stays allowed.
+    expect(checkOverrideChord(b("present.toggle"), "mod+alt+p", "other")).toBeNull();
+    expect(sanitizeOverrides({ "file.save": ["mod+alt+k", "mod+k"] }, MAP, "other").overrides).toEqual({ "file.save": ["mod+k"] });
   });
 
   it("withChordRemoved keeps the other shown keys", () => {

@@ -3412,7 +3412,8 @@ export class Editor {
       const el = e.target as HTMLElement;
       if (el.tagName === "A" || el.closest?.("[role=menu], [role=dialog], a")) return;
     }
-    if (e.code === "Space") {
+    // Bare Space only: Space with a modifier may be a custom shortcut.
+    if (e.code === "Space" && !mod && !e.altKey && !e.shiftKey) {
       if (!this.spaceHeld) {
         this.spaceHeld = true;
         this.updateCursor();

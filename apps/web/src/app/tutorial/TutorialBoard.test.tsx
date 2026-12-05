@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Editor } from "../engine/editor";
+import { setKeyOverrides } from "../engine/keymap";
 import { TOOLBAR_KEY } from "../prefs/toolbarLayout";
 import * as lib from "../store/library";
 import TutorialBoard from "./TutorialBoard";
@@ -106,6 +107,26 @@ describe("TutorialBoard", () => {
     });
     expect(location.search).toBe("");
     expect(location.hash).toBe("#board1");
+  });
+
+  it("the card's focus key follows a custom Move focus shortcut", async () => {
+    await render("move-around");
+    const ed = w.__editor!;
+    const inCard = () => card()!.querySelector<HTMLButtonElement>("button")!;
+    const key = (k: string) => new KeyboardEvent("keydown", { key: k, code: k, bubbles: true, cancelable: true });
+    inCard().focus();
+    inCard().dispatchEvent(key("F6"));
+    expect(document.activeElement).toBe(ed.overlayCanvas);
+    setKeyOverrides({ "tutorial.focusCoach": ["f2"] });
+    try {
+      inCard().focus();
+      inCard().dispatchEvent(key("F6"));
+      expect(document.activeElement).toBe(inCard());
+      inCard().dispatchEvent(key("F2"));
+      expect(document.activeElement).toBe(ed.overlayCanvas);
+    } finally {
+      setKeyOverrides({});
+    }
   });
 
   it("no pulse class and still pictures when motion is off", async () => {
