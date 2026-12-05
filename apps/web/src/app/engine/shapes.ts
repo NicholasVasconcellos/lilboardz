@@ -126,6 +126,8 @@ function strokePad(s: ShapeRecord): number {
       return DRAW_SIZE[s.props.size];
     case "sticky":
       return 8; // shadow
+    case "emoji":
+      return s.props.sticker ? 8 : 0;
     default:
       return 0;
   }
@@ -140,6 +142,8 @@ export function computeGeom(s: ShapeRecord, resolveArrow: ArrowResolver): ShapeG
   switch (s.type) {
     case "sticky":
     case "frame":
+    case "emoji":
+    case "gif":
       box = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
       outline = boxCorners(box);
       break;
@@ -206,4 +210,6 @@ export function shapeTouchesBox(s: ShapeRecord, g: ShapeGeom, b: Box): boolean {
 }
 
 export const canRotate = (s: ShapeRecord) => s.type !== "frame" && s.type !== "arrow";
+/** Media shapes keep their aspect ratio when resized. */
+export const keepsAspect = (s: ShapeRecord) => s.type === "emoji" || s.type === "gif";
 export const hasText = (s: ShapeRecord) => s.type === "sticky" || s.type === "text" || s.type === "geo";
