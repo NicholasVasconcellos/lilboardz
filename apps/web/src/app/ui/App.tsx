@@ -36,6 +36,7 @@ import { ShortcutsDialog } from "./Shortcuts";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
+import { setRankAnimEnabled } from "../../engage/kinds/ranking/rankAnim";
 import { getDefaultThemeId, markFreshBoard, takeFreshBoard } from "./themePrefs";
 
 installChrome();
@@ -288,6 +289,15 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       },
     };
   }, [editor]);
+
+  // Card animations (ranking reorder) follow the Reduce motion pref and the OS setting.
+  useEffect(() => {
+    const mq = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const apply = () => setRankAnimEnabled(!p.reducedMotion && !mq?.matches);
+    apply();
+    mq?.addEventListener?.("change", apply);
+    return () => mq?.removeEventListener?.("change", apply);
+  }, [p.reducedMotion]);
 
   // Ctrl/Cmd+S saves the native file; "?" lists shortcuts.
   useEffect(() => {

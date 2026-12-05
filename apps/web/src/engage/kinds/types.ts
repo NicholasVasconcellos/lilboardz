@@ -13,6 +13,8 @@ export interface ParticipantProps<D = any, R = any> {
   /** Report the value; null means "not valid yet" (Send stays disabled). Never write to the doc. */
   onChange(v: R | null): void;
   disabled: boolean;
+  /** Stable per participant, activity and revision (per-person shuffles, saved drafts). */
+  seed?: string;
 }
 
 export interface KindJoinUI<D = any, R = any, S = any> {
@@ -33,6 +35,12 @@ export interface CardEnv {
   accent: string;
   muted: string;
   font(px: number, bold?: boolean): string;
+  /** Activity shape id (per-card state such as animations). */
+  id?: string;
+  /** Live canvas: animations may run. Off for exports. */
+  animate?: boolean;
+  /** Card state; draft when there are no results. */
+  state?: "draft" | "open" | "closed";
 }
 
 export interface KindCanvasUI<D = any, S = any> {
