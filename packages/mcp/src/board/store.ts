@@ -5,7 +5,7 @@
  * Writes run in a Yjs transaction tagged with an origin naming the actor.
  */
 import * as Y from 'yjs';
-import { CONNECTION_SIDES, getTheme, isThemeId, MAX_TOTAL_SVG_BYTES, SIDE_ANCHORS, THEME_META_KEY, THEMES, type ConnectionSide } from '@open-board/schema';
+import { CONNECTION_SIDES, facingSide, getTheme, isThemeId, MAX_TOTAL_SVG_BYTES, SIDE_ANCHORS, THEME_META_KEY, THEMES, type ConnectionSide } from '@open-board/schema';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
   BOARD_ICONS, DEFAULT_PAGE, MAX_BOARD_NAME, META_KEY, parseBoardIcon, parseBoardName, MAX_SHAPES_PER_BOARD, MAX_TOTAL_POINTS, Meta, ParentId, RECORDS_KEY, SHAPE_TYPES, WORLD_LIMIT,
@@ -277,6 +277,11 @@ export class BoardStore {
     this.invalidate();
   }
 
+  /** Throws limit_exceeded unless `n` more records fit on the board. */
+  assertRoom(n: number) {
+    if (this.records.size + n > MAX_SHAPES_PER_BOARD) throw new BoardError('limit_exceeded', `boards are limited to ${MAX_SHAPES_PER_BOARD} records`);
+  }
+
   /**
    * Create an arrow bound to two shapes. Each end attaches at a fixed contact
    * point: a side midpoint ('auto' = the side facing the other shape) or an
@@ -288,7 +293,7 @@ export class BoardStore {
     if (!b) throw new BoardError('not_found', `${toId} not found`);
     if (fromId === toId) throw new BoardError('invalid_input', 'cannot connect a shape to itself');
     const anchors = { start: resolveAnchor(a, b, ends.from), end: resolveAnchor(b, a, ends.to) };
-    if (this.records.size + 3 > MAX_SHAPES_PER_BOARD) throw new BoardError('limit_exceeded', `boards are limited to ${MAX_SHAPES_PER_BOARD} records`);
+    this.assertRoom(3);
     const arrow = this.create({ type: 'arrow', props: { ...props, start: center(a), end: center(b) } });
     this.transact(() => {
       for (const [terminal, target] of [['start', fromId], ['end', toId]] as const) {
@@ -378,23 +383,9 @@ export function resolveAnchor(s: ShapeRecord, other: ShapeRecord | { x: number; 
     }
     return { x, y };
   }
-  if (input === 'auto') return { ...SIDE_ANCHORS[facingSide(s, 'type' in other ? center(other as ShapeRecord) : other)] };
+  if (input === 'auto') return { ...SIDE_ANCHORS[facingSide(bounds(s), s.rotation || 0, 'type' in other ? center(other as ShapeRecord) : other)] };
   if (typeof input === 'string' && (CONNECTION_SIDES as readonly string[]).includes(input)) return { ...SIDE_ANCHORS[input as ConnectionSide] };
   throw new BoardError('invalid_input', "side must be 'top', 'right', 'bottom', 'left', 'auto' or {x,y} from 0 to 1");
-}
-
-/** The side of `s` that faces page point `p` (in the shape's own, unrotated frame). */
-export function facingSide(s: ShapeRecord, p: { x: number; y: number }): ConnectionSide {
-  const c = center(s);
-  const r = -(s.rotation || 0);
-  const dx0 = p.x - c.x, dy0 = p.y - c.y;
-  const dx = dx0 * Math.cos(r) - dy0 * Math.sin(r);
-  const dy = dx0 * Math.sin(r) + dy0 * Math.cos(r);
-  const b = bounds(s);
-  // Compare against the box's aspect so a wide shape faces sideways only when the point is really to its side.
-  const nx = b.w > 0 ? dx / b.w : dx, ny = b.h > 0 ? dy / b.h : dy;
-  if (Math.abs(nx) >= Math.abs(ny)) return nx >= 0 ? 'right' : 'left';
-  return ny >= 0 ? 'bottom' : 'top';
 }
 
 export function center(s: ShapeRecord): { x: number; y: number } {
