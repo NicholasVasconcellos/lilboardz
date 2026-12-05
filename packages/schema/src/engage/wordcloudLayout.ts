@@ -112,7 +112,10 @@ export function layoutCloud(words: readonly CloudWord[], w: number, h: number, m
   if (!list.length) return { vw, vh, items: [], skipped: 0 };
   const maxC = list[0]!.count;
   const minC = list[list.length - 1]!.count;
-  const rings = Math.ceil(Math.max(vw, vh) / 2 / STEP) + 1;
+  // Plan ring count, capped where every further ring is fully outside the box: the x step scales
+  // with vw / vh, so both axes leave the box once r * STEP > 0.6 * vh (start offset <= 10%, plus
+  // rounding). Same layouts; wide boxes stop scanning ~50k dead spiral points per unplaced word.
+  const rings = Math.min(Math.ceil(Math.max(vw, vh) / 2 / STEP) + 1, Math.ceil((0.6 * vh + 2) / STEP) + 1);
   const sp = spiral(rings);
   const xStep = (STEP * vw) / vh;
   let last: CloudLayout = { vw, vh, items: [], skipped: list.length };

@@ -127,6 +127,17 @@ describe("tweens", () => {
     expect(tweenPoses("card", L1, 1300, true).poses.some((p) => p.item.key === "c")).toBe(false);
   });
 
+  it("a removed word keeps fading when another change arrives mid-fade", () => {
+    const L3 = layoutCloud([{ key: "a", text: "a", count: 5 }, { key: "b", text: "b", count: 1 }], 600, 600, 50);
+    tweenPoses("card", L2, 0, true);
+    tweenPoses("card", L1, 1000, true);
+    const r = tweenPoses("card", L3, 1100, true);
+    const c = r.poses.find((p) => p.item.key === "c")!;
+    expect(c.alpha).toBeGreaterThan(0);
+    expect(c.alpha).toBeLessThan(1);
+    expect(tweenPoses("card", L3, 1100 + 200, true).poses.some((p) => p.item.key === "c")).toBe(false);
+  });
+
   it("no animation: target at once; requestFrame only while animating", () => {
     const r = tweenPoses("card", L2, 0, false);
     expect(r.active).toBe(false);

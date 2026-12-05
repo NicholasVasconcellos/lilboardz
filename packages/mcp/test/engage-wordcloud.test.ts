@@ -59,7 +59,7 @@ describe('word cloud over MCP', () => {
   });
 
   it('kind_op hide / unhide / merge / unmerge change results; caps; undo; works on drafts', async () => {
-    const { alice, carol, id, doc } = await started();
+    const { alice, carol, id, doc, backend } = await started();
     // draft: hide before the word arrives
     const h = await alice('activity', { id, action: 'kind_op', payload: { op: 'hide', words: ['XYZ!'] } });
     expect(h.error).toBeUndefined();
@@ -76,7 +76,10 @@ describe('word cloud over MCP', () => {
     expect(await words()).toEqual([['team work', 1], ['teamwork', 1], ['xyz', 1]]);
     // the published def follows (participants filter locally)
     const link = new CollabDoc(doc).engage()!;
-    expect(link).not.toBeNull();
+    await alice('activity', { id, action: 'kind_op', payload: { op: 'merge', from: ['team work'], into: 'teamwork' } });
+    const pub = new EngageDoc(backend.engageDocs.get(link.engageId)!).activity(id)!;
+    expect(pub.def).toMatchObject({ merges: [{ from: 'team work', into: 'teamwork' }], hidden: [] });
+    await alice('activity', { id, action: 'kind_op', payload: { op: 'unmerge', words: ['team work'] } });
     // undo reverts the last op
     await alice('activity', { id, action: 'kind_op', payload: { op: 'hide', words: ['xyz'] } });
     expect(await words()).toEqual([['team work', 1], ['teamwork', 1]]);

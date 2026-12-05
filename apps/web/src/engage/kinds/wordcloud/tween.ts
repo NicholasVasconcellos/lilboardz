@@ -47,11 +47,14 @@ export function tweenPoses(id: string | undefined, layout: CloudLayout, now: num
   }
   if (s.target !== layout) {
     const keys = new Set(layout.items.map((i) => i.key));
+    // Words still fading out from the previous change keep fading from where they are.
+    const fading = Math.max(0, 1 - (now - s.start) / FADE_OUT_MS);
+    const still = fading > 0 ? s.leaving.map((p) => ({ ...p, alpha: p.alpha * fading })) : [];
     s = {
       target: layout,
       start: now,
       from: s.last,
-      leaving: [...s.last.values()].filter((p) => !keys.has(p.item.key)),
+      leaving: [...s.last.values(), ...still].filter((p) => !keys.has(p.item.key)),
       last: s.last,
     };
     states.set(id, s);

@@ -100,6 +100,15 @@ describe("layoutCloud", () => {
     times.sort((a, b) => a - b);
     expect(times[2]!).toBeLessThan(60);
   });
+
+  it("performance: crowded wide box (every scale, unplaced words scan the spiral) stays bounded", () => {
+    const long = Array.from({ length: 100 }, (_, i) => ({ key: `w${i} ${"w".repeat(26)}`, text: `W${i} ${"W".repeat(26)}`, count: 2 }));
+    const t = performance.now();
+    const l = layoutCloud(long, 900, 300, 100);
+    expect(performance.now() - t).toBeLessThan(400);
+    expect(l.skipped).toBeGreaterThan(0);
+    checkSane(l, 100);
+  });
 });
 
 describe("estimateWidth and colors", () => {
