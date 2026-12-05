@@ -5,7 +5,7 @@
  */
 import { BoardStore, bounds, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
-import { SHAPE_TYPES, type ShapeRecord, type ShapeType } from '../schema.js';
+import { SHAPE_TYPES, createShapeId, type ShapeRecord, type ShapeType } from '../schema.js';
 
 export interface Limits {
   /** Max created + updated shapes per call or script. */
@@ -21,8 +21,10 @@ export const DEFAULT_LIMITS: Limits = { maxWrites: 2000, maxDeletes: 200, maxFin
 export interface ShapeSummary {
   id: string; type: string; x: number; y: number; w: number; h: number;
   text?: string; color?: string; parentId?: string; geo?: string; name?: string;
-  locked?: true;
+  locked?: true; groupId?: string;
 }
+
+export type AlignKind = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
 
 export interface FindQuery {
   type?: ShapeType | ShapeType[];
@@ -173,6 +175,95 @@ export class BoardApi {
     return this.update(shapes.map((s, i) => ({ id: s.id, x: x0 + (i % cols) * cellW, y: y0 + Math.floor(i / cols) * cellH })));
   }
 
+  // ---------------- organize (same results as the app's right-click menu) ----------------
+
+  /** Group shapes so the app selects and moves them together. Returns the group id. */
+  group(ids: string[]): string {
+    const list = this.uniqueIds(ids, 2);
+    const groupId = createShapeId().slice('shape:'.length);
+    this.update(list.map((id) => ({ id, meta: { groupId } })));
+    return groupId;
+  }
+
+  /** Remove shapes from their groups. */
+  ungroup(ids: string[]): string[] {
+    return this.update(this.uniqueIds(ids, 1).map((id) => ({ id, meta: { groupId: null } })));
+  }
+
+  /** Every shape in the same group as each id (ids included). */
+  groupMembers(ids: string[]): string[] {
+    const groups = new Set(ids.map((id) => groupOf(this.get(id))).filter((g): g is string => !!g));
+    const out = new Set(ids);
+    if (groups.size) for (const s of this.store.shapes()) { const g = groupOf(s); if (g && groups.has(g)) out.add(s.id); }
+    return [...out];
+  }
+
+  lock(ids: string[], locked = true): string[] {
+    const todo = this.uniqueIds(ids, 1).filter((id) => this.get(id).isLocked !== locked);
+    return todo.length ? this.update(todo.map((id) => ({ id, isLocked: locked }))) : [];
+  }
+
+  /** Line shapes up along one edge or center of their combined bounds. */
+  align(ids: string[], kind: AlignKind): string[] {
+    const shapes = this.uniqueIds(ids, 2).map((id) => this.get(id));
+    const all = union(shapes.map(bounds));
+    return this.update(shapes.map((s) => {
+      const b = bounds(s);
+      let dx = 0, dy = 0;
+      switch (kind) {
+        case 'left': dx = all.x - b.x; break;
+        case 'center': dx = all.x + all.w / 2 - (b.x + b.w / 2); break;
+        case 'right': dx = all.x + all.w - (b.x + b.w); break;
+        case 'top': dy = all.y - b.y; break;
+        case 'middle': dy = all.y + all.h / 2 - (b.y + b.h / 2); break;
+        case 'bottom': dy = all.y + all.h - (b.y + b.h); break;
+        default: throw new BoardError('invalid_input', `unknown align ${String(kind)}`);
+      }
+      return { id: s.id, x: s.x + dx, y: s.y + dy };
+    }));
+  }
+
+  /** Equal gaps between shapes along x or y; the outermost two stay put. */
+  distribute(ids: string[], axis: 'x' | 'y'): string[] {
+    if (axis !== 'x' && axis !== 'y') throw new BoardError('invalid_input', 'axis must be x or y');
+    const items = this.uniqueIds(ids, 3).map((id) => { const s = this.get(id); return { s, b: bounds(s) }; });
+    const pos = (b: Bounds) => (axis === 'x' ? b.x : b.y);
+    const len = (b: Bounds) => (axis === 'x' ? b.w : b.h);
+    items.sort((p, q) => pos(p.b) + len(p.b) / 2 - (pos(q.b) + len(q.b) / 2));
+    const first = items[0]!.b, last = items[items.length - 1]!.b;
+    const gap = (pos(last) + len(last) - pos(first) - items.reduce((a, i) => a + len(i.b), 0)) / (items.length - 1);
+    let cursor = pos(first);
+    const patches = items.map(({ s, b }) => {
+      const d = cursor - pos(b);
+      cursor += len(b) + gap;
+      return axis === 'x' ? { id: s.id, x: s.x + d } : { id: s.id, y: s.y + d };
+    });
+    return this.update(patches);
+  }
+
+  /** Put a new frame around shapes and move them into it. Returns the frame id. */
+  frame(ids: string[], opts: { name?: string; padding?: number } = {}): string {
+    const shapes = this.uniqueIds(ids, 1).map((id) => this.get(id)).filter((s) => s.type !== 'frame');
+    if (!shapes.length) throw new BoardError('invalid_input', 'no non-frame shapes to wrap');
+    const pad = Math.max(0, Math.min(1000, opts.padding ?? 40));
+    const b = union(shapes.map(bounds));
+    const [frameId] = this.create({
+      type: 'frame', x: b.x - pad, y: b.y - pad,
+      props: { name: String(opts.name ?? 'Frame').slice(0, 200), w: Math.max(1, b.w + pad * 2), h: Math.max(1, b.h + pad * 2) },
+    });
+    const inSet = new Set(shapes.map((s) => s.id));
+    this.update(shapes.filter((s) => !inSet.has(s.parentId)).map((s) => ({ id: s.id, parentId: frameId! })));
+    return frameId!;
+  }
+
+  private uniqueIds(ids: string[], min: number): string[] {
+    if (!Array.isArray(ids)) throw new BoardError('invalid_input', 'ids must be an array');
+    const list = [...new Set(ids.map(String))];
+    if (list.length < min) throw new BoardError('invalid_input', `needs at least ${min} shape${min > 1 ? 's' : ''}`);
+    for (const id of list) this.get(id);
+    return list;
+  }
+
   private assertWritable() {
     if (this.readonly) throw new BoardError('forbidden', 'this call is read-only');
   }
@@ -197,9 +288,20 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (s.type === 'frame') o.name = String(p.name ?? '');
   if (!s.parentId.startsWith('page:')) o.parentId = s.parentId;
   if (s.isLocked) o.locked = true;
+  const g = groupOf(s);
+  if (g) o.groupId = g;
   return o;
 }
 
+function groupOf(s: ShapeRecord): string | null {
+  const g = (s.meta as Record<string, unknown> | undefined)?.groupId;
+  return typeof g === 'string' && g ? g : null;
+}
+function union(list: Bounds[]): Bounds {
+  const x0 = Math.min(...list.map((b) => b.x)), y0 = Math.min(...list.map((b) => b.y));
+  const x1 = Math.max(...list.map((b) => b.x + b.w)), y1 = Math.max(...list.map((b) => b.y + b.h));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
 function searchText(s: ShapeRecord): string {
   const p = s.props as Record<string, unknown>;
   return [p.text, p.name].filter((v) => typeof v === 'string').join(' ');

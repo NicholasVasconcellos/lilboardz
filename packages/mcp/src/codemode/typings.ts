@@ -3,7 +3,7 @@ export const BOARD_API_DTS = `// Global \`board\` (sync; await optional). World 
 type Color='yellow'|'orange'|'red'|'pink'|'violet'|'blue'|'light-blue'|'green'|'light-green'|'grey'|'black'|'white';
 type Type='sticky'|'text'|'geo'|'arrow'|'draw'|'frame';
 type Box={x:number,y:number,w:number,h:number};
-type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true};
+type Shape={id:string,type:Type,x:number,y:number,w:number,h:number,text?:string,color?:Color,geo?:string,name?:string,parentId?:string,locked?:true,groupId?:string};
 type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?:number,isLocked?:boolean,props?:object,meta?:object};
 // props (all optional; size:'s'|'m'|'l'|'xl'; align:'start'|'middle'|'end'):
 //  sticky {text,color='yellow',size,align,w=200,h=200}
@@ -23,6 +23,13 @@ declare const board: {
   connect(fromId:string,toId:string,props?:object): string; // bound arrow
   stickies(texts:string[],o?:{x?,y?,cols?,gap?,color?:Color,parentId?}): string[];
   arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // tidy grid
+  group(ids:string[]): string;            // >=2 shapes; returns groupId (selected/moved together in the app)
+  ungroup(ids:string[]): string[];
+  groupMembers(ids:string[]): string[];   // ids + everything grouped with them
+  lock(ids:string[],locked?:boolean): string[]; // locked shapes can't be moved, edited or deleted
+  align(ids:string[],kind:'left'|'center'|'right'|'top'|'middle'|'bottom'): string[];
+  distribute(ids:string[],axis:'x'|'y'): string[]; // >=3 shapes, equal gaps
+  frame(ids:string[],o?:{name?,padding?}): string;  // wrap shapes in a new frame; returns frame id
 };
 // console.log output and the return value (JSON) come back to you.
 // All writes save together only if the script finishes without throwing and without hitting a limit.`;

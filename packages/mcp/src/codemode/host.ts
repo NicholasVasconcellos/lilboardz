@@ -14,5 +14,12 @@ export function hostMethods(api: BoardApi): HostMethods {
     connect: (a, b, props) => api.connect(String(a), String(b), (props ?? {}) as Record<string, unknown>),
     stickies: (t, o) => api.stickies(t as string[], (o ?? {}) as Parameters<BoardApi['stickies']>[1]),
     arrange: (ids, o) => api.arrange(ids as string[], (o ?? {}) as Parameters<BoardApi['arrange']>[1]),
+    group: (ids) => api.group(ids as string[]),
+    ungroup: (ids) => api.ungroup(ids as string[]),
+    groupMembers: (ids) => api.groupMembers(ids as string[]),
+    lock: (ids, on) => api.lock(ids as string[], on === undefined ? true : Boolean(on)),
+    align: (ids, kind) => api.align(ids as string[], kind as Parameters<BoardApi['align']>[1]),
+    distribute: (ids, axis) => api.distribute(ids as string[], axis as 'x' | 'y'),
+    frame: (ids, o) => api.frame(ids as string[], (o ?? {}) as Parameters<BoardApi['frame']>[1]),
   };
 }

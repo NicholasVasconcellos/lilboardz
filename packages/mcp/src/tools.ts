@@ -175,6 +175,44 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
     return ok({ id: result });
   }));
 
+  server.registerTool('organize_shapes', {
+    title: 'Organize shapes',
+    description: `Same actions as the app's right-click menu. action:
+group (>=2 ids; app selects/moves them together) | ungroup | lock | unlock (locked shapes can't be moved, edited or deleted) |
+align (with align: left|center|right|top|middle|bottom; >=2 ids) | distribute (with axis: x|y; >=3 ids, equal gaps) |
+frame (wrap ids in a new frame; optional name, padding) | front | back (z-order).`,
+    inputSchema: z.object({
+      boardId,
+      action: z.enum(['group', 'ungroup', 'lock', 'unlock', 'align', 'distribute', 'frame', 'front', 'back']),
+      ids: z.array(z.string()).min(1).max(500),
+      align: z.enum(['left', 'center', 'right', 'top', 'middle', 'bottom']).optional(),
+      axis: z.enum(['x', 'y']).optional(),
+      name: z.string().max(200).optional().describe('Frame name (action frame)'),
+      padding: z.number().min(0).max(1000).optional().describe('Frame padding in px (action frame)'),
+    }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, guarded('organize_shapes', async ({ boardId, action, ids, align, axis, name, padding }) => {
+    const { result } = await svc.write(p, boardId, (api) => {
+      switch (action) {
+        case 'group': return { groupId: api.group(ids) };
+        case 'ungroup': return { updated: api.ungroup(ids) };
+        case 'lock': return { updated: api.lock(ids, true) };
+        case 'unlock': return { updated: api.lock(ids, false) };
+        case 'align':
+          if (!align) throw new BoardError('invalid_input', 'align needs align: left|center|right|top|middle|bottom');
+          return { updated: api.align(ids, align) };
+        case 'distribute':
+          if (!axis) throw new BoardError('invalid_input', 'distribute needs axis: x|y');
+          return { updated: api.distribute(ids, axis) };
+        case 'frame': return { frameId: api.frame(ids, { name, padding }) };
+        case 'front':
+        case 'back': return { updated: api.update(ids.map((id) => ({ id, order: action }))) };
+      }
+    });
+    return ok(result);
+  }));
+
   server.registerTool('run_board_script', {
     title: 'Run board script (code mode)',
     description: `Run JavaScript against one board in a sandbox (no network, files or timers; ${sandboxLimits.timeoutMs / 1000}s, ${sandboxLimits.maxHostCalls} board calls max).
