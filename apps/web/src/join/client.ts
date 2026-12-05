@@ -198,6 +198,15 @@ export class ParticipantClient {
   private tickTimer: ReturnType<typeof setInterval> | 0 = 0;
   private unsubDoc: () => void;
 
+  // coalesced view updates
+  /** A doc or awareness change is waiting for the next frame (getView and flush build it sooner). */
+  private dirty = false;
+  private scheduled = false;
+  /** Time-based view fields as of the last build: the 1 s tick rebuilds only when they change. */
+  private timeKey = "";
+  /** Closed background activity id -> whether it holds answers, for its `revision|closedAt`. */
+  private answered = new Map<string, { tag: string; has: boolean }>();
+
   constructor(readonly engageId: string, private opts: ParticipantClientOptions = {}) {
     this.storage = opts.storage === undefined ? safeStorage() : opts.storage;
     const shared = opts.doc ?? localEngageDoc(engageId);
@@ -227,7 +236,12 @@ export class ParticipantClient {
     this.awareness.setLocalState({ r: "p", k: this.key });
     this.awareness.on("change", this.onAwareness);
 
-    this.unsubDoc = this.engage.subscribe(this.update);
+    const unsubEngage = this.engage.subscribe(this.schedule);
+    this.engage.responses.observe(this.onResponses);
+    this.unsubDoc = () => {
+      unsubEngage();
+      this.engage.responses.unobserve(this.onResponses);
+    };
     this.doc.on("update", this.onUpdate);
     if (typeof window !== "undefined") {
       window.addEventListener("online", this.onOnline);
@@ -265,7 +279,18 @@ export class ParticipantClient {
 
   // ---------------- view ----------------
 
-  getView = (): ParticipantView => this.view;
+  /** The current view; builds it now when a change is still waiting for its frame. */
+  getView = (): ParticipantView => {
+    if (this.dirty) this.rebuild();
+    return this.view;
+  };
+
+  /** Apply a waiting doc or awareness change now and notify (tests; the frame does it otherwise). */
+  flush = () => {
+    if (this.destroyed) return;
+    if (this.dirty) this.rebuild();
+    this.notify();
+  };
 
   subscribe = (l: () => void): (() => void) => {
     this.listeners.add(l);
@@ -294,14 +319,45 @@ export class ParticipantClient {
     return false;
   }
 
+  /** The view fields that change with time alone (no event): checked by the tick. */
+  private timeFields(now: number) {
+    const navOk = navOnline();
+    const online = !this.connectMode ? navOk : navOk && (this.peers > 0 || now - this.noPeersSince < NO_PEERS_MS);
+    const hostSeen = !this.connectMode || now - this.lastHostAt < HOST_TIMEOUT_MS;
+    const slow = now - this.startedAt >= SLOW_MS;
+    const unreachable = now - this.startedAt >= UNREACHABLE_MS;
+    return { online, hostSeen, slow, unreachable, key: `${online}|${hostSeen}|${slow}|${unreachable}` };
+  }
+
+  /** Whether a closed activity holds answers; cached per revision and close, dropped when its responses change. */
+  private hasAnswers(id: string, pub: { revision: number; closedAt: number | null }): boolean {
+    const tag = `${pub.revision}|${pub.closedAt}`;
+    const hit = this.answered.get(id);
+    if (hit && hit.tag === tag) return hit.has;
+    const has = (this.engage.collect(id)?.respondents ?? 0) > 0;
+    if (this.answered.size > 500) this.answered.clear();
+    this.answered.set(id, { tag, has });
+    return has;
+  }
+
+  private onResponses = (e: Y.YMapEvent<unknown>) => {
+    if (!this.answered.size) return;
+    for (const k of e.keysChanged) {
+      const i = k.indexOf("|");
+      this.answered.delete(i < 0 ? k : k.slice(0, i));
+    }
+  };
+
   private build(): ParticipantView {
     const now = Date.now();
     const ed = this.engage;
+    const t = this.timeFields(now);
+    this.timeKey = t.key;
     const session = ed.session();
     let phase: Phase;
     let current: CurrentActivity | null = null;
     if (!session) {
-      phase = now - this.startedAt >= UNREACHABLE_MS ? "unreachable" : "connecting";
+      phase = t.unreachable ? "unreachable" : "connecting";
     } else if (session.endedAt !== null) {
       phase = "ended";
     } else {
@@ -346,26 +402,24 @@ export class ParticipantClient {
         if (id === current?.id || !isBackground(pub.def)) continue;
         const d = parseDef(pub.def);
         // A closed one with nothing in it (stopped empty, or reset) has nothing to read: leave it out.
-        if (pub.state !== "open" && (ed.collect(id)?.respondents ?? 0) === 0) continue;
+        if (pub.state !== "open" && !this.hasAnswers(id, pub)) continue;
         if (d) background.push({ id, kind: d.kind, title: d.title, open: pub.state === "open" });
       }
       // Open ones first (stable by id otherwise).
       background.sort((a, b) => Number(b.open) - Number(a.open));
     }
     const mine = current ? ed.myResponses(current.id, this.key) : [];
-    const navOk = navOnline();
-    const online = !this.connectMode ? navOk : navOk && (this.peers > 0 || now - this.noPeersSince < NO_PEERS_MS);
     return {
       phase,
-      slow: !session && now - this.startedAt >= SLOW_MS,
+      slow: !session && t.slow,
       session,
       current,
       mine,
       results: this.resultsFor(current),
       name: this.name,
       needsName: !!current?.def && !current.def.anonymous && !this.name,
-      online,
-      hostSeen: !this.connectMode || now - this.lastHostAt < HOST_TIMEOUT_MS,
+      online: t.online,
+      hostSeen: t.hostSeen,
       pendingOffline: this.pending,
       closedOffline: !!current && current.state === "closed" && this.offlineSent.has(current.id) && mine.length > 0,
       restarts: this.restarts,
@@ -400,14 +454,52 @@ export class ParticipantClient {
     return this.results;
   }
 
-  private update = () => {
-    if (this.destroyed) return;
+  /** The view changed and listeners were not told yet. */
+  private changed = false;
+  /** Build the view now; sets `changed` when it differs. */
+  private rebuild() {
+    this.dirty = false;
+    if (this.awarenessDirty) {
+      this.awarenessDirty = false;
+      if (this.hostPresent()) this.hostSeenNow();
+    }
     const next = this.build();
     const key = JSON.stringify(next);
     if (key === this.viewKey) return;
     this.viewKey = key;
     this.view = next;
+    this.changed = true;
+  }
+
+  /** Rebuild now and notify when the view changed. */
+  private update = () => {
+    if (this.destroyed) return;
+    this.rebuild();
+    this.notify();
+  };
+
+  private notify() {
+    if (!this.changed) return;
+    this.changed = false;
     for (const l of [...this.listeners]) l();
+  }
+
+  /**
+   * Doc and awareness changes: a burst of remote updates (one per peer message) builds
+   * the view once per frame instead of once per update.
+   */
+  private schedule = () => {
+    if (this.destroyed) return;
+    this.dirty = true;
+    if (this.scheduled) return;
+    this.scheduled = true;
+    const run = () => {
+      this.scheduled = false;
+      this.flush();
+    };
+    const visible = typeof document === "undefined" || document.visibilityState !== "hidden";
+    if (visible && typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+    else setTimeout(run, 0);
   };
 
   // ---------------- events ----------------
@@ -429,9 +521,11 @@ export class ParticipantClient {
   };
 
   private onAwareness = () => {
-    if (this.hostPresent()) this.hostSeenNow();
-    this.update();
+    this.awarenessDirty = true;
+    this.schedule();
   };
+  /** Awareness changed since the host scan last ran (the scan reads up to 500 states). */
+  private awarenessDirty = false;
 
   private hostSeenNow() {
     this.lastHostAt = Date.now();
@@ -448,7 +542,10 @@ export class ParticipantClient {
   };
 
   private onVisible = () => {
-    if (document.visibilityState === "visible") this.reconnectIfAlone();
+    if (document.visibilityState === "visible") {
+      this.reconnectIfAlone();
+      this.flush();
+    }
   };
 
   private reconnectIfAlone() {
@@ -471,6 +568,7 @@ export class ParticipantClient {
     const now = Date.now();
     if (this.provider) {
       if (this.hostPresent()) this.hostSeenNow();
+      this.awarenessDirty = false;
       if (this.signalingUp()) {
         if (this.signalingUpSince === null) this.signalingUpSince = now;
         const from = Math.max(this.lastHostAt, this.signalingUpSince, this.lastReconnectAt);
@@ -485,7 +583,8 @@ export class ParticipantClient {
         this.signalingUpSince = null;
       }
     }
-    this.update();
+    // Rebuild only when a time-based field (slow, unreachable, online, host seen) flips.
+    if (this.dirty || this.timeFields(now).key !== this.timeKey) this.update();
   };
 
   // ---------------- actions ----------------
@@ -499,7 +598,7 @@ export class ParticipantClient {
 
   /** Write this client's answer to the current activity. Throws when it can't (closed, invalid). */
   send(data: unknown, itemId?: string) {
-    const cur = this.view.current ?? this.build().current;
+    const cur = this.getView().current;
     if (!cur) throw new Error("no activity");
     this.engage.respond(cur.id, this.key, data, { name: this.name ?? undefined, color: this.color }, { itemId });
     if (!this.connected()) {
@@ -510,7 +609,7 @@ export class ParticipantClient {
   }
 
   retract(itemId?: string) {
-    const cur = this.view.current;
+    const cur = this.getView().current;
     if (!cur) return;
     this.engage.retract(cur.id, this.key, itemId);
     this.update();

@@ -43,6 +43,8 @@ describe("ParticipantPanel", () => {
     expect(byText(r.host, "Option 1")).not.toBeNull();
     const next = createShapeId();
     await import("react").then(({ act }) => act(() => void host.open(next, { kind: "test", title: "Second" } as never)));
+    // Doc changes reach the panel on the next frame.
+    await import("react").then(({ act }) => act(() => new Promise<void>((r) => requestAnimationFrame(() => r()))));
     expect(r.host.querySelector("h3")?.textContent).toBe("Second");
   });
 

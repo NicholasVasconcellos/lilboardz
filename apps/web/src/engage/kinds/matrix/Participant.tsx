@@ -5,7 +5,8 @@
  * Must not import app or engine code (join chunk rule).
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { classic } from "@open-board/schema";
+// Leaf module: the theme library (index) would add every theme to the join page.
+import { classic } from "@open-board/schema/themes/classic";
 import { MATRIX_MID, matrixRows, type MatrixDef, type MatrixItem, type MatrixResponse, type MatrixResults } from "@open-board/schema/engage";
 import type { KindJoinUI, ParticipantProps } from "../types";
 import { clampValue, readableOn } from "./plot";

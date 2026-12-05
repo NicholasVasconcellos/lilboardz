@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { setActiveTheme, PALETTE } from "../../../app/engine/theme";
 import type { CardEnv } from "../types";
 import { onCardFrame } from "../frame";
-import { DRAFT_HINT, EMPTY_HINT, cloudColors, wordcloudCard } from "./card";
+import { DRAFT_HINT, EMPTY_HINT, cloudColors, cloudLayoutFor, wordcloudCard } from "./card";
 import { fontPx, paintCloud } from "./paint";
 import { resetTweens, tweenPoses, TWEEN_MS } from "./tween";
 
@@ -43,6 +43,18 @@ const env = (over: Partial<CardEnv> = {}): CardEnv => ({
 });
 
 describe("word cloud card", () => {
+  it("layout is reused for the same words in a new results object and across small resizes", () => {
+    const a = results(["focus", "team"], ["focus"]);
+    const b = { ...results(["focus", "team"], ["focus"]), respondents: 9 };
+    const l = cloudLayoutFor(a, def(), 440, 240);
+    expect(cloudLayoutFor(b, def(), 440, 240)).toBe(l);
+    // 440x240 -> 1100 virtual width; a few px of resize stays in the same 50-unit step.
+    expect(cloudLayoutFor(b, def(), 442, 240)).toBe(l);
+    expect(l.vw % 50).toBe(0);
+    expect(cloudLayoutFor(b, def(), 600, 240)).not.toBe(l);
+    expect(cloudLayoutFor(results(["focus", "team"], ["team"]), def(), 440, 240)).not.toBe(l);
+  });
+
   it("draft and empty hints", () => {
     const a = stubCtx();
     wordcloudCard.drawCard(a.ctx, def(), null, env());

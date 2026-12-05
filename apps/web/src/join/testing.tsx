@@ -86,7 +86,11 @@ export function mountJoin(opts: MountJoinOptions = {}) {
     },
     /** Run host-side writes inside act(). */
     act(fn: () => void) {
-      act(fn);
+      act(() => {
+        fn();
+        // Doc changes reach the view on the next frame: apply them inside act.
+        client?.flush();
+      });
     },
     h1s: () => [...r.host.querySelectorAll("h1")].map((h) => h.textContent ?? ""),
     h1: () => r.host.querySelector("h1")?.textContent ?? null,

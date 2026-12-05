@@ -5,7 +5,9 @@
  * Item text is rendered as React text only.
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { classic, type COLORS } from "@open-board/schema";
+import type { COLORS } from "@open-board/schema";
+// Leaf module: the theme library (index) would add every theme to the join page.
+import { classic } from "@open-board/schema/themes/classic";
 type ColorName = (typeof COLORS)[number];
 import {
   checkPointsResponse,

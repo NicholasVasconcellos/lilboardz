@@ -342,8 +342,12 @@ describe("Q&A join screen", () => {
     j.other("p1", "Someone else's");
     j.openComposer();
     type(j.q(".ob-qa-area"), "Will this fail?");
-    // Stopped between the (debounced) check and the write.
-    j.act(() => j.engage.close(j.activityId));
+    // Stopped between the (throttled) check and the write: the first change is read at once,
+    // the close right after it waits for the trailing read.
+    j.act(() => {
+      qaAsk(j.engage, j.activityId, "p2", "Filler", undefined, { now: Date.now() - 1000 });
+      j.engage.close(j.activityId);
+    });
     click(byText(j.host, QA_JOIN_COPY.send));
     expect(j.text()).toContain(QA_JOIN_COPY.sendFailed);
     // The sheet stays open; typing clears the error.
