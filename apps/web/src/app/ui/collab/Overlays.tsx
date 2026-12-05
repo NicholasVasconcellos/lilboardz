@@ -8,6 +8,7 @@ import { useUi } from "../useEditor";
 import { chime, useSession } from "./useSession";
 import { PollCountdown, RecClock, TimerReadout, PRESENT_KEYS } from "./CollabBar";
 import { shapeLabel } from "./labels";
+import { beginRecording } from "./RecordingBar";
 import { recordingSupported, type ScreenRecorder } from "./recorder";
 import { canvasPng, captureFileName, readSound, writeSound } from "./capture";
 import { downloadBlob } from "../../engine/file";
@@ -289,9 +290,7 @@ function CaptureControls({ editor, recorder }: { editor: Editor; recorder: Scree
             aria-label="Record screen"
             title={sound ? "Record screen with sound" : "Record screen without sound"}
             onClick={() =>
-              recorder.start({ mic: sound, sound }).catch((e: unknown) => {
-                if ((e as Error)?.name !== "NotAllowedError") editor.toast("Couldn't start recording.");
-              })
+              void beginRecording(recorder, editor, { mic: sound, sound })
             }
           >
             <Icon name="record" />

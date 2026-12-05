@@ -2,7 +2,7 @@
  * Icon (pack shape) controls: icon color for icons drawn with currentColor
  * (multi-color icons keep their own colors), plus a background box and its outline.
  */
-import { PALETTE, type ColorName } from "../../../engine/theme";
+import { PALETTE, swatch, type ColorName } from "../../../engine/theme";
 import type { SectionProps } from "../ContextBar";
 import { BarGroup, ColorDot, ColorGrid, Popover, PopLabel } from "../parts";
 
@@ -17,11 +17,11 @@ export function IconSection({ editor, sel, tintable }: SectionProps & { tintable
   const fillColor = (typeof p.fillColor === "string" ? p.fillColor : none("fillColor") ? "white" : null) as ColorName | null;
   const strokeColor = (typeof p.strokeColor === "string" ? p.strokeColor : null) as ColorName | null;
   const hasFill = fill !== null && fill !== "none";
-  const fillPreview = !hasFill ? null : fill === "white" ? "#ffffff" : fillColor ? PALETTE[fillColor][fill === "semi" ? "semi" : "solid"] : null;
+  const fillPreview = !hasFill ? null : fill === "white" ? "#ffffff" : fillColor ? swatch(fillColor)[fill === "semi" ? "semi" : "solid"] : null;
   return (
     <BarGroup label="Icon">
       {tintable && (
-        <Popover id="icon-color" label="Icon color" button={<ColorDot color={color ? PALETTE[color].solid : null} />}>
+        <Popover id="icon-color" label="Icon color" button={<ColorDot color={color ? swatch(color).solid : null} />}>
           <PopLabel>Icon color</PopLabel>
           <ColorGrid value={color} onPick={(c) => c && editor.setProps({ color: c }, ["icon"])} />
         </Popover>
@@ -42,7 +42,7 @@ export function IconSection({ editor, sel, tintable }: SectionProps & { tintable
           <button type="button" aria-pressed={fill === "solid"} onClick={() => editor.setProps({ fill: "solid" }, ["icon"])}>Solid</button>
         </div>
       </Popover>
-      <Popover id="icon-outline" label="Outline" button={<ColorDot ring color={strokeColor ? PALETTE[strokeColor].solid : null} />}>
+      <Popover id="icon-outline" label="Outline" button={<ColorDot ring color={strokeColor ? swatch(strokeColor).solid : null} />}>
         <PopLabel>Outline</PopLabel>
         <ColorGrid
           value={strokeColor}

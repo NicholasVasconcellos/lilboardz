@@ -1,15 +1,62 @@
-import { classic, type BoardTheme, type COLORS, type Swatch } from "@open-board/schema";
+import { classic, isHexColor, type BoardTheme, type HexColor, type NamedColor, type Swatch } from "@open-board/schema";
 
-export type ColorName = (typeof COLORS)[number];
+/** A palette name (follows the theme) or a custom `#rrggbb` (fixed on every theme). */
+export type ColorName = NamedColor | HexColor;
 export type SizeName = "s" | "m" | "l" | "xl";
 
 /**
  * Live palette for the active board theme (mutated in place by setActiveTheme,
  * so every importer sees the current theme). Records store color names.
  */
-export const PALETTE: Record<ColorName, Swatch> = structuredClone(classic.palette);
+const NAMED: Record<NamedColor, Swatch> = structuredClone(classic.palette);
 
-export const COLOR_ORDER: ColorName[] = [
+const mixHex = (hex: string, toward: [number, number, number], t: number) => {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v, i) => Math.round(v + (toward[i]! - v) * t));
+  return `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+};
+/** Relative luminance (sRGB), 0..1. */
+export function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!;
+}
+/**
+ * Swatch for a custom color: solid and note are the picked color itself (what you
+ * pick is what you get); the light fill is a pale tint; note text picks contrast.
+ */
+export function customSwatch(hex: string): Swatch {
+  const h = hex.toLowerCase();
+  return { solid: h, semi: mixHex(h, [255, 255, 255], 0.78), note: h, noteText: luminance(h) > 0.32 ? "#1d1f23" : "#f5f5f5" };
+}
+const customCache = new Map<string, Swatch>();
+/**
+ * Live palette for the active board theme (mutated in place by setActiveTheme,
+ * so every importer sees the current theme). Records store color names or custom
+ * `#rrggbb` values; custom ones get a derived swatch. Unknown keys fall back to black.
+ */
+export const PALETTE = new Proxy(NAMED, {
+  get(target, key) {
+    if (typeof key !== "string") return undefined;
+    if (key in target) return target[key as NamedColor];
+    if (!isHexColor(key)) return target.black;
+    let sw = customCache.get(key);
+    if (!sw) {
+      sw = customSwatch(key);
+      if (customCache.size > 500) customCache.clear();
+      customCache.set(key, sw);
+    }
+    return sw;
+  },
+  has(target, key) {
+    return key in target || isHexColor(key);
+  },
+}) as Record<ColorName, Swatch>;
+
+export const COLOR_ORDER: NamedColor[] = [
   "yellow", "orange", "red", "pink", "violet", "blue", "light-blue", "green", "light-green", "grey", "black", "white",
 ];
 
@@ -60,7 +107,7 @@ export function onThemeChange(fn: (t: BoardTheme) => void): () => void {
 export function setActiveTheme(t: BoardTheme) {
   if (t === ACTIVE_THEME) return;
   ACTIVE_THEME = t;
-  for (const k of Object.keys(PALETTE) as ColorName[]) Object.assign(PALETTE[k], t.palette[k]);
+  for (const k of Object.keys(NAMED) as NamedColor[]) Object.assign(NAMED[k], t.palette[k]);
   FONT_FAMILY = t.fonts.sans;
   const bg = t.canvas.background;
   CANVAS_BG = bg.kind === "linear" ? bg.stops[0]![1] : bg.color;
@@ -81,8 +128,5 @@ export const STICKY_SIZE = 200;
 export const STICKY_PADDING = 16;
 export const GEO_PADDING = 12;
 
-/** `{ strokeWidth }` when the active theme sets a default border width for shapes. */
-export function geoStrokeDefault(): { strokeWidth?: number } {
-  const w = ACTIVE_THEME.defaults.geo.strokeWidth;
-  return w === undefined ? {} : { strokeWidth: w };
-}
+/** Swatch for any stored color (palette name, custom hex, or junk → black). */
+export const swatch = (c: unknown): Swatch => (PALETTE as unknown as Record<string, Swatch>)[typeof c === "string" ? c : "black"]!;

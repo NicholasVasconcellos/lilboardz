@@ -11,7 +11,7 @@
  * Pure: no yjs import (the root schema barrel loads this file). Doc helpers take an EngageDoc.
  */
 import { z } from "zod";
-import { Color } from "../colors";
+import { ColorNameSchema as Color } from "../colors";
 import { randomId } from "../ids";
 import { HEX, KEY, cleanText, time } from "../text";
 import { MAX_PARTICIPANT_NAME, MAX_RESPONDENTS, MOD_SEGMENT } from "./constants";

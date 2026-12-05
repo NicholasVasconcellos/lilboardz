@@ -7,18 +7,20 @@ import { getShapeDef, hasShape } from "@open-board/shapes";
 import { onCardFrame } from "../../engage/kinds/frame";
 import {
   createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape, parseRecord, sanitizeSvg,
+  BUILTIN_STYLE_DEFAULTS, STYLE_DEFAULT_KEYS, STYLE_TYPES, defaultGeoSize, mergeStyleDefaults, parseStyleDefaults, resolveStyleDefaults,
+  type ResolvedStyleDefaults, type StyleDefaults, type StyleType,
   type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
 import { onIconLoaded } from "./iconImages";
-import type { BoardStore, RecordPatch, StoreChange } from "../store";
+import type { BoardStore, RecordPatch, StoreChange, UndoStep } from "../store";
 import {
   clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
   wheelZoomFactor, zoomAt, type Box, type Camera, type Vec,
 } from "./camera";
-import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, resolveArrowEnds } from "./arrows";
+import { EDGE_MIDPOINTS, bendHandlePoint, nearestOnOutline, resolveArrowEnds, segmentOf, sidePoint, snapPoints } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
-import { boundsOfPoints, boxCenter, boxCorners, dist, expandBox, rotateAround, unionBoxes } from "./geom";
-import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, type RenderEnv } from "./render";
+import { boundsOfPoints, boxCenter, boxCorners, dist, distToSegment, expandBox, rotateAround, unionBoxes } from "./geom";
+import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, surfaceOutline, type RenderEnv } from "./render";
 import { beginMediaFrame, endMediaFrame, onMediaReady } from "./media";
 import { onRankAnimTick } from "../../engage/kinds/ranking/rankAnim";
 import { computeGeom, hitShape, keepsAspect, shapeTouchesBox, type ShapeGeom } from "./shapes";
@@ -26,8 +28,11 @@ import { SpatialIndex } from "./spatial";
 import { canTurn, flipPatches, pivotOf, rotatePatches, setRotationPatches, toDegrees, type FlipAxis, type Turnable } from "./transform";
 import type { Guide } from "./snapping";
 import { prefs as defaultPrefs, type PrefsStore } from "../prefs/prefs";
+import { styleDefaults as defaultStyleDefaults, type StyleDefaultsStore } from "../prefs/styleDefaults";
 import { WheelDetector, wheelAction } from "../prefs/wheel";
-import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
+import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STROKE_WIDTH, type ColorName, type SizeName } from "./theme";
+import { ensureThemeFonts, onFontsChanged } from "./fonts";
+import { invalidateTextMetrics } from "./text";
 import { beginGlassFrame, drawGrid, paintBackgroundCached, withAlpha } from "./effects";
 import { getTheme, themePatch, type BoardTheme, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
@@ -54,13 +59,25 @@ export type MediaItem =
   | { kind: "emoji" | "sticker"; emoji: string }
   | { kind: "gif"; id: string; title: string; w: number; h: number };
 
-export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "draw" | "eraser" | "frame" | "comment";
+export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "draw" | "eraser" | "frame" | "comment" | "icon";
 /** Shape kind id from the shape registry (@open-board/shapes). */
 export type GeoKind = string;
 export type FillKind = "none" | "semi" | "solid" | "white";
-export type DashKind = "solid" | "dashed" | "dotted";
+export type DashKind = "solid" | "dashed" | "dotted" | "dashdot";
 export type { ArrowKind, Arrowhead } from "@open-board/schema";
 const ARROW_STYLE_KEYS = new Set<string>(["kind", "arrowheadStart", "arrowheadEnd"]);
+/** Which object type each creation tool makes (its styles come from that type's defaults). */
+const TOOL_STYLE: Partial<Record<ToolId, StyleType>> = { sticky: "sticky", text: "text", geo: "geo", arrow: "arrow", draw: "draw" };
+const STYLE_TYPE_SET: ReadonlySet<string> = new Set(STYLE_TYPES);
+/** Keys context-bar edits don't carry over to new objects (geometry, kind, and font size so new text keeps auto-fitting). */
+const NOT_REMEMBERED = new Set(["w", "h", "fontSize", "geo"]);
+/** Plural names for "Set as default" toasts. */
+const TYPE_NAMES: Record<StyleType, string> = { sticky: "sticky notes", geo: "shapes", text: "text", arrow: "arrows", draw: "pen strokes" };
+
+export interface EditorOptions {
+  /** Per-device default styles (default: the localStorage-backed store). */
+  styleDefaults?: StyleDefaultsStore;
+}
 
 export interface Styles {
   color: ColorName;
@@ -104,6 +121,8 @@ export interface PanelRequest {
 export interface UiState {
   tool: ToolId;
   styles: Styles;
+  /** The active creation tool's styles differ from the default styles (offer Reset). */
+  stylesChanged: boolean;
   selectionCount: number;
   selectionStyle: SelectionStyle | null;
   editingId: string | null;
@@ -131,7 +150,8 @@ export interface PointerInfo {
   coalesced: Vec[];
 }
 
-export type HandleId = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "start" | "end" | "mid";
+/** `seg:<k>`: an elbow arrow's segment k (drag to shift it sideways). */
+export type HandleId = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "start" | "end" | "mid" | `seg:${number}`;
 
 /** Side of a shape for quick-create dots. */
 export type QuickDir = "top" | "right" | "bottom" | "left";
@@ -208,10 +228,32 @@ export class Editor {
 
   /** Boards open with the Shape tool on; it returns to Select after one shape. */
   tool: ToolId = "geo";
-  styles: Styles = {
-    color: "black", stickyColor: "yellow", fill: "white", dash: "solid", size: "m", geo: "rectangle",
-    kind: "straight", arrowheadStart: "none", arrowheadEnd: "arrow",
-  };
+  /** Styles new objects get, per type: the merged defaults plus this session's last-used choices. */
+  typeStyles!: ResolvedStyleDefaults;
+  /** Merged defaults (built-in < theme < board < device) that typeStyles was seeded from. */
+  private seeded!: ResolvedStyleDefaults;
+  private seedKey = "";
+  /** The Shape tool's current kind. */
+  private geoKind: GeoKind = "rectangle";
+  /** Per-device default styles. */
+  readonly styleDefaults: StyleDefaultsStore;
+
+  /** Flat view of the styles the active tool uses (style bar, toolbar). */
+  get styles(): Styles {
+    const t = this.toolStyleType();
+    const ts = this.typeStyles;
+    return {
+      color: t === "sticky" ? ts.geo.color : ts[t].color,
+      stickyColor: ts.sticky.color,
+      fill: ts.geo.fill,
+      dash: t === "arrow" ? ts.arrow.dash : ts.geo.dash,
+      size: ts[t].size,
+      geo: this.geoKind,
+      kind: ts.arrow.kind,
+      arrowheadStart: ts.arrow.arrowheadStart,
+      arrowheadEnd: ts.arrow.arrowheadEnd,
+    };
+  }
 
   private geomCache = new Map<string, { rec: ShapeRecord; geom: ShapeGeom }>();
   private bindingsByArrow = new Map<string, BindingRecord[]>();
@@ -254,7 +296,8 @@ export class Editor {
   /** Per-device settings (wheel behavior, snapping, grid). */
   readonly prefs: PrefsStore = defaultPrefs;
 
-  constructor(readonly store: BoardStore, readonly container: HTMLElement) {
+  constructor(readonly store: BoardStore, readonly container: HTMLElement, opts: EditorOptions = {}) {
+    this.styleDefaults = opts.styleDefaults ?? defaultStyleDefaults;
     this.sceneCanvas = document.createElement("canvas");
     this.overlayCanvas = document.createElement("canvas");
     for (const c of [this.sceneCanvas, this.overlayCanvas]) {
@@ -274,11 +317,22 @@ export class Editor {
     this.disposers.push(store.subscribe(this.onStoreChange));
     this.disposers.push(store.subscribeMeta(() => {
       this.syncTheme();
+      this.seedStyles();
+      this.emitUi();
+    }));
+    this.disposers.push(this.styleDefaults.subscribe(() => {
+      this.seedStyles();
       this.emitUi();
     }));
     this.disposers.push(onMediaReady(() => this.requestRender()));
     this.disposers.push(onCardFrame(() => this.requestRender()));
     this.disposers.push(onRankAnimTick(() => this.requestRender()));
+    // Theme webfonts (Paper) change text metrics once loaded: re-measure and redraw.
+    this.disposers.push(onFontsChanged(() => {
+      invalidateTextMetrics();
+      this.rebuildAll();
+      this.textEditor?.sync();
+    }));
     this.disposers.push(store.subscribeRejected((n) => {
       this.toast(n === 1 ? "One item couldn't be saved." : `${n} items couldn't be saved.`);
     }));
@@ -412,7 +466,8 @@ export class Editor {
   private computeUi(): UiState {
     return {
       tool: this.tool,
-      styles: { ...this.styles },
+      styles: this.styles,
+      stylesChanged: this.tool in TOOL_STYLE && this.stylesChanged(this.toolStyleType()),
       selectionCount: this.selection.size,
       selectionStyle: this.selectionStyle(),
       editingId: this.textEditor?.editingId ?? null,
@@ -504,16 +559,187 @@ export class Editor {
     if (t === ACTIVE_THEME && rebuild) return;
     const changed = t !== ACTIVE_THEME;
     setActiveTheme(t);
-    if (changed || !rebuild) this.useThemeDefaults(t);
+    void ensureThemeFonts(t);
+    if (changed || !rebuild) this.seedStyles();
     if (changed && rebuild) this.rebuildAll();
     // An open text editor takes the new typography and fitted size now, not on the next key.
     if (changed) this.textEditor?.sync();
   }
 
-  /** New objects follow the theme's defaults. */
-  private useThemeDefaults(t: BoardTheme) {
-    const d = t.defaults;
-    this.styles = { ...this.styles, color: d.geo.color, stickyColor: d.sticky.color, fill: d.geo.fill, dash: d.geo.dash, kind: d.arrow.kind };
+  // ===================================================================
+  // Default styles
+  // ===================================================================
+  /** Style type the active tool creates (Select and others: shapes). */
+  toolStyleType(): StyleType {
+    return TOOL_STYLE[this.tool] ?? "geo";
+  }
+
+  /**
+   * Seed new-object styles from built-in < theme < board < device defaults. Runs when any
+   * layer changes (a theme switch, even a peer's, keeps device defaults); other meta changes
+   * (rename, icon) keep this session's last-used styles.
+   */
+  private seedStyles(force = false) {
+    const board = this.store.getStyleDefaults();
+    const user = this.styleDefaults.get();
+    const key = `${ACTIVE_THEME.id}|${JSON.stringify(board)}|${JSON.stringify(user)}`;
+    if (!force && key === this.seedKey) return;
+    const prevKind = this.seedKey ? this.seeded.geo.geo : undefined;
+    this.seedKey = key;
+    this.seeded = resolveStyleDefaults(ACTIVE_THEME, board, user);
+    this.typeStyles = structuredClone(this.seeded);
+    // A pack kind may not be loaded here: fall back to a rectangle.
+    if (force || prevKind === undefined || prevKind !== this.seeded.geo.geo) {
+      this.geoKind = hasShape(this.seeded.geo.geo) ? this.seeded.geo.geo : "rectangle";
+    }
+  }
+
+  /** Go back to the default styles for one type, or all. */
+  resetStyles(type?: StyleType) {
+    if (!type) {
+      this.seedStyles(true);
+    } else {
+      (this.typeStyles as Record<StyleType, unknown>)[type] = structuredClone(this.seeded[type]);
+      if (type === "geo") this.geoKind = hasShape(this.seeded.geo.geo) ? this.seeded.geo.geo : "rectangle";
+    }
+    this.emitUi();
+  }
+
+  /** This session's styles for `type` differ from the defaults. */
+  stylesChanged(type: StyleType): boolean {
+    if (type === "geo" && this.geoKind !== (hasShape(this.seeded.geo.geo) ? this.seeded.geo.geo : "rectangle")) return true;
+    return JSON.stringify(this.typeStyles[type]) !== JSON.stringify(this.seeded[type]);
+  }
+
+  /** Style props for a new object of `type` (no text; geo leaves out kind and size; sticky includes its size). */
+  styleProps<T extends StyleType>(type: T): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(this.typeStyles[type])) {
+      if (v === undefined) continue;
+      if (type === "geo" && (k === "geo" || k === "w" || k === "h")) continue;
+      out[k] = v;
+    }
+    return out;
+  }
+
+  /** Click size for a new geo shape: the default size for the default kind, else the kind's own size. */
+  geoSize(kind: GeoKind): [number, number] {
+    return defaultGeoSize(this.typeStyles, kind) ?? getShapeDef(kind).size ?? [160, 110];
+  }
+
+  /**
+   * Remember a context-bar style edit for new objects of that type. undefined removes an optional
+   * key, as it does on the object (e.g. strokeWidth back to the size's width, even where the
+   * theme's default is no border); always-present keys go back to the default.
+   */
+  private remember(type: StyleType, patch: Record<string, unknown>) {
+    const cur = this.typeStyles[type] as Record<string, unknown>;
+    const def = this.seeded[type] as Record<string, unknown>;
+    const required = BUILTIN_STYLE_DEFAULTS[type] as Record<string, unknown>;
+    for (const k of STYLE_DEFAULT_KEYS[type]) {
+      if (NOT_REMEMBERED.has(k) || !(k in patch)) continue;
+      const v = patch[k];
+      if (v === undefined) {
+        if (k in required) cur[k] = def[k];
+        else delete cur[k];
+      } else {
+        const ok = parseStyleDefaults({ [type]: { [k]: v } })[type] as Record<string, unknown> | undefined;
+        if (ok && k in ok) cur[k] = ok[k];
+      }
+    }
+  }
+
+  /** Selected objects with styles, grouped by type. */
+  private selectedByType(): Map<StyleType, ShapeRecord[]> {
+    const out = new Map<StyleType, ShapeRecord[]>();
+    for (const s of this.selectedShapes()) {
+      if (!STYLE_TYPE_SET.has(s.type)) continue;
+      const t = s.type as StyleType;
+      const list = out.get(t);
+      if (list) list.push(s);
+      else out.set(t, [s]);
+    }
+    return out;
+  }
+
+  /** The selection has an object whose style can become the default. */
+  canSetDefault(): boolean {
+    return this.selectedByType().size > 0;
+  }
+
+  /**
+   * Default styles taken from the selection, per type present: the style props every selected
+   * object of that type shares. Size only from a single sticky or shape. Never text or position.
+   */
+  captureDefaults(): StyleDefaults {
+    const raw: Record<string, Record<string, unknown>> = {};
+    for (const [type, shapes] of this.selectedByType()) {
+      const t: Record<string, unknown> = {};
+      for (const k of STYLE_DEFAULT_KEYS[type]) {
+        if ((k === "w" || k === "h") && shapes.length !== 1) continue;
+        const vals = shapes.map((s) => {
+          const v = (s.props as Record<string, unknown>)[k];
+          return v === undefined && type === "arrow" && k === "kind" ? "straight" : v;
+        });
+        if (vals[0] === undefined || !vals.every((v) => v === vals[0])) continue;
+        t[k] = vals[0];
+      }
+      if (type === "geo") this.captureGeoImplied(shapes as ShapeOf<"geo">[], t);
+      raw[type] = t;
+    }
+    return parseStyleDefaults(raw);
+  }
+
+  /**
+   * A shape without its own fill color or border width shows its border color as fill and its
+   * size's width. Where a default below would fill those in (3d: light-blue fill, no border),
+   * save what the shape shows instead, so new shapes really look like it.
+   */
+  private captureGeoImplied(shapes: ShapeOf<"geo">[], t: Record<string, unknown>) {
+    const below = this.seeded.geo;
+    if (!("strokeWidth" in t) && below.strokeWidth !== undefined && shapes.every((s) => s.props.strokeWidth === undefined)) {
+      const ws = shapes.map((s) => STROKE_WIDTH[s.props.size]);
+      if (ws.every((w) => w === ws[0])) t.strokeWidth = ws[0];
+    }
+    if (!("fillColor" in t) && below.fillColor !== undefined && t.color !== undefined && shapes.every((s) => s.props.fillColor === undefined)) {
+      t.fillColor = t.color;
+    }
+  }
+
+  /**
+   * Save the selection's styles as the default for new objects, on this device or for
+   * everyone on this board. Merges into what is saved already. False when nothing to save.
+   */
+  setSelectionAsDefault(scope: "device" | "board"): boolean {
+    const captured = this.captureDefaults();
+    const types = STYLE_TYPES.filter((t) => captured[t]);
+    if (!types.length) {
+      this.toast("These objects have different styles, so there is nothing to save.");
+      return false;
+    }
+    // A new default shape kind without a size drops the saved size (it was for the old kind).
+    const g = captured.geo;
+    const dropSize = (stored: StyleDefaults) => !!g?.geo && g.w === undefined && (stored.geo?.geo ?? "rectangle") !== g.geo;
+    const names = types.map((t) => TYPE_NAMES[t]);
+    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]!;
+    if (scope === "device") {
+      this.styleDefaults.set(dropSize(this.styleDefaults.get()) ? { ...captured, geo: { ...g, w: null, h: null } } : captured);
+      this.toast(`New ${list} will look like this.`);
+    } else {
+      const stored = this.store.getStyleDefaults();
+      const merged = mergeStyleDefaults(stored, captured);
+      if (dropSize(stored) && merged.geo) {
+        delete merged.geo.w;
+        delete merged.geo.h;
+      }
+      this.store.setStyleDefaults(merged);
+      const user = this.styleDefaults.get();
+      const shadowed = types.some((t) => Object.keys(captured[t]!).some((k) => (user[t] as Record<string, unknown> | undefined)?.[k] !== undefined));
+      this.toast(shadowed
+        ? "Saved for this board. Your own default style still applies on this device."
+        : `New ${list} on this board will look like this, for everyone.`);
+    }
+    return true;
   }
 
   /**
@@ -592,8 +818,25 @@ export class Editor {
     resolveArrowEnds(a, this.bindingsOf(a.id), (id) => {
       const t = this.store.getShape(id);
       if (!t || t.type === "arrow") return null;
-      return this.geom(t);
+      return this.contactGeom(t);
     });
+
+  private contactCache = new Map<string, { rec: ShapeRecord; theme: BoardTheme; geom: ShapeGeom }>();
+  /**
+   * Geometry arrows attach to: the shape's geometry with the outline the theme
+   * actually draws (rounded corners, wobble), so arrow tips touch the visible edge.
+   */
+  contactGeom(s: ShapeRecord): ShapeGeom {
+    const hit = this.contactCache.get(s.id);
+    if (hit && hit.rec === s && hit.theme === ACTIVE_THEME) return hit.geom;
+    const g = this.geom(s);
+    const ring = surfaceOutline(s);
+    const c = boxCenter(g.box);
+    const geom = ring ? { ...g, outline: g.rotation ? ring.map((p) => rotateAround(p, c, g.rotation)) : ring, baseOutline: g.outline } : g;
+    if (this.contactCache.size > 5000) this.contactCache.clear();
+    this.contactCache.set(s.id, { rec: s, theme: ACTIVE_THEME, geom });
+    return geom;
+  }
 
   private onStoreChange = (c: StoreChange) => {
     let bindingsChanged = false;
@@ -852,10 +1095,17 @@ export class Editor {
       const g = this.geom(s);
       const [a, b] = g.outline as [Vec, Vec];
       const hs: Array<{ id: HandleId; p: Vec }> = [{ id: "start", p: a }, { id: "end", p: b }];
+      if (s.isLocked) return hs;
+      if (s.props.kind === "elbow" && g.path) {
+        // One handle per segment long enough on screen to grab apart from its neighbours.
+        g.path.forEach((p, k) => {
+          const q = g.path![k + 1];
+          if (q && dist(p, q) * this.camera.z > 28) hs.push({ id: `seg:${k}`, p: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 } });
+        });
+        return hs;
+      }
       // Bend handle only when the arrow is long enough on screen to grab it apart from the ends.
-      // Elbows routed as a plain L have no segment to move.
-      const bendable = s.props.kind !== "elbow" || (g.bendSeg ?? 1) >= 0;
-      if (!s.isLocked && bendable && dist(a, b) * this.camera.z > 40) hs.push({ id: "mid", p: bendHandlePoint(g.path ?? g.outline, g.bendSeg) });
+      if (dist(a, b) * this.camera.z > 40) hs.push({ id: "mid", p: bendHandlePoint(g.path ?? g.outline, g.bendSeg) });
       return hs;
     }
     const { box, rotation } = f;
@@ -889,8 +1139,20 @@ export class Editor {
 
   /** Ghost of the shape a click would place now, or null. */
   placePreview(): ShapeRecord | null {
-    if (!this.placeAt || this.interaction || this.spaceHeld || !tools.isBoxTool(this.tool)) return null;
-    return tools.placePreview(this, this.tool, this.placeAt);
+    if (!this.placeAt || this.interaction || this.spaceHeld || !this.placing()) return null;
+    if (this.tool === "icon") {
+      const { shape, pack } = this.pendingIcon!;
+      const base = (x: number, y: number) => ({
+        id: tools.PLACE_PREVIEW_ID, parentId: DEFAULT_PAGE_ID, index: "a0", x, y, rotation: 0, opacity: tools.PREVIEW_OPACITY, isLocked: false, meta: {},
+      });
+      return this.iconRecord(shape, pack, this.placeAt, base);
+    }
+    return tools.isBoxTool(this.tool) ? tools.placePreview(this, this.tool, this.placeAt) : null;
+  }
+
+  /** True while a tool that places one shape per click is on (hover shows its ghost). */
+  private placing(): boolean {
+    return tools.isBoxTool(this.tool) || (this.tool === "icon" && !!this.pendingIcon);
   }
 
   private setPlaceAt(p: Vec | null) {
@@ -924,21 +1186,35 @@ export class Editor {
 
   /** Dot positions in page space. */
   quickDots(s: ShapeRecord): Array<{ dir: QuickDir; p: Vec }> {
-    const b = this.geom(s).bounds;
+    const g = this.geom(s);
+    const b = g.bounds;
     const off = QUICK_DOT_OFFSET / this.camera.z;
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-    return [
+    const dots: Array<{ dir: QuickDir; p: Vec }> = [
       { dir: "top", p: { x: cx, y: b.y - off } },
       { dir: "right", p: { x: b.x + b.w + off, y: cy } },
       { dir: "bottom", p: { x: cx, y: b.y + b.h + off } },
       { dir: "left", p: { x: b.x - off, y: cy } },
     ];
+    if (g.rotation || !g.closed) return dots;
+    // Upright shapes: each dot sits just off that side's real connection point (a chevron's notch, not its box).
+    const step = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] } as const;
+    return dots.map(({ dir }) => {
+      const p = sidePoint(this.contactGeom(s), dir);
+      return { dir, p: { x: p.x + step[dir][0] * off, y: p.y + step[dir][1] * off } };
+    });
   }
 
   /** Point just inside a shape's side, so an arrow started there binds to it. */
   quickEdgePoint(s: ShapeRecord, dir: QuickDir): Vec {
-    const b = this.geom(s).box;
+    const g = this.geom(s);
+    const b = g.box;
     const i = 2;
+    if (!g.rotation && g.closed) {
+      const p = sidePoint(g, dir);
+      const step = { top: [0, 1], right: [-1, 0], bottom: [0, -1], left: [1, 0] } as const;
+      return { x: p.x + step[dir][0] * i, y: p.y + step[dir][1] * i };
+    }
     return {
       top: { x: b.x + b.w / 2, y: b.y + i }, right: { x: b.x + b.w - i, y: b.y + b.h / 2 },
       bottom: { x: b.x + b.w / 2, y: b.y + b.h - i }, left: { x: b.x + i, y: b.y + b.h / 2 },
@@ -990,8 +1266,8 @@ export class Editor {
       type: "arrow",
       props: {
         start: { x: 0, y: 0 }, end: { x: b.x - a.x, y: b.y - a.y }, bend: 0,
-        color: "black", dash: "solid", size: "m", arrowheadStart: "none", arrowheadEnd: "arrow", text: "",
-      },
+        text: "", ...this.styleProps("arrow"),
+      } as ShapeOf<"arrow">["props"],
     };
     const step = this.store.beginStep();
     this.store.transact(() => {
@@ -1030,6 +1306,25 @@ export class Editor {
     }
     if (prevId !== this.quickId || prevDir !== this.quickHover) this.requestRender(false);
     return !!dot;
+  }
+
+  /** Segment of the single selected (unlocked) elbow arrow under `page`, within `tol` screen px. */
+  elbowSegmentAt(page: Vec, tol = 8): { arrowId: string; seg: number } | null {
+    if (this.selection.size !== 1) return null;
+    const s = this.store.getShape([...this.selection][0]!);
+    if (s?.type !== "arrow" || s.props.kind !== "elbow" || s.isLocked) return null;
+    const path = this.geom(s).path;
+    if (!path) return null;
+    let best: { arrowId: string; seg: number } | null = null;
+    let bestD = tol / this.camera.z;
+    for (let k = 0; k + 1 < path.length; k++) {
+      const d = distToSegment(page, path[k]!, path[k + 1]!);
+      if (d <= bestD) {
+        bestD = d;
+        best = { arrowId: s.id, seg: k };
+      }
+    }
+    return best;
   }
 
   handleAt(screen: Vec, touch = false): HandleId | null {
@@ -1268,8 +1563,10 @@ export class Editor {
       if (id === this.bindHintId && g.closed) {
         // Side midpoints: where a new connection attaches by default.
         ctx.fillStyle = ACCENT;
-        for (const anchor of Object.values(EDGE_MIDPOINTS)) {
-          const m = toS(contactPoint(g, anchor, 0));
+        const cg = this.contactGeom(s);
+        // Every point a connection snaps to (vertices and edge midpoints of polygon shapes).
+        for (const sp of snapPoints(cg)) {
+          const m = toS(nearestOnOutline(sp, cg.outline).point);
           ctx.beginPath();
           ctx.arc(m.x, m.y, 3.5, 0, Math.PI * 2);
           ctx.fill();
@@ -1301,7 +1598,7 @@ export class Editor {
       for (const h of this.handles()) {
         const s = toS(h.p);
         ctx.beginPath();
-        if (h.id === "mid") {
+        if (h.id === "mid" || segmentOf(h.id) !== null) {
           ctx.arc(s.x, s.y, 5, 0, Math.PI * 2);
           ctx.fillStyle = ACCENT;
           ctx.fill();
@@ -1511,13 +1808,24 @@ export class Editor {
     if (this.interaction) this.cancelInteraction();
     this.textEditor.stop();
     this.tool = tool;
+    this.panelPick = null;
     this.quickId = null;
     this.quickHover = null;
-    if (!tools.isBoxTool(tool)) this.placeAt = null;
-    if (geo) this.styles.geo = geo;
+    if (!tools.isBoxTool(tool) && tool !== "icon") this.placeAt = null;
+    this.pendingIcon = null;
+    if (geo) this.geoKind = geo;
     if (tool !== "select" && tool !== "hand") this.setSelection([]);
     this.updateCursor();
     this.emitUi();
+  }
+
+  /** Resize cursor across segment `k` of the selected elbow arrow. */
+  private segmentCursor(k: number): string {
+    const s = this.selection.size === 1 ? this.store.getShape([...this.selection][0]!) : null;
+    const path = s?.type === "arrow" ? this.geom(s).path : undefined;
+    const p = path?.[k], q = path?.[k + 1];
+    if (!p || !q) return "move";
+    return Math.abs(q.y - p.y) < 1e-6 ? "ns-resize" : "ew-resize";
   }
 
   updateCursor(hoverHandle?: HandleId | null) {
@@ -1525,25 +1833,48 @@ export class Editor {
     if (this.tool === "hand" || this.spaceHeld) c = this.interaction instanceof tools.PanInteraction ? "grabbing" : "grab";
     else if (this.tool === "eraser") c = "cell";
     else if (this.tool !== "select") c = "crosshair";
+    else if (hoverHandle && segmentOf(hoverHandle) !== null) c = this.segmentCursor(segmentOf(hoverHandle)!);
     else if (hoverHandle) c = HANDLE_CURSOR[hoverHandle] ?? "default";
     else if (this.hoverId) c = "move";
     this.overlayCanvas.style.cursor = c;
   }
 
+  /** Open live edit (a color drag): style writes until endLiveEdit fold into one undo step. */
+  private liveStep: UndoStep | null = null;
+  beginLiveEdit() {
+    this.liveStep = this.store.beginStep();
+  }
+  endLiveEdit() {
+    this.liveStep = null;
+  }
+  private get liveOpts() {
+    return this.liveStep ? { merge: this.liveStep } : undefined;
+  }
+
   /** Change style of selected shapes, and the default for new shapes. */
   setStyle<K extends keyof Styles>(key: K, value: Styles[K]) {
-    if (key === "color" && this.tool === "sticky") this.styles.stickyColor = value as ColorName;
-    else this.styles[key] = value;
+    // Remember it for new objects of the selected types, or of the active tool's type.
+    const prop = key === "stickyColor" ? "color" : key;
+    if (key === "geo") this.geoKind = value as GeoKind;
+    else {
+      // Locked objects don't change, so they don't change the defaults either.
+      const styled = this.selectedShapes().filter((s) => STYLE_TYPE_SET.has(s.type));
+      const fromTool = key !== "stickyColor" && !styled.length;
+      const targets = key === "stickyColor" ? new Set<StyleType>(["sticky"])
+        : fromTool ? new Set([this.toolStyleType()]) : new Set(styled.filter((s) => !s.isLocked).map((s) => s.type as StyleType));
+      for (const t of targets) if (STYLE_DEFAULT_KEYS[t].includes(prop)) (this.typeStyles[t] as Record<string, unknown>)[prop] = value;
+      // A color picked for the Shape tool colors the whole shape (as createGeo does), not just its border.
+      if (fromTool && prop === "color" && targets.has("geo")) delete this.typeStyles.geo.fillColor;
+    }
     const patches: Array<[string, RecordPatch]> = [];
     for (const s of this.selectedShapes()) {
       if (s.isLocked) continue;
       const p = s.props as Record<string, unknown>;
-      if (key === "color" && s.type === "sticky") this.styles.stickyColor = value as ColorName;
       // `kind` is optional on arrows, so `key in p` can miss it.
       if (s.type === "arrow" && key === "kind") patches.push([s.id, { props: { kind: value, bend: 0 } }]);
       else if (key in p || (s.type === "arrow" && ARROW_STYLE_KEYS.has(key))) patches.push([s.id, { props: { [key]: value } }]);
     }
-    if (patches.length) this.store.updateMany(patches);
+    if (patches.length) this.store.updateMany(patches, this.liveOpts);
     this.emitUi();
   }
 
@@ -1606,12 +1937,15 @@ export class Editor {
    */
   setProps(patch: Record<string, unknown>, types?: readonly string[]) {
     const patches: Array<[string, RecordPatch]> = [];
+    const touched = new Set<StyleType>();
     for (const s of this.selectedShapes()) {
       if (types && !types.includes(s.type)) continue;
       if (s.isLocked) continue;
       patches.push([s.id, { props: patch }]);
+      if (STYLE_TYPE_SET.has(s.type)) touched.add(s.type as StyleType);
     }
-    if (patches.length) this.store.updateMany(patches);
+    for (const t of touched) this.remember(t, patch);
+    if (patches.length) this.store.updateMany(patches, this.liveOpts);
     this.emitUi();
   }
 
@@ -1643,7 +1977,7 @@ export class Editor {
         const h = s.type === "sticky" ? s.props.h : Math.max(Math.min(box.w, box.h), 80);
         const w = target === "sticky" ? h : h * 2;
         if (s.type === "sticky" && s.props.w === w) continue;
-        const color = s.type === "sticky" ? s.props.color : this.styles.stickyColor;
+        const color = s.type === "sticky" ? s.props.color : this.typeStyles.sticky.color;
         out.push({ ...base, type: "sticky", props: { ...common, w, h, color } } as ShapeRecord);
       } else if (target === "text") {
         if (s.type === "text") continue;
@@ -1742,19 +2076,7 @@ export class Editor {
       const step = 24 / this.camera.z;
       c = { x: mid.x + (n % 10) * step, y: mid.y + (n % 10) * step };
     }
-    const long = Math.max(shape.w, shape.h);
-    const scale = long < 64 ? 64 / long : long > 400 ? 400 / long : 1;
-    const w = Math.max(1, Math.round(shape.w * scale));
-    const h = Math.max(1, Math.round(shape.h * scale));
-    const s: ShapeOf<"icon"> = {
-      ...this.baseShape(Math.round(c.x - w / 2), Math.round(c.y - h / 2)),
-      type: "icon",
-      props: {
-        w, h, svg: shape.svg, name: shape.name.slice(0, 200),
-        color: shape.recolor ? this.styles.color : "black",
-        ...(packId ? { pack: packId.slice(0, 100) } : {}), shape: shape.id.slice(0, 100),
-      },
-    };
+    const s = this.iconRecord(shape, packId, c, (x, y) => this.baseShape(x, y));
     const frame = this.frameAt(c, new Set());
     if (frame) s.parentId = frame.id;
     let failed = 0;
@@ -1766,15 +2088,70 @@ export class Editor {
     return s;
   }
 
+  /** Icon record for a pack shape centred on `c`. Small icons scale up; big ones down. */
+  iconRecord(shape: PackShape, packId: string | undefined, c: Vec, base: (x: number, y: number) => ReturnType<Editor["baseShape"]>): ShapeOf<"icon"> {
+    const long = Math.max(shape.w, shape.h);
+    const scale = long < 64 ? 64 / long : long > 400 ? 400 / long : 1;
+    const w = Math.max(1, Math.round(shape.w * scale));
+    const h = Math.max(1, Math.round(shape.h * scale));
+    return {
+      ...base(Math.round(c.x - w / 2), Math.round(c.y - h / 2)),
+      type: "icon",
+      props: {
+        w, h, svg: shape.svg, name: shape.name.slice(0, 200),
+        color: shape.recolor ? this.typeStyles.geo.color : "black",
+        ...(packId ? { pack: packId.slice(0, 100) } : {}), shape: shape.id.slice(0, 100),
+      },
+    };
+  }
+
+  /**
+   * Shapes panel tile that armed the current tool (e.g. "geo:ellipse", "pack:uml/class").
+   * The panel highlights it; any tool change clears it.
+   */
+  panelPick: string | null = null;
+
+  /** Mark the tool just armed as picked from the shapes panel tile `key`. */
+  setPanelPick(key: string) {
+    this.panelPick = key;
+    this.emitUi();
+  }
+
+  private placedListeners = new Set<() => void>();
+  /** Called when a click with a placing tool adds a shape, before the tool returns to Select. */
+  onPlaced = (fn: () => void) => {
+    this.placedListeners.add(fn);
+    return () => {
+      this.placedListeners.delete(fn);
+    };
+  };
+  notifyPlaced() {
+    for (const l of this.placedListeners) l();
+  }
+
+  /** Pack shape waiting to be placed by the "icon" tool (shapes panel click). */
+  pendingIcon: { shape: PackShape; pack?: string } | null = null;
+
+  /** Arm placement of a pack shape: it follows the cursor as a ghost; a board click places it. */
+  armIcon(shape: PackShape, pack?: string) {
+    this.setTool("icon");
+    this.pendingIcon = { shape, pack };
+    this.emitUi();
+  }
+
   /** Place a geo shape centered on a page point (shapes panel click/drop). Selects it. */
   createGeo(geo: GeoKind, center: Vec, opts: { color?: ColorName; fill?: FillKind } = {}): ShapeOf<"geo"> {
-    const [w, h] = getShapeDef(geo).size ?? [160, 110];
+    const [w, h] = this.geoSize(geo);
+    const style = this.styleProps("geo");
+    // A chosen border color also colors the fill (as the theme's fill color would not match it).
+    if (opts.color) delete style.fillColor;
     const s: ShapeOf<"geo"> = {
       ...this.baseShape(center.x - w / 2, center.y - h / 2),
       type: "geo",
       props: {
-        w, h, geo, color: opts.color ?? this.styles.color, fill: opts.fill ?? this.styles.fill,
-        dash: this.styles.dash, size: this.styles.size, align: "middle", text: "",
+        ...(style as Omit<ShapeOf<"geo">["props"], "w" | "h" | "geo" | "text">),
+        w, h, geo, text: "",
+        ...(opts.color ? { color: opts.color } : {}), ...(opts.fill ? { fill: opts.fill } : {}),
       },
     };
     const frame = this.frameAt(center, new Set());
@@ -1825,11 +2202,12 @@ export class Editor {
     });
   }
 
-  createSticky(center: Vec, color = this.styles.stickyColor): ShapeOf<"sticky"> {
+  createSticky(center: Vec, color = this.typeStyles.sticky.color): ShapeOf<"sticky"> {
+    const { w, h } = this.typeStyles.sticky;
     const s: ShapeOf<"sticky"> = {
-      ...this.baseShape(center.x - STICKY_SIZE / 2, center.y - STICKY_SIZE / 2),
+      ...this.baseShape(center.x - w / 2, center.y - h / 2),
       type: "sticky",
-      props: { w: STICKY_SIZE, h: STICKY_SIZE, color, size: "m", align: "middle", text: "" },
+      props: { ...(this.styleProps("sticky") as Omit<ShapeOf<"sticky">["props"], "text">), color, text: "" },
     };
     const frame = this.frameAt(center, new Set());
     if (frame) s.parentId = frame.id;
@@ -2030,16 +2408,17 @@ export class Editor {
     if (!lines.length) return;
     const cols = Math.ceil(Math.sqrt(lines.length));
     const gap = 20;
-    const cell = STICKY_SIZE + gap;
+    const style = this.styleProps("sticky") as Omit<ShapeOf<"sticky">["props"], "text">;
+    const cellW = style.w + gap, cellH = style.h + gap;
     const rows = Math.ceil(lines.length / cols);
     const c = boxCenter(this.viewport);
-    const x0 = c.x - (cols * cell - gap) / 2;
-    const y0 = c.y - (rows * cell - gap) / 2;
+    const x0 = c.x - (cols * cellW - gap) / 2;
+    const y0 = c.y - (rows * cellH - gap) / 2;
     const keys = this.indexAbove(lines.length);
     const recs: ShapeOf<"sticky">[] = lines.map((line, i) => ({
-      ...this.baseShape(x0 + (i % cols) * cell, y0 + Math.floor(i / cols) * cell, keys[i]!),
+      ...this.baseShape(x0 + (i % cols) * cellW, y0 + Math.floor(i / cols) * cellH, keys[i]!),
       type: "sticky",
-      props: { w: STICKY_SIZE, h: STICKY_SIZE, color: this.styles.stickyColor, size: "m", align: "middle", text: line.slice(0, 20_000) },
+      props: { ...style, text: line.slice(0, 20_000) },
     }));
     this.store.put(recs);
     this.setTool("select");
@@ -2168,6 +2547,15 @@ export class Editor {
       for (const l of this.commentPlaceListeners) l(info.page);
       return;
     }
+    if (this.tool === "icon") {
+      const p = this.pendingIcon;
+      if (p) {
+        this.notifyPlaced();
+        this.insertIcon(p.shape, p.pack, info.page);
+      }
+      else this.setTool("select");
+      return;
+    }
     if (isDouble && this.tool === "select") {
       this.onDoubleClick(info);
       return;
@@ -2193,7 +2581,7 @@ export class Editor {
       return;
     }
     // Touch has no hover: a ghost would stick where the finger lifted.
-    this.setPlaceAt(e.pointerType !== "touch" && tools.isBoxTool(this.tool) ? info.page : null);
+    this.setPlaceAt(e.pointerType !== "touch" && this.placing() ? info.page : null);
     if (e.pointerType === "mouse" && this.tool === "select") {
       const handle = this.handleAt(info.screen);
       const hover = handle ? null : this.getShapeAt(info.page)?.id ?? null;
@@ -2203,7 +2591,9 @@ export class Editor {
         this.hoverId = shown;
         this.requestRender(false);
       }
-      this.updateCursor(handle);
+      // On a selected elbow's segment: the cursor shows it can be shifted.
+      const seg = handle ? null : this.elbowSegmentAt(info.page);
+      this.updateCursor(handle ?? (seg ? `seg:${seg.seg}` : null));
       if (onDot) this.overlayCanvas.style.cursor = "pointer";
     }
   };

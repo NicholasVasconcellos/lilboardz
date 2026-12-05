@@ -8,19 +8,19 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import * as Y from 'yjs';
 import { META_KEY, RECORDS_KEY } from './schema.js';
-import { COMMENTS_MAP, THEME_META_KEY } from '@open-board/schema';
+import { COMMENTS_MAP, STYLE_DEFAULTS_META_KEY, THEME_META_KEY, parseStyleDefaults } from '@open-board/schema';
 import { BOARD_META_ID } from './board/api.js';
 
 const isComment = (id: string) => id.startsWith('thread:') || id.startsWith('comment:');
-/** Board meta keys MCP can change (update_board, set_board_theme, rename_board). */
-const META_FIELDS = ['name', 'icon', THEME_META_KEY] as const;
+/** Board meta keys MCP can change (update_board, set_board_theme, set_default_styles). */
+const META_FIELDS = ['name', 'icon', THEME_META_KEY, STYLE_DEFAULTS_META_KEY] as const;
 
 export interface Snapshot {
   ts: string;
   records: Record<string, Record<string, unknown> | null>;
   /** Comment map values (plain JSON) by key; null = didn't exist. */
   comments?: Record<string, unknown>;
-  /** Board name/icon/theme before the change (null = wasn't set), when `board:meta` changed. */
+  /** Board name/icon/theme/default styles before the change (null = wasn't set), when `board:meta` changed. */
   meta?: Record<string, unknown>;
 }
 
@@ -61,7 +61,11 @@ export class SnapshotStore {
           if (!(k in snap.meta)) continue;
           const v = snap.meta[k];
           if (v === null || v === undefined) mm.delete(k);
-          else if (typeof v === 'string' && mm.get(k) !== v) mm.set(k, v);
+          else if (k === STYLE_DEFAULTS_META_KEY) {
+            // An object: restore it validated (snapshot files are local, but stay safe).
+            const d = parseStyleDefaults(v);
+            if (Object.keys(d).length) mm.set(k, d); else mm.delete(k);
+          } else if (typeof v === 'string' && mm.get(k) !== v) mm.set(k, v);
         }
       }
       for (const [id, val] of Object.entries(snap.comments ?? {})) {

@@ -3,7 +3,7 @@
  *
  * Y.Doc layout (SCHEMA_VERSION 1):
  *   doc.getMap(ROOT_MAP)        -> Y.Map<id, Y.Map<field, value>>   (one Y.Map per record)
- *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string, icon?: BoardIcon, theme?: string }
+ *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string, icon?: BoardIcon, theme?: string, styleDefaults?: StyleDefaults }
  * Record fields are stored flat on the record Y.Map. `props` and `meta` are
  * stored as plain JSON values (replaced as a whole on change).
  */
@@ -42,12 +42,12 @@ export const ShapeId = z.string().regex(/^shape:[A-Za-z0-9_-]{6,}$/);
 export const BindingId = z.string().regex(/^binding:[A-Za-z0-9_-]{6,}$/);
 export const PageId = z.string().regex(/^page:[A-Za-z0-9_-]{1,}$/);
 
-export { COLORS, Color } from "./colors";
+export { COLORS, Color, HEX_COLOR_RE, isHexColor, type NamedColor, type HexColor, type ColorValue } from "./colors";
 import { Color } from "./colors";
 export const Size = z.enum(["s", "m", "l", "xl"]);
 export const Align = z.enum(["start", "middle", "end"]);
 export const Fill = z.enum(["none", "semi", "solid", "white"]);
-export const Dash = z.enum(["solid", "dashed", "dotted"]);
+export const Dash = z.enum(["solid", "dashed", "dotted", "dashdot"]);
 /**
  * Shape kind id (see @open-board/shapes). Open-ended so new built-ins and shape packs
  * (`<packId>/<shapeId>`) don't need a schema change; clients draw unknown ids as rectangles.
@@ -128,6 +128,12 @@ export const ArrowProps = z.object({
   arrowheadStart: Arrowhead,
   arrowheadEnd: Arrowhead,
   text: z.string().max(MAX_TEXT),
+  /**
+   * Elbow only: a hand-edited route (segments dragged by the user). Lanes are
+   * relative to the arrow's x (vertical segments) or y (horizontal ones).
+   * Missing = automatic routing. See `ManualRoute` in ./elbow.
+   */
+  route: z.object({ axis: z.enum(["x", "y"]), lanes: z.array(coord).max(32) }).optional(),
 });
 export const DrawProps = z.object({
   points: z.array(z.tuple([coord, coord, finite.min(0).max(1)])).max(20_000),
@@ -274,4 +280,5 @@ export const MAX_TOTAL_POINTS = 500_000;
 export const MAX_TOTAL_SVG_BYTES = 8_000_000;
 
 export * from "./theme";
+export * from "./styleDefaults";
 export { THEMES, DEFAULT_THEME_ID, classic, getTheme, isThemeId, themePatch, type ThemePatchOptions } from "./themes";

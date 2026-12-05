@@ -102,7 +102,7 @@ describe("PresenterBar capture controls", () => {
     act(() => btn("Record screen")!.click());
     expect(rec.start).toHaveBeenCalledWith({ mic: false, sound: false });
 
-    act(() => rec.set({ status: "recording", startedAt: Date.now() }));
+    act(() => rec.set({ status: "recording", startedAt: Date.now(), mic: "on" }));
     expect(btn("Record screen")).toBeNull();
     expect(btn("Record sound")!.getAttribute("aria-disabled")).toBe("true");
     act(() => btn("Record sound")!.click());

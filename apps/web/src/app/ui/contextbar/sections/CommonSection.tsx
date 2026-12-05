@@ -1,4 +1,4 @@
-/** Comment, lock and the overflow menu (arrange, duplicate, delete). */
+/** Comment, lock and the overflow menu (arrange, duplicate, default style, delete). */
 import { isMac } from "../../../engine/editor";
 import { Icon } from "../../icons";
 import type { SectionProps } from "../ContextBar";
@@ -24,6 +24,13 @@ export function CommonSection({ editor, sel }: SectionProps) {
           <MenuItem label="Bring to front" shortcut="]" icon={<Icon name="front" size={18} />} onClick={run(() => editor.bringToFront())} />
           <MenuItem label="Send to back" shortcut="[" icon={<Icon name="back" size={18} />} onClick={run(() => editor.sendToBack())} />
           <MenuItem label="Duplicate" shortcut={`${mod}D`} icon={<Icon name="duplicate" size={18} />} onClick={run(() => editor.duplicate())} />
+          {editor.canSetDefault() && (
+            <>
+              <hr className="ob-cb-hr" />
+              <MenuItem label="Set as default style" icon={<Icon name="star" size={18} />} onClick={run(() => editor.setSelectionAsDefault("device"))} />
+              <MenuItem label="Set as board default" icon={<Icon name="board" size={18} />} onClick={run(() => editor.setSelectionAsDefault("board"))} />
+            </>
+          )}
           <hr className="ob-cb-hr" />
           <MenuItem label="Delete" shortcut="Del" danger icon={<Icon name="trash" size={18} />} onClick={run(() => editor.deleteSelection())} />
         </div>
