@@ -87,8 +87,10 @@ export function embedRefFromText(text: string): EmbedRef | null {
   let t = text.trim();
   if (/^<iframe[\s>]/i.test(t)) {
     if (t.length > 4096) return null;
-    // Detached document: nothing is loaded or run, and the markup never reaches the page.
-    const src = new DOMParser().parseFromString(t, "text/html").querySelector("iframe")?.getAttribute("src")?.trim() ?? "";
+    // Read the src attribute as text: the markup is never parsed as HTML or put on the page.
+    const tag = /^<iframe\b[^>]*>/i.exec(t)?.[0] ?? "";
+    const m = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
+    const src = (m?.[1] ?? m?.[2] ?? m?.[3] ?? "").replace(/&amp;/gi, "&").trim();
     t = src.startsWith("//") ? `https:${src}` : src;
   }
   if (!t || /\s/.test(t)) return null;

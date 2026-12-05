@@ -69,6 +69,11 @@ describe("embedRefFromText", () => {
     expect(embedRefFromText("hello world")).toBeNull();
     expect(embedRefFromText("hello")).toBeNull();
   });
+  it("iframe code with single quotes, unquoted src and &amp;", () => {
+    expect(embedRefFromText(`<iframe src='https://player.vimeo.com/video/123456'></iframe>`)?.source).toEqual({ provider: "vimeo", id: "123456" });
+    expect(embedRefFromText(`<iframe src=https://player.vimeo.com/video/123456></iframe>`)?.source).toEqual({ provider: "vimeo", id: "123456" });
+    expect(embedRefFromText(`<iframe data-src="https://evil.example/" src="https://www.youtube.com/embed/${YT}?a=1&amp;b=2"></iframe>`)?.source).toMatchObject({ provider: "youtube", id: YT });
+  });
   it("null for iframe code without src", () => {
     expect(embedRefFromText(`<iframe srcdoc="<script>alert(1)</script>"></iframe>`)).toBeNull();
     expect(embedRefFromText(`<iframe src="javascript:alert(1)"></iframe>`)).toBeNull();
