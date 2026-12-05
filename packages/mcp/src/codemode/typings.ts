@@ -45,6 +45,8 @@ declare const board: {
   arrange(ids:string[],o?:{x?,y?,cols?,gap?}): string[];   // tidy grid
   reverse(arrowIds:string|string[]): string[];            // swap arrowheads
   next(fromId:string,dir:'top'|'right'|'bottom'|'left',o?:{text?,props?,arrow?:object}): {id,arrow}; // copy beside + bound arrow
+  command(line:string,o?:{x?,y?,parentId?}): {ids:string[],refs:Record<string,string>,arrows:string[],warnings:string[]}; // text command, e.g. '#kanban To do, Doing, Done' or '#swimlane vertical, Design, Build'; x,y = top-left; board.commands() lists them
+  commands(): {name,aliases,summary,usage,params}[];
   group(ids:string[]): string;            // >=2 shapes; returns groupId (selected/moved together in the app)
   ungroup(ids:string[]): string[];
   groupMembers(ids:string[]): string[];   // ids + everything grouped with them

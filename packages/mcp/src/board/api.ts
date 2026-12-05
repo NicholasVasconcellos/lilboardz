@@ -36,6 +36,7 @@ function withThemeDefaults(i: ShapeInput, d: ThemeDefaults): ShapeInput {
   }
   return { ...i, props };
 }
+import { describeCommands, planCommand, type CommandInfo } from '@open-board/schema/commands';
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 
 export interface Limits {
@@ -518,6 +519,57 @@ export class BoardApi {
     const opposite = { top: 'bottom', right: 'left', bottom: 'top', left: 'right' } as const;
     const arrow = this.connect(src.id, id!, opts.arrow ?? {}, { from: dir, to: opposite[dir] });
     return { id: id!, arrow };
+  }
+
+  /**
+   * Build a structure from a text command, the same commands as the app's "/" bar
+   * (e.g. "#swimlane vertical, Design, Build, Ship"). x,y = top-left; default: 120px
+   * right of the board's content (top aligned), or 0,0 on an empty board.
+   * Returns new ids in plan order, plan refs -> ids, link arrow ids and warnings.
+   */
+  command(line: string, opts: { x?: number; y?: number; parentId?: string } = {}):
+    { ids: string[]; refs: Record<string, string>; arrows: string[]; warnings: string[] } {
+    const o = opts ?? {};
+    const r = planCommand(String(line ?? ''));
+    if (!r.ok) throw new BoardError('invalid_input', r.errors.map((e) => e.message).join('; '));
+    for (const k of ['x', 'y'] as const) {
+      if (o[k] !== undefined && !(typeof o[k] === 'number' && Number.isFinite(o[k]))) throw new BoardError('invalid_input', `${k} must be a number`);
+    }
+    let origin = { x: 0, y: 0 };
+    if (o.x !== undefined || o.y !== undefined) origin = { x: o.x ?? 0, y: o.y ?? 0 };
+    else {
+      const b = this.summary().bounds;
+      if (b) origin = { x: b.x + b.w + 120, y: b.y };
+    }
+    const parentId = o.parentId !== undefined ? String(o.parentId) : undefined;
+    const refs: Record<string, string> = {};
+    const ids: string[] = [];
+    let geoKind: string | undefined;
+    for (const s of r.plan.shapes) {
+      const props = { ...s.props };
+      if (s.type === 'geo' && !('geo' in props)) {
+        // "node": the board theme's default shape kind.
+        if (!geoKind) {
+          const n = this.defaultNode();
+          geoKind = n.type === 'geo' ? n.geo : resolveNodeDefaults(themeNodeLayer(getTheme(this.store.themeId()))).geo;
+        }
+        props.geo = geoKind;
+      }
+      const [id] = this.create({
+        type: s.type, x: origin.x + s.x, y: origin.y + s.y,
+        parentId: s.parent ? refs[s.parent] : parentId,
+        props,
+      });
+      refs[s.ref] = id!;
+      ids.push(id!);
+    }
+    const arrows = r.plan.links.map((l) => this.connect(refs[l.from]!, refs[l.to]!, l.props ?? {}, { from: l.fromSide, to: l.toSide }));
+    return { ids, refs, arrows, warnings: r.warnings.map((w) => w.message) };
+  }
+
+  /** The text command list with parameters (no board access). */
+  commands(): CommandInfo[] {
+    return describeCommands();
   }
 
   /** Bulk-create stickies in a grid. One sticky per text. */
