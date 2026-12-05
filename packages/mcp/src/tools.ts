@@ -726,6 +726,27 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     return { presentation: presentationView(c.presentation(), api, me) };
   }))));
 
+  server.registerTool('capture_view', {
+    title: 'Capture view',
+    description: `What a screenshot of the board would show, as data (the app's presenter bar has screenshot and screen recording; those are device-only). Frame: frameId, else the frame being presented, else the whole board. Returns the frame, its bounds and the shapes inside (paged like find_shapes). ${UNTRUSTED_NOTE}`,
+    inputSchema: z.object({
+      boardId,
+      frameId: z.string().max(80).optional(),
+      limit: z.number().int().min(1).max(500).optional(),
+      offset: z.number().int().min(0).optional(),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, guarded('capture_view', async ({ boardId, frameId, limit, offset }) => ok(capped(await svc.session(p, boardId, 'read', (c, api) => {
+    const id = frameId ?? c.presentation()?.frameId ?? null;
+    if (id === null) {
+      return { frame: null, bounds: api.summary().bounds, ...api.find({ limit, offset }) };
+    }
+    const f = api.store.get(id);
+    if (!f || f.type !== 'frame') throw new BoardError('not_found', `${id} is not a frame on this board`);
+    const b = bounds(f);
+    return { frame: { id, name: String((f.props as Record<string, unknown>).name ?? '') }, bounds: b, ...api.find({ within: b, limit, offset }) };
+  })))));
+
   server.registerTool('private_mode', {
     title: 'Private mode',
     description: 'Private brainstorming. start: shapes anyone creates from now on (yours included) are hidden from everyone but their author until reveal. reveal: end private mode and show everything. Hiding is a courtesy in the app, not secrecy.',

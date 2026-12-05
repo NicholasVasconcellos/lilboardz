@@ -54,4 +54,22 @@ describe("ScreenRecorder", () => {
     expect(track.stop).toHaveBeenCalled();
     expect(r.getState().status).toBe("idle");
   });
+  it("records video only when sound is off: no tab audio, no mic prompt", async () => {
+    const m = mockDisplay();
+    const r = new ScreenRecorder(() => {});
+    const p = r.start({ mic: true, sound: false });
+    const { stream } = fakeStream();
+    m.resolve(stream);
+    await p.catch(() => {}); // jsdom has no MediaRecorder
+    expect(m.getDisplayMedia).toHaveBeenCalledWith(expect.objectContaining({ audio: false }));
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  });
+  it("asks for tab audio by default", async () => {
+    const m = mockDisplay();
+    const r = new ScreenRecorder(() => {});
+    const p = r.start({ mic: false });
+    m.resolve(fakeStream().stream);
+    await p.catch(() => {});
+    expect(m.getDisplayMedia).toHaveBeenCalledWith(expect.objectContaining({ audio: true }));
+  });
 });
