@@ -20,7 +20,9 @@ Add a `ShapeDef` in `src/builtins.ts` and list it in a category. Geometry is a f
 
 Draw original geometry only. Don't copy other products' assets.
 
-## Shape packs (JSON)
+## Outline shape packs (JSON)
+
+These are text-holding outline shapes stored as `geo` records. For icon packs (colored SVG icons such as cloud, brand and UML sets, imported in the app's Shapes panel), see [docs/shape-packs.md](../../docs/shape-packs.md).
 
 A pack is plain JSON: one category in the shapes panel. Only SVG path data is accepted (no markup, scripts or URLs).
 
