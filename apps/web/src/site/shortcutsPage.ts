@@ -3,9 +3,10 @@
  * Regenerate with `npm run gen:shortcuts -w @open-board/web`; pages.test.ts fails when it is stale.
  * Relative import: this page must never pull the schema index (zod) or the canvas bundle.
  */
+import { APP_NAME, REPO_URL } from "../config";
 import { KEY_GROUPS, KEYMAP, chordsOf, formatChord, formatGesture, type KeyBinding } from "../../../../packages/schema/src/keymap";
 
-const GH = "https://github.com/NicholasVasconcellos/lilboardz";
+const GH = REPO_URL;
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -47,8 +48,8 @@ ${rows.map(row).join("\n")}
         </section>`;
   }).filter(Boolean).join("\n");
 
-  const title = "Lil Boardz keyboard shortcuts";
-  const desc = "Every keyboard shortcut and mouse, trackpad and touch gesture in Lil Boardz, for Mac and Windows.";
+  const title = `${APP_NAME} keyboard shortcuts`;
+  const desc = `Every keyboard shortcut and mouse, trackpad and touch gesture in ${APP_NAME}, for Mac and Windows.`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -60,7 +61,7 @@ ${rows.map(row).join("\n")}
   <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/src/site/site.css" />
   <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="Lil Boardz" />
+  <meta property="og:site_name" content="${APP_NAME}" />
   <meta property="og:title" content="${title}" />
   <meta property="og:description" content="${desc}" />
   <meta property="og:url" content="https://lilboardz.com/shortcuts/" />
@@ -71,7 +72,7 @@ ${rows.map(row).join("\n")}
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="wrap">
-      <a class="brand" href="../"><img src="../favicon.svg" alt="" width="28" height="28" />Lil Boardz</a>
+      <a class="brand" href="../"><img src="../favicon.svg" alt="" width="28" height="28" />${APP_NAME}</a>
       <nav class="site-nav" aria-label="Main">
         <ul>
           <li><a href="../#features">Features</a></li>
@@ -87,14 +88,14 @@ ${rows.map(row).join("\n")}
     <section class="shortcuts" aria-labelledby="page-title">
       <div class="wrap prose">
         <h1 id="page-title">Keyboard shortcuts</h1>
-        <p class="lead">Every key and gesture in Lil Boardz. In the app, press <kbd>?</kbd> to open this list next to your board.</p>
+        <p class="lead">Every key and gesture in ${APP_NAME}. In the app, press <kbd>?</kbd> to open this list next to your board.</p>
 ${sections}
       </div>
     </section>
   </main>
   <footer class="site-footer">
     <div class="wrap">
-      <p><strong>Lil Boardz.</strong> Free, open-source whiteboard.</p>
+      <p><strong>${APP_NAME}.</strong> Free, open-source whiteboard.</p>
       <nav class="footer-nav" aria-label="Footer">
         <ul>
           <li><a href="${GH}">GitHub</a></li>

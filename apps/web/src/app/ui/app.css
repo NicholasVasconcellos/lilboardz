@@ -727,8 +727,13 @@ body {
 }
 @media (max-width: 600px) { .ob-kb-panel { left: max(12px, env(safe-area-inset-left)); width: auto; } }
 @media print {
+  html, body, #root { height: auto !important; overflow: visible !important; }
+  .ob-root { position: static !important; }
   .ob-root > :not(.ob-kb-panel) { display: none !important; }
-  .ob-kb-panel { position: static; width: auto; max-width: none; border: 0; box-shadow: none; background: #fff !important; }
+  .ob-kb-panel {
+    position: static; width: auto; max-width: none; border: 0; box-shadow: none; background: #fff !important; color: #000;
+    --ob-ink: #000; --ob-muted: #444; --ob-line: #999; --ob-bg: #fff;
+  }
   .ob-kb-panel .ob-btn, .ob-kb-search, .ob-kb-hint { display: none !important; }
   .ob-kb-list { overflow: visible; columns: 2; column-gap: 32px; }
   .ob-kb-list section { break-inside: avoid; }

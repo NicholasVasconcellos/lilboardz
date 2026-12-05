@@ -30,7 +30,7 @@ import { ScreenRecorder } from "./collab/recorder";
 import { SessionOverlays } from "./collab/Overlays";
 import { captureFileName } from "./collab/capture";
 import { Minimap } from "./Minimap";
-import { ShortcutsPanel } from "./Shortcuts";
+import { ShortcutsPanel, useShortcutsPanel } from "./Shortcuts";
 import type { KeyGroup } from "@open-board/schema/keymap";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon } from "@open-board/schema";
@@ -181,18 +181,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     }
   }, [editor]);
 
-  /** Shortcuts panel: closed, or open (optionally at a group). One right panel at a time. */
-  const [shortcuts, setShortcutsState] = useState<false | { group?: KeyGroup }>(false);
-  const setShortcuts = useCallback((next: false | { group?: KeyGroup }) => {
-    if (next) editor?.setUpdatesOpen(false);
-    setShortcutsState(next);
-  }, [editor]);
-  useEffect(() => {
-    if (!editor) return;
-    return editor.subscribeUi(() => {
-      if (editor.getUi().updatesOpen) setShortcutsState(false);
-    });
-  }, [editor]);
+  const [shortcuts, setShortcuts] = useShortcutsPanel(editor);
   const p = usePrefs();
 
   const actions = useMemo<MenuActions | null>(() => {

@@ -5,7 +5,7 @@ import { listShortcuts } from "@open-board/schema/keymap";
 import { BoardStore } from "../store";
 import { Editor } from "../engine/editor";
 import { setPlatformForTests } from "../engine/platform";
-import { ShortcutsPanel } from "./Shortcuts";
+import { ShortcutsPanel, useShortcutsPanel, type ShortcutsPanelState } from "./Shortcuts";
 import { registerShortcutSection } from "./shortcutSections";
 
 beforeAll(() => {
@@ -135,5 +135,53 @@ describe("ShortcutsPanel", () => {
   it("focusGroup focuses that group's heading", () => {
     const { host } = render(vi.fn(), "Arrange");
     expect(document.activeElement).toBe(host.querySelector('[data-group="Arrange"] h3'));
+  });
+});
+
+describe("useShortcutsPanel", () => {
+  function mount() {
+    const store = new BoardStore("test-board", { persist: false });
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const ed = new Editor(store, el);
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const api: { state?: ShortcutsPanelState; set?: (n: ShortcutsPanelState) => void } = {};
+    function Probe() {
+      const [state, set] = useShortcutsPanel(ed);
+      api.state = state;
+      api.set = set;
+      return null;
+    }
+    act(() => root.render(<Probe />));
+    cleanup.push(() => {
+      act(() => root.unmount());
+      host.remove();
+      ed.destroy();
+      store.destroy();
+    });
+    return { ed, api };
+  }
+
+  it("opening shortcuts closes Updates, and opening Updates closes shortcuts", async () => {
+    const { ed, api } = mount();
+    await act(async () => ed.setUpdatesOpen(true));
+    await act(async () => api.set!({}));
+    expect(ed.getUi().updatesOpen).toBe(false);
+    expect(api.state).toEqual({});
+    await act(async () => ed.setUpdatesOpen(true));
+    expect(api.state).toBe(false);
+  });
+
+  it("closing returns focus to the board", () => {
+    const { ed, api } = mount();
+    act(() => api.set!({ group: "Arrange" }));
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+    act(() => api.set!(false));
+    expect(document.activeElement).toBe(ed.overlayCanvas);
+    input.remove();
   });
 });

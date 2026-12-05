@@ -3,7 +3,8 @@
  * Rows come from the keymap registry (packages/schema/src/keymap.ts), so the list
  * can't drift from what the keys do.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   KEY_GROUPS,
   chordParts,
@@ -20,6 +21,28 @@ import type { Editor } from "../engine/editor";
 import { effectiveBinding, onKeyOverridesChange } from "../engine/keymap";
 import { platform } from "../engine/platform";
 import { shortcutSections } from "./shortcutSections";
+
+export type ShortcutsPanelState = false | { group?: KeyGroup };
+
+/**
+ * Open state of the shortcuts panel. One right panel at a time: opening it closes
+ * the Updates panel, and opening Updates closes it. Closing returns focus to the board.
+ */
+export function useShortcutsPanel(editor: Editor | null): [ShortcutsPanelState, (next: ShortcutsPanelState) => void] {
+  const [state, setState] = useState<ShortcutsPanelState>(false);
+  const set = useCallback((next: ShortcutsPanelState) => {
+    if (next) editor?.setUpdatesOpen(false);
+    else editor?.focus();
+    setState(next);
+  }, [editor]);
+  useEffect(() => {
+    if (!editor) return;
+    return editor.subscribeUi(() => {
+      if (editor.getUi().updatesOpen) setState(false);
+    });
+  }, [editor]);
+  return [state, set];
+}
 
 export interface ShortcutsPanelProps {
   editor: Editor;
@@ -139,7 +162,20 @@ export function ShortcutsPanel({ editor, onClose, focusGroup }: ShortcutsPanelPr
             Press a key
           </button>
         )}
-        <button className="ob-btn ob-btn-sm" onClick={() => window.print()}>Print</button>
+        <button
+          className="ob-btn ob-btn-sm"
+          onClick={() => {
+            // Print the full list, not the current search.
+            flushSync(() => {
+              setQuery("");
+              setListening(false);
+              setPressed(null);
+            });
+            window.print();
+          }}
+        >
+          Print
+        </button>
       </div>
       {listening && (
         <p className="ob-kb-hint">
@@ -152,7 +188,7 @@ export function ShortcutsPanel({ editor, onClose, focusGroup }: ShortcutsPanelPr
       )}
       <p className="ob-sr-only" aria-live="polite">{`${count} shortcuts`}</p>
       <div className="ob-kb-list" ref={bodyRef}>
-        {count === 0 && <p className="ob-kb-empty">No shortcut matches. Try the action name, like "align".</p>}
+        {count === 0 && !filter && <p className="ob-kb-empty">No shortcut matches. Try the action name, like "align".</p>}
         {KEY_GROUPS.map((g) => {
           const inGroup = rows.filter((r) => r.group === g);
           if (!inGroup.length) return null;
@@ -189,7 +225,7 @@ export function ShortcutsPanel({ editor, onClose, focusGroup }: ShortcutsPanelPr
             <h3 tabIndex={-1}>{s.title}</h3>
             <dl>
               {xs.map((r) => (
-                <div className="ob-kb-row" key={r.label}>
+                <div className="ob-kb-row" key={`${r.label}|${r.keys}`}>
                   <dt>
                     {r.label}
                     {r.when && <span className="ob-kb-when"> {r.when}</span>}
