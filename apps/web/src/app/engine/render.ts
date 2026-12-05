@@ -11,7 +11,7 @@ import { drawEmoji, drawGif } from "./media";
 import { iconColor, iconImage } from "./iconImages";
 import {
   ACCENT, ACTIVE_THEME, CANVAS_BG, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, HANDLE_FILL, INK, LABEL_BG,
-  OUTLINE, PALETTE, STICKY_MIN_FONT, STICKY_PADDING, STROKE_WIDTH, autoFitMax, font, GEO_MIN_FONT, type ColorName,
+  OUTLINE, PALETTE, swatch, STICKY_MIN_FONT, STICKY_PADDING, STROKE_WIDTH, autoFitMax, font, GEO_MIN_FONT, type ColorName,
 } from "./theme";
 import { cachedPath, densify, EFFECT_MIN_ZOOM, ellipseRing, fillSurface, glassOver, luminance, rectSurfacePath, rectSurfaceRing, wobblePath, wobbleRing } from "./effects";
 import type { SurfaceToken } from "@open-board/schema";
@@ -89,11 +89,11 @@ export const geoStrokeWidth = (s: ShapeOf<"geo">) => s.props.strokeWidth ?? STRO
 /** Text color and highlight for a text-bearing shape. */
 export function textPaint(s: ShapeOf<"sticky"> | ShapeOf<"text"> | ShapeOf<"geo">): { color: string; highlight: string | null } {
   const p = s.props;
-  const highlight = p.highlight ? PALETTE[p.highlight].note : null;
-  if (p.textColor) return { color: PALETTE[p.textColor].solid, highlight };
-  if (s.type === "sticky") return { color: PALETTE[s.props.color].noteText, highlight };
+  const highlight = p.highlight ? swatch(p.highlight).note : null;
+  if (p.textColor) return { color: swatch(p.textColor).solid, highlight };
+  if (s.type === "sticky") return { color: swatch(s.props.color).noteText, highlight };
   if (s.type === "geo") return { color: geoColors(s).text, highlight };
-  return { color: PALETTE[s.props.color].solid, highlight };
+  return { color: swatch(s.props.color).solid, highlight };
 }
 
 const contrast = (a: string, b: string) => {
@@ -114,8 +114,8 @@ function fillPaint(fill: string | undefined, fw: { solid: string; semi: string }
 /** Background box behind an icon: opaque fill and/or outline (null = none). */
 export function iconBackground(s: ShapeOf<"icon">): { fill: string | null; stroke: string | null; radius: number; width: number } {
   const p = s.props;
-  const fill = fillPaint(p.fill, PALETTE[(p.fillColor ?? "white") as ColorName]);
-  const stroke = p.strokeColor ? (p.strokeColor === "white" ? OUTLINE : PALETTE[p.strokeColor as ColorName].solid) : null;
+  const fill = fillPaint(p.fill, swatch(p.fillColor ?? "white"));
+  const stroke = p.strokeColor ? (p.strokeColor === "white" ? OUTLINE : swatch(p.strokeColor).solid) : null;
   return { fill, stroke, radius: Math.min(p.w, p.h) * 0.12, width: STROKE_WIDTH.s };
 }
 
@@ -133,8 +133,8 @@ export function geoVisibleFill(s: ShapeOf<"geo">, fill: string): string {
 }
 
 export function geoColors(s: ShapeOf<"geo">) {
-  const sw = PALETTE[s.props.color];
-  const fw = PALETTE[(s.props.fillColor ?? s.props.color) as ColorName];
+  const sw = swatch(s.props.color);
+  const fw = swatch(s.props.fillColor ?? s.props.color);
   const parts = geoParts(s);
   // Open shapes have no fill; labels under the shape sit on the board.
   if (parts.def.open || parts.text.y >= s.props.h) return { fill: parts.def.open ? null : fillPaint(s.props.fill, fw), stroke: s.props.color === "white" ? OUTLINE : sw.solid, text: INK };
@@ -476,7 +476,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
   const z = env.zoom;
   switch (s.type) {
     case "sticky": {
-      const sw = PALETTE[s.props.color];
+      const sw = swatch(s.props.color);
       const { x, y } = s;
       const { w, h } = s.props;
       const tok = ACTIVE_THEME.sticky;
@@ -519,7 +519,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       const a = route[0]!;
       const b = route[route.length - 1]!;
       const sw = STROKE_WIDTH[s.props.size];
-      const color = s.props.color === "white" ? OUTLINE : PALETTE[s.props.color].solid;
+      const color = s.props.color === "white" ? OUTLINE : swatch(s.props.color).solid;
       lineShadow(ctx, z);
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
@@ -562,7 +562,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       break;
     }
     case "draw": {
-      const color = PALETTE[s.props.color].solid;
+      const color = swatch(s.props.color).solid;
       if (!s.props.isHighlighter) lineShadow(ctx, z);
       ctx.translate(s.x, s.y);
       ctx.fillStyle = color;

@@ -16,7 +16,7 @@ import { BOARD_API_DTS } from './codemode/typings.js';
 import { boardIdFromLink } from './board/webrtc.js';
 import { auditBoardId } from './audit.js';
 import { defaultSize } from './packs.js';
-import { COLORS } from './schema.js';
+import { ColorInput } from './schema.js';
 import { bounds } from './board/store.js';
 import { summarize, themeInfo, type BoardApi } from './board/api.js';
 import {
@@ -311,7 +311,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('create_shapes', {
     title: 'Create shapes',
-    description: `Create up to 500 shapes (${SHAPE_TYPES.join(', ')}). All or nothing. Returns new ids. Props per type are listed in run_board_script.`,
+    description: `Create up to 500 shapes (${SHAPE_TYPES.join(', ')}). All or nothing. Returns new ids. Props per type are listed in run_board_script. Colors: a palette name (follows the board theme) or any custom '#rrggbb'.`,
     inputSchema: z.object({ boardId, shapes: z.array(shapeInput).min(1).max(500) }),
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -630,10 +630,10 @@ Example: const {shapes}=board.find({type:'sticky',text:'bug'}); board.update(sha
         pack: z.string().max(64), id: z.string().max(100),
         x: z.number(), y: z.number(),
         w: z.number().positive().max(10_000).optional(), h: z.number().positive().max(10_000).optional(),
-        color: z.enum(COLORS).optional(),
+        color: ColorInput.optional(),
         fill: z.enum(['none', 'semi', 'solid', 'white']).optional().describe('Background box behind the icon (default none)'),
-        fillColor: z.enum(COLORS).optional().describe('Background color (default white)'),
-        strokeColor: z.enum(COLORS).optional().describe('Outline color of the background box'),
+        fillColor: ColorInput.optional().describe('Background color (default white)'),
+        strokeColor: ColorInput.optional().describe('Outline color of the background box'),
         parentId: z.string().optional().describe('Frame id to place the shape in'),
       })).min(1).max(200),
     }),

@@ -1,6 +1,6 @@
 /** Arrow controls: heads, reverse, line type, color, style and thickness. */
 import type { Arrowhead, ArrowKind } from "../../../engine/editor";
-import { PALETTE, type SizeName } from "../../../engine/theme";
+import { PALETTE, swatch, type SizeName } from "../../../engine/theme";
 import type { SectionProps } from "../ContextBar";
 import { Icon } from "../../icons";
 import { CbIcon } from "../icons";
@@ -66,7 +66,7 @@ function HeadPicker({ editor, end, value }: SectionProps & { end: "start" | "end
 
 export function ArrowSection(props: SectionProps) {
   const { editor, sel } = props;
-  const color = sel.color ? PALETTE[sel.color].solid : null;
+  const color = sel.color ? swatch(sel.color).solid : null;
   const typePop = usePopover("arrow-type");
   return (
     <>

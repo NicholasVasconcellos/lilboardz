@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Editor } from "../engine/editor";
 import type { Box } from "../engine/camera";
-import { PALETTE, type ColorName } from "../engine/theme";
+import { PALETTE, swatch, type ColorName } from "../engine/theme";
 
 const W = 200;
 const H = 132;
@@ -39,7 +39,7 @@ export function Minimap({ editor }: { editor: Editor }) {
         if (sh.parentId.startsWith("shape:") || editor.isHidden(sh)) continue;
         const b = editor.geom(sh).bounds;
         const color = (sh.props as { color?: ColorName }).color;
-        ctx.fillStyle = sh.type === "frame" ? "#e3e0d8" : sh.type === "sticky" && color ? PALETTE[color].note : "#9a9690";
+        ctx.fillStyle = sh.type === "frame" ? "#e3e0d8" : sh.type === "sticky" && color ? swatch(color).note : "#9a9690";
         ctx.fillRect(ox + b.x * s, oy + b.y * s, Math.max(1.5, b.w * s), Math.max(1.5, b.h * s));
       }
       ctx.strokeStyle = "#3b5bdb";

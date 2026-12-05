@@ -1,7 +1,7 @@
 /** Shape kind picker, fill and border controls. */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { GeoKind } from "../../../engine/editor";
-import { PALETTE, STROKE_WIDTH, type ColorName, type SizeName } from "../../../engine/theme";
+import { PALETTE, swatch, STROKE_WIDTH, type ColorName, type SizeName } from "../../../engine/theme";
 import type { SectionProps } from "../ContextBar";
 import { CbIcon } from "../icons";
 import { BarGroup, ColorDot, ColorGrid, MenuItem, Popover, PopLabel, Stepper, usePopover } from "../parts";
@@ -50,8 +50,8 @@ export function ShapeSection({ editor, sel }: SectionProps) {
   const fillKind = sel.fill;
   const fillColor = (allGeo ? (p.fillColor ?? sel.color) : allSticky ? sel.color : null) as ColorName | null;
   const fillPreview = allSticky
-    ? (fillColor ? PALETTE[fillColor].note : null)
-    : fillKind === "none" ? null : fillKind === "white" ? "#ffffff" : fillColor ? PALETTE[fillColor][fillKind === "semi" ? "semi" : "solid"] : null;
+    ? (fillColor ? swatch(fillColor).note : null)
+    : fillKind === "none" ? null : fillKind === "white" ? "#ffffff" : fillColor ? swatch(fillColor)[fillKind === "semi" ? "semi" : "solid"] : null;
   const strokeW = (typeof p.strokeWidth === "number" ? p.strokeWidth : sel.size ? STROKE_WIDTH[sel.size as SizeName] : null) as number | null;
 
   return (
@@ -85,7 +85,7 @@ export function ShapeSection({ editor, sel }: SectionProps) {
             )}
           </Popover>
           {hasGeo && (
-            <Popover id="border" label="Border" button={<ColorDot ring color={strokeW === 0 ? null : sel.color ? PALETTE[sel.color].solid : null} />} width={300}>
+            <Popover id="border" label="Border" button={<ColorDot ring color={strokeW === 0 ? null : sel.color ? swatch(sel.color).solid : null} />} width={300}>
               <PopLabel>Border color</PopLabel>
               <ColorGrid
                 value={strokeW === 0 ? null : sel.color}

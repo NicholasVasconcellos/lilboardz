@@ -14,6 +14,7 @@ import type { Editor, SelectionStyle } from "../../engine/editor";
 import { useUi } from "../useEditor";
 import { keepCanvasFocus } from "../Toolbar";
 import { PopoverContext } from "./parts";
+import { LiveEditContext } from "./ColorPicker";
 import { CbIcon } from "./icons";
 import { IconSection } from "./sections/IconSection";
 import { ArrowSection } from "./sections/ArrowSection";
@@ -167,6 +168,7 @@ export function ContextBar({ editor }: { editor: Editor }) {
 
   return (
     <PopoverContext.Provider value={{ open, setOpen }}>
+     <LiveEditContext.Provider value={{ begin: () => editor.beginLiveEdit(), end: () => editor.endLiveEdit() }}>
       <div
         ref={ref}
         className="ob-island ob-contextbar"
@@ -192,6 +194,7 @@ export function ContextBar({ editor }: { editor: Editor }) {
         </button>
         {sections}
       </div>
+     </LiveEditContext.Provider>
     </PopoverContext.Provider>
   );
 }

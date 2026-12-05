@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { listCategories, onShapesChanged, registryVersion, searchShapes, getShapeDef, type CategoryInfo } from "@open-board/shapes";
 import { SHAPE_DRAG_TYPE, type Editor, type FillKind } from "../engine/editor";
-import { COLOR_ORDER, PALETTE, type ColorName } from "../engine/theme";
+import { COLOR_ORDER, PALETTE, swatch, type ColorName } from "../engine/theme";
 import { ShapeIcon } from "./ShapeIcon";
 import { Icon } from "./icons";
 import { AddShapes, PackSections } from "./PackSections";
@@ -60,8 +60,8 @@ export function ShapesPanel({ editor }: { editor: Editor }) {
   if (!isOpen) return null;
 
   const colorOpts = apply.on ? { color: apply.color, fill: apply.fill } : {};
-  const iconFill = apply.on ? (apply.fill === "solid" ? PALETTE[apply.color].solid : apply.fill === "semi" ? PALETTE[apply.color].semi : apply.fill === "white" ? "#fff" : "none") : "none";
-  const iconStroke = apply.on ? (apply.color === "white" ? "#9a978f" : PALETTE[apply.color].solid) : "currentColor";
+  const iconFill = apply.on ? (apply.fill === "solid" ? swatch(apply.color).solid : apply.fill === "semi" ? swatch(apply.color).semi : apply.fill === "white" ? "#fff" : "none") : "none";
+  const iconStroke = apply.on ? (apply.color === "white" ? "#9a978f" : swatch(apply.color).solid) : "currentColor";
 
   const pick = (geo: string) => {
     // Tool first: it clears the selection, so the colors below don't restyle selected shapes.
@@ -148,7 +148,7 @@ export function ShapesPanel({ editor }: { editor: Editor }) {
       />
       <div className="ob-shapes-apply">
         <button className="ob-shapes-apply-btn" aria-expanded={colorsOpen} onClick={() => setColorsOpen(!colorsOpen)}>
-          <span className="ob-shapes-apply-dot" style={{ background: apply.on ? PALETTE[apply.color].solid : "conic-gradient(#d93838,#d9a400,#2b8a4b,#2f5fd0,#7a4fd6,#d93838)" }} />
+          <span className="ob-shapes-apply-dot" style={{ background: apply.on ? swatch(apply.color).solid : "conic-gradient(#d93838,#d9a400,#2b8a4b,#2f5fd0,#7a4fd6,#d93838)" }} />
           Apply colors{apply.on ? "" : ": off"} <span aria-hidden="true">▾</span>
         </button>
         {colorsOpen && (
@@ -162,7 +162,7 @@ export function ShapesPanel({ editor }: { editor: Editor }) {
                 <div className="ob-pop-swatches">
                   {COLOR_ORDER.map((c) => (
                     <button key={c} className="ob-swatch" aria-label={c} title={c} aria-pressed={apply.color === c}
-                      style={{ background: PALETTE[c].solid }} onClick={() => setApply({ ...apply, color: c })} />
+                      style={{ background: swatch(c).solid }} onClick={() => setApply({ ...apply, color: c })} />
                   ))}
                 </div>
                 <div className="ob-group" role="group" aria-label="Fill">
