@@ -6,6 +6,9 @@ import { Editor } from "../../engine/editor";
 import { CommandBar } from "./CommandBar";
 import { CommandBarHost } from "./CommandBarHost";
 import { RECENT_KEY } from "./recent";
+import { describeCommands } from "@open-board/schema/commands";
+import { ShortcutsPanel } from "../Shortcuts";
+import { shortcutSections } from "../shortcutSections";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -143,5 +146,20 @@ describe("CommandBar", () => {
     press("Enter");
     expect(onClose).not.toHaveBeenCalled();
     expect(host.textContent).toContain("This board is full");
+  });
+});
+
+describe("CommandBarHost", () => {
+  it("adds the Text command list section to the shortcuts panel while mounted", () => {
+    // The host mounts with the board; the panel opens later.
+    act(() => root.render(<CommandBarHost editor={editor} />));
+    act(() => root.render(<><CommandBarHost editor={editor} /><ShortcutsPanel editor={editor} onClose={vi.fn()} /></>));
+    const section = host.querySelector<HTMLElement>('section[data-group="text-commands"]')!;
+    expect(section).not.toBeNull();
+    expect(section.querySelector("h3")!.textContent).toBe("Text command list");
+    const keys = [...section.querySelectorAll(".ob-kb-row kbd")].map((k) => k.textContent);
+    expect(keys).toEqual(describeCommands().map((c) => c.usage));
+    act(() => root.render(<></>));
+    expect(shortcutSections().some((s) => s.id === "text-commands")).toBe(false);
   });
 });

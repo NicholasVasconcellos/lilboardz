@@ -11,6 +11,7 @@ import type { Vec } from "./camera";
 import * as hover from "./hover";
 import { exportSvg } from "./export";
 import { ArrowCreateInteraction, ArrowHandleInteraction, TranslateInteraction } from "./tools";
+import { align } from "./commands";
 
 // Record what the overlay hands to the hover painter.
 vi.mock("./hover", async (orig) => {
@@ -829,6 +830,22 @@ describe("nested frames (swimlanes)", () => {
     it2.up();
     ed.interaction = null;
     expect(ed.store.getShape(LANE_A)?.parentId).toBe(POOL);
+  });
+
+  it("align moving a lane out of its pool reparents it to the page; aligning lanes inside keeps the pool", () => {
+    const ed = pool();
+    ed.setSelection([LANE_A, LANE_B]);
+    align(ed, "left");
+    expect(ed.store.getShape(LANE_A)?.parentId).toBe(POOL);
+    expect(ed.store.getShape(LANE_B)?.parentId).toBe(POOL);
+    const FAR = "shape:far00001";
+    ed.store.put([frame(FAR, "a3", 0, 2000, 300, 300)]);
+    ed.setSelection([LANE_B, FAR]);
+    align(ed, "bottom");
+    expect(ed.store.getShape(LANE_B)?.parentId).toBe("page:main");
+    expect(ed.store.getShape(FAR)?.parentId).toBe("page:main");
+    // The note in the other lane is untouched.
+    expect(ed.store.getShape(NOTE)?.parentId).toBe(LANE_A);
   });
 
   it("withDescendants terminates on a parent cycle", () => {
