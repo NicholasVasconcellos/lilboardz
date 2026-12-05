@@ -212,11 +212,13 @@ export class EngageDoc {
     if (!pub || pub.hideResults === hidden) return;
     this.tx(() => this.activitiesMap.set(id, { ...pub, hideResults: hidden }));
   }
-  /** Kinds with `toPublic`: publish the full def and mark revealed (or hide it again). */
-  setRevealed(id: string, revealed: boolean, def: StoredDef) {
+  /** Kinds with `toPublic`: publish the board def as revealed (full, or `toPublicRevealed`) or redacted again. */
+  setRevealed(id: string, revealed: boolean, boardDef: StoredDef) {
     const pub = this.activity(id);
     if (!pub) return;
-    if (!isStorableDef(def)) throw new Error("invalid activity definition");
+    if (!isStorableDef(boardDef)) throw new Error("invalid activity definition");
+    const parsed = parseDef(boardDef);
+    const def = parsed ? (publicDef(parsed, revealed) as StoredDef) : boardDef;
     if (pub.revealed === revealed && jsonEq(pub.def, def)) return;
     this.tx(() => this.activitiesMap.set(id, { ...pub, revealed, def }));
   }
@@ -438,4 +440,20 @@ export class EngageDoc {
     });
     return r;
   }
+}
+
+/**
+ * Peers for `derive` on a device that has only the engage doc (join page): published activities
+ * and their aggregates. Lives here, not in bridge.ts, so the join entry doesn't pull in the
+ * board schema.
+ */
+export function engagePeers(engage: EngageDoc, exceptId: string): NonNullable<SnapshotOpts["peers"]> {
+  const out: NonNullable<SnapshotOpts["peers"]> = [];
+  for (const { id, pub } of engage.activities()) {
+    if (id === exceptId) continue;
+    const d = parseDef(pub.def);
+    if (!d || getKind(d.kind)?.derive) continue;
+    out.push({ def: d, results: engage.snapshot(id)?.data ?? null });
+  }
+  return out;
 }

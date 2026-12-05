@@ -147,10 +147,11 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
 
   const { Participant, ParticipantResults } = ui;
   const data = view.results?.data ?? null;
+  const media = client.media;
   const results =
     !cur.hidden && ParticipantResults && data !== null && data !== undefined ? (
       <div className="ob-join-results-box">
-        <ParticipantResults def={def} results={data} mine={view.mine[view.mine.length - 1]?.env.data ?? null} />
+        <ParticipantResults def={def} results={data} media={media} mine={view.mine[view.mine.length - 1]?.env.data ?? null} />
       </div>
     ) : null;
 
@@ -212,7 +213,7 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
     <Fragment key="J5">
       {heading(def.title)}
       <div className="ob-join-kind">
-        <Participant def={def} value={draft} onChange={(v) => setDraft(v ?? null)} disabled={false} seed={`${client.key}|${cur.id}|${cur.revision}`} />
+        <Participant def={def} value={draft} onChange={(v) => setDraft(v ?? null)} disabled={false} media={media} seed={`${client.key}|${cur.id}|${cur.revision}`} />
       </div>
       <p className="ob-join-line">
         {def.anonymous ? (

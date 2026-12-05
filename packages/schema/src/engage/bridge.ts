@@ -9,6 +9,7 @@ import { byCodeUnit } from "./aggregate";
 import type { EngageDoc, SnapshotOpts } from "./doc";
 import { getKind, isBackground, parseDef, publicDef } from "./registry";
 import { ActivitySnapshot, type StoredDef } from "./types";
+import { syncMedia } from "./mediaSync";
 
 /** Origin for bridge writes to the board doc. Not tracked by undo managers. */
 export const BRIDGE_ORIGIN = { source: "engage-bridge" } as const;
@@ -165,6 +166,7 @@ export function writeResults(doc: Y.Doc, id: string, snap: ActivitySnapshot | nu
 export function bridgeOnce(board: Y.Doc, engage: EngageDoc, opts?: { now?: number; origin?: unknown }): string[] {
   const view = boardViewOf(board);
   syncDefs(view, engage, opts?.now);
+  syncMedia(board, engage, (id) => view.activity(id)?.def);
   const changed: string[] = [];
   for (const { id } of engage.activities()) {
     const card = view.activity(id);
@@ -270,18 +272,6 @@ export function closeOverdue(engage: EngageDoc, board: BoardView, now = Date.now
       closeActivity(engage, id, card?.def, { now });
       out.push(id);
     }
-  }
-  return out;
-}
-
-/** Peers for `derive` on a device that has only the engage doc (join page): published activities and their aggregates. */
-export function engagePeers(engage: EngageDoc, exceptId: string): NonNullable<SnapshotOpts["peers"]> {
-  const out: NonNullable<SnapshotOpts["peers"]> = [];
-  for (const { id, pub } of engage.activities()) {
-    if (id === exceptId) continue;
-    const d = parseDef(pub.def);
-    if (!d || getKind(d.kind)?.derive) continue;
-    out.push({ def: d, results: engage.snapshot(id)?.data ?? null });
   }
   return out;
 }

@@ -1,8 +1,9 @@
 /** Two-doc sync for quiz + leaderboard: board doc, two host engage docs, 3 participant docs (no network). */
 import { describe, expect, it } from "vitest";
 import { createRig } from "./testing";
-import { boardViewOf, closeActivity, closeOverdue, engagePeers, mustResetFirst, publishedFor, stampActivity } from "./bridge";
+import { boardViewOf, closeActivity, closeOverdue, mustResetFirst, publishedFor, stampActivity } from "./bridge";
 import { RESPONSES_MAP } from "./constants";
+import { engagePeers } from "./doc";
 import { LeaderboardResults, QuizResults, quizKind, standings } from "./quiz";
 import "./kinds";
 

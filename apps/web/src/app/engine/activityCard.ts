@@ -284,6 +284,30 @@ export function drawActivity(ctx: CanvasRenderingContext2D, s: ShapeOf<"activity
   text(ctx, m.footer, L.title.x, L.footerY, SMALL_PX, regular(), FRAME_LABEL);
 }
 
+/**
+ * Hover focus for a card (overlay canvas, page transform already applied): lets a kind
+ * show detail under the pointer. True when the kind drew something.
+ */
+export function drawActivityHover(ctx: CanvasRenderingContext2D, s: ShapeOf<"activity">, o: CardDrawOpts, point: { x: number; y: number }): boolean {
+  const box = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
+  if (box.w * o.zoom < CARD_LOD_PX || s.rotation) return false;
+  const m = activityModel(s, o.engage);
+  if (m.body.kind !== "chart" || !m.body.ui?.drawHover || m.body.data === null) return false;
+  const b = layoutActivity(box, m.title).body;
+  if (b.h <= 8 || point.x < b.x || point.x > b.x + b.w || point.y < b.y || point.y > b.y + b.h) return false;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(b.x, b.y, b.w, b.h);
+  ctx.clip();
+  try {
+    return m.body.ui.drawHover(ctx, m.body.def, m.body.data, cardEnv(b, o.zoom), point);
+  } catch {
+    return false;
+  } finally {
+    ctx.restore();
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Join card
 // ---------------------------------------------------------------------------

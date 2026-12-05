@@ -7,6 +7,7 @@ import * as S from '@open-board/schema';
 import { McpServer, type CallToolResult, type ScopeChallengeHandler } from '@modelcontextprotocol/server';
 import type { BoardService, EngageContext } from './session.js';
 import {
+  PIN_RESULTS_NOTE, PinResults, pinResultsView, startBlocker,
   MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, closeActivity, fullResultsOf, getKind, mustResetFirst, listKinds, parseDef, publishedFor, readSnapshot, cardState,
   type ActivityKind, type ActivitySnapshot,
 } from '@open-board/schema/engage';
@@ -41,7 +42,7 @@ For icons (UML, Kubernetes, brand logos, general icons) use search_pack_shapes t
 Every change you make can be reverted with undo_last_change. ${UNTRUSTED_NOTE}
 Live session: get_session shows the timer, presentation, vote, poll, private mode, board note and recent chat. Use send_chat_message,
 send_reaction, timer, voting, poll, presentation, private_mode and set_board_note to facilitate. Session actions are seen live by everyone and are not undoable.
-Engage: engage_session starts a live audience session and returns the join link; create_activity adds an activity card; activity starts, stops, hides, resets and exports (kind_op: word cloud hide/merge words); get_activity_results reads answers. Open-ended (kind open): respond_activity takes {text} (up to 300 chars), {remove: answerId} or {like: answerId, on?}; activity kind_op {op: "hide_answer"|"show_answer", answerId} moderates one answer.`;
+Engage: engage_session starts a live audience session and returns the join link; create_activity adds an activity card; activity starts, stops, hides, resets and exports (kind_op: word cloud hide/merge words); get_activity_results reads answers. Activity kinds include matrix (2x2): place up to 10 items on two axes; results are average positions on 0-100 (get_activity_results gives item ids for respond_activity). Open-ended (kind open): respond_activity takes {text} (up to 300 chars), {remove: answerId} or {like: answerId, on?}; activity kind_op {op: "hide_answer"|"show_answer", answerId} moderates one answer.`;
 
 const boardId = z.string().min(1).max(512).describe('Board id from list_boards, or a board link');
 const box = z.object({ x: z.number(), y: z.number(), w: z.number().nonnegative(), h: z.number().nonnegative() });
@@ -968,22 +969,47 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, guarded('create_activity', async ({ boardId, def, x, y, w, h, frameId }) => {
     if (!kinds.length) throw new BoardError('invalid_input', 'no activity kinds are available');
-    const { result } = await svc.write(p, boardId, (api) => api.activityView(api.createActivity(def, { x, y, w, h, parentId: frameId })));
-    return ok({ activity: result });
+    const { result } = await svc.write(p, boardId, (api) => {
+      const card = api.createActivity(def, { x, y, w, h, parentId: frameId });
+      return { view: api.activityView(card), def: api.activityResults(card).def as Record<string, unknown> };
+    });
+    const out: Record<string, unknown> = { activity: result.view };
+    if (result.def.kind === 'pin' && result.def.image === null && (result.def.source as { type?: string } | null)?.type === 'shapes') {
+      out.image = 'pending';
+      out.note = 'A browser tab with this board open captures the picture. Call get_activity_results to check def.image before starting.';
+    }
+    return ok(out);
   }));
 
   server.registerTool('activity', {
     title: 'Run activity',
-    description: `Control an activity card by its shape id. start (starts a session first when none is live and returns joinUrl; reopens a stopped card of this session; clears results from an earlier session; stops any other running card), stop, hide_results, show_results (what the audience sees; you still read results), reset (stopped cards only: clears all answers, back to draft; cannot be undone; a quiz must be reset before it can run again; a leaderboard has no reset or hide: it sums the revealed quizzes of the session), export_stickies (results as a frame of stickies right of the card; undoable), reveal (kinds with hidden answers, e.g. quiz, after stop: show the correct answers and scores; a timed quiz stops by itself when time runs out), kind_op (kind-specific facilitator op: payload { op, ... }; wordcloud: { op:'hide'|'unhide'|'unmerge', words:[...] } or { op:'merge', from:[...], into }, undoable, works on drafts, hidden words stay hidden when sent again; open-ended: { op: "hide_answer" | "show_answer", answerId }, works while open or stopped).`,
+    description: `Control an activity card by its shape id. start (starts a session first when none is live and returns joinUrl; reopens a stopped card of this session; clears results from an earlier session; stops any other running card), stop, hide_results, show_results (what the audience sees; you still read results), reset (stopped cards only: clears all answers, back to draft; cannot be undone; a quiz must be reset before it can run again; a leaderboard has no reset or hide: it sums the revealed quizzes of the session), export_stickies (results as a frame of stickies right of the card; undoable), reveal (kinds with hidden answers, e.g. quiz, after stop: show the correct answers and scores; a timed quiz stops by itself when time runs out; pin: same as reveal_correct), kind_op (kind-specific facilitator op: payload { op, ... }; wordcloud: { op:'hide'|'unhide'|'unmerge', words:[...] } or { op:'merge', from:[...], into }, undoable, works on drafts, hidden words stay hidden when sent again; open-ended: { op: "hide_answer" | "show_answer", answerId }, works while open or stopped). Pin on image only: reveal_correct / hide_correct (show or hide the correct area on the card and on phones; once shown, phones have it), set_display with display dots|heatmap (card view). A pin card starts only with a picture (image_missing otherwise).`,
     inputSchema: z.object({
       boardId,
       id: z.string().max(80).describe('Activity card shape id'),
-      action: z.enum(['start', 'stop', 'hide_results', 'show_results', 'reset', 'export_stickies', 'reveal', 'kind_op']),
+      action: z.enum(['start', 'stop', 'hide_results', 'show_results', 'reset', 'export_stickies', 'reveal', 'kind_op', 'reveal_correct', 'hide_correct', 'set_display']),
+      display: z.enum(['dots', 'heatmap']).optional().describe('For set_display (pin on image)'),
       payload: z.record(z.string(), z.unknown()).optional().describe('For kind_op: { op, ... } as the kind defines'),
     }),
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
-  }, guarded('activity', async ({ boardId, id, action, payload }) => {
+  }, guarded('activity', async ({ boardId, id, action, payload, display }) => {
+    if (action === 'reveal_correct' || action === 'hide_correct' || action === 'set_display' || action === 'reveal') {
+      // Pin cards keep these on the board def (undoable); the bridge republishes them.
+      const pin = await svc.read(p, boardId, (api) => (api.activityCard(id).props as { def: { kind?: unknown } }).def.kind === 'pin');
+      if (pin) {
+        if (action === 'set_display' && !display) throw new BoardError('invalid_input', 'set_display needs display: dots or heatmap');
+        const patch = action === 'set_display' ? { display } : { revealCorrect: action !== 'hide_correct' };
+        await svc.write(p, boardId, (api) => api.updatePin(id, patch));
+        try {
+          return ok(await svc.engage(p, boardId, 'write', (ctx) => { ctx.bridge(); return { activity: activityViewOf(ctx, id), def: ctx.board().activityResults(id).def }; }));
+        } catch (e) {
+          if (!(e instanceof BoardError && e.code === 'unavailable')) throw e;
+          return ok(await svc.read(p, boardId, (api) => ({ activity: api.activityView(id), def: api.activityResults(id).def })));
+        }
+      }
+      if (action !== 'reveal') throw new BoardError('invalid_input', 'this action is for pin on image activities only');
+    }
     if (action === 'export_stickies') {
       // Refresh the card's snapshot from a live session first, then a staged, budgeted, undoable write.
       // Export needs no live session: when the session's room can't be reached, use the stored snapshot.
@@ -1026,6 +1052,8 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
         if (!parsed) throw new BoardError('invalid_input', 'this card\'s definition is not valid here (unknown kind or bad fields); edit it first');
         const why = kind?.ready?.(parsed);
         if (why) throw new BoardError('invalid_input', `not ready to start: ${why}`);
+        const blocked = startBlocker(ctx.board().store.doc, def);
+        if (blocked) throw new BoardError('invalid_input', blocked);
         const engage = ctx.engage ?? await ctx.start(ctx.board().info().name);
         const snap = readSnapshot(card.results);
         if (snap && snap.session !== ctx.link?.sessionId) ctx.setResults(id, null);
@@ -1124,7 +1152,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('get_activity_results', {
     title: 'Activity results',
-    description: `An activity card's definition, results and result rows (also when results are hidden from the audience; hidden says so). Open-ended with a live session: every answer (hidden ones flagged hidden, yours flagged yours; limit caps the list). includeResponses: raw answers too, only for activities that are not anonymous and while the session is live, with pseudonymous participants (p1, p2, ...). ${UNTRUSTED_NOTE}`,
+    description: `An activity card's definition, results and result rows (pin on image also gets pinResults: 6 x 6 square counts, hotspots, points as fractions) (also when results are hidden from the audience; hidden says so). Open-ended with a live session: every answer (hidden ones flagged hidden, yours flagged yours; limit caps the list). includeResponses: raw answers too, only for activities that are not anonymous and while the session is live, with pseudonymous participants (p1, p2, ...). ${UNTRUSTED_NOTE}`,
     inputSchema: z.object({
       boardId,
       id: z.string().max(80).describe('Activity card shape id'),
@@ -1139,6 +1167,11 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     const def = parseDef(raw);
     const snap = ctx.liveSnapshot(id);
     const out: Record<string, unknown> = { activity: activityViewOf(ctx, id, snap), def: def ?? raw, ...resultsOf(raw, snap, ctx.me.key) };
+    if (def?.kind === 'pin') {
+      const r = PinResults.safeParse(out.results);
+      if (r.success) out.pinResults = pinResultsView(r.data);
+      out.pinNote = PIN_RESULTS_NOTE;
+    }
     // Kinds with fullResults: every item from the live session (hidden ones flagged), `yours` on your own.
     const full = ctx.engage?.activity(id) ? fullResultsOf(ctx.engage, id, raw) : null;
     if (full) {

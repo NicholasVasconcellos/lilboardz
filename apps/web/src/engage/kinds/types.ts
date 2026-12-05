@@ -7,7 +7,15 @@
 import type React from "react";
 import type { EngageDoc, ResponseEnvelope } from "@open-board/schema/engage";
 
+/** Media in the engage doc (pin pictures): raw values, the reader checks them. */
+export interface EngageMediaSource {
+  get(id: string): unknown;
+  subscribe(l: () => void): () => void;
+}
+
 export interface ParticipantProps<D = any, R = any> {
+  /** Engage doc media (optional: only kinds with pictures read it). */
+  media?: EngageMediaSource;
   def: D;
   /** Current value (null = nothing valid yet). */
   value: R | null;
@@ -71,7 +79,7 @@ export interface KindJoinUI<D = any, R = any, S = any> {
   /** Optional: replaces the send / sent / closed screens with the kind's own (open-ended). */
   Session?: React.FC<SessionProps<D>>;
   /** `mine`: this participant's latest sent answer (raw; parse before use), or null. */
-  ParticipantResults?: React.FC<{ def: D; results: S; mine?: unknown }>;
+  ParticipantResults?: React.FC<{ def: D; results: S; media?: EngageMediaSource; mine?: unknown }>;
 }
 
 export interface CardEnv {
@@ -101,6 +109,22 @@ export interface KindCanvasUI<D = any, S = any> {
   cardSvg(def: D, results: S | null, env: CardEnv): string;
   /** One line, for the Engage panel list. */
   summary(def: D, results: S | null): string;
+  /**
+   * Optional hover focus (board overlay, same page coordinates as `drawCard`). Called while the
+   * pointer is over the card body with results shown; returns false when nothing is focused.
+   */
+  drawHover?(ctx: CanvasRenderingContext2D, def: D, results: S, env: CardEnv, point: { x: number; y: number }): boolean;
+}
+
+/** What a kind's editor form may know about its card (optional; older forms ignore it). */
+export interface KindEditorCtx {
+  cardId: string;
+  state: "draft" | "open" | "closed";
+  respondents: number;
+  /** Clear all answers (only when stopped). */
+  reset(): void;
+  /** Ask the user to confirm (app dialog). */
+  confirm(message: string, confirmLabel: string, onConfirm: () => void): void;
 }
 
 export interface ReviewProps {
@@ -118,6 +142,8 @@ export interface KindEditorProps<D = any> {
   locked?: boolean;
   /** The card's parsed results data, when any (word cloud Words list). */
   results?: unknown;
+  /** Card context (optional; most forms ignore it). */
+  ctx?: KindEditorCtx;
 }
 
 export interface KindEditorUI<D = any> {
