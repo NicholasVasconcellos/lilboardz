@@ -106,6 +106,12 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   toPublic?(def: D): D;
   /** Kind-specific facilitator ops. MCP: `activity` action `kind_op`. */
   kindAction?: KindAction<D, any>;
+  /**
+   * Kind-specific facilitator op that edits the board def (pure; returns the new def, throws on
+   * caps). Undoable, works in draft too, republished live (plan 04: word cloud hide/merge).
+   * MCP: `activity` action `kind_op` tries this first when the payload matches `schema`.
+   */
+  defAction?: { schema: z.ZodType<{ op: string }>; apply(def: D, payload: any): D };
   /** Positioned export; falls back to `exportRows`. */
   exportPlan?(def: D, results: S): ExportPlan;
   /** CSV rows, first row is the header; falls back to `exportRows`. */

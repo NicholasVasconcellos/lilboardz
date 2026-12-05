@@ -17,7 +17,7 @@ function rules(src: string): Array<[string, string]> {
   return out;
 }
 
-const THEMED = /\.ob-chip|\.ob-result\b|\.ob-result-|\.ob-present-btn|\.ob-reaction:hover|\.ob-poll|\.ob-people \.ob-avatar|\.ob-engage/;
+const THEMED = /\.ob-chip|\.ob-result\b|\.ob-result-|\.ob-present-btn|\.ob-reaction:hover|\.ob-poll|\.ob-people \.ob-avatar|\.ob-engage|\.ob-wc/;
 
 describe("session chip theming", () => {
   const themed = rules(css).filter(([sel]) => THEMED.test(sel));

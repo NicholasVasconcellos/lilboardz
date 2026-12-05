@@ -6,12 +6,14 @@
 import { rankingJoin } from "./ranking/Participant";
 import { makeUiRegistry, type KindJoinUI } from "./types";
 import { choiceJoin } from "./choice/Participant";
+import { wordcloudJoin } from "./wordcloud/Participant";
 import { pointsJoin } from "./points/Participant";
 
 export const joinKinds = makeUiRegistry<KindJoinUI>();
 
 const KINDS: KindJoinUI[] = [
   choiceJoin,
+  wordcloudJoin,
   rankingJoin,
   pointsJoin,
 ];
