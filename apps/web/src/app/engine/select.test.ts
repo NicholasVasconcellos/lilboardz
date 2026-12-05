@@ -340,6 +340,29 @@ describe("marquee modes", () => {
     expect(sel(ed)).toEqual([id(2), id(3)]);
   });
 
+  it("add -> subtract -> add mid-drag keeps the pointer-down picks picked, in click order", () => {
+    const ed = mk();
+    ed.store.put([sticky(1), sticky(2), sticky(3), sticky(4)]);
+    click(ed, 2);
+    click(ed, 1, { toggle: true });
+    const it = tools.startInteraction(ed, ptr({ x: 190, y: -10 }, { shift: true }))!;
+    it.move(ptr({ x: 310, y: 110 }, { shift: true })); // boxes shape 1 only
+    expect(sel(ed)).toEqual([id(2), id(1)]);
+    expect(ed.selectionOrdered).toBe(true);
+    it.move(ptr({ x: 310, y: 110 }, { alt: true }));
+    expect(sel(ed)).toEqual([id(2)]);
+    it.move(ptr({ x: 310, y: 110 }, { shift: true }));
+    expect(sel(ed)).toEqual([id(2), id(1)]);
+    expect(ed.orderedSelection()).toEqual([id(2), id(1)]);
+    it.move(ptr({ x: 710, y: 110 }, { shift: true })); // a boxed new id is not picked
+    expect(ed.selectionOrdered).toBe(false);
+    it.move(ptr({ x: 310, y: 110 }, { shift: true }));
+    expect(ed.selectionOrdered).toBe(true);
+    it.move(ptr({ x: 510, y: 110 })); // replace: boxed ids are never picked
+    expect(sel(ed).sort()).toEqual([id(1), id(2)]);
+    expect(ed.selectionOrdered).toBe(false);
+  });
+
   it("cancel restores the selection as of pointer down", () => {
     const ed = mk();
     ed.store.put([sticky(1), sticky(2), sticky(3)]);

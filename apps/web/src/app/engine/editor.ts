@@ -1546,6 +1546,7 @@ export class Editor {
     return { ids: [...this.selection], picked: [...this.picked] };
   }
 
+  /** Select `snap.ids` in that order (duplicates keep the first); only ids in `snap.picked` count as picked. */
   restoreSelection(snap: SelectionSnapshot) {
     const next = new Set(this.selectable(snap.ids));
     this.commitSelection(next, new Set(snap.picked.filter((id) => next.has(id))));

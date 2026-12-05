@@ -83,12 +83,13 @@ export function invertSelection(editor: Editor) {
 export function selectSameType(editor: Editor) {
   if (!editor.selection.size) return;
   const seeds = editor.selectedShapes();
-  const ids = sameKindIds([...selectable(editor), ...seeds], seeds.map((s) => s.id)).filter((id) => {
-    const s = editor.store.getShape(id);
-    return !!s && !s.isLocked;
-  });
+  const pool = selectable(editor);
+  const ok = new Set(pool.map((s) => s.id));
+  // Locked seeds still name a kind, so they join the pool for the kind lookup only.
+  const ids = sameKindIds([...pool, ...seeds.filter((s) => !ok.has(s.id))], seeds.map((s) => s.id)).filter((id) => ok.has(id));
   editor.setTool("select");
-  editor.setSelection(expandGroups(editor, ids));
+  // Group expansion may reach locked or hidden members; leave them out.
+  editor.setSelection(expandGroups(editor, ids).filter((id) => ok.has(id)));
 }
 
 export function hasFrameSelected(editor: Editor): boolean {

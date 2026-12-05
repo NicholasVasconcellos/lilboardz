@@ -585,7 +585,7 @@ export class MarqueeInteraction implements Interaction {
    * @param before selection at pointer down, before a plain click cleared it.
    * The mode follows the keys on every move, so pressing or releasing one mid-drag applies.
    */
-  constructor(private editor: Editor, private start: PointerInfo, private before: string[] = [...editor.selection]) {
+  constructor(private editor: Editor, private start: PointerInfo, private before: SelectionSnapshot = editor.selectionSnapshot()) {
     this.atDown = editor.selectionSnapshot();
   }
   move(e: PointerInfo) {
@@ -594,7 +594,12 @@ export class MarqueeInteraction implements Interaction {
     const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
     this.editor.marquee = box;
     const hits = expandGroups(this.editor, this.editor.shapesInBox(box));
-    this.editor.setSelection(marqueeResult(this.before, hits, marqueeMode(e)));
+    const mode = marqueeMode(e);
+    const result = marqueeResult(this.before.ids, hits, mode);
+    // Add/subtract: ids kept from the pointer-down selection keep their click order and "picked"
+    // status, even after a mid-drag mode switch took them out and put them back. Boxed ids and a
+    // replace result are never picked.
+    this.editor.restoreSelection({ ids: result, picked: mode === "replace" ? [] : this.before.picked });
   }
   up() {
     this.editor.marquee = null;
@@ -780,7 +785,7 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
   // Shift/toggle add or remove; Alt picks one shape inside its group.
   const add = e.shift || e.toggle;
   const deep = e.alt;
-  const before = [...editor.selection];
+  const before = editor.selectionSnapshot();
   // A modified click on a link badge is a click on the shape; the link stays closed.
   const badge = !add && !deep ? editor.badgeAt(e.page) : null;
   if (badge) {

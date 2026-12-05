@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor } from "./editor";
@@ -226,6 +226,26 @@ describe("selection queries", () => {
     ed.setSelection([]);
     cmd.selectSameType(ed); // nothing selected: no-op
     expect(ed.selection.size).toBe(0);
+  });
+
+  it("selectSameType: no duplicates; a locked seed names a kind; locked or hidden group members stay out", () => {
+    const ed = mk();
+    ed.store.put([
+      geo(1, "rectangle", { isLocked: true }),
+      geo(2, "rectangle"),
+      geo(3, "rectangle", { meta: { groupId: "g" } }),
+      geo(4, "ellipse", { meta: { groupId: "g" }, isLocked: true }),
+      geo(5, "ellipse", { meta: { groupId: "g" } }),
+      geo(6, "ellipse", { meta: { groupId: "g" } }),
+    ]);
+    ed.setHidden((s) => s.id === id(6));
+    ed.setSelection([id(1), id(2)]);
+    const spy = vi.spyOn(ed, "setSelection");
+    cmd.selectSameType(ed);
+    const arg = [...(spy.mock.calls[0]![0] as Iterable<string>)];
+    expect(new Set(arg).size).toBe(arg.length);
+    expect(arg.sort()).toEqual([id(2), id(3), id(5)]);
+    expect([...ed.selection].sort()).toEqual([id(2), id(3), id(5)]);
   });
 
   it("Mod+A still selects all; key \"a\" with code \"KeyQ\" (AZERTY) works", () => {
