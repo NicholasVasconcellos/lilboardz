@@ -13,9 +13,9 @@ import { MenuList, useDismiss } from "./MenuList";
 import { flip, slideFor, targetIndex } from "./toolbarDrag";
 import { ShapeIcon } from "./ShapeIcon";
 import { MoreShapesButton, toggleShapesPanel, useShapesPanelOpen } from "./ShapesPanel";
-import { useUi } from "./useEditor";
+import { useUi, useKeymapVersion } from "./useEditor";
 import type { ActionId } from "@open-board/schema/keymap";
-import { ariaKbd, kbd } from "../engine/keymap";
+import { ariaKbd, kbd, withKey } from "../engine/keymap";
 
 const TOOLS: Array<{ id: ToolId; icon: string; label: string; action: ActionId }> = [
   { id: "select", icon: "select", label: "Select", action: "tool.select" },
@@ -80,6 +80,7 @@ interface Drag {
 const liftY = (dy: number) => (Math.abs(dy) < 30 ? dy * 0.4 : Math.sign(dy) * (12 + Math.abs(dy) - 30));
 
 export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: ScreenRecorder }) {
+  useKeymapVersion(); // labels follow custom shortcuts
   const shapesOpen = useShapesPanelOpen();
   const ui = useUi(editor);
   const layout = useToolbarLayout();
@@ -299,7 +300,7 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
         <button
           className="ob-btn"
           aria-pressed={ui.tool === id}
-          title={editing ? label : `${label} · ${kbd(t.action)}`}
+          title={editing ? label : withKey(label, t.action)}
           aria-label={label}
           aria-keyshortcuts={editing ? undefined : ariaKbd(t.action)}
           onClick={() => !editing && editor.setTool(id, id === "geo" ? ui.styles.geo : undefined)}
@@ -325,7 +326,7 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
       );
     }
     return (
-      <button className="ob-btn" aria-pressed={shapesOpen} title={editing ? label : `${label} · ${kbd("view.shapesPanel")}`} aria-label={label} aria-keyshortcuts={editing ? undefined : ariaKbd("view.shapesPanel")} onClick={() => !editing && toggleShapesPanel()}>
+      <button className="ob-btn" aria-pressed={shapesOpen} title={editing ? label : withKey(label, "view.shapesPanel")} aria-label={label} aria-keyshortcuts={editing ? undefined : ariaKbd("view.shapesPanel")} onClick={() => !editing && toggleShapesPanel()}>
         {icon(id)}
       </button>
     );
@@ -400,7 +401,7 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
               key={g.id}
               className="ob-btn"
               aria-pressed={ui.styles.geo === g.id}
-              title={g.action ? `${g.label} · ${kbd(g.action)}` : g.label}
+              title={g.action ? withKey(g.label, g.action) : g.label}
               aria-label={g.label}
               aria-keyshortcuts={g.action ? ariaKbd(g.action) : undefined}
               onClick={() => editor.setTool("geo", g.id)}

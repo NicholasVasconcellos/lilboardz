@@ -5,21 +5,21 @@ import {
   pollOpen, timerRemaining, type Poll,
 } from "@open-board/schema/collab";
 import type { Editor } from "../../engine/editor";
-import { kbd } from "../../engine/keymap";
+import { withKey } from "../../engine/keymap";
 import type { LiveSync, PeerInfo } from "../../../sync/live";
 import type { BoardSession, Panel } from "../../../sync/session";
 import { cleanName, initials, MAX_USER_NAME, PRESENCE_COLORS, type PeerUser } from "../../../sync/presence";
 import { Icon } from "../icons";
-import { useUi } from "../useEditor";
+import { useUi, useKeymapVersion } from "../useEditor";
 import { useLive, ShareButton } from "../Collab";
 import { fmtClock, fmtLeft, focusChipExpand, useDismiss, useSession } from "./useSession";
 import { beginRecording } from "./RecordingBar";
 import { recordingSupported, type ScreenRecorder } from "./recorder";
 import { shapeLabel } from "./labels";
 
-export const presentKeys = () => kbd("present.toggle");
 
 export function CollabBar(props: { editor: Editor; live: LiveSync; session: BoardSession; recorder: ScreenRecorder }) {
+  useKeymapVersion(); // labels follow custom shortcuts
   const { editor, live, session, recorder } = props;
   // The open panel lives in the session (local to this device) so the chips can open it too.
   const view = useSession(session);
@@ -59,7 +59,7 @@ export function CollabBar(props: { editor: Editor; live: LiveSync; session: Boar
         <button
           className="ob-btn ob-present-btn"
           aria-label="Start presenting the board"
-          title={`Start presenting the board · ${presentKeys()}`}
+          title={withKey("Start presenting the board", "present.toggle")}
           aria-pressed={view.presenting}
           onClick={() => {
             if (view.presenting) session.stopPresenting();

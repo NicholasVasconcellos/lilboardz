@@ -1,7 +1,8 @@
 /** Arrange popover: align, distribute, tidy up and auto-layout for 2+ selected items. */
 import * as cmd from "../../../engine/commands";
+import { useKeymapVersion } from "../../useEditor";
 import type { Editor } from "../../../engine/editor";
-import { kbd } from "../../../engine/keymap";
+import { kbd, withKey } from "../../../engine/keymap";
 import { keepCanvasFocus } from "../../Toolbar";
 import type { SectionProps } from "../ContextBar";
 import { CbIcon } from "../icons";
@@ -28,6 +29,7 @@ export function ArrangeSection({ editor }: SectionProps) {
 
 /** Rendered only while the popover is open, so arrangeInfo runs on demand. */
 export function ArrangeMenu({ editor }: { editor: Editor }) {
+  useKeymapVersion(); // labels follow custom shortcuts
   const pop = usePopover("arrange");
   const run = (fn: () => void) => () => {
     fn();
@@ -44,7 +46,7 @@ export function ArrangeMenu({ editor }: { editor: Editor }) {
             role="menuitem"
             className="ob-cb-arrange-btn"
             aria-label={a.label}
-            title={`${a.label} · ${kbd(`arrange.align.${a.kind}`) ?? ""}`}
+            title={withKey(a.label, `arrange.align.${a.kind}`)}
             disabled={info.units < 2}
             onMouseDown={keepCanvasFocus}
             onClick={run(() => cmd.align(editor, a.kind))}
