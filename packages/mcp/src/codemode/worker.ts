@@ -10,8 +10,9 @@ import { BoardStore } from '../board/store.js';
 import { runScript, type SandboxLimits } from './sandbox.js';
 import { hostMethods } from './host.js';
 import { BoardError } from '../errors.js';
+import type { CommentAuthor } from '@open-board/schema';
 
-export interface ScriptJob { id: number; state: Uint8Array; code: string; sandbox: SandboxLimits; limits: Limits }
+export interface ScriptJob { id: number; state: Uint8Array; code: string; sandbox: SandboxLimits; limits: Limits; author?: CommentAuthor }
 export interface ScriptJobResult {
   id: number;
   ok: boolean;
@@ -32,7 +33,7 @@ export async function runJob(job: ScriptJob): Promise<ScriptJobResult> {
   const stage = new Y.Doc({ gc: false });
   Y.applyUpdate(stage, job.state);
   const sv = Y.encodeStateVector(stage);
-  const api = new BoardApi(new BoardStore(stage, 'mcp-stage'), false, job.limits);
+  const api = new BoardApi(new BoardStore(stage, 'mcp-stage'), false, job.limits, job.author);
   const base = { id: job.id, writes: 0, deletes: 0, changed: 0 };
   try {
     const run = await runScript(job.code, hostMethods(api), job.sandbox);

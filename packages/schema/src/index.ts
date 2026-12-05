@@ -13,6 +13,7 @@ import { randomId } from "./ids";
 export { randomId } from "./ids";
 export * from "./room";
 export * from "./library";
+export * from "./comments";
 
 // No runtime code generation: the app's CSP forbids eval/new Function, and
 // zod's JIT probe would otherwise log a CSP violation on every page load.
@@ -65,25 +66,6 @@ const textStyle = {
   /** Untrusted: always pass through safeLinkHref before use. */
   link: z.string().max(2048).optional(),
 };
-
-/** A comment on a shape, stored in `meta.comments` (validate with `parseComments`). */
-export const Comment = z.object({
-  id: z.string().min(1).max(64),
-  text: z.string().min(1).max(2000),
-  author: z.string().max(80),
-  at: finite,
-});
-export type Comment = z.infer<typeof Comment>;
-export const MAX_COMMENTS = 200;
-export const Comments = z.array(Comment).max(MAX_COMMENTS);
-
-/** Comments from a shape's meta; invalid data reads as no comments. */
-export function parseComments(meta: unknown): Comment[] {
-  const v = meta && typeof meta === "object" ? (meta as Record<string, unknown>).comments : undefined;
-  if (v === undefined) return [];
-  const r = Comments.safeParse(v);
-  return r.success ? r.data : [];
-}
 
 const base = {
   id: ShapeId,

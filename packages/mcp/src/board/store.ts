@@ -7,7 +7,7 @@
 import * as Y from 'yjs';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
-  Comments, DEFAULT_PAGE, MAX_SHAPES_PER_BOARD, MAX_TOTAL_POINTS, Meta, ParentId, RECORDS_KEY, SHAPE_TYPES, WORLD_LIMIT,
+  DEFAULT_PAGE, MAX_SHAPES_PER_BOARD, MAX_TOTAL_POINTS, Meta, ParentId, RECORDS_KEY, SHAPE_TYPES, WORLD_LIMIT,
   BindingRecord, createBindingId, createShapeId, parsePartialProps, parseProps, parseRecord, validateRecord,
   type ShapeRecord, type ShapeType,
 } from '../schema.js';
@@ -165,28 +165,12 @@ export class BoardStore {
       next.props = props;
     }
     if (patch.meta) {
-      // Comments live in meta but are written only through setComments (own size limits).
-      const { comments, ...rest } = cur.meta as Record<string, unknown>;
-      next.meta = { ...Meta.parse({ ...rest, ...patch.meta }), ...(comments !== undefined ? { comments } : {}) };
+      next.meta = Meta.parse({ ...(cur.meta as Record<string, unknown>), ...patch.meta });
     }
     const rec = validateRecord({ ...cur, ...next });
     this.transact(() => { for (const [k, v] of Object.entries(next)) m.set(k, v); });
     if (next.parentId !== undefined || next.index !== undefined) this.invalidate();
     else this.replaceCached(cur, rec); // common case (move, restyle, retext): no re-scan of the board
-    return rec;
-  }
-
-  /** Replace a shape's comments (allowed on locked shapes, like in the app). */
-  setComments(id: string, comments: unknown[]): ShapeRecord {
-    const cur = this.get(id);
-    const m = this.records.get(id);
-    if (!cur || !m) throw new BoardError('not_found', `${id} not found`);
-    const list = Comments.parse(comments);
-    const meta = { ...(cur.meta as Record<string, unknown>) };
-    if (list.length) meta.comments = list; else delete meta.comments;
-    const rec = validateRecord({ ...cur, meta });
-    this.transact(() => m.set('meta', meta));
-    this.replaceCached(cur, rec);
     return rec;
   }
 

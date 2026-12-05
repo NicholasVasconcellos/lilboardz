@@ -97,16 +97,12 @@ function isSafeLink(v: unknown): boolean {
   try { return ['http:', 'https:', 'mailto:'].includes(new URL(v.trim()).protocol); } catch { return false; }
 }
 
-export const Comments = S.Comments;
-export const MAX_COMMENTS = S.MAX_COMMENTS;
-export const parseComments = S.parseComments;
 
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
 /** meta is free-form JSON for integrations. Small, plain, no reserved keys. */
 export const Meta = z
   .record(z.string().max(64), z.unknown())
   .refine((m) => Object.keys(m).every((k) => !RESERVED.has(k)), 'reserved key in meta')
-  .refine((m) => !('comments' in m), 'meta.comments is managed by the comment tools (board.comment / add_comment)')
   .refine((m) => { try { return JSON.stringify(m).length <= 4096; } catch { return false; } }, 'meta must be JSON under 4 KB');
 
 export function validateRecord(rec: unknown): S.ShapeRecord {

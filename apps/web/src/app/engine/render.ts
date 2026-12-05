@@ -6,7 +6,6 @@ import { boxCenter } from "./geom";
 import { frameLabelBox, FRAME_LABEL_PX, geoPoints, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
 import { fitText, layoutText, measure, type TextLayout } from "./text";
 import { cssFont, fontSizeOf, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
-import { parseComments } from "@open-board/schema";
 import {
   ACCENT, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, PALETTE, STICKY_MIN_FONT,
   STICKY_PADDING, STROKE_WIDTH, font, type ColorName,
@@ -19,7 +18,7 @@ export interface RenderEnv {
   editingId?: string | null;
   /** Shapes drawn faded (eraser preview). */
   faded?: ReadonlySet<string>;
-  /** Draw link/comment badges (off for export). */
+  /** Draw link badges (off for export). */
   badges?: boolean;
 }
 
@@ -195,20 +194,14 @@ function drawLines(
   }
 }
 
-/** Corner badges (link, comments) for a shape: page-space boxes, newest first. */
-export function shapeBadges(s: ShapeRecord, box: Box, zoom: number): Array<{ kind: "link" | "comment"; box: Box; count?: number }> {
-  const out: Array<{ kind: "link" | "comment"; box: Box; count?: number }> = [];
+/** Corner badges (link) for a shape: page-space boxes. Comments are DOM pins (ui/Comments.tsx). */
+export function shapeBadges(s: ShapeRecord, box: Box, zoom: number): Array<{ kind: "link"; box: Box }> {
+  const out: Array<{ kind: "link"; box: Box }> = [];
   const size = 22 / zoom;
-  const gap = 4 / zoom;
   // Just above the top-right corner, clear of the resize handle.
-  let x = box.x + box.w - size;
+  const x = box.x + box.w - size;
   const y = box.y - size - 8 / zoom;
   const p = s.props as Record<string, unknown>;
-  const comments = parseComments(s.meta).length;
-  if (comments) {
-    out.push({ kind: "comment", box: { x, y, w: size, h: size }, count: comments });
-    x -= size + gap;
-  }
   if (typeof p.link === "string" && p.link) out.push({ kind: "link", box: { x, y, w: size, h: size } });
   return out;
 }
@@ -222,21 +215,15 @@ function drawBadges(ctx: CanvasRenderingContext2D, s: ShapeRecord, box: Box, zoo
     const cy = b.box.y + r;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = b.kind === "comment" ? ACCENT : "#ffffff";
+    ctx.fillStyle = "#ffffff";
     ctx.fill();
     ctx.lineWidth = 1 / zoom;
-    ctx.strokeStyle = b.kind === "comment" ? ACCENT : "#c9c6bd";
+    ctx.strokeStyle = "#c9c6bd";
     ctx.stroke();
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(1 / zoom, 1 / zoom);
-    if (b.kind === "comment") {
-      ctx.fillStyle = "#ffffff";
-      ctx.font = font(11, 700);
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(b.count! > 99 ? "99+" : String(b.count), 0, 0.5);
-    } else {
+    {
       // Two linked rounded bars.
       ctx.strokeStyle = "#1d1f23";
       ctx.lineWidth = 1.6;

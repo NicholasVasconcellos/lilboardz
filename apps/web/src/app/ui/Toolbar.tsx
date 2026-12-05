@@ -12,6 +12,7 @@ const TOOLS: Array<{ id: ToolId; icon: string; label: string; key: string }> = [
   { id: "draw", icon: "draw", label: "Pen", key: "P" },
   { id: "eraser", icon: "eraser", label: "Eraser", key: "E" },
   { id: "frame", icon: "frame", label: "Frame", key: "F" },
+  { id: "comment", icon: "comment", label: "Comment", key: "C" },
 ];
 
 const GEOS: Array<{ id: GeoKind; label: string; key?: string }> = [
