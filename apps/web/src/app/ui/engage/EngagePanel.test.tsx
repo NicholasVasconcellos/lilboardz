@@ -139,6 +139,7 @@ describe("EngagePanel", () => {
     expect(items.some((t) => t.includes("100 points"))).toBe(true);
     expect(items.some((t) => t.includes("Word cloud"))).toBe(true);
     expect(items.some((t) => t.includes("Multiple choice"))).toBe(true);
+    expect(items.some((t) => t.includes("Open-ended"))).toBe(true);
   });
 
   it("Add activity lists registered kinds and inserts one; Add join card inserts a join card", () => {

@@ -1361,6 +1361,12 @@ Consequences:
   (set `style.transform` on refs).
 - Join page: first render without waiting for the network; JS for the entry at most 200 KB gzip (checked
   by `check-join-bundle.mjs`); no canvas engine, no emoji data, no shape packs.
+  As built (after kinds 02-06 and 10): "entry" means the static import graph. The activity screens
+  (ActivityHost and every kind's participant UI) load as an on-demand chunk (`src/join/activitySlot.ts`),
+  and the whole graph including on-demand chunks is capped at 260 KB gzip. The schema package declares
+  `sideEffects` (only `engage/kinds.ts` registers on import), so the join page no longer ships board-only
+  schema modules (svg, packs, library, themes). New kinds: keep participant UIs in the activity chunk
+  (or their own lazy chunk); never import them from `JoinApp.tsx` or `main.tsx`.
 - Participant results view recomputes at most once a second.
 - Host count view updates at most once a second.
 

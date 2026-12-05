@@ -87,3 +87,15 @@ export function activityCsv(def: unknown, data: unknown): string | null {
   const rows = exportRowsOf(def, data);
   return rows ? rowsToCsv(rows) : null;
 }
+
+/** A kind's uncapped results from the engage doc (registry `fullResults`), or null. Never throws. */
+export function fullResultsOf(engage: import("./doc").EngageDoc, activityId: string, boardDef: unknown): unknown | null {
+  const d = parseDef(boardDef);
+  const kind = d && getKind(d.kind);
+  if (!kind?.fullResults) return null;
+  try {
+    return kind.fullResults(engage, activityId, boardDef);
+  } catch {
+    return null;
+  }
+}

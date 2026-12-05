@@ -1,5 +1,6 @@
 /** Editor forms per kind (app side panel). Each plan adds one import and one entry. */
 import { matrixEditor } from "./matrix/Editor";
+import { openEditor } from "./open/Editor";
 import { rankingEditor } from "./ranking/Editor";
 import { scaleEditor } from "./scale/Editor";
 import { makeUiRegistry, type KindEditorUI } from "./types";
@@ -10,6 +11,7 @@ import { pointsEditor } from "./points/Editor";
 export const editorKinds = makeUiRegistry<KindEditorUI>();
 
 const KINDS: KindEditorUI[] = [
+  openEditor,
   choiceEditor,
   wordcloudEditor,
   rankingEditor,

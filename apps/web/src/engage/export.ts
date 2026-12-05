@@ -33,10 +33,11 @@ function toRecord(editor: Editor, sh: ExportPlan["shapes"][number], frame: { id:
  * Stickies (or the kind's export plan) in a new frame named after the question, to the
  * right of the card. One undo step. Null when the card has no results or the board is full.
  */
-export function exportStickies(editor: Editor, shapeId: string): { frameId: string; count: number } | null {
+export function exportStickies(editor: Editor, shapeId: string, data?: unknown): { frameId: string; count: number } | null {
   const card = activityOf(editor, shapeId);
   if (!card?.results) return null;
-  const plan = planExport(card.props.def, card.results.data);
+  // `data`: uncapped live results (kinds with fullResults), else the card's snapshot.
+  const plan = planExport(card.props.def, data ?? card.results.data);
   if (!plan) return null;
   const room = MAX_RECORDS - editor.store.size - 1;
   if (room <= 0) {
@@ -61,8 +62,8 @@ export function exportStickies(editor: Editor, shapeId: string): { frameId: stri
 }
 
 /** CSV for the card's results, or null. */
-export function exportCsv(editor: Editor, shapeId: string): string | null {
+export function exportCsv(editor: Editor, shapeId: string, data?: unknown): string | null {
   const card = activityOf(editor, shapeId);
   if (!card?.results) return null;
-  return activityCsv(card.props.def, card.results.data);
+  return activityCsv(card.props.def, data ?? card.results.data);
 }

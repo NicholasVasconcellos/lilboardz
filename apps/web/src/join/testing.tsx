@@ -17,6 +17,11 @@ import { render } from "../test/render";
 import { ParticipantClient, type ParticipantClientOptions } from "./client";
 import { saveName, type KeyStorage } from "./identity";
 import { JoinApp } from "./JoinApp";
+import { ActivityHost } from "./ActivityHost";
+import { setActivityHost } from "./activitySlot";
+
+// Production loads the activity screens as a chunk (main.tsx); tests use them directly.
+setActivityHost(ActivityHost);
 
 export const TEST_ENGAGE_ID = "TestEngageId0123456789";
 export const HOST = { key: "host-key", name: "Host", color: "#3b5bdb" };

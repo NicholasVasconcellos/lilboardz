@@ -5,7 +5,8 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { APP_NAME } from "../config";
 import type { ParticipantClient, ParticipantView } from "./client";
-import { ActivityHost, type ActivityScreen } from "./ActivityHost";
+import type { ActivityScreen } from "./ActivityHost";
+import { useActivityHost } from "./activitySlot";
 import { Reactions } from "./Reactions";
 import { BadLink, Banner, Connecting, Ended, H1, Header, NameForm, SCREEN_COPY, Toast, Unreachable, Waiting } from "./screens";
 
@@ -22,6 +23,7 @@ export function JoinApp({ client }: { client: ParticipantClient | null }) {
 }
 
 function Joined({ client }: { client: ParticipantClient }) {
+  const ActivityHost = useActivityHost();
   const view = useSyncExternalStore(client.subscribe, client.getView) as ParticipantView;
   const [editName, setEditName] = useState(false);
   const [announce, setAnnounce] = useState("");
@@ -82,7 +84,9 @@ function Joined({ client }: { client: ParticipantClient }) {
     body = <NameForm key="J3" initial={null} onSubmit={(n) => client.setName(n)} />;
   } else {
     header = true;
-    body = (
+    body = !ActivityHost ? (
+      <p key="loading" className="ob-join-line" role="status">{SCREEN_COPY.loading}</p>
+    ) : (
       <ActivityHost
         client={client}
         view={view}

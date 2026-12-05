@@ -392,10 +392,11 @@ export class BoardApi {
    * Export a card's stored results as a new frame to the right of the card: the kind's own layout,
    * or one sticky per result row. Returns the frame id and the number of shapes in it.
    */
-  exportActivity(id: string): { frameId: string; stickies: number } {
+  exportActivity(id: string, data?: unknown): { frameId: string; stickies: number } {
     const s = this.activityCard(id);
     const snap = readSnapshot(s.results);
-    const plan = snap ? planExport((s.props as { def: unknown }).def, snap.data) : null;
+    // `data`: uncapped results from a live session (kinds with fullResults), else the stored snapshot.
+    const plan = snap ? planExport((s.props as { def: unknown }).def, data ?? snap.data) : null;
     if (!plan) throw new BoardError('invalid_input', 'no results to export');
     const b = bounds(s);
     const fx = b.x + b.w + EXPORT_OFFSET, fy = b.y;

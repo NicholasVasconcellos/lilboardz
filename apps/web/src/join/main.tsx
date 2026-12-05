@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { readEngageIdFromHash } from "../sync/room";
 import { ParticipantClient } from "./client";
 import { JoinApp } from "./JoinApp";
+import { setActivityHost } from "./activitySlot";
 import "./join.css";
 
 const engageId = readEngageIdFromHash(location.hash);
@@ -14,6 +15,9 @@ window.addEventListener("hashchange", () => location.reload());
 window.addEventListener("pagehide", (e) => {
   if (!e.persisted) client?.destroy();
 });
+
+// Activity screens and kind UIs: a separate chunk, fetched right away (not on first need).
+void import("./ActivityHost").then((m) => setActivityHost(m.ActivityHost));
 
 // The no-op test activity kind exists only in `vite dev` (never in production builds).
 const kinds = import.meta.env.DEV ? import("../engage/devKindsJoin") : Promise.resolve();

@@ -5,6 +5,7 @@
  *   editor.ts editor forms (app side panel)
  */
 import type React from "react";
+import type { EngageDoc } from "@open-board/schema/engage";
 
 export interface ParticipantProps<D = any, R = any> {
   def: D;
@@ -17,9 +18,28 @@ export interface ParticipantProps<D = any, R = any> {
   seed?: string;
 }
 
+/**
+ * Props of a kind that runs its own participant screen (several answers, remove, likes):
+ * it writes to the engage doc itself, through the schema helpers.
+ */
+export interface SessionProps<D = any> {
+  def: D;
+  activityId: string;
+  engage: EngageDoc;
+  me: { key: string; name: string | null; color: string };
+  state: "open" | "closed";
+  /** Results hidden from the audience. */
+  hidden: boolean;
+  online: boolean;
+  /** Renders the screen heading (an `<h1>` on the join page). */
+  heading(text: string): React.ReactNode;
+}
+
 export interface KindJoinUI<D = any, R = any, S = any> {
   kind: string;
   Participant: React.FC<ParticipantProps<D, R>>;
+  /** Optional: replaces the send / sent / closed screens with the kind's own (open-ended). */
+  Session?: React.FC<SessionProps<D>>;
   /** `mine`: this participant's latest sent answer (raw; parse before use), or null. */
   ParticipantResults?: React.FC<{ def: D; results: S; mine?: unknown }>;
 }
@@ -58,6 +78,14 @@ export interface KindCanvasUI<D = any, S = any> {
   drawHover?(ctx: CanvasRenderingContext2D, def: D, results: S, env: CardEnv, point: { x: number; y: number }): boolean;
 }
 
+export interface ReviewProps {
+  /** The board editor (app side); typed loosely so this file stays free of app imports. */
+  editor: any;
+  host: any;
+  shapeId: string;
+  onClose(): void;
+}
+
 export interface KindEditorProps<D = any> {
   def: D;
   onChange(def: D): void;
@@ -73,6 +101,10 @@ export interface KindEditorUI<D = any> {
   description: string;
   /** Fields below the common ones. */
   Editor: React.FC<KindEditorProps<D>>;
+  /** Optional facilitator review dialog (open-ended: every answer, hide/show, add as sticky). */
+  Review?: React.FC<ReviewProps>;
+  /** Menu label that opens Review ("Review answers"). */
+  reviewLabel?: string;
 }
 
 /** A tiny keyed registry. register() returns unregister. */
