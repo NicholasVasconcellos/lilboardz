@@ -33,13 +33,27 @@ import { SessionOverlays } from "./collab/Overlays";
 import { captureFileName } from "./collab/capture";
 import { Minimap } from "./Minimap";
 import { ShortcutsPanel, useShortcutsPanel } from "./Shortcuts";
-import type { KeyGroup } from "@open-board/schema/keymap";
+import type { ActionId, KeyGroup } from "@open-board/schema/keymap";
+import { isRebound, keyOverrideConflicts } from "../engine/keymap";
+// Loads this device's custom keys before the first key press.
+import "../prefs/keyOverrides";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
 import { getDefaultThemeId, markFreshBoard, takeFreshBoard } from "./themePrefs";
 
 installChrome();
+
+let clashWarned = false;
+/** Once per session: custom keys that clash with other keys (plan 01b §3.5). */
+function warnKeyClashes(ed: Editor) {
+  if (clashWarned) return;
+  const ids = new Set(keyOverrideConflicts().flatMap(([a, b]) => [a, b]).filter((id) => isRebound(id as ActionId)));
+  if (!ids.size) return;
+  clashWarned = true;
+  const n = ids.size;
+  ed.toast(`${n} custom shortcut${n === 1 ? "" : "s"} clash with other keys. Open Settings > Advanced.`);
+}
 
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
@@ -116,6 +130,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     const untrack = trackInLibrary(store, boardId);
     setEditor(ed);
     setLive(sync);
+    warnKeyClashes(ed);
     // New boards start with the user's default theme (never overwrite a shared board's theme).
     if (takeFreshBoard(boardId) && !(pendingImport?.boardId === boardId && pendingImport.theme)) {
       void store.whenLoaded.then(() => {
@@ -208,7 +223,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0, theme: store.getThemeId() };
         location.hash = id;
       },
-      showShortcuts: (opts?: { group?: KeyGroup }) => setShortcuts(opts ?? {}),
+      showShortcuts: (opts?: { group?: KeyGroup; customize?: boolean }) => setShortcuts(opts ?? {}),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
         const json = serializeBoard(store.getName(), visibleRecords());
@@ -319,7 +334,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           {contextActions && <ContextMenu editor={editor} actions={contextActions} />}
           <Toast editor={editor} />
           {p.minimap && <Minimap editor={editor} />}
-          {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} focusSeq={shortcuts.seq} onClose={() => setShortcuts(false)} />}
+          {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} focusSeq={shortcuts.seq} customize={shortcuts.customize} onClose={() => setShortcuts(false)} />}
         </>
       )}
       <input

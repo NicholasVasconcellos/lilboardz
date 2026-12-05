@@ -515,9 +515,15 @@ const CODE_TO_TOKEN: Record<string, string> = {
   BracketLeft: "[", BracketRight: "]", Equal: "=", Minus: "-", Slash: "/", Space: "space",
 };
 
+const MODIFIER_KEYS = ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "OS", "Fn", "Hyper", "Super"];
+/** True for a press of a modifier key on its own (Shift, Ctrl, Alt, Cmd...). */
+export function isLoneModifier(e: Pick<KeyEventLike, "key">): boolean {
+  return MODIFIER_KEYS.includes(e.key);
+}
+
 /** Normalized chord of an event (press-a-key mode); null for a lone modifier. */
 export function eventChord(e: KeyEventLike, p: KeyPlatform): string | null {
-  if (["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "OS", "Fn"].includes(e.key)) return null;
+  if (isLoneModifier(e)) return null;
   let key: string | null = null;
   let typed = false; // key came from the typed character
   const named = Object.entries(NAMED).find(([, v]) => v[0] === e.key || (v[1] === "Space" && e.code === "Space"));
@@ -560,15 +566,21 @@ function normalizeChord(b: KeyBinding, chord: string, p: KeyPlatform): string {
   const mode = b.match ?? defaultMatch(c);
   const dropShift = mode === "key" && isSymbol(c.key);
   const mods = MODS.filter((m) => c[m] && !(m === "shift" && dropShift));
-  const key = mode === "code" ? codeOf(c.key) : SYMBOLS[c.key]?.[0] ?? c.key;
+  // Compare by key token, whatever the match mode: "mod+g" by key and by code is one press.
+  // By code, a symbol is its physical key ("?" by code is the "/" key, shift as written).
+  // By key, symbols stay apart: "?" and "/" (or "+" and "=") are different presses.
+  const key = mode === "code" ? ({ plus: "=", "?": "/", "#": "3" } as Record<string, string>)[c.key] ?? c.key : c.key;
   return [...mods, key].join("+");
 }
 
 /** Pairs of dispatched entries that share a live chord: [idA, idB, chord]. */
-export function chordConflicts(map: readonly KeyBinding[] = KEYMAP): Array<[string, string, string]> {
+export function chordConflicts(
+  map: readonly KeyBinding[] = KEYMAP,
+  platforms: readonly KeyPlatform[] = ["mac", "other"],
+): Array<[string, string, string]> {
   const out: Array<[string, string, string]> = [];
   const live = map.filter((b) => b.dispatch !== false);
-  for (const p of ["mac", "other"] as const) {
+  for (const p of platforms) {
     for (let i = 0; i < live.length; i++) {
       for (let j = i + 1; j < live.length; j++) {
         const a = live[i]!, b = live[j]!;
@@ -668,4 +680,149 @@ export function searchKeymap(
     return terms.every((t) => h.includes(t));
   }) : pool;
   return listShortcuts(p, hits);
+}
+
+// ---------------------------------------------------------------------------
+// Overrides (owner: plan 01b). Per-device custom keys; see docs/plans/r3/01b-shortcut-rebinding.md.
+// ---------------------------------------------------------------------------
+
+/** id -> chords. [] = unbound on purpose. Missing = default. */
+export type KeyOverrideMap = Readonly<Record<string, readonly string[]>>;
+export const KEY_OVERRIDES_VERSION = 1;
+export const MAX_OVERRIDE_CHORDS = 4;
+/** Esc must always get you out. */
+export const REBIND_LOCKED: ReadonlySet<string> = new Set(["edit.escape", "text.finish", "present.stop"]);
+/** Combos the browser or OS keeps for itself. */
+export const RESERVED_CHORDS: readonly string[] = [
+  "mod+w", "mod+shift+w", "mod+t", "mod+shift+t", "mod+n", "mod+shift+n", "mod+q", "mod+shift+q",
+  "mod+r", "mod+shift+r", "mod+l", "mod+h", "mod+m", "mod+c", "mod+x", "mod+v",
+  "mod+shift+i", "mod+shift+j", "mod+alt+i", "f5", "f11", "f12", "alt+f4",
+];
+
+/** Dispatched, listed, has keys, and not one of the Esc family. */
+export function canRebind(b: KeyBinding): boolean {
+  return b.dispatch !== false && b.listed !== false && !!b.keys?.length && !REBIND_LOCKED.has(b.id);
+}
+
+export type ChordRefusal = "locked" | "bad-chord" | "kept-key" | "reserved" | "needs-mod";
+
+function canonical(chord: string): string | null {
+  try {
+    const c = parseChord(chord);
+    return [...MODS.filter((m) => c[m]), c.key].join("+");
+  } catch {
+    return null;
+  }
+}
+
+/** Why `chord` can't be this action's key, or null when it can. */
+export function checkOverrideChord(b: KeyBinding, chord: string): ChordRefusal | null {
+  if (!canRebind(b)) return "locked";
+  const norm = canonical(chord);
+  if (!norm) return "bad-chord";
+  const c = parseChord(norm);
+  if (c.key === "escape" || c.key === "tab" || norm === "enter" || norm === "space") return "kept-key";
+  if (c.ctrl || c.meta || RESERVED_CHORDS.includes(norm)) return "reserved";
+  const scopes = scopesOf(b);
+  if ((scopes.includes("app") || scopes.includes("text")) && !c.mod) return "needs-mod";
+  return null;
+}
+
+export interface DroppedOverride {
+  id: string;
+  chord?: string;
+  reason: ChordRefusal | "unknown-id" | "bad-shape";
+}
+
+/** Clean untrusted override data (localStorage). Never throws. */
+export function sanitizeOverrides(
+  raw: unknown,
+  map: readonly KeyBinding[] = KEYMAP,
+): { overrides: KeyOverrideMap; dropped: DroppedOverride[] } {
+  const overrides: Record<string, readonly string[]> = {};
+  const dropped: DroppedOverride[] = [];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { overrides, dropped };
+  const byId = new Map(map.map((b) => [b.id, b]));
+  for (const id of Object.keys(raw)) {
+    const b = byId.get(id);
+    if (!b || !Object.prototype.hasOwnProperty.call(raw, id)) {
+      dropped.push({ id, reason: "unknown-id" });
+      continue;
+    }
+    const v = (raw as Record<string, unknown>)[id];
+    if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) {
+      dropped.push({ id, reason: "bad-shape" });
+      continue;
+    }
+    if (!canRebind(b)) {
+      dropped.push({ id, reason: "locked" });
+      continue;
+    }
+    if (v.length === 0) {
+      overrides[id] = [];
+      continue;
+    }
+    const ok: string[] = [];
+    for (const chord of v as string[]) {
+      const why = checkOverrideChord(b, chord);
+      if (why) {
+        dropped.push({ id, chord, reason: why });
+        continue;
+      }
+      const n = canonical(chord)!;
+      if (!ok.includes(n) && ok.length < MAX_OVERRIDE_CHORDS) ok.push(n);
+    }
+    if (ok.length) overrides[id] = ok;
+  }
+  return { overrides, dropped };
+}
+
+/** The registry with overrides applied (overridden entries copied, others by identity). */
+export function applyOverrides(o: KeyOverrideMap, map: readonly KeyBinding[] = KEYMAP): readonly KeyBinding[] {
+  return map.map((b) => {
+    const keys = Object.prototype.hasOwnProperty.call(o, b.id) ? o[b.id] : undefined;
+    if (!keys) return b;
+    const defaults = new Set([...(b.keys ?? []), ...(b.mac ?? [])]);
+    const keepMatch = keys.length > 0 && keys.every((k) => defaults.has(k));
+    return { ...b, keys, mac: undefined, aliases: undefined, match: keepMatch ? b.match : undefined };
+  });
+}
+
+/** Clashes in the merged map on one platform. */
+export function overrideConflicts(o: KeyOverrideMap, p: KeyPlatform, map: readonly KeyBinding[] = KEYMAP): Array<[string, string, string]> {
+  return chordConflicts(applyOverrides(o, map), [p]);
+}
+
+export interface ChordClash {
+  id: string;
+  label: string;
+  chord: string;
+  canReplace: boolean;
+}
+
+/** Actions that would clash if `id` got `chord`. */
+export function conflictsFor(
+  id: string,
+  chord: string,
+  o: KeyOverrideMap,
+  p: KeyPlatform,
+  map: readonly KeyBinding[] = KEYMAP,
+): ChordClash[] {
+  const merged = applyOverrides({ ...o, [id]: [chord] }, map);
+  const byId = new Map(merged.map((b) => [b.id, b]));
+  const out: ChordClash[] = [];
+  for (const [a, b, c] of chordConflicts(merged, [p])) {
+    if (a !== id && b !== id) continue;
+    const other = byId.get(a === id ? b : a)!;
+    if (out.some((x) => x.id === other.id)) continue;
+    const orig = map.find((x) => x.id === other.id)!;
+    out.push({ id: other.id, label: other.label, chord: c, canReplace: canRebind(orig) });
+  }
+  return out;
+}
+
+/** Shown chords of an (effective) entry without `chord`, compared normalized. For Replace. */
+export function withChordRemoved(b: KeyBinding, chord: string, p: KeyPlatform): string[] {
+  const target = normalizeChord(b, chord, p);
+  return chordsOf(b, p).filter((c) => normalizeChord(b, c, p) !== target);
 }

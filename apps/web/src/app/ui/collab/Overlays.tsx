@@ -4,9 +4,10 @@ import { CELEBRATE, type Reaction } from "@open-board/schema/collab";
 import type { Editor } from "../../engine/editor";
 import type { BoardSession } from "../../../sync/session";
 import { Icon } from "../icons";
-import { useAction, useKeyScope, useUi } from "../useEditor";
+import { useAction, useKeyScope, useUi, useKeymapVersion } from "../useEditor";
 import { chime, useSession } from "./useSession";
-import { PollCountdown, RecClock, TimerReadout, presentKeys } from "./CollabBar";
+import { PollCountdown, RecClock, TimerReadout } from "./CollabBar";
+import { withKey } from "../../engine/keymap";
 import { shapeLabel } from "./labels";
 import { beginRecording } from "./RecordingBar";
 import { recordingSupported, type ScreenRecorder } from "./recorder";
@@ -141,6 +142,7 @@ function ViewerChip({ session }: { session: BoardSession }) {
 }
 
 export function PresenterBar({ session, editor, recorder }: { session: BoardSession; editor: Editor; recorder: ScreenRecorder }) {
+  useKeymapVersion(); // labels follow custom shortcuts
   useSession(session);
   const slides = session.slides();
   const i = session.slideIndex();
@@ -176,7 +178,7 @@ export function PresenterBar({ session, editor, recorder }: { session: BoardSess
       )}
       <CaptureControls editor={editor} recorder={recorder} />
       <span className="ob-sep" />
-      <button className="ob-pill ob-pill-sm" onClick={() => session.stopPresenting()} title={`Stop presenting · ${presentKeys()} or Esc`}>
+      <button className="ob-pill ob-pill-sm" onClick={() => session.stopPresenting()} title={`${withKey("Stop presenting", "present.toggle")} or Esc`}>
         Stop presenting
       </button>
     </div>

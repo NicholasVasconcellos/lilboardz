@@ -115,6 +115,11 @@ describe('HTTP transport', () => {
     const names = new Set(tools.map((t) => t.name));
     for (const r of all.shortcuts) if (r.mcpTool) expect(names.has(r.mcpTool), `${r.id} -> ${r.mcpTool}`).toBe(true);
     expect((await c.callTool({ name: 'list_shortcuts', arguments: { group: 'Nope' } })).isError).toBe(true);
+    // list_shortcuts returns default keys with the per-device note; rows mark customizable entries.
+    expect((all as unknown as { note: string }).note).toMatch(/Default keys.*Settings > Advanced/);
+    const custom = (id: string) => (all.shortcuts.find((r) => r.id === id) as Row & { customizable?: boolean })!.customizable;
+    expect(custom('edit.undo')).toBe(true);
+    expect(custom('edit.escape')).toBe(false);
     const flow = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'geo', props: { geo: 'terminator', text: 'Start' } }] } });
     expect(flow.isError).toBeFalsy();
     const boards = await c.callTool({ name: 'list_boards', arguments: {} });
