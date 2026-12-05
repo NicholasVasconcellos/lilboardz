@@ -6,7 +6,7 @@
  */
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cleanText } from "@open-board/schema/collab";
-import { MAX_ACTIVITY_TITLE, parseResults, readSnapshot, type StoredDef } from "@open-board/schema/engage";
+import { MAX_ACTIVITY_TITLE, parseDef, parseResults, readSnapshot, type StoredDef } from "@open-board/schema/engage";
 import type { ShapeOf } from "@open-board/schema";
 import type { Editor } from "../../engine/editor";
 import type { UndoStep } from "../../store";
@@ -118,7 +118,9 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
           {ui && (
             <KindFields onFocus={fieldFocus} onBlur={fieldBlur}>
               <ui.Editor
-                def={def}
+                def={parseDef(def) ?? def}
+                activityId={id}
+                host={host}
                 ctx={kindCtx}
                 locked={!!a && (a.state === "open" || a.respondents > 0)}
                 results={parseResults(def, readSnapshot((shape as { results?: unknown }).results)?.data)}

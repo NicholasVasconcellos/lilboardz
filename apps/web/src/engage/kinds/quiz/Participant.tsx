@@ -202,10 +202,10 @@ export function LeaderboardScreen(p: KindScreenProps<LeaderboardDef, Leaderboard
   );
 }
 
-/** No generic answer form: the Screen handles everything. */
+/** No generic answer form: the LiveScreen handles everything. */
 function NoParticipant() {
   return null;
 }
 
-export const quizJoin: KindJoinUI<QuizDef, unknown, QuizResults> = { kind: "quiz", Participant: NoParticipant, Screen: QuizScreen };
-export const leaderboardJoin: KindJoinUI<LeaderboardDef, unknown, LeaderboardResults> = { kind: "leaderboard", Participant: NoParticipant, Screen: LeaderboardScreen };
+export const quizJoin: KindJoinUI<QuizDef, unknown, QuizResults> = { kind: "quiz", Participant: NoParticipant, LiveScreen: QuizScreen };
+export const leaderboardJoin: KindJoinUI<LeaderboardDef, unknown, LeaderboardResults> = { kind: "leaderboard", Participant: NoParticipant, LiveScreen: LeaderboardScreen };

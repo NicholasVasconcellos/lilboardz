@@ -6,7 +6,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExtern
 import { APP_NAME } from "../config";
 import type { ParticipantClient, ParticipantView } from "./client";
 import type { ActivityScreen } from "./ActivityHost";
-import { useActivityHost } from "./activitySlot";
+import { useActivityHost, useBackgroundUi } from "./activitySlot";
 import { Reactions } from "./Reactions";
 import { BadLink, Banner, Connecting, Ended, H1, Header, NameForm, SCREEN_COPY, Toast, Unreachable, Waiting } from "./screens";
 
@@ -24,10 +24,12 @@ export function JoinApp({ client }: { client: ParticipantClient | null }) {
 
 function Joined({ client }: { client: ParticipantClient }) {
   const ActivityHost = useActivityHost();
+  const bgUi = useBackgroundUi();
   const view = useSyncExternalStore(client.subscribe, client.getView) as ParticipantView;
   const [editName, setEditName] = useState(false);
   const [announce, setAnnounce] = useState("");
   const [toast, setToast] = useState(false);
+  const [sheet, setSheet] = useState<string | null>(null);
   const restarts = useRef(view.restarts);
 
   // Reset while following the activity: toast, and the activity host remounts empty (J5 once open).
@@ -49,6 +51,9 @@ function Joined({ client }: { client: ParticipantClient }) {
   }, []);
 
   const live = view.phase === "waiting" || view.phase === "activity" || view.phase === "closed";
+  // Background activities (Q&A): the main screen while waiting, else a button that opens a sheet.
+  const bg = live && bgUi ? view.background.filter((b) => bgUi.hasScreen(b.kind)) : [];
+  const sheetItem = bg.find((b) => b.id === sheet) ?? (view.phase === "waiting" ? bg[0] : undefined);
   const reactionsOn = !!view.session?.reactions;
   const reactions = reactionsOn ? <Reactions onReact={(e) => client.react(e)} /> : null;
 
@@ -77,6 +82,13 @@ function Joined({ client }: { client: ParticipantClient }) {
     body = <Unreachable key="J2" onRetry={() => client.retry()} />;
   } else if (view.phase === "ended") {
     body = <Ended key="J8" />;
+  } else if (sheetItem && bgUi) {
+    const { BackgroundScreen } = bgUi;
+    header = true;
+    body = (
+      <BackgroundScreen key={`bg-${sheetItem.id}`} client={client} view={view} item={sheetItem} onChangeName={() => setEditName(true)}
+        onBack={view.phase === "waiting" ? undefined : () => setSheet(null)} />
+    );
   } else if (view.phase === "waiting") {
     header = true;
     body = <Waiting key="J4">{reactions}</Waiting>;
@@ -105,6 +117,13 @@ function Joined({ client }: { client: ParticipantClient }) {
       {header && <Header title={view.session?.title || APP_NAME} name={view.name} onName={() => setEditName(true)} />}
       {toast && <Toast>{SCREEN_COPY.restarted}</Toast>}
       <section className="ob-join-screen">{body}</section>
+      {!editName && !sheetItem && bgUi && bg.length > 0 && (
+        <nav className="ob-join-bgbar" aria-label="Open in the background">
+          {bg.map((b) => (
+            <bgUi.BackgroundButton key={b.id} client={client} item={b} onOpen={() => setSheet(b.id)} />
+          ))}
+        </nav>
+      )}
       <div className="ob-join-sr" aria-live="polite">
         {announce}
       </div>

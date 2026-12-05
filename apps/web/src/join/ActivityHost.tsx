@@ -57,13 +57,13 @@ function screenOf(cur: CurrentActivity, known: boolean, answered: boolean, editi
 
 function ActivityBody(props: ActivityHostProps & { cur: CurrentActivity }) {
   const ui = joinKinds.get(props.cur.kind);
-  if (ui?.Screen && props.cur.def) return <ScreenBody {...props} />;
+  if (ui?.LiveScreen && props.cur.def) return <ScreenBody {...props} />;
   return <GenericBody {...props} />;
 }
 
 /** Kinds with their own screens (quiz, leaderboard). */
 function ScreenBody({ client, view, heading, footer, onScreen, cur }: ActivityHostProps & { cur: CurrentActivity }) {
-  const Screen = joinKinds.get(cur.kind)!.Screen!;
+  const Screen = joinKinds.get(cur.kind)!.LiveScreen!;
   const [screen, setScreen] = useState<ActivityScreen>(cur.state === "closed" ? "J7" : "J5");
   const report = useCallback(
     (s: "J5" | "J6" | "J7") => {
@@ -114,6 +114,26 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
   useEffect(() => {
     onScreen?.(screen);
   }, [screen, onScreen]);
+
+  if (known && ui.Screen) {
+    const Screen = ui.Screen;
+    return (
+      <Fragment key="screen">
+        <Screen
+          engage={client.engage}
+          activityId={cur.id}
+          def={def}
+          participantKey={client.key}
+          name={view.name}
+          color={client.color}
+          online={view.online}
+          heading={heading}
+          onChangeName={onChangeName}
+        />
+        {footer?.(screen)}
+      </Fragment>
+    );
+  }
 
   if (screen === "unknown" || !def || !ui) {
     return (
@@ -244,3 +264,4 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
     </Fragment>
   );
 }
+export { backgroundUi } from "./Background";

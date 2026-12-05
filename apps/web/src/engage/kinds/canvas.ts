@@ -7,6 +7,7 @@ import { makeUiRegistry, type KindCanvasUI } from "./types";
 import { choiceCard } from "./choice/card";
 import { wordcloudCard } from "./wordcloud/card";
 import { pointsCard } from "./points/card";
+import { qaCard } from "./qa/card";
 import { pinCard } from "./pin/card";
 import { leaderboardCard, quizCard } from "./quiz/card";
 
@@ -20,6 +21,7 @@ const KINDS: KindCanvasUI[] = [
   pointsCard,
   matrixCard,
   scaleCard,
+  qaCard,
   pinCard,
   quizCard,
   leaderboardCard,

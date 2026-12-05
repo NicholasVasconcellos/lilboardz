@@ -98,6 +98,7 @@ function refreshesClosed(def: unknown): boolean {
  * Engage to board: the snapshot to store for one activity, or undefined for "leave as is".
  * A closed activity whose board snapshot is already closed for the same session and
  * revision is frozen (late answers are not folded in); only hidden/revealed flags follow.
+ * Background kinds are not frozen: their aggregate ignores late answers itself (`ctx.closedAt`).
  * A closed activity with no board snapshot (reset) stays a draft.
  */
 export function nextSnapshot(
@@ -111,10 +112,12 @@ export function nextSnapshot(
   if (!pub || !s) return undefined;
   // Closed with no board snapshot: the card was reset (Draft). Never resurrect it as "Closed, 0 answers".
   if (pub.state === "closed" && !current && pub.revision > 0 && (engage.collect(id)?.respondents ?? 0) === 0) return undefined;
+  // Background kinds (Q&A) keep folding in facilitator changes after Stop (00, 5.5).
   if (
     current &&
     !refreshesClosed(pub.def) &&
     pub.state === "closed" &&
+    !isBackground(pub.def) &&
     current.state === "closed" &&
     current.session === s.id &&
     current.rev === pub.revision &&

@@ -1178,6 +1178,26 @@ html .ob-root :is(.ob-menu, .ob-pop, .ob-cm, .ob-picker, .ob-dialog, .ob-welcome
 .ob-wc-chip-x:focus-visible { outline: 2px solid var(--ob-accent); }
 .ob-wc-merges { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .ob-wc-merge { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ob-ink); }
+/* ---- Q&A questions panel (plan 09) ---- */
+.ob-qa-panel { gap: 10px; }
+.ob-qa-now { border: 1.5px solid var(--ob-accent); background: var(--ob-accent-soft); border-radius: var(--ob-radius); padding: 10px 12px; }
+.ob-qa-now-label { margin: 0; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--ob-accent); }
+.ob-qa-now-text { margin: 4px 0; font-size: 16px; font-weight: 600; color: var(--ob-ink); overflow-wrap: anywhere; }
+.ob-qa-meta { margin: 2px 0 0; font-size: 12px; color: var(--ob-muted); }
+.ob-qa-actions { gap: 6px; flex-wrap: wrap; }
+.ob-qa-actions .ob-pill { min-height: 32px; }
+.ob-qa-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--ob-line); }
+.ob-qa-tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 8px; font: inherit; font-size: 13px; color: var(--ob-muted); cursor: pointer; min-height: 32px; }
+.ob-qa-tab[aria-selected="true"] { color: var(--ob-ink); border-bottom-color: var(--ob-accent); font-weight: 600; }
+.ob-qa-sort { gap: 6px; }
+.ob-qa-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ob-qa-row { border: 1px solid var(--ob-line); border-radius: 10px; padding: 8px 10px; }
+.ob-qa-row-current { border-color: var(--ob-accent); }
+.ob-qa-text { margin: 0; font-size: 14px; color: var(--ob-ink); overflow-wrap: anywhere; }
+.ob-qa-row .ob-qa-actions { margin-top: 6px; }
+.ob-qa-confirm { border: 1px solid var(--ob-line); border-radius: 10px; padding: 8px 10px; }
+.ob-qa-confirm p { margin: 0 0 6px; font-size: 13px; }
+.ob-engage-badge { display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 4px; border-radius: 8px; background: var(--ob-accent); color: var(--ob-on-accent); font-size: 11px; line-height: 16px; text-align: center; }
 /* 100 points editor (engage). Tokens only. */
 .ob-points-edit-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .ob-points-edit-row { display: flex; align-items: center; gap: 4px; }
