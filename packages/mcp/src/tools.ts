@@ -8,7 +8,7 @@ import { McpServer, type CallToolResult, type ScopeChallengeHandler } from '@mod
 import type { BoardService, EngageContext } from './session.js';
 import {
   PIN_RESULTS_NOTE, PinResults, pinResultsView, startBlocker,
-  MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, closeActivity, fullResultsOf, getKind, mustResetFirst, listKinds, parseDef, publishedFor, readSnapshot, cardState,
+  MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, closeActivity, defAfterReset, fullResultsOf, getKind, mustResetFirst, listKinds, parseDef, publishedFor, readSnapshot, cardState,
   QA_MAX_TEXT, QA_MAX_QUESTIONS, QA_OPS, qaAsk, qaVote, qaWithdraw, qaLive, qaList,
   type ActivityKind, type ActivitySnapshot, type EngageDoc,
 } from '@open-board/schema/engage';
@@ -1130,7 +1130,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
         }
       }
     }
-    return ok(await svc.engage(p, boardId, 'write', async (ctx) => {
+    const out = await svc.engage(p, boardId, 'write', async (ctx) => {
       const card = ctx.board().activityCard(id);
       const def = (card.props as { def: Record<string, unknown> }).def as { kind: string } & Record<string, unknown>;
       const kind = getKind(def.kind);
@@ -1196,7 +1196,20 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
         return { activity: activityViewOf(ctx, id), ...resultsOf(def, ctx.liveSnapshot(id)), questions: qaQuestionsView(engage, id, def, ctx.me.key), note: UNTRUSTED_NOTE };
       }
       return { activity: activityViewOf(ctx, id) };
-    }));
+    });
+    if (action === 'reset') {
+      // Board def fields a Reset puts back (pin: the correct area is hidden again); undoable, then republished.
+      const next = await svc.read(p, boardId, (api) => defAfterReset((api.activityCard(id).props as { def: unknown }).def));
+      if (next) {
+        await svc.write(p, boardId, (api) => api.update({ id, props: { def: next } }));
+        try {
+          await svc.engage(p, boardId, 'write', (ctx) => { ctx.bridge(); });
+        } catch (e) {
+          if (!(e instanceof BoardError && e.code === 'unavailable')) throw e;
+        }
+      }
+    }
+    return ok(out);
   }));
 
   server.registerTool('respond_activity', {

@@ -261,6 +261,8 @@ export const pinKind: ActivityKind<PinDef, PinResponse, PinResults> = {
   toPublic: pinToPublic,
   // Areas follow def.revealCorrect, so the core reveal flag changes nothing; `source` never leaves the board.
   toPublicRevealed: pinToPublic,
+  // The reveal lives in the board def: Reset hides the correct area again.
+  onReset: (def) => (def.revealCorrect ? { revealCorrect: false } : null),
   input: PinInput,
   fromInput: (i: PinInput) => {
     const { imageFromShapeIds, imageBase64: _b, imageMediaId: _m, imageAlt, ...rest } = i;

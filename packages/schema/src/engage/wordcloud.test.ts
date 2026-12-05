@@ -6,7 +6,7 @@ import { stickyText } from "./export";
 import "./kinds";
 import {
   MAX_HIDDEN_WORDS, MAX_MERGES, WordCloudDef, WordCloudResponse, WordCloudResults, WordCloudLimitError,
-  aggregateWords, applyWordCloudOp, checkWords, hideWord, mergeWords, normalizeWord, splitEntries, unhideWord,
+  aggregateWords, applyWordCloudOp, checkWords, checkWordsSubmit, hideWord, mergeWords, normalizeWord, splitEntries, unhideWord,
   unmergeWord, wordcloudCsv, wordcloudKind, wordcloudRows, type WordCloudDef as Def,
 } from "./wordcloud";
 
@@ -145,7 +145,10 @@ describe("check", () => {
     expect(checkWords(def(), { words: ["a", "b"] })).toBe(true);
     expect(checkWords(def(), { words: ["!!!"] })).toMatch(/letter/);
     expect(checkWords(def(), { words: ["Team", "team!"] })).toMatch(/twice/);
-    expect(checkWords(def({ maxPerPerson: 1 }), { words: ["a", "b"] })).toMatch(/one word/);
+    // The limit applies to new answers only (an answer from before a lower limit still reads).
+    expect(checkWords(def({ maxPerPerson: 1 }), { words: ["a", "b"] })).toBe(true);
+    expect(checkWordsSubmit(def({ maxPerPerson: 1 }), { words: ["a", "b"] })).toMatch(/one word/);
+    expect(checkWordsSubmit(def({ maxPerPerson: 2 }), { words: ["a", "b"] })).toBe(true);
   });
 });
 

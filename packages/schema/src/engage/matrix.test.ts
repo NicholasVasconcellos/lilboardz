@@ -200,6 +200,19 @@ describe("matrix helpers", () => {
     expect(matrixCheck(d, { places: [["gone01", 1, 1]] })).toMatch(/none/);
     expect(matrixCheck(d, { places: [["gone01", 1, 1], ["dark01", 2, 2]] })).toBe(true);
   });
+  it("requireAll: new answers must place every item (reading still keeps partial ones)", () => {
+    const d = { ...base(), requireAll: true };
+    const all = d.items.map((it) => [it.id, 10, 10] as [string, number, number]);
+    expect(matrixKind.checkSubmit!(d, { places: [["dark01", 1, 1]] })).toMatch(/every item/);
+    expect(matrixKind.checkSubmit!(d, { places: all })).toBe(true);
+    expect(matrixKind.checkSubmit!({ ...d, requireAll: false }, { places: [["dark01", 1, 1]] })).toBe(true);
+    expect(matrixCheck(d, { places: [["dark01", 1, 1]] })).toBe(true);
+    const rig = createRig({ def: d as unknown as Record<string, unknown> });
+    rig.startSession();
+    rig.open();
+    expect(() => rig.parts[0]!.respond(rig.cardId, rig.keys[0]!, { places: [["dark01", 1, 1]] })).toThrow(/every item/);
+    expect(() => rig.parts[0]!.respond(rig.cardId, rig.keys[0]!, { places: all })).not.toThrow();
+  });
   it("exportRows: quadrant label and numbers; no answers; empty label omitted", () => {
     const d = { ...base(), quadrants: { ...base().quadrants, tr: "" } };
     const r = matrixAggregate(d, [e("a", [["dark01", 10, 90], ["offl01", 80, 70]])]);

@@ -11,7 +11,7 @@ import { WebrtcProvider } from "y-webrtc";
 import { Awareness } from "y-protocols/awareness";
 import { randomId, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import {
-  BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, closeActivity, enforceOneOpen, fullResultsOf, getKind,
+  BRIDGE_INTERVAL_MS, BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, MAX_ENGAGE_DOC_BYTES, MAX_RESPONDENTS, cardState, closeActivity, defAfterReset, enforceOneOpen, fullResultsOf, getKind,
   boardMedia, cleanupBoardMedia, engageMedia, mustResetFirst, nextSnapshot, parseDef, peersOf, publishedFor, stampActivity, startBlocker, syncDefs, syncMedia, type ActivitySnapshot, type BoardView, type EngageLink, type Reaction,
   type StoredDef,
 } from "@open-board/schema/engage";
@@ -313,6 +313,7 @@ export class EngageHost implements EngageHostApi {
     for (const t of this.settle.values()) clearTimeout(t);
     this.timers.clear();
     this.settle.clear();
+    this.pending.clear();
     for (const id of [...this.clocks.keys()]) this.dropClock(id);
     this.lastRun.clear();
     this.prevState.clear();
@@ -422,9 +423,11 @@ export class EngageHost implements EngageHostApi {
     const c = this.conn;
     if (c && c.engageId === this.link?.engageId) {
       const open = c.engage.activities().filter((a) => a.pub.state === "open").map((a) => a.id);
+      // Stopped a moment ago and still settling: closeConn would drop that final write.
+      const settling = [...this.settle.keys()].filter((id) => !open.includes(id));
       c.engage.endSession();
       // Final snapshots without the settle delay.
-      for (const id of open) this.writeSnapshot(c, id, true);
+      for (const id of [...open, ...settling]) this.writeSnapshot(c, id, true);
     }
     this.session.collab.clearEngage();
     this.closeConn();
@@ -494,6 +497,7 @@ export class EngageHost implements EngageHostApi {
       this.clearTimers(shapeId);
       this.editor.store.setResults(shapeId, null);
       this.noticed.delete(shapeId);
+      this.resetDef(shapeId);
       return;
     }
     this.withEngage((e) => {
@@ -503,8 +507,15 @@ export class EngageHost implements EngageHostApi {
       this.clearTimers(shapeId);
       this.editor.store.setResults(shapeId, null);
       this.noticed.delete(shapeId);
+      this.resetDef(shapeId);
       if (pub) e.reset(shapeId);
     });
+  }
+
+  /** Board def fields a Reset puts back (pin: the correct area is hidden again). */
+  private resetDef(shapeId: string) {
+    const next = defAfterReset(this.card(shapeId)?.props.def);
+    if (next) this.editor.store.update(shapeId, { props: { def: next } });
   }
 
   reveal(shapeId: string) {
@@ -606,7 +617,9 @@ export class EngageHost implements EngageHostApi {
     }
     enforceOneOpen(c.engage);
     this.syncMedia(c);
-    for (const { id, pub } of c.engage.activities()) {
+    const acts = c.engage.activities();
+    this.dropGone(new Set(acts.map((a) => a.id)));
+    for (const { id, pub } of acts) {
       const prev = this.prevState.get(id);
       this.prevState.set(id, pub.state);
       this.runClock(c, id, pub, prev);
@@ -629,6 +642,17 @@ export class EngageHost implements EngageHostApi {
     }
   }
   private lastSession = "";
+
+  /** Activities no longer published (card deleted, removed by syncDefs): drop their timers and state. */
+  private dropGone(live: Set<string>) {
+    for (const id of new Set([...this.prevState.keys(), ...this.clocks.keys(), ...this.timers.keys(), ...this.settle.keys(), ...this.lastRun.keys()])) {
+      if (live.has(id)) continue;
+      this.clearTimers(id);
+      this.dropClock(id);
+      this.prevState.delete(id);
+      this.lastRun.delete(id);
+    }
+  }
 
   /**
    * Stamped and timed kinds (plan 08): track the open phase on this tab's monotonic clock,

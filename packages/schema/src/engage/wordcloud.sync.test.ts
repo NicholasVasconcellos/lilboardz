@@ -106,6 +106,36 @@ describe("word cloud two-doc sync", () => {
     expect(rig.def()).toMatchObject({ hidden: ["z"], merges: [{ from: "b", into: "a" }] });
   });
 
+  it("hide and merge after Stop update the closed card; answers stamped after the close are not counted", () => {
+    const rig = live();
+    send(rig, 0, ["bad", "ok"]);
+    send(rig, 1, ["okay"]);
+    rig.bridge();
+    rig.hostA.close(rig.cardId);
+    rig.bridge();
+    expect(words(rig)).toEqual({ bad: 1, ok: 1, okay: 1 });
+    op(rig, { op: "hide", words: ["bad"] });
+    op(rig, { op: "merge", from: ["okay"], into: "ok" });
+    rig.bridge();
+    expect(snap(rig)!.state).toBe("closed");
+    expect(words(rig)).toEqual({ ok: 2 });
+    const closedAt = rig.hostA.activity(rig.cardId)!.closedAt!;
+    rig.hostA.responses.set(`${rig.cardId}|late1`, { rev: 0, at: closedAt + 60 * 60 * 1000, data: { words: ["late"] } });
+    op(rig, { op: "unhide", words: ["bad"] });
+    rig.bridge();
+    expect(words(rig)).toEqual({ ok: 2, bad: 1 });
+  });
+
+  it("lowering maxPerPerson while open keeps earlier answers (first words count); new answers must fit", () => {
+    const rig = live();
+    send(rig, 0, ["a", "b", "c"]);
+    rig.setDef(rig.cardId, { ...rig.def(), maxPerPerson: 1 });
+    rig.bridge();
+    expect(words(rig)).toEqual({ a: 1 });
+    expect(snap(rig)!.respondents).toBe(1);
+    expect(() => send(rig, 1, ["x", "y"])).toThrow(/only one word/);
+  });
+
   it("junk from a hostile peer does not throw and is ignored", () => {
     const rig = live();
     const m = rig.parts[0]!.doc.getMap(RESPONSES_MAP);

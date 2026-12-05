@@ -10,7 +10,8 @@ import { z } from "zod";
 import type { ColorName } from "../colors";
 import { cleanText } from "../text";
 import { MAX_RESPONDENTS } from "./constants";
-import type { ActivityKind, ExportRow } from "./registry";
+import { OPEN_CLOSE_SKEW_MS } from "./open";
+import type { ActivityKind, AggregateCtx, ExportRow } from "./registry";
 import { CommonDef } from "./types";
 import { fnv1a } from "./wordcloudLayout";
 
@@ -149,12 +150,22 @@ export function countedWords(def: Pick<WordCloudDef, "hidden" | "merges" | "maxP
   return out;
 }
 
-export function aggregateWords(def: WordCloudDef, responses: ReadonlyArray<{ key: string; env: { data: unknown } }>): WordCloudResults {
+/**
+ * Closed snapshots are recomputed (Hide/Merge after Stop), so answers stamped after the close
+ * (plus clock skew) are dropped here, as open-ended does.
+ */
+export function aggregateWords(
+  def: WordCloudDef,
+  responses: ReadonlyArray<{ key: string; env: { data: unknown; at?: number } }>,
+  ctx?: Pick<AggregateCtx, "state" | "closedAt">,
+): WordCloudResults {
   const groups = new Map<string, { count: number; variants: Map<string, number> }>();
   let respondents = 0;
   let total = 0;
+  const late = ctx?.state === "closed" && ctx.closedAt !== null ? ctx.closedAt + OPEN_CLOSE_SKEW_MS : Infinity;
   const sorted = [...responses].sort((a, b) => cmp(a.key, b.key));
   for (const r of sorted) {
+    if ((r?.env?.at ?? 0) > late) continue;
     const data = r?.env?.data as { words?: unknown } | undefined;
     const mine = countedWords(def, data?.words);
     for (const w of mine) {
@@ -258,9 +269,17 @@ export function applyWordCloudOp(def: WordCloudDef, op: WordCloudOp): WordCloudD
   }
 }
 
-/** Response check against the def: something to count, no duplicates, within the limit. */
-export function checkWords(def: WordCloudDef, data: WordCloudResponse): true | string {
+/**
+ * New answers only: within the current limit. Not applied when reading, so lowering maxPerPerson
+ * while open keeps earlier answers (`countedWords` counts their first words).
+ */
+export function checkWordsSubmit(def: WordCloudDef, data: WordCloudResponse): true | string {
   if (data.words.length > def.maxPerPerson) return def.maxPerPerson === 1 ? "only one word per person" : `only ${def.maxPerPerson} words per person`;
+  return true;
+}
+
+/** Response check against the def: something to count, no duplicates. */
+export function checkWords(_def: WordCloudDef, data: WordCloudResponse): true | string {
   const seen = new Set<string>();
   for (const w of data.words) {
     const n = normalizeWord(w);
@@ -281,10 +300,13 @@ export const wordcloudKind: ActivityKind<WordCloudDef, WordCloudResponse, WordCl
   canChange: true,
   liveFields: ["title", "anonymous", "hideResults", "presenterCanAnswer", "maxPerPerson", "maxWords", "hidden", "merges"],
   defaults: () => WordCloudDef.parse({ kind: WORDCLOUD_KIND, title: "What word comes to mind?" }),
-  aggregate: (def, responses) => aggregateWords(def, responses),
+  aggregate: (def, responses, ctx) => aggregateWords(def, responses, ctx),
   exportRows: wordcloudRows,
   csvRows: wordcloudCsv,
   check: checkWords,
+  checkSubmit: checkWordsSubmit,
+  // Hide/Merge after Stop update the closed card, export and CSV (aggregate drops late answers).
+  refreshClosed: true,
   defAction: {
     schema: WordCloudOp,
     apply: (def, op) => applyWordCloudOp(def, op),

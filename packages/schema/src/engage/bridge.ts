@@ -67,6 +67,9 @@ export function syncDefs(board: BoardView, engage: EngageDoc, now = Date.now()):
       continue;
     }
     engage.republish(id, publishedFor(card.def, pub.revealed));
+    // hideResults is a live field: a change to the checkbox hides or shows results now.
+    const hide = (card.def as { hideResults?: unknown }).hideResults === true;
+    if (hide !== ((pub.def as { hideResults?: unknown }).hideResults === true)) engage.setHidden(id, hide);
   }
   enforceOneOpen(engage, now);
 }

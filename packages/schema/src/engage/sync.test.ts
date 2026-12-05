@@ -51,6 +51,23 @@ describe("two-doc sync", () => {
     rig.bridge("B");
     expect(results(rig)!.hidden).toBe(false);
   });
+  it("hideResults edited in the def hides or shows at once; Reset goes back to the def's value", () => {
+    const rig = live();
+    rig.setDef(rig.cardId, { ...def, hideResults: true });
+    rig.bridge();
+    expect(rig.parts[0]!.activity(rig.cardId)!.hideResults).toBe(true);
+    expect(results(rig)!.hidden).toBe(true);
+    // Shown with the control; the def still says hidden.
+    rig.hostA.setHidden(rig.cardId, false);
+    rig.bridge();
+    expect(results(rig)!.hidden).toBe(false);
+    rig.hostA.close(rig.cardId);
+    rig.hostA.reset(rig.cardId);
+    expect(rig.hostA.activity(rig.cardId)!.hideResults).toBe(true);
+    rig.setDef(rig.cardId, { ...def, hideResults: false });
+    rig.bridge();
+    expect(rig.hostA.activity(rig.cardId)!.hideResults).toBe(false);
+  });
   it("def edit while open is republished; tampered def is restored", () => {
     const rig = live();
     rig.setDef(rig.cardId, { ...def, title: "New title" });
