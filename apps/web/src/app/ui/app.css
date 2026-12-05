@@ -434,17 +434,36 @@ body {
   background: var(--ob-accent); color: #fff; font-size: 11px; font-weight: 650; line-height: 18px;
 }
 .ob-cmt-panel {
-  position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 114px); right: max(12px, env(safe-area-inset-right));
-  bottom: 96px; width: 320px; max-width: calc(100vw - 24px); padding: 10px 6px 6px;
+  position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 60px); right: max(12px, env(safe-area-inset-right));
+  bottom: 16px; width: 340px; max-width: calc(100vw - 24px); padding: 10px 6px 6px; border-radius: 18px; z-index: 5;
   display: flex; flex-direction: column; align-items: stretch; gap: 8px;
 }
-.ob-cmt-tabs { display: flex; gap: 4px; padding: 0 6px; }
-.ob-cmt-tabs button { flex: 1; border: 1px solid var(--ob-line); background: #fff; border-radius: 8px; padding: 6px; font: inherit; font-weight: 550; cursor: pointer; color: var(--ob-muted); }
-.ob-cmt-tabs button[aria-selected="true"] { background: var(--ob-accent-soft); border-color: var(--ob-accent-soft); color: var(--ob-accent); }
+.ob-cmt-tabs { display: flex; gap: 4px; padding: 0 10px; }
+.ob-cmt-tabs button { border: 0; background: transparent; border-radius: 9px; padding: 8px 12px; font: inherit; font-weight: 600; cursor: pointer; color: var(--ob-muted); }
+.ob-cmt-tabs button:hover { color: var(--ob-ink); }
+.ob-cmt-tabs button[aria-selected="true"] { background: #efeee9; color: var(--ob-ink); }
 .ob-cmt-check { display: flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 13px; color: var(--ob-muted); }
 .ob-cmt-check kbd { margin-left: auto; font: 12px var(--ob-font); }
 .ob-cmt-plist { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-.ob-cmt-empty { color: var(--ob-muted); padding: 8px; margin: 0; }
+.ob-cmt-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px 28px 64px; color: var(--ob-muted); }
+.ob-cmt-empty p { margin: 0; font-size: 15px; }
+.ob-cmt-empty .ob-cmt-empty-title { font: 400 30px/1.2 Georgia, "Times New Roman", serif; color: var(--ob-ink); margin-bottom: 8px; letter-spacing: -0.01em; }
+.ob-cmt-phead { display: flex; align-items: center; padding: 6px 6px 0 14px; }
+.ob-cmt-ptitle { flex: 1; margin: 0; font-size: 17px; font-weight: 700; }
+.ob-cmt-bar { display: flex; align-items: center; gap: 2px; padding: 4px 6px 0 14px; }
+.ob-cmt-bar-title { flex: 1; font-weight: 650; }
+.ob-cmt-menu-wrap { position: relative; }
+.ob-cmt-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 3; min-width: 220px; padding: 4px;
+  display: flex; flex-direction: column; background: var(--ob-panel); border: 1px solid var(--ob-line); border-radius: 12px; box-shadow: var(--ob-shadow);
+}
+.ob-cmt-menu > button { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 8px; font: inherit; cursor: pointer; color: var(--ob-ink); }
+.ob-cmt-menu > button:hover { background: #f1efe9; }
+.ob-cmt-menu > button[aria-checked="true"] { color: var(--ob-accent); background: var(--ob-accent-soft); }
+.ob-cmt-menu .ob-cmt-check { padding: 8px; white-space: nowrap; gap: 8px; }
+.ob-cmt-icon[aria-pressed="true"] { color: var(--ob-accent); }
+.ob-cmt-tag { font-size: 11px; color: #2f9e44; font-weight: 600; }
+.ob-cmt-board h3 { margin: 10px 8px 2px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ob-muted); }
 .ob-cmt-prow { display: flex; gap: 8px; text-align: left; border: 0; background: none; padding: 8px; border-radius: 10px; cursor: pointer; font: inherit; color: var(--ob-ink); }
 .ob-cmt-prow:hover { background: #f6f5f1; }
 .ob-cmt-pbody { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
