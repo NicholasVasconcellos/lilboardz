@@ -357,7 +357,7 @@ export function geoSurfacePath(s: ShapeOf<"geo">, tok: SurfaceToken): Path2D {
     const body = shapeParts(geo, b.w, b.h).body;
     if (body.filter((o) => o[0] === "M").length === 1 && body.every((o) => o[0] === "M" || o[0] === "L" || o[0] === "Z")) {
       const pts = body.filter((o) => o[0] !== "Z").map((o) => ({ x: (o[1] as number) + b.x, y: (o[2] as number) + b.y }));
-      if (pts.length >= 3) return wobblePath(densify(pts, 60), tok.wobble, s.id, false);
+      if (pts.length >= 3) return wobblePath(densify(pts, 24), tok.wobble, s.id, true);
     }
   }
   const p = new Path2D();
