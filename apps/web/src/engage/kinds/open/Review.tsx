@@ -107,7 +107,13 @@ export function OpenReview({ editor, host, shapeId, onClose }: ReviewProps) {
                       <button
                         className="ob-pill ob-pill-sm"
                         aria-label={`${a.hidden ? "Show" : "Hide"} answer: ${[...a.text].slice(0, 40).join("")}`}
-                        onClick={() => (host as EngageHostApi).kindOp(shapeId, { op: a.hidden ? "show_answer" : "hide_answer", answerId: a.id })}
+                        onClick={() => {
+                          try {
+                            (host as EngageHostApi).kindOp(shapeId, { op: a.hidden ? "show_answer" : "hide_answer", answerId: a.id });
+                          } catch {
+                            (editor as Editor).toast("That answer was removed.");
+                          }
+                        }}
                       >
                         {a.hidden ? "Show" : "Hide"}
                       </button>

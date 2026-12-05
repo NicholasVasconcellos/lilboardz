@@ -12,6 +12,7 @@ import {
   answerStickyText,
   cleanAnswer,
   openFull,
+  openHiddenSet,
   openKind,
   openMine,
   openMyLikes,
@@ -226,6 +227,16 @@ describe("open: engage doc helpers", () => {
     expect(openFull(e, id)).toMatchObject({ total: 0, hidden: 1 });
     openSetHidden(e, id, answerId, false);
     expect(openFull(e, id)).toMatchObject({ total: 1, hidden: 0 });
+  });
+  it("hide / show refuse an unknown answer id; an orphan mark can still be shown", () => {
+    const { e, id } = setup();
+    expect(() => openSetHidden(e, id, "nosuchanswer0000", true)).toThrow(/no such answer/);
+    expect(() => openSetHidden(e, id, "nosuchanswer0000", false)).toThrow(/no such answer/);
+    const { answerId } = openSend(e, id, "a", "gone soon");
+    openSetHidden(e, id, answerId, true);
+    e.retract(id, "a", answerId); // author removed it: the mark is an orphan
+    openSetHidden(e, id, answerId, false);
+    expect(openHiddenSet(e, id).size).toBe(0);
   });
   it("respondOp: text, remove, like", () => {
     const { e, id } = setup({ likes: true });

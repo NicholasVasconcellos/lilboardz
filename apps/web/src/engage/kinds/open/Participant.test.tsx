@@ -129,6 +129,24 @@ describe("open-ended join screen", () => {
     send(j, "queued");
     expect(j.text()).toContain(OPEN_COPY.waiting);
   });
+  it("offline, then closed before sending: the queued answer is dropped", () => {
+    const j = mount();
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    act(() => void window.dispatchEvent(new Event("offline")));
+    send(j, "queued");
+    expect(answers(j)).toHaveLength(1);
+    j.act(() => j.engage.close(j.activityId));
+    expect(answers(j)).toHaveLength(0);
+    expect(j.text()).toContain(OPEN_COPY.droppedClosed);
+  });
+  it("Enter while composing (IME) does not send", () => {
+    const j = mount();
+    type(area(j), "かな");
+    act(() => void area(j).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true })));
+    expect(answers(j)).toHaveLength(0);
+    act(() => void area(j).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(answers(j)).toHaveLength(1);
+  });
   it("hidden by the host: tag, no Remove, still counts", () => {
     const j = mount({ maxPerPerson: 1 });
     send(j, "spam");

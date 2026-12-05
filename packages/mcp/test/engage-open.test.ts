@@ -101,6 +101,7 @@ describe('open-ended via MCP', () => {
     r = await alice('get_activity_results', { id });
     expect(r.data.results).toMatchObject({ total: 2, hidden: 0 });
     expect((await alice('activity', { id, action: 'kind_op', payload: { op: 'pin' } })).error).toMatch(/invalid_input/);
+    expect((await alice('activity', { id, action: 'kind_op', payload: { op: 'hide_answer', answerId: 'nosuchanswer0000' } })).error).toMatch(/invalid_input.*no such answer/);
   });
 
   it('hide results: board snapshot has no answer text; stop then export makes one sticky per visible answer', async () => {

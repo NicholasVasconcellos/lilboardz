@@ -414,7 +414,11 @@ export const openKind: ActivityKind<OpenDef, OpenResponse, OpenResults> = {
   kindAction: {
     schema: KindOp,
     apply(ctx, p) {
-      ctx.setMod(`hide|${p.answerId}`, p.op === "hide_answer" ? { at: ctx.now } : undefined);
+      const hide = p.op === "hide_answer";
+      // Unknown ids are refused (a typo would otherwise succeed silently). Showing an orphan mark is allowed.
+      const exists = !ctx.entries || ctx.entries().some((e) => e.key.split("|")[1] === p.answerId);
+      if (!exists && (hide || ctx.getMod(`hide|${p.answerId}`) == null)) throw new Error("no such answer");
+      ctx.setMod(`hide|${p.answerId}`, hide ? { at: ctx.now } : undefined);
     },
   },
   fullResults: openFull,

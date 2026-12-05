@@ -64,6 +64,8 @@ export interface KindActionCtx<D> {
   /** Write (or with undefined, delete) a facilitator key `${activityId}|mod|${suffix}`. */
   setMod(suffix: string, value: unknown): void;
   getMod(suffix: string): unknown;
+  /** Current-revision participant entries (validated, capped, as `aggregate` gets them). */
+  entries?(): ResponseEntry[];
   now: number;
 }
 export interface KindAction<D = any, P extends { op: string } = { op: string }> {

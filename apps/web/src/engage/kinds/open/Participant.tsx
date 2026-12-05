@@ -80,6 +80,7 @@ export function OpenSession({ def: d, activityId: id, engage, me, state, hidden,
   const [lastSent, setLastSent] = useState(0);
   const [, tick] = useState(0);
   const [pending, setPending] = useState<string[]>([]);
+  const [dropped, setDropped] = useState(false);
   const [shown, setShown] = useState(WALL_PAGE);
   const area = useRef<HTMLTextAreaElement>(null);
   const allLine = useRef<HTMLParagraphElement>(null);
@@ -90,6 +91,14 @@ export function OpenSession({ def: d, activityId: id, engage, me, state, hidden,
   const tooFast = Date.now() - lastSent < SEND_GAP_MS;
   const mineIds = useMemo(() => new Set(mine.map((m) => m.id)), [mine]);
 
+  // Closed before a queued answer went out: drop it (3.6), so a late sync cannot add it to the closed card.
+  // Runs before the online effect below, which would otherwise mark it as sent.
+  useEffect(() => {
+    if (open || !pending.length) return;
+    for (const p of pending) engage.retract(id, me.key, p);
+    setDropped(true);
+    setPending([]);
+  }, [open, pending, engage, id, me.key]);
   // Answers written while offline count as sent once we are online again.
   useEffect(() => {
     if (online && pending.length) setPending([]);
@@ -129,7 +138,7 @@ export function OpenSession({ def: d, activityId: id, engage, me, state, hidden,
     }
   };
 
-  const droppedClosed = !open && pending.length > 0;
+  const droppedClosed = !open && (dropped || pending.length > 0);
   const visibleWall = wall?.slice(0, shown) ?? [];
 
   return (
@@ -162,7 +171,7 @@ export function OpenSession({ def: d, activityId: id, engage, me, state, hidden,
               }
             }}
             onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return; // IME: Enter confirms the composition
               e.preventDefault(); // single line; Shift+Enter does nothing
               if (!e.shiftKey) send();
             }}

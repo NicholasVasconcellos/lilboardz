@@ -263,7 +263,14 @@ export class EngageDoc {
     const p = kind.kindAction.schema.parse(payload);
     this.tx(() =>
       kind.kindAction!.apply(
-        { def: d, activityId: id, now, setMod: (s, v) => this.setMod(id, s, v), getMod: (s) => this.getMod(id, s) },
+        {
+          def: d,
+          activityId: id,
+          now,
+          setMod: (s, v) => this.setMod(id, s, v),
+          getMod: (s) => this.getMod(id, s),
+          entries: () => this.collect(id, { def: d })?.responses ?? [],
+        },
         p,
       ),
     );
