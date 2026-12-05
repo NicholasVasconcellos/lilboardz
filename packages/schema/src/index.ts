@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { randomId } from "./ids";
 import { isSafeSvg } from "./svg";
+import { EmbedSource } from "./embed";
 
 export { randomId } from "./ids";
 export * from "./room";
@@ -23,6 +24,7 @@ export * from "./layout";
 export * from "./keymap";
 export * from "./connect";
 export * from "./select";
+export * from "./placement";
 
 // No runtime code generation: the app's CSP forbids eval/new Function, and
 // zod's JIT probe would otherwise log a CSP violation on every page load.
@@ -194,6 +196,12 @@ export function gifMediaUrl(gifId: string, format: GifFormat = "mp4"): string {
   return `https://i.giphy.com/media/${gifId}/giphy.${format}`;
 }
 
+export * from "./embed";
+export * from "./embedHosts";
+
+/** Web embed. `source` is validated ids (or a checked https URL for `web`); the app builds the iframe URL itself. */
+export const EmbedProps = z.object({ w: dim, h: dim, title: z.string().max(200), source: EmbedSource });
+
 export const ShapeRecord = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("sticky"), props: StickyProps }),
   z.object({ ...base, type: z.literal("text"), props: TextProps }),
@@ -204,6 +212,7 @@ export const ShapeRecord = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("icon"), props: IconProps }),
   z.object({ ...base, type: z.literal("emoji"), props: EmojiProps }),
   z.object({ ...base, type: z.literal("gif"), props: GifProps }),
+  z.object({ ...base, type: z.literal("embed"), props: EmbedProps }),
 ]);
 export type ShapeRecord = z.infer<typeof ShapeRecord>;
 export type ShapeType = ShapeRecord["type"];

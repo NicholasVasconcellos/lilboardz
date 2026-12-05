@@ -20,6 +20,7 @@ export function hostMethods(api: BoardApi): HostMethods {
     command: (line, o) => api.command(String(line), (o ?? {}) as Parameters<BoardApi['command']>[1]),
     commands: () => api.commands(),
     next: (id, dir, o) => api.next(String(id), dir as Parameters<BoardApi['next']>[1], (o ?? {}) as Parameters<BoardApi['next']>[2]),
+    flow: (id, steps, o) => api.flow(String(id), steps as Parameters<BoardApi['flow']>[1], (o ?? {}) as Parameters<BoardApi['flow']>[2]),
     comments: (q) => api.comments((q ?? {}) as Parameters<BoardApi['comments']>[0]),
     comment: (i) => api.comment((i ?? {}) as Parameters<BoardApi['comment']>[0]),
     reply: (id, text) => api.reply(String(id), text as string),

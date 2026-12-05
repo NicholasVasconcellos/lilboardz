@@ -7,13 +7,14 @@ import { BoardStore, bounds, type AnchorInput, type Binding, type ConnectEnds, t
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, hasGeoKind, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
+import { CONNECTION_SIDES, OPPOSITE_SIDE, placeNext, type PlaceMode } from '@open-board/schema';
 import {
   ALIGN_KINDS, alignMoves, collectUnits, distributeMoves, flowSides, layoutMoves, rotatedAabb, SIDE_ANCHORS, tidyMoves,
   type AlignKind, type LayoutDirection, type LayoutEdge, type LayoutItem, type LayoutMove, type UnitSet,
 } from '@open-board/schema';
 import { DEFAULT_PAGE } from '../schema.js';
 import { MAX_CONNECT_NODES, orderNodes, planConnections, type ExistingLink } from '@open-board/schema';
-import { DEFAULT_THEME_ID, kindKey, anchorDirection, cardinal, defaultNodeOf, elbowLayout, getTheme, resolveNodeDefaults, themeNodeLayer, THEMES, themePatch, type BoardTheme, type DefaultNode, type ThemeDefaults, type Typography } from '@open-board/schema';
+import { DEFAULT_THEME_ID, kindKey, anchorDirection, embedOpenUrl, embedSiteName, cardinal, defaultNodeOf, elbowLayout, getTheme, resolveNodeDefaults, themeNodeLayer, THEMES, themePatch, type BoardTheme, type DefaultNode, type ThemeDefaults, type Typography } from '@open-board/schema';
 
 export interface ThemeInfo {
   id: string; name: string; description: string; mode: string; current: boolean; defaults: ThemeDefaults;
@@ -109,10 +110,8 @@ export interface FindQuery {
 }
 
 export type NextDir = 'top' | 'right' | 'bottom' | 'left';
-const NEXT_STEP: Record<string, [number, number]> = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] };
-/** Same gap the app's quick-create uses. */
-const NEXT_GAP = 80;
-const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+export interface FlowStep { dir: NextDir; text?: string; branch?: boolean; from?: number | 'start'; props?: Record<string, unknown> }
+export const MAX_FLOW_STEPS = 200;
 /** Marker in `changed` for a board name/icon change (not a record id). */
 export const BOARD_META_ID = 'board:meta';
 
@@ -522,24 +521,18 @@ export class BoardApi {
    * Add a copy of a sticky or shape beside it, joined by a bound arrow (the app's hover dots).
    * Skips over occupied spots in that direction. Returns the new shape and arrow ids.
    */
-  next(fromId: string, dir: NextDir, opts: { text?: string; props?: Record<string, unknown>; arrow?: Record<string, unknown> } = {}): { id: string; arrow: string } {
+  next(fromId: string, dir: NextDir, opts: { text?: string; props?: Record<string, unknown>; arrow?: Record<string, unknown>; mode?: PlaceMode } = {}): { id: string; arrow: string } {
     const src = this.get(String(fromId));
     if (src.type !== 'sticky' && src.type !== 'geo') throw new BoardError('invalid_input', 'next() works on stickies and geo shapes');
-    const step = NEXT_STEP[dir];
-    if (!step) throw new BoardError('invalid_input', "dir must be 'top', 'right', 'bottom' or 'left'");
-    const b = bounds(src);
-    const dx = step[0] * (b.w + NEXT_GAP), dy = step[1] * (b.h + NEXT_GAP);
-    let box = { x: b.x + dx, y: b.y + dy, w: b.w, h: b.h };
-    for (let i = 0; i < 10; i++) {
-      const blocked = this.store.shapes().some((o) => o.id !== src.id && o.type !== 'arrow' && o.type !== 'frame' && overlaps(bounds(o), box));
-      if (!blocked) break;
-      box = { ...box, x: box.x + dx, y: box.y + dy };
-    }
+    if (!(CONNECTION_SIDES as readonly string[]).includes(dir)) throw new BoardError('invalid_input', "dir must be 'top', 'right', 'bottom' or 'left'");
+    const mode = opts.mode;
+    if (mode !== undefined && mode !== 'chain' && mode !== 'fork') throw new BoardError('invalid_input', "mode must be 'chain' or 'fork'");
+    const occupied = this.store.shapes().filter((o) => o.id !== src.id && o.type !== 'arrow' && o.type !== 'frame').map(bounds);
+    const box = placeNext(bounds(src), dir, occupied, { mode });
     const props = { ...(src.props as Record<string, unknown>), text: opts.text ?? '', ...(opts.props ?? {}) };
-    const parentId = src.parentId.startsWith('page:') ? undefined : src.parentId;
+    const parentId = this.frameAtPoint({ x: box.x + box.w / 2, y: box.y + box.h / 2 }, src.parentId);
     const [id] = this.create({ type: src.type, x: box.x, y: box.y, parentId, props });
-    const opposite = { top: 'bottom', right: 'left', bottom: 'top', left: 'right' } as const;
-    const arrow = this.connect(src.id, id!, opts.arrow ?? {}, { from: dir, to: opposite[dir] });
+    const arrow = this.connect(src.id, id!, opts.arrow ?? {}, { from: dir, to: OPPOSITE_SIDE[dir] });
     return { id: id!, arrow };
   }
 
@@ -599,6 +592,54 @@ export class BoardApi {
   commands(): CommandInfo[] {
     return describeCommands();
   }
+
+  /** Frame under a page point: `prefer` if it contains it, else the smallest one that does. */
+  private frameAtPoint(p: { x: number; y: number }, prefer?: string): string | undefined {
+    const inside = (f: ShapeRecord) => {
+      const b = bounds(f);
+      return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+    };
+    const pref = prefer && !prefer.startsWith('page:') ? this.store.get(prefer) : undefined;
+    if (pref?.type === 'frame' && inside(pref)) return pref.id;
+    let best: ShapeRecord | undefined, area = Infinity;
+    for (const f of this.store.shapes()) {
+      if (f.type !== 'frame' || !inside(f)) continue;
+      const b = bounds(f);
+      if (b.w * b.h < area) (best = f), (area = b.w * b.h);
+    }
+    return best?.id;
+  }
+
+  /**
+   * The app's fast build in one call: chain by default, `branch` makes the current
+   * shape a fork point (this and later steps attach to it, stacked), `from` jumps
+   * back to the start or an earlier step's shape and clears the fork.
+   */
+  flow(fromId: string, steps: FlowStep[], opts: { arrow?: Record<string, unknown> } = {}): { nodes: string[]; arrows: string[] } {
+    if (!Array.isArray(steps) || steps.length < 1 || steps.length > MAX_FLOW_STEPS) {
+      throw new BoardError('invalid_input', `steps must be an array of 1 to ${MAX_FLOW_STEPS} steps`);
+    }
+    const start = this.get(String(fromId)).id;
+    const nodes: string[] = [], arrows: string[] = [];
+    let current = start;
+    let fork: string | null = null;
+    steps.forEach((step, i) => {
+      if (!step || typeof step !== 'object') throw new BoardError('invalid_input', `step ${i}: must be an object`);
+      if (step.from !== undefined) {
+        if (step.from === 'start') current = start;
+        else if (Number.isInteger(step.from) && (step.from as number) >= 0 && (step.from as number) < i) current = nodes[step.from as number]!;
+        else throw new BoardError('invalid_input', `step ${i}: from must be 'start' or an earlier step index`);
+        fork = null;
+      }
+      if (step.branch) fork = current;
+      const r = this.next(fork ?? current, step.dir, { text: step.text, props: step.props, arrow: opts.arrow, mode: fork ? 'fork' : 'chain' });
+      nodes.push(r.id);
+      arrows.push(r.arrow);
+      current = r.id;
+    });
+    return { nodes, arrows };
+  }
+
 
   /** Bulk-create stickies in a grid. One sticky per text. */
   stickies(texts: string[], opts: { x?: number; y?: number; cols?: number; gap?: number; color?: string; parentId?: string } = {}): string[] {
@@ -905,8 +946,8 @@ export class BoardApi {
 
   /** Shapes rotate/flip change: frames and locked shapes are skipped; at least one must remain. */
   private turnable(ids: string[]): ShapeRecord[] {
-    const list = this.uniqueIds(ids, 1).map((id) => this.get(id)).filter((s) => !s.isLocked && s.type !== 'frame');
-    if (!list.length) throw new BoardError('invalid_input', 'nothing to turn: frames and locked shapes don\'t rotate or flip');
+    const list = this.uniqueIds(ids, 1).map((id) => this.get(id)).filter((s) => !s.isLocked && s.type !== 'frame' && s.type !== 'embed');
+    if (!list.length) throw new BoardError('invalid_input', 'nothing to turn: frames, embeds and locked shapes don\'t rotate or flip');
     return list;
   }
 
@@ -939,6 +980,10 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (text) o.text = text.length > 280 ? text.slice(0, 280) + '…' : text;
   if (typeof p.emoji === 'string') o.emoji = p.emoji;
   if (s.type === 'gif' && typeof p.alt === 'string' && p.alt) o.text = p.alt;
+  if (s.type === 'embed') {
+    o.text = [s.props.title, embedSiteName(s.props.source)].filter(Boolean).join(' · ');
+    o.link = embedOpenUrl(s.props.source);
+  }
   if (typeof p.color === 'string') o.color = p.color;
   if (typeof p.geo === 'string') o.geo = p.geo;
   if (s.type === 'frame' || s.type === 'icon') o.name = String(p.name ?? '');
@@ -946,7 +991,7 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (s.type === 'icon' && typeof p.fill === 'string' && p.fill !== 'none') o.fill = p.fill;
   if (!s.parentId.startsWith('page:')) o.parentId = s.parentId;
   if (s.isLocked) o.locked = true;
-  if (s.rotation && s.type !== 'arrow' && s.type !== 'frame') o.rotation = Math.round((normRad(s.rotation) / DEG) * 100) / 100;
+  if (s.rotation && s.type !== 'arrow' && s.type !== 'frame' && s.type !== 'embed') o.rotation = Math.round((normRad(s.rotation) / DEG) * 100) / 100;
   if (p.flipX === true) o.flipX = true;
   if (p.flipY === true) o.flipY = true;
   const g = groupOf(s);
@@ -1014,7 +1059,8 @@ function union(list: Bounds[]): Bounds {
 }
 function searchText(s: ShapeRecord): string {
   const p = s.props as Record<string, unknown>;
-  return [p.text, p.name, p.emoji, p.alt].filter((v) => typeof v === 'string').join(' ');
+  const embed = s.type === 'embed' ? [s.props.title, embedSiteName(s.props.source)] : [];
+  return [p.text, p.name, p.emoji, p.alt, ...embed].filter((v) => typeof v === 'string').join(' ');
 }
 function intersects(a: Bounds, b: Bounds) {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;

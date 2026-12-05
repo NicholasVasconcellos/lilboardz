@@ -1,5 +1,5 @@
 /** Own JSON clipboard: records travel in text/html, readable text in text/plain. */
-import { SCHEMA_VERSION, isShape, parseRecord, type AnyRecord } from "@open-board/schema";
+import { SCHEMA_VERSION, embedOpenUrl, isShape, parseEmbedUrl, parseRecord, type AnyRecord, type EmbedRef } from "@open-board/schema";
 
 export const CLIPBOARD_TYPE = "open-board/clipboard";
 const MAX_RECORDS = 50_000;
@@ -26,6 +26,15 @@ export function plainTextOf(records: readonly AnyRecord[]): string {
   const lines: string[] = [];
   for (const r of records) {
     if (!isShape(r)) continue;
+    if (r.type === "embed") {
+      // Pasting into another app gives the page link.
+      try {
+        lines.push(embedOpenUrl(r.props.source));
+      } catch {
+        /* invalid source: nothing to add */
+      }
+      continue;
+    }
     const p = r.props as { text?: unknown; name?: unknown };
     if (typeof p.text === "string" && p.text.trim()) lines.push(p.text);
     else if (typeof p.name === "string" && p.name.trim()) lines.push(p.name);
@@ -70,4 +79,20 @@ export function parseClipboardData(html: string, plain: string): ClipboardConten
 
 export function readClipboardEvent(dt: DataTransfer): ClipboardContent | null {
   return parseClipboardData(dt.getData("text/html") || "", dt.getData("text/plain") || "");
+}
+
+/** A lone URL, or <iframe> embed code, -> embed. null for anything else (paste then makes stickies as before). */
+export function embedRefFromText(text: string): EmbedRef | null {
+  if (typeof text !== "string") return null;
+  let t = text.trim();
+  if (/^<iframe[\s>]/i.test(t)) {
+    if (t.length > 4096) return null;
+    // Read the src attribute as text: the markup is never parsed as HTML or put on the page.
+    const tag = /^<iframe\b[^>]*>/i.exec(t)?.[0] ?? "";
+    const m = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
+    const src = (m?.[1] ?? m?.[2] ?? m?.[3] ?? "").replace(/&amp;/gi, "&").trim();
+    t = src.startsWith("//") ? `https:${src}` : src;
+  }
+  if (!t || /\s/.test(t)) return null;
+  return parseEmbedUrl(t);
 }
