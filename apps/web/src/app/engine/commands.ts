@@ -262,7 +262,7 @@ export function hasConnections(editor: Editor): boolean {
 /**
  * Select everything linked to the selection by arrows: "both" ignores arrow
  * direction, "down" follows it. The arrows walked are selected too. Selected
- * arrows seed from their ends ("down": the end the flow leaves from).
+ * arrows seed from their ends ("down": only the head, so sibling branches stay out).
  */
 export function selectConnected(editor: Editor, direction: "both" | "down") {
   const seeds = editor.selectedShapes();
@@ -278,8 +278,9 @@ export function selectConnected(editor: Editor, direction: "both" | "down") {
     keepArrows.push(s.id);
     const e = g.byArrow.get(s.id);
     if (!e) continue;
-    if (e.from) start.push(e.from);
-    if (e.to && (direction === "both" || !e.directed)) start.push(e.to);
+    // "down": what lies past this arrow (its head; both ends when two-way), not the tail's other branches.
+    if (e.from && (direction === "both" || !e.directed)) start.push(e.from);
+    if (e.to) start.push(e.to);
   }
   const r = direction === "both" ? connected(g, start) : downstream(g, start);
   const ok = new Set(selectable(editor).map((s) => s.id));

@@ -378,5 +378,13 @@ describe("select connected / downstream", () => {
     ed.setSelection([id("4")]);
     expect(cmd.hasConnections(ed)).toBe(false);
   });
+  it("downstream from a selected arrow skips the tail's other branches", () => {
+    const ed = mk();
+    chain(ed);
+    ed.store.put([arrow("4"), bind("4", "start", "1"), bind("4", "end", "4")] as never);
+    ed.setSelection([aid("1")]);
+    cmd.selectConnected(ed, "down");
+    expect([...ed.selection].sort()).toEqual([aid("1"), aid("2"), id("2"), id("3")].sort());
+  });
 });
 

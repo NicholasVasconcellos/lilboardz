@@ -1,4 +1,5 @@
 import { RecordingBar } from "./collab/RecordingBar";
+import { FlowPlayerBar } from "./FlowPlayerBar";
 import type { ScreenRecorder } from "./collab/recorder";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
@@ -335,6 +336,7 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
     // Mouse clicks don't move focus off the canvas, so single-key shortcuts
     // keep working; keyboard users still tab into the buttons.
     <div className="ob-toolbar-wrap" ref={wrapRef} onMouseDown={keepCanvasFocus}>
+      <FlowPlayerBar editor={editor} stacked />
       {recorder && <RecordingBar recorder={recorder} />}
       {picker && !editing && (
         <EmojiPicker

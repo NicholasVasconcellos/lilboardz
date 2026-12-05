@@ -5,7 +5,11 @@ import { Icon } from "./icons";
 import { keepCanvasFocus } from "./Toolbar";
 import { useUi } from "./useEditor";
 
-export function FlowPlayerBar({ editor }: { editor: Editor }) {
+/**
+ * `stacked`: rendered inside the toolbar stack (above the recording bar and toolbar).
+ * Otherwise a floating copy that only shows while presenting (the toolbar stack is hidden then).
+ */
+export function FlowPlayerBar({ editor, stacked = false }: { editor: Editor; stacked?: boolean }) {
   const f = useUi(editor).flow;
   if (!f) return null;
   const cmd = (c: FlowCommand) => () => editor.flowCommand(c);
@@ -27,7 +31,7 @@ export function FlowPlayerBar({ editor }: { editor: Editor }) {
   );
   return (
     // Mouse clicks keep focus on the canvas so Space and the arrow keys keep driving the player.
-    <div className="ob-island ob-flowbar" role="toolbar" aria-label="Flow playback" onMouseDown={keepCanvasFocus}>
+    <div className={`ob-island ob-flowbar ${stacked ? "ob-flowbar-stacked" : "ob-flowbar-float"}`} role="toolbar" aria-label="Flow playback" onMouseDown={keepCanvasFocus}>
       {btn(`Step back${key("flow.prev")}`, "step-back", cmd("prev"))}
       {btn(`${f.playing ? "Pause" : "Play"}${key("flow.toggle")}`, f.playing ? "pause" : "play", cmd("toggle"))}
       {btn(`Step forward${key("flow.next")}`, "step-forward", cmd("next"))}
