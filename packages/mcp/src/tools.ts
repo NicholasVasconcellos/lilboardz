@@ -586,7 +586,9 @@ flip_horizontal | flip_vertical (mirror across the combined center; text isn't m
     scopeChallenge: needs(SCOPES.write),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, guarded('set_default_styles', async ({ boardId, styles, reset }) => {
-    const { result } = await svc.write(p, boardId, (api) => api.setDefaultStyles(reset ? null : styles === undefined ? {} : styles));
+    // Nothing to change: say so instead of spending an op on a no-op write.
+    if (!reset && styles === undefined) throw new BoardError('invalid_input', 'pass styles (a partial update) or reset: true');
+    const { result } = await svc.write(p, boardId, (api) => api.setDefaultStyles(reset ? null : styles));
     return ok(result);
   }));
 

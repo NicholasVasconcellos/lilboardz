@@ -136,6 +136,7 @@ describe('HTTP transport', () => {
     const conn = new BoardStore(ctx.doc).shapes().filter((s) => s.type === 'arrow').pop()!;
     expect(conn.props).toMatchObject({ kind: 'elbow', arrowheadStart: 'dot' });
     expect((await c.callTool({ name: 'set_default_styles', arguments: { boardId: 'b1', styles: { arrow: { kind: 'zigzag' } } } })).isError).toBe(true);
+    expect((await c.callTool({ name: 'set_default_styles', arguments: { boardId: 'b1' } })).isError).toBe(true);
     const got = await c.callTool({ name: 'get_default_styles', arguments: { boardId: 'b1' } });
     expect((got.structuredContent as { board: object }).board).toEqual({ arrow: { kind: 'elbow', arrowheadStart: 'dot' } });
     expect((await c.callTool({ name: 'set_default_styles', arguments: { boardId: 'b1', reset: true } })).structuredContent).toMatchObject({ board: {} });

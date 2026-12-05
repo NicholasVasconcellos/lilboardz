@@ -28,7 +28,7 @@ import type { Guide } from "./snapping";
 import { prefs as defaultPrefs, type PrefsStore } from "../prefs/prefs";
 import { styleDefaults as defaultStyleDefaults, type StyleDefaultsStore } from "../prefs/styleDefaults";
 import { WheelDetector, wheelAction } from "../prefs/wheel";
-import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, type ColorName, type SizeName } from "./theme";
+import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STROKE_WIDTH, type ColorName, type SizeName } from "./theme";
 import { beginGlassFrame, drawGrid, paintBackgroundCached, withAlpha } from "./effects";
 import { getTheme, themePatch, type BoardTheme, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
@@ -661,9 +661,26 @@ export class Editor {
         if (vals[0] === undefined || !vals.every((v) => v === vals[0])) continue;
         t[k] = vals[0];
       }
+      if (type === "geo") this.captureGeoImplied(shapes as ShapeOf<"geo">[], t);
       raw[type] = t;
     }
     return parseStyleDefaults(raw);
+  }
+
+  /**
+   * A shape without its own fill color or border width shows its border color as fill and its
+   * size's width. Where a default below would fill those in (3d: light-blue fill, no border),
+   * save what the shape shows instead, so new shapes really look like it.
+   */
+  private captureGeoImplied(shapes: ShapeOf<"geo">[], t: Record<string, unknown>) {
+    const below = this.seeded.geo;
+    if (!("strokeWidth" in t) && below.strokeWidth !== undefined && shapes.every((s) => s.props.strokeWidth === undefined)) {
+      const ws = shapes.map((s) => STROKE_WIDTH[s.props.size]);
+      if (ws.every((w) => w === ws[0])) t.strokeWidth = ws[0];
+    }
+    if (!("fillColor" in t) && below.fillColor !== undefined && t.color !== undefined && shapes.every((s) => s.props.fillColor === undefined)) {
+      t.fillColor = t.color;
+    }
   }
 
   /**
@@ -677,13 +694,22 @@ export class Editor {
       this.toast("These objects have different styles, so there is nothing to save.");
       return false;
     }
+    // A new default shape kind without a size drops the saved size (it was for the old kind).
+    const g = captured.geo;
+    const dropSize = (stored: StyleDefaults) => !!g?.geo && g.w === undefined && (stored.geo?.geo ?? "rectangle") !== g.geo;
     const names = types.map((t) => TYPE_NAMES[t]);
     const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]!;
     if (scope === "device") {
-      this.styleDefaults.set(captured);
+      this.styleDefaults.set(dropSize(this.styleDefaults.get()) ? { ...captured, geo: { ...g, w: null, h: null } } : captured);
       this.toast(`New ${list} will look like this.`);
     } else {
-      this.store.setStyleDefaults(mergeStyleDefaults(this.store.getStyleDefaults(), captured));
+      const stored = this.store.getStyleDefaults();
+      const merged = mergeStyleDefaults(stored, captured);
+      if (dropSize(stored) && merged.geo) {
+        delete merged.geo.w;
+        delete merged.geo.h;
+      }
+      this.store.setStyleDefaults(merged);
       const user = this.styleDefaults.get();
       const shadowed = types.some((t) => Object.keys(captured[t]!).some((k) => (user[t] as Record<string, unknown> | undefined)?.[k] !== undefined));
       this.toast(shadowed
@@ -1700,10 +1726,14 @@ export class Editor {
     const prop = key === "stickyColor" ? "color" : key;
     if (key === "geo") this.geoKind = value as GeoKind;
     else {
-      const unlocked = this.selectedShapes().filter((s) => !s.isLocked && STYLE_TYPE_SET.has(s.type));
+      // Locked objects don't change, so they don't change the defaults either.
+      const styled = this.selectedShapes().filter((s) => STYLE_TYPE_SET.has(s.type));
+      const fromTool = key !== "stickyColor" && !styled.length;
       const targets = key === "stickyColor" ? new Set<StyleType>(["sticky"])
-        : unlocked.length ? new Set(unlocked.map((s) => s.type as StyleType)) : new Set([this.toolStyleType()]);
+        : fromTool ? new Set([this.toolStyleType()]) : new Set(styled.filter((s) => !s.isLocked).map((s) => s.type as StyleType));
       for (const t of targets) if (STYLE_DEFAULT_KEYS[t].includes(prop)) (this.typeStyles[t] as Record<string, unknown>)[prop] = value;
+      // A color picked for the Shape tool colors the whole shape (as createGeo does), not just its border.
+      if (fromTool && prop === "color" && targets.has("geo")) delete this.typeStyles.geo.fillColor;
     }
     const patches: Array<[string, RecordPatch]> = [];
     for (const s of this.selectedShapes()) {

@@ -144,6 +144,25 @@ describe("default styles: precedence", () => {
     expect(newGeo(ed).strokeWidth).toBeUndefined();
     expect(newGeo(ed).color).toBe("red");
   });
+
+  it("a Shape tool color colors the whole new shape, even where the theme sets a fill color", () => {
+    const ed = mk();
+    ed.applyTheme("3d");
+    ed.setTool("geo");
+    ed.setStyle("color", "red");
+    expect(newGeo(ed)).toMatchObject({ color: "red" });
+    expect(newGeo(ed).fillColor).toBeUndefined();
+  });
+
+  it("style edits on locked objects only don't change the defaults", () => {
+    const ed = mk();
+    ed.store.put([{ ...sticky("shape:stk00001"), isLocked: true }]);
+    ed.setSelection(["shape:stk00001"]);
+    ed.setStyle("size", "xl");
+    ed.setSelection([]);
+    expect(ed.typeStyles.geo.size).toBe("m");
+    expect(ed.typeStyles.sticky.size).toBe("m");
+  });
 });
 
 describe("default styles: creation paths", () => {
@@ -239,6 +258,40 @@ describe("default styles: set from selection", () => {
     const d = ed.captureDefaults();
     expect(d.geo?.font).toBeUndefined();
     expect(d.arrow?.kind).toBe("straight");
+  });
+
+  it("saves the fill color and border a shape shows where the theme would set others", () => {
+    const ed = mk();
+    ed.applyTheme("3d");
+    // Made on another theme, or its border turned back on: no fillColor, no strokeWidth.
+    ed.store.put([geo("shape:geo00001", { color: "red", fill: "solid", size: "l" })]);
+    ed.setSelection(["shape:geo00001"]);
+    expect(ed.captureDefaults().geo).toMatchObject({ color: "red", fillColor: "red", strokeWidth: 5 });
+    // On classic nothing below sets them, so nothing extra is saved.
+    ed.applyTheme("classic");
+    ed.setSelection(["shape:geo00001"]);
+    const d = ed.captureDefaults().geo!;
+    expect(d.fillColor).toBeUndefined();
+    expect(d.strokeWidth).toBeUndefined();
+  });
+
+  it("a new default kind without a size drops the size saved for the old kind", () => {
+    const user = new StyleDefaultsStore(null);
+    const ed = mk(user);
+    ed.store.put([geo("shape:geo00001", { w: 300, h: 40 })]);
+    ed.setSelection(["shape:geo00001"]);
+    ed.setSelectionAsDefault("device");
+    ed.setSelectionAsDefault("board");
+    expect(user.get().geo).toMatchObject({ geo: "rectangle", w: 300, h: 40 });
+    ed.store.put([geo("shape:geo00002", { geo: "ellipse" }, "a2"), geo("shape:geo00003", { geo: "ellipse" }, "a3")]);
+    ed.setSelection(["shape:geo00002", "shape:geo00003"]);
+    ed.setSelectionAsDefault("device");
+    ed.setSelectionAsDefault("board");
+    for (const d of [user.get().geo!, ed.store.getStyleDefaults().geo!]) {
+      expect(d.geo).toBe("ellipse");
+      expect(d.w).toBeUndefined();
+      expect(d.h).toBeUndefined();
+    }
   });
 
   it("nothing to save: returns false and says why", () => {

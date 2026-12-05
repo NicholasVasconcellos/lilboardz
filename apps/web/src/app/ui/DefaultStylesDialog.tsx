@@ -201,9 +201,9 @@ function Rows({ type, d, belowStroke, set }: { type: StyleType; d: ResolvedStyle
     case "geo": {
       const g = d.geo;
       const fillValue = g.fill === "none" ? null : g.fill === "white" ? "white" : (g.fillColor ?? g.color);
-      // Size applies to the default kind (rectangle unless saved from another shape); both sides go together.
-      const kind = hasShape(g.geo) ? g.geo : "rectangle";
-      const [w, h] = defaultGeoSize(d, kind) ?? getShapeDef(kind).size ?? [160, 110];
+      // Size applies to the default kind (rectangle unless saved from another shape, maybe a pack
+      // shape not loaded here); both sides go together.
+      const [w, h] = defaultGeoSize(d, g.geo) ?? (hasShape(g.geo) ? getShapeDef(g.geo).size : undefined) ?? [160, 110];
       const noBorder = g.strokeWidth === 0;
       return (
         <>

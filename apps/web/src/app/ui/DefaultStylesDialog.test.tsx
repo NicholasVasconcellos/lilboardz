@@ -67,6 +67,16 @@ describe("DefaultStylesDialog", () => {
     expect(ed.styleDefaults.get()).toEqual({ geo: { color: "red", strokeWidth: 2 } });
   });
 
+  it("shows the saved size of a default pack shape kind that isn't loaded", () => {
+    const ed = fakeEditor();
+    ed.store.setStyleDefaults({ geo: { geo: "mypack/thing", w: 300, h: 50 } });
+    act(() => root.render(<DefaultStylesDialog editor={ed} onClose={() => {}} />));
+    click("This board");
+    click("Shape");
+    const width = host.querySelector<HTMLInputElement>('[aria-label="Width"] input');
+    expect(width?.value).toBe("300");
+  });
+
   it("resets the chosen scope only", () => {
     const ed = fakeEditor();
     ed.styleDefaults.set({ draw: { color: "red" } });

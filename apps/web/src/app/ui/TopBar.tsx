@@ -296,7 +296,7 @@ export function mainMenuItems(o: {
         },
         { kind: "toggle", label: "Align objects", icon: "align", checked: p.snapping, onChange: (v) => set({ snapping: v }) },
         { kind: "toggle", label: "Join and leave alerts", icon: "bell", checked: p.notifications, onChange: (v) => set({ notifications: v }) },
-        { kind: "action", label: "Default styles…", icon: "pencil", onSelect: actions.showDefaultStyles },
+        { kind: "action", label: "Default styles…", icon: "sliders", onSelect: actions.showDefaultStyles },
         { kind: "note", content: "Saved on this device only." },
       ],
     },
