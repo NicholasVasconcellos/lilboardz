@@ -112,3 +112,17 @@ describe("vendor zips", () => {
     expect(pack.shapes.map((s) => [s.name, s.tags])).toEqual([["Amazon EC2", ["compute"]], ["Amazon S3", ["storage"]]]);
   });
 });
+
+describe("toSlug", () => {
+  it("trims separators and stays fast on long separator runs", async () => {
+    const { toSlug } = await import("./packs");
+    expect(toSlug("--My Pack!--")).toBe("my-pack");
+    expect(toSlug("._-")).toBe("pack");
+    const t0 = Date.now();
+    expect(toSlug("-".repeat(100_000) + "x" + "-".repeat(100_000))).toBe("pack");
+    expect(Date.now() - t0).toBeLessThan(200);
+  });
+  it("isSafeSvg rejects upper-case script tags", () => {
+    expect(isSafeSvg(`<svg xmlns="http://www.w3.org/2000/svg"><SCRIPT>x</SCRIPT></svg>`)).toBe(false);
+  });
+});

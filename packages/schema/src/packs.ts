@@ -97,7 +97,14 @@ export interface NormalizeResult {
 
 /** Make a safe slug out of any name. */
 export function toSlug(s: string, fallback = "pack"): string {
-  const out = s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9._-]+/g, "-").replace(/^[-._]+|[-._]+$/g, "").slice(0, 64);
+  const dashed = s.slice(0, 500).toLowerCase().normalize("NFKD").replace(/[^a-z0-9._-]+/g, "-");
+  // Trim separators with index scans, not an anchored regex (linear time on any input).
+  const sep = (c: string) => c === "-" || c === "." || c === "_";
+  let a = 0;
+  let b = dashed.length;
+  while (a < b && sep(dashed[a]!)) a++;
+  while (b > a && sep(dashed[b - 1]!)) b--;
+  const out = dashed.slice(a, b).slice(0, 64);
   return out || fallback;
 }
 
