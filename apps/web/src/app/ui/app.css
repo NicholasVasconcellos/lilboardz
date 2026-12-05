@@ -683,7 +683,7 @@ body {
 
 /* Theme picker */
 .ob-theme-panel {
-  top: 52px; right: -4px; width: 340px; max-height: min(640px, calc(100vh - 80px)); overflow: auto;
+  top: 52px; right: -4px; width: 340px; max-height: min(640px, calc(100vh - 80px)); overflow: auto; position: absolute;
   flex-direction: column; align-items: stretch; gap: 8px; padding: 10px; z-index: 20;
 }
 .ob-theme-title { font-weight: 650; padding: 2px 4px; }
@@ -703,3 +703,4 @@ body {
 .ob-theme-actions { display: flex; gap: 6px; }
 .ob-theme-actions > .ob-pill { flex: 1; }
 .ob-theme-note { font-size: 12px; color: var(--ob-muted); min-height: 16px; padding: 0 4px; }
+.ob-topright:has(.ob-theme-panel) { z-index: 30; }
