@@ -30,3 +30,8 @@
 
 /* Menus and popovers follow the islands. */
 [data-theme="amorphous"] .ob-menu { border-radius: 22px 26px 20px 28px; }
+
+/* Nested popups keep the wash over an opaque base (see "Layers" in app.css). */
+[data-theme="amorphous"] .ob-root .ob-island .ob-island {
+  background-image: linear-gradient(160deg, rgba(255, 236, 222, 0.55), rgba(240, 226, 250, 0.35)), linear-gradient(var(--ob-panel), var(--ob-panel));
+}
