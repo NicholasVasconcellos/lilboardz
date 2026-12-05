@@ -1,12 +1,14 @@
+import { getShapeDef, hasShape } from "@open-board/shapes";
 /**
  * Editor: framework-free canvas engine. Owns the camera, selection, tools,
  * spatial index and rendering. React chrome talks to it through
  * `getUi()/subscribeUi()` (discrete state) and never re-renders per frame.
  */
 import {
-  createBindingId, createShapeId, DEFAULT_PAGE_ID, GEOS, isShape, parseRecord,
-  type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type ShapeOf, type ShapeRecord,
+  createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape, parseRecord, sanitizeSvg,
+  type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
+import { onIconLoaded } from "./iconImages";
 import type { BoardStore, RecordPatch, StoreChange } from "../store";
 import {
   clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
@@ -22,7 +24,7 @@ import { SpatialIndex } from "./spatial";
 import type { Guide } from "./snapping";
 import { prefs as defaultPrefs, type PrefsStore } from "../prefs/prefs";
 import { WheelDetector, wheelAction } from "../prefs/wheel";
-import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, themeFont, type ColorName, type SizeName } from "./theme";
+import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, themeFont, type ColorName, type SizeName } from "./theme";
 import { drawGrid, paintBackground, withAlpha } from "./effects";
 import { getTheme, themePatch, type BoardTheme, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
@@ -32,13 +34,17 @@ import { expandGroups, handleCommandKey } from "./commands";
 import type { Peer } from "../../sync/presence";
 import { safeLinkHref } from "../../security/links";
 
+/** DataTransfer type for dragging a shape from the shapes panel onto the board. */
+export const SHAPE_DRAG_TYPE = "application/x-lilboardz-shape";
+
 /** What the emoji / sticker / GIF picker hands to the board. */
 export type MediaItem =
   | { kind: "emoji" | "sticker"; emoji: string }
   | { kind: "gif"; id: string; title: string; w: number; h: number };
 
 export type ToolId = "select" | "hand" | "sticky" | "text" | "geo" | "arrow" | "draw" | "eraser" | "frame" | "comment";
-export type GeoKind = (typeof GEOS)[number];
+/** Shape kind id from the shape registry (@open-board/shapes). */
+export type GeoKind = string;
 export type FillKind = "none" | "semi" | "solid" | "white";
 export type DashKind = "solid" | "dashed" | "dotted";
 export type { ArrowKind, Arrowhead } from "@open-board/schema";
@@ -252,7 +258,9 @@ export class Editor {
       um.off("stack-item-added", onStack);
       um.off("stack-item-popped", onStack);
     });
+    this.disposers.push(onIconLoaded(() => this.requestRender()));
     this.attachInput();
+    this.attachShapeDrop();
     let grid = this.prefs.get().grid;
     this.disposers.push(this.prefs.subscribe(() => {
       if (this.prefs.get().grid !== grid) {
@@ -1503,6 +1511,113 @@ export class Editor {
     };
   }
 
+  /** Pasted SVG markup becomes an icon shape. False if it isn't a usable SVG. */
+  pasteSvg(text: string): boolean {
+    try {
+      const c = sanitizeSvg(text);
+      this.insertIcon({ id: "pasted", name: "SVG", svg: c.svg, w: c.width, h: c.height, recolor: c.recolorable });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Add a shape-pack shape (SVG icon). Small icons are scaled up to a usable size;
+   * notation shapes (tasks, pools) keep their drawn size. Returns the new shape.
+   */
+  private lastIcon: { at: Vec; n: number } | null = null;
+  insertIcon(shape: PackShape, packId?: string, center?: Vec): ShapeOf<"icon"> {
+    let c = center;
+    if (!c) {
+      // Repeated clicks in the panel cascade instead of stacking on one spot.
+      const mid = boxCenter(this.viewport);
+      const same = this.lastIcon && dist(this.lastIcon.at, mid) < 1;
+      const n = same ? this.lastIcon!.n + 1 : 0;
+      this.lastIcon = { at: mid, n };
+      const step = 24 / this.camera.z;
+      c = { x: mid.x + (n % 10) * step, y: mid.y + (n % 10) * step };
+    }
+    const long = Math.max(shape.w, shape.h);
+    const scale = long < 64 ? 64 / long : long > 400 ? 400 / long : 1;
+    const w = Math.max(1, Math.round(shape.w * scale));
+    const h = Math.max(1, Math.round(shape.h * scale));
+    const s: ShapeOf<"icon"> = {
+      ...this.baseShape(Math.round(c.x - w / 2), Math.round(c.y - h / 2)),
+      type: "icon",
+      props: {
+        w, h, svg: shape.svg, name: shape.name.slice(0, 200),
+        color: shape.recolor ? this.styles.color : "black",
+        ...(packId ? { pack: packId.slice(0, 100) } : {}), shape: shape.id.slice(0, 100),
+      },
+    };
+    const frame = this.frameAt(c, new Set());
+    if (frame) s.parentId = frame.id;
+    this.store.transact(() => this.store.put([s]));
+    this.setTool("select");
+    this.setSelection([s.id]);
+    return s;
+  }
+
+  /** Place a geo shape centered on a page point (shapes panel click/drop). Selects it. */
+  createGeo(geo: GeoKind, center: Vec, opts: { color?: ColorName; fill?: FillKind } = {}): ShapeOf<"geo"> {
+    const [w, h] = getShapeDef(geo).size ?? [160, 110];
+    const s: ShapeOf<"geo"> = {
+      ...this.baseShape(center.x - w / 2, center.y - h / 2),
+      type: "geo",
+      props: {
+        w, h, geo, color: opts.color ?? this.styles.color, fill: opts.fill ?? this.styles.fill,
+        dash: this.styles.dash, size: this.styles.size, align: "middle", text: "",
+      },
+    };
+    const frame = this.frameAt(center, new Set());
+    if (frame) s.parentId = frame.id;
+    this.store.put([s]);
+    this.setTool("select");
+    this.setSelection([s.id]);
+    return s;
+  }
+
+  /** Center of the visible board area, in page space. */
+  viewCenter(): Vec {
+    return this.screenToPage({ x: this.width / 2, y: this.height / 2 });
+  }
+
+  /** Shapes dragged in from the shapes panel (see SHAPE_DRAG_TYPE). */
+  private attachShapeDrop() {
+    const el = this.container;
+    const over = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes(SHAPE_DRAG_TYPE)) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }
+    };
+    const drop = (e: DragEvent) => {
+      const raw = e.dataTransfer?.getData(SHAPE_DRAG_TYPE);
+      if (!raw) return;
+      e.preventDefault();
+      let d: { geo?: unknown; color?: unknown; fill?: unknown };
+      try {
+        d = JSON.parse(raw) as typeof d;
+      } catch {
+        return;
+      }
+      if (typeof d.geo !== "string" || !hasShape(d.geo)) return;
+      const r = el.getBoundingClientRect();
+      const p = this.screenToPage({ x: e.clientX - r.left, y: e.clientY - r.top });
+      const color = typeof d.color === "string" && d.color in PALETTE ? (d.color as ColorName) : undefined;
+      const fill = d.fill === "none" || d.fill === "semi" || d.fill === "solid" || d.fill === "white" ? d.fill : undefined;
+      this.createGeo(d.geo, p, { color, fill });
+      this.overlayCanvas.focus();
+    };
+    el.addEventListener("dragover", over);
+    el.addEventListener("drop", drop);
+    this.disposers.push(() => {
+      el.removeEventListener("dragover", over);
+      el.removeEventListener("drop", drop);
+    });
+  }
+
   createSticky(center: Vec, color = this.styles.stickyColor): ShapeOf<"sticky"> {
     const s: ShapeOf<"sticky"> = {
       ...this.baseShape(center.x - STICKY_SIZE / 2, center.y - STICKY_SIZE / 2),
@@ -2124,6 +2239,7 @@ export class Editor {
     if (!res) return;
     e.preventDefault();
     if (res.kind === "records") this.pasteRecords(res.records);
+    else if (/^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(res.text) && this.pasteSvg(res.text)) return;
     else this.pasteLines(res.text);
   };
 

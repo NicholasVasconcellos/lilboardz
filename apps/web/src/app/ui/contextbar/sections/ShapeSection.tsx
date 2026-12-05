@@ -6,6 +6,7 @@ import type { SectionProps } from "../ContextBar";
 import { CbIcon } from "../icons";
 import { BarGroup, ColorDot, ColorGrid, MenuItem, Popover, PopLabel, Stepper, usePopover } from "../parts";
 import { ShapeGlyph } from "../ShapeGlyph";
+import { getShapeDef, listCategories } from "@open-board/shapes";
 
 type Kind = "text" | "sticky" | "sticky-wide" | GeoKind;
 
@@ -23,15 +24,13 @@ const MAIN: Array<{ id: Kind; label: string }> = [
   { id: "star", label: "Star" },
   { id: "hexagon", label: "Hexagon" },
 ];
-const MORE: Array<{ id: Kind; label: string }> = [
-  { id: "pentagon", label: "Pentagon" },
-  { id: "octagon", label: "Octagon" },
-  { id: "trapezoid", label: "Trapezoid" },
-  { id: "cross", label: "Cross" },
-  { id: "arrow-right", label: "Right arrow" },
-  { id: "arrow-left", label: "Left arrow" },
-];
-const LABEL = Object.fromEntries([...MAIN, ...MORE].map((k) => [k.id, k.label])) as Record<string, string>;
+/** Every other registered shape kind (basic, flowchart, BPMN, loaded packs). */
+const more_ = (): Array<{ id: Kind; label: string }> => {
+  const main = new Set(MAIN.map((k) => k.id));
+  const ids = [...new Set(listCategories().flatMap((c) => c.shapes))].filter((id) => !main.has(id));
+  return ids.map((id) => ({ id, label: getShapeDef(id).label }));
+};
+const labelOf = (k: Kind) => MAIN.find((m) => m.id === k)?.label ?? getShapeDef(k).label;
 
 const DASHES = [
   { id: "solid", label: "Solid" },
@@ -153,7 +152,7 @@ function ShapePicker({ current, onPick }: { current: Kind | null; onPick: (k: Ki
   return (
     <Popover
       id="shape"
-      label={current ? `Shape: ${LABEL[current]}. Change shape` : "Change shape"}
+      label={current ? `Shape: ${labelOf(current)}. Change shape` : "Change shape"}
       button={
         <>
           <ShapeGlyph kind={current ?? "rectangle"} size={22} />
@@ -163,7 +162,7 @@ function ShapePicker({ current, onPick }: { current: Kind | null; onPick: (k: Ki
       width={212}
     >
       <div className="ob-cb-grid" role="group" aria-label="Shapes">{MAIN.map(cell)}</div>
-      {more && <div className="ob-cb-grid" role="group" aria-label="More shapes">{MORE.map(cell)}</div>}
+      {more && <div className="ob-cb-grid" role="group" aria-label="More shapes" style={{ maxHeight: 260, overflowY: "auto" }}>{more_().map(cell)}</div>}
       <hr className="ob-cb-hr" />
       <MenuItem label={more ? "Fewer shapes" : "More shapes"} onClick={() => setMore(!more)} />
     </Popover>

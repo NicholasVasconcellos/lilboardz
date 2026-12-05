@@ -19,6 +19,7 @@ import { DEFAULT_SANDBOX_LIMITS, type SandboxLimits } from './codemode/sandbox.j
 import type { ScriptJobResult } from './codemode/worker.js';
 import { MAX_DOC_BYTES } from './schema.js';
 import { SnapshotStore } from './snapshots.js';
+import { PackSource } from './packs.js';
 import { LibraryStore } from './library.js';
 import {
   cleanLibraryName, createSpace, deleteSpace, findSpace, moveBoard, queryBoards, renameBoard, renameSpace, starBoard, touchBoard,
@@ -45,6 +46,8 @@ export interface ServiceOptions {
   changesPerBoardPerMinute?: number;
   /** Directory for persisted undo snapshots (optional). */
   undoDir?: string;
+  /** Shape packs: a PackSource, or an https URL / directory with index.json (default: the public app). */
+  packs?: PackSource | string;
   /** Directory for per-user board libraries (stars, spaces). In memory when unset. */
   libraryDir?: string;
 }
@@ -62,6 +65,7 @@ export class BoardService {
   private readonly pool: ScriptPool;
   private readonly boardBudget: RateLimiter;
   private readonly snapshots: SnapshotStore;
+  readonly packs: PackSource;
   readonly library: LibraryStore;
 
   constructor(o: ServiceOptions) {
@@ -76,6 +80,7 @@ export class BoardService {
     const cpb = o.changesPerBoardPerMinute ?? 5000;
     this.boardBudget = new RateLimiter(cpb, cpb / 60);
     this.snapshots = new SnapshotStore(o.undoDir);
+    this.packs = o.packs instanceof PackSource ? o.packs : new PackSource(o.packs);
     this.library = new LibraryStore(o.libraryDir);
   }
 
@@ -181,7 +186,7 @@ export class BoardService {
       boards: boards.map((b) => {
         const pref = prefs.get(b.id);
         return {
-          id: b.id, name: pref?.name || cleanLibraryName(b.name), starred: pref?.starred ?? false,
+          id: b.id, name: pref?.name || cleanLibraryName(b.name), icon: pref?.icon ?? '', starred: pref?.starred ?? false,
           spaceId: pref?.spaceId ?? null, createdAt: pref?.createdAt ?? 0, openedAt: pref?.openedAt ?? 0,
         };
       }),

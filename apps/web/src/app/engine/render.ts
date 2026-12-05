@@ -1,12 +1,14 @@
 import getStroke from "perfect-freehand";
 import type { ShapeOf, ShapeRecord } from "@open-board/schema";
 import type { Box, Vec } from "./camera";
+import { shapeParts, trace } from "@open-board/shapes";
 import { polylineMid } from "./arrows";
 import { boxCenter } from "./geom";
-import { frameLabelBox, FRAME_LABEL_PX, geoPoints, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
+import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
 import { fitText, layoutText, measure, type TextLayout } from "./text";
 import { cssFont, fontSizeOf, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import { drawEmoji, drawGif } from "./media";
+import { iconColor, iconImage } from "./iconImages";
 import {
   ACCENT, ACTIVE_THEME, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, HANDLE_FILL, INK, LABEL_BG,
   OUTLINE, PALETTE, STICKY_MIN_FONT, STICKY_PADDING, STROKE_WIDTH, font, type ColorName,
@@ -39,8 +41,26 @@ export function stickyLayout(s: ShapeOf<"sticky">): TextLayout {
   );
 }
 
+/** Page-space label box of a geo shape: the shape's text area minus padding. */
+export function geoTextBox(s: ShapeOf<"geo">): Box {
+  const t = shapeParts(s.props.geo, s.props.w, s.props.h).text;
+  if (t.y >= s.props.h) {
+    // Label under the shape: grows downward from just below it.
+    const l = layoutText(s.props.text, fontSizeOf("geo", s.props), t.w, textStyleOf(s.props));
+    return { x: s.x + t.x, y: s.y + t.y, w: t.w, h: Math.max(l.height, l.lineHeight) };
+  }
+  const pad = Math.min(GEO_PADDING, t.w / 4, t.h / 4);
+  return { x: s.x + t.x + pad, y: s.y + t.y + pad, w: Math.max(1, t.w - pad * 2), h: Math.max(1, t.h - pad * 2) };
+}
+
+function geoTextWidth(s: ShapeOf<"geo">): number {
+  const t = shapeParts(s.props.geo, s.props.w, s.props.h).text;
+  if (t.y >= s.props.h) return t.w;
+  return Math.max(1, t.w - Math.min(GEO_PADDING, t.w / 4, t.h / 4) * 2);
+}
+
 export function geoLayout(s: ShapeOf<"geo">): TextLayout {
-  return layoutText(s.props.text, fontSizeOf("geo", s.props), Math.max(1, s.props.w - GEO_PADDING * 2), textStyleOf(s.props));
+  return layoutText(s.props.text, fontSizeOf("geo", s.props), geoTextWidth(s), textStyleOf(s.props));
 }
 
 /** Border width of a geo shape (0 = no border). */
@@ -56,18 +76,27 @@ export function textPaint(s: ShapeOf<"sticky"> | ShapeOf<"text"> | ShapeOf<"geo"
   return { color: PALETTE[s.props.color].solid, highlight };
 }
 
-/** Readable text on a fill: theme ink when it contrasts, else dark or white. */
-export const readableOn = (bg: string) => {
-  const light = luminance(bg) > 0.4;
-  const ink = INK;
-  if ((luminance(ink) > 0.4) !== light) return ink;
-  return light ? "#1d1f23" : "#ffffff";
+const contrast = (a: string, b: string) => {
+  const la = luminance(a), lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 };
+/** Readable text on a fill: theme ink, dark or white, whichever contrasts most (WCAG ratio). */
+export const readableOn = (bg: string) => {
+  let best = INK;
+  for (const c of ["#1d1f23", "#ffffff"]) if (contrast(c, bg) > contrast(best, bg) + 0.01) best = c;
+  return best;
+};
+function geoFill(s: ShapeOf<"geo">, fw: { solid: string; semi: string }): string | null {
+  return s.props.fill === "solid" ? fw.solid : s.props.fill === "semi" ? fw.semi : s.props.fill === "white" ? PALETTE.white.semi : null;
+}
 
 export function geoColors(s: ShapeOf<"geo">) {
   const sw = PALETTE[s.props.color];
   const fw = PALETTE[(s.props.fillColor ?? s.props.color) as ColorName];
-  const fill = s.props.fill === "solid" ? fw.solid : s.props.fill === "semi" ? fw.semi : s.props.fill === "white" ? PALETTE.white.semi : null;
+  const parts = shapeParts(s.props.geo, s.props.w, s.props.h);
+  // Open shapes have no fill; labels under the shape sit on the board.
+  if (parts.def.open || parts.text.y >= s.props.h) return { fill: parts.def.open ? null : geoFill(s, fw), stroke: s.props.color === "white" ? OUTLINE : sw.solid, text: INK };
+  const fill = geoFill(s, fw);
   const stroke = s.props.color === "white" ? OUTLINE : sw.solid;
   const text = s.props.fill === "solid" ? readableOn(fw.solid) : s.props.fill === "white" ? readableOn(PALETTE.white.semi) : INK;
   return { fill, stroke, text };
@@ -242,37 +271,78 @@ function drawBadges(ctx: CanvasRenderingContext2D, s: ShapeRecord, box: Box, zoo
 }
 
 export function traceGeo(ctx: CanvasRenderingContext2D | Path2D, s: ShapeOf<"geo">) {
-  const { x, y } = s;
-  const { w, h } = s.props;
-  const pts = geoPoints(s.props.geo, { x, y, w, h });
-  if (pts) {
-    ctx.moveTo(pts[0]!.x, pts[0]!.y);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i]!.x, pts[i]!.y);
-    ctx.closePath();
-    return;
+  trace(ctx, shapeParts(s.props.geo, s.props.w, s.props.h).body, s.x, s.y);
+}
+
+/** Draw a geo shape's outline, details and ink (shared by canvas render and PNG export). */
+function paintGeo(ctx: CanvasRenderingContext2D, s: ShapeOf<"geo">, z: number) {
+  const c = geoColors(s);
+  const sw = geoStrokeWidth(s);
+  const parts = shapeParts(s.props.geo, s.props.w, s.props.h);
+  const { def } = parts;
+  ctx.lineWidth = sw;
+  ctx.strokeStyle = c.stroke;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  const dash = def.dash ?? s.props.dash;
+  const fill = def.open ? null : c.fill;
+  const strokeBody = (path?: Path2D) => {
+    const stroke = () => (path ? ctx.stroke(path) : ctx.stroke());
+    if (sw > 0) {
+      if (dash !== "solid" && z > 0.25) ctx.setLineDash(dashArray(dash, sw));
+      stroke();
+      ctx.setLineDash([]);
+    } else if (!fill && z > 0.2) {
+      // No border and no fill: a faint outline so the shape stays findable.
+      ctx.lineWidth = 1 / z;
+      ctx.strokeStyle = OUTLINE;
+      ctx.setLineDash([4 / z, 4 / z]);
+      stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = sw;
+      ctx.strokeStyle = c.stroke;
+    }
+  };
+  if (def.layered) {
+    // Back-to-front: each subpath gets its own fill and stroke.
+    let start = 0;
+    const b = parts.body;
+    for (let i = 0; i <= b.length; i++) {
+      if (i === b.length || (i > start && b[i]![0] === "M")) {
+        ctx.beginPath();
+        trace(ctx, b.slice(start, i), s.x, s.y);
+        if (fill) {
+          ctx.fillStyle = fill;
+          ctx.fill();
+        }
+        strokeBody();
+        start = i;
+      }
+    }
+  } else {
+    const tok = ACTIVE_THEME.geo;
+    const path = geoSurfacePath(s, tok);
+    if (fill) fillSurface(ctx, path, { x: s.x, y: s.y, w: s.props.w, h: s.props.h }, fill, tok, z);
+    ctx.beginPath();
+    ctx.lineWidth = sw;
+    ctx.strokeStyle = c.stroke;
+    strokeBody(path);
   }
-  switch (s.props.geo) {
-    case "ellipse":
-      ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
-      break;
-    case "triangle":
-      ctx.moveTo(x + w / 2, y);
-      ctx.lineTo(x + w, y + h);
-      ctx.lineTo(x, y + h);
-      ctx.closePath();
-      break;
-    case "diamond":
-      ctx.moveTo(x + w / 2, y);
-      ctx.lineTo(x + w, y + h / 2);
-      ctx.lineTo(x + w / 2, y + h);
-      ctx.lineTo(x, y + h / 2);
-      ctx.closePath();
-      break;
-    case "rounded":
-      ctx.roundRect(x, y, w, h, Math.min(24, w * 0.2, h * 0.2));
-      break;
-    default:
-      ctx.rect(x, y, w, h);
+  // Details on a solid fill would vanish in the border color; use a readable one.
+  const detail = s.props.fill === "solid" && fill ? readableOn(fill) : c.stroke;
+  if (parts.ink.length) {
+    ctx.beginPath();
+    trace(ctx, parts.ink, s.x, s.y);
+    ctx.fillStyle = detail;
+    ctx.fill("evenodd");
+  }
+  if (parts.lines.length) {
+    // Inner details keep a visible line even when the border is off.
+    ctx.lineWidth = sw > 0 ? sw : STROKE_WIDTH[s.props.size];
+    ctx.beginPath();
+    ctx.strokeStyle = detail;
+    trace(ctx, parts.lines, s.x, s.y);
+    ctx.stroke();
   }
 }
 
@@ -281,9 +351,14 @@ export function geoSurfacePath(s: ShapeOf<"geo">, tok: SurfaceToken): Path2D {
   const b = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
   const geo = s.props.geo;
   if (geo === "rectangle" || (geo === "rounded" && tok.wobble)) return rectSurfacePath(b, { ...tok, radius: geo === "rounded" ? Math.max(tok.radius ?? 0, 24) : tok.radius }, s.id);
+  if (tok.wobble && geo === "ellipse") return wobblePath(ellipseRing(b), tok.wobble, s.id, true);
   if (tok.wobble) {
-    const pts = geo === "ellipse" ? ellipseRing(b) : geoPoints(geo, b);
-    if (pts) return wobblePath(geo === "ellipse" ? pts : densify(pts, 60), tok.wobble, s.id, geo === "ellipse");
+    // Straight-edged single outlines (diamond, hexagon, star...) get organic edges too.
+    const body = shapeParts(geo, b.w, b.h).body;
+    if (body.filter((o) => o[0] === "M").length === 1 && body.every((o) => o[0] === "M" || o[0] === "L" || o[0] === "Z")) {
+      const pts = body.filter((o) => o[0] !== "Z").map((o) => ({ x: (o[1] as number) + b.x, y: (o[2] as number) + b.y }));
+      if (pts.length >= 3) return wobblePath(densify(pts, 24), tok.wobble, s.id, true);
+    }
   }
   const p = new Path2D();
   traceGeo(p, s);
@@ -340,31 +415,10 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       break;
     }
     case "geo": {
-      const c = geoColors(s);
-      const sw = geoStrokeWidth(s);
-      const tok = ACTIVE_THEME.geo;
-      const path = geoSurfacePath(s, tok);
-      if (c.fill) fillSurface(ctx, path, { x: s.x, y: s.y, w: s.props.w, h: s.props.h }, c.fill, tok, z);
-      if (sw > 0) {
-        ctx.lineWidth = sw;
-        ctx.strokeStyle = c.stroke;
-        ctx.lineJoin = "round";
-        ctx.lineCap = "round";
-        if (s.props.dash !== "solid" && z > 0.25) ctx.setLineDash(dashArray(s.props.dash, sw));
-        ctx.stroke(path);
-        ctx.setLineDash([]);
-      } else if (!c.fill && z > 0.2) {
-        // No border and no fill: a faint outline so the shape stays findable.
-        ctx.lineWidth = 1 / z;
-        ctx.strokeStyle = OUTLINE;
-        ctx.setLineDash([4 / z, 4 / z]);
-        ctx.stroke(path);
-        ctx.setLineDash([]);
-      }
+      paintGeo(ctx, s, z);
       if (s.props.text && env.editingId !== s.id) {
-        const inner = { x: s.x + GEO_PADDING, y: s.y + GEO_PADDING, w: s.props.w - GEO_PADDING * 2, h: s.props.h - GEO_PADDING * 2 };
         const paint = textPaint(s);
-        drawLines(ctx, geoLayout(s), inner, s.props.align, paint.color, z, true, textStyleOf(s.props), paint.highlight);
+        drawLines(ctx, geoLayout(s), geoTextBox(s), s.props.align, paint.color, z, true, textStyleOf(s.props), paint.highlight);
       }
       break;
     }
@@ -422,6 +476,18 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       ctx.fillStyle = color;
       if (s.props.isHighlighter) ctx.globalAlpha *= 0.35;
       ctx.fill(drawPath(s));
+      break;
+    }
+    case "icon": {
+      const { x, y } = s;
+      const { w, h } = s.props;
+      const img = iconImage(s.props.svg, iconColor(s));
+      if (img) ctx.drawImage(img, x, y, w, h);
+      else {
+        // Still decoding: a soft placeholder so the shape is visible and clickable.
+        ctx.fillStyle = "rgba(29, 31, 35, 0.06)";
+        ctx.fillRect(x, y, w, h);
+      }
       break;
     }
     case "emoji":

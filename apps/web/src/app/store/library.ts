@@ -3,12 +3,35 @@
  * Model and rules live in @open-board/schema (shared with the MCP server).
  * Other tabs see changes through the `storage` event.
  */
-import { parseLibrary, emptyLibrary, type Library } from "@open-board/schema";
+import { parseLibrary, emptyLibrary, touchBoard, type Library } from "@open-board/schema";
 import { BoardStore } from "./store";
 
 export const LIBRARY_KEY = "open-board:library";
+/** Older "recent boards" list (main menu); folded into the library once, then removed. */
+export const LEGACY_RECENT_KEY = "ob:recent";
 
-type Storage_ = Pick<Storage, "getItem" | "setItem">;
+type Storage_ = Pick<Storage, "getItem" | "setItem"> & Partial<Pick<Storage, "removeItem">>;
+
+/** Fold the legacy recent list into `lib` (entries are re-validated by touchBoard). */
+export function migrateRecent(lib: Library, raw: string | null): Library {
+  if (!raw) return lib;
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return lib;
+  }
+  if (!Array.isArray(v)) return lib;
+  let out = lib;
+  for (const e of v.slice(0, 100)) {
+    if (!e || typeof e !== "object") continue;
+    const o = e as Record<string, unknown>;
+    if (typeof o.id !== "string" || out.boards.some((b) => b.id === o.id)) continue;
+    const at = typeof o.at === "number" && Number.isFinite(o.at) && o.at >= 0 ? Math.floor(o.at) : 0;
+    out = touchBoard(out, o.id, { name: typeof o.name === "string" ? o.name : "", icon: typeof o.icon === "string" ? o.icon : "", now: at });
+  }
+  return out;
+}
 
 function safeStorage(): Storage_ | null {
   try {
@@ -24,6 +47,7 @@ export class LocalLibrary {
 
   constructor(private readonly storage: Storage_ | null = safeStorage()) {
     this.lib = this.load();
+    this.migrate();
     if (typeof window !== "undefined") window.addEventListener("storage", this.onStorage);
   }
 
@@ -33,6 +57,22 @@ export class LocalLibrary {
       return raw ? parseLibrary(JSON.parse(raw)) : emptyLibrary();
     } catch {
       return emptyLibrary();
+    }
+  }
+
+  private migrate() {
+    let raw: string | null = null;
+    try {
+      raw = this.storage?.getItem(LEGACY_RECENT_KEY) ?? null;
+    } catch {
+      return;
+    }
+    if (raw === null) return;
+    this.update((l) => migrateRecent(l, raw));
+    try {
+      this.storage?.removeItem?.(LEGACY_RECENT_KEY);
+    } catch {
+      /* ignore */
     }
   }
 

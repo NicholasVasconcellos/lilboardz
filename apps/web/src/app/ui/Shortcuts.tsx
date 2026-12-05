@@ -6,7 +6,7 @@ const mod = isMac ? "⌘" : "Ctrl";
 const GROUPS: Array<[string, Array<[string, string]>]> = [
   ["Tools", [
     ["V", "Select"], ["H", "Hand (pan)"], ["N", "Sticky note"], ["T", "Text"], ["R", "Rectangle"],
-    ["O", "Ellipse"], ["D", "Diamond"], ["A", "Arrow"], ["P", "Pen"], ["E", "Eraser"], ["F", "Frame"],
+    ["O", "Ellipse"], ["D", "Diamond"], ["A", "Arrow"], ["P", "Pen"], ["E", "Eraser"], ["F", "Frame"], ["S", "Shapes and icons"],
   ]],
   ["Edit", [
     [`${mod} Z`, "Undo"], [`${mod} Shift Z`, "Redo"], [`${mod} A`, "Select all"], [`${mod} D`, "Duplicate"],

@@ -91,10 +91,14 @@ describe('HTTP transport', () => {
   it('modern client: lists tools and edits a board end to end', async () => {
     const c = await client(await token());
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'add_next_shape', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'run_board_script', 'undo_last_change']);
+    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'list_shape_kinds', 'create_shapes', 'update_shapes', 'delete_shapes', 'connect_shapes', 'add_next_shape', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'run_board_script', 'list_shape_packs', 'search_pack_shapes', 'add_pack_shapes', 'import_shape_pack', 'undo_last_change']);
     expect(tools.find((t) => t.name === 'find_shapes')?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === 'delete_shapes')?.annotations?.destructiveHint).toBe(true);
 
+    const kinds = await c.callTool({ name: 'list_shape_kinds', arguments: { query: 'database' } });
+    expect((kinds.structuredContent as { kinds: Array<{ id: string }> }).kinds.map((k) => k.id)).toContain('cylinder');
+    const flow = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'geo', props: { geo: 'terminator', text: 'Start' } }] } });
+    expect(flow.isError).toBeFalsy();
     const boards = await c.callTool({ name: 'list_boards', arguments: {} });
     expect(JSON.stringify(boards.content)).toContain('b1');
     const space = await c.callTool({ name: 'create_space', arguments: { name: 'Work' } });

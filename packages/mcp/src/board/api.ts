@@ -5,7 +5,7 @@
  */
 import { BoardStore, bounds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
-import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, type ShapeRecord, type ShapeType } from '../schema.js';
+import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
 import { DEFAULT_THEME_ID, getTheme, THEMES, themePatch, type ThemeDefaults } from '@open-board/schema';
 
@@ -40,6 +40,8 @@ export const DEFAULT_LIMITS: Limits = { maxWrites: 2000, maxDeletes: 200, maxFin
 export interface ShapeSummary {
   id: string; type: string; x: number; y: number; w: number; h: number;
   text?: string; emoji?: string; color?: string; parentId?: string; geo?: string; name?: string;
+  /** Icons: "packId/shapeId" they came from. */
+  pack?: string;
   locked?: true; groupId?: string; link?: string;
   /** Open comment threads pinned to this shape. */
   comments?: number;
@@ -321,6 +323,11 @@ export class BoardApi {
     return a.id;
   }
 
+  /** Available geo shape kinds (no board access). */
+  shapeKinds(q: { query?: string; category?: string } = {}): ShapeKind[] {
+    return shapeKinds({ query: typeof q.query === 'string' ? q.query.slice(0, 200) : undefined, category: typeof q.category === 'string' ? q.category : undefined });
+  }
+
   /** Flip arrows' direction by swapping their start and end heads (same as the app's Reverse button). */
   reverse(ids: string | string[]): string[] {
     const list = (Array.isArray(ids) ? ids : [ids]).map(String);
@@ -493,7 +500,8 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (s.type === 'gif' && typeof p.alt === 'string' && p.alt) o.text = p.alt;
   if (typeof p.color === 'string') o.color = p.color;
   if (typeof p.geo === 'string') o.geo = p.geo;
-  if (s.type === 'frame') o.name = String(p.name ?? '');
+  if (s.type === 'frame' || s.type === 'icon') o.name = String(p.name ?? '');
+  if (s.type === 'icon' && typeof p.pack === 'string') o.pack = `${p.pack}/${String(p.shape ?? '')}`;
   if (!s.parentId.startsWith('page:')) o.parentId = s.parentId;
   if (s.isLocked) o.locked = true;
   const g = groupOf(s);

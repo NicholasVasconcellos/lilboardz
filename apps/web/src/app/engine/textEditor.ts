@@ -10,12 +10,12 @@ import type { UndoStep } from "../store";
 import type { Box } from "./camera";
 import type { Editor } from "./editor";
 import { boxCenter, rotateAround } from "./geom";
-import { geoLayout, stickyLayout, textPaint } from "./render";
+import { geoLayout, geoTextBox, stickyLayout, textPaint } from "./render";
 import { PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD } from "./shapes";
 import { layoutText } from "./text";
 import { mapOffset, MAX_SEEN, merge3, pickBase } from "./textMerge";
-import { FONT_SIZE, FRAME_LABEL, GEO_PADDING, INK, LINE_HEIGHT, PALETTE, STICKY_PADDING, STICKY_SIZE } from "./theme";
+import { FONT_SIZE, FRAME_LABEL, INK, LINE_HEIGHT, PALETTE, STICKY_PADDING, STICKY_SIZE } from "./theme";
 
 const MAX_TEXT = 20_000;
 /** Recorded `props` items per edit (exact merge bases). */
@@ -303,7 +303,7 @@ export class TextEditor {
       }
       case "geo": {
         const l = geoLayout(s);
-        const box = { x: s.x + GEO_PADDING, y: s.y + GEO_PADDING, w: s.props.w - GEO_PADDING * 2, h: s.props.h - GEO_PADDING * 2 };
+        const box = geoTextBox(s);
         return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: textPaint(s).color, vpad: Math.max(0, (box.h - Math.max(l.height, l.lineHeight)) / 2), wrap: true, st: textStyleOf(s.props) };
       }
       case "text": {

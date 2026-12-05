@@ -2,17 +2,20 @@
 import { polylineMid } from "./arrows";
 import { gifMediaUrl, type ShapeRecord } from "@open-board/schema";
 import { EMOJI_FONT } from "./media";
+import { shapeParts, toSvgPath, type Ops } from "@open-board/shapes";
 import type { Box, Vec } from "./camera";
 import type { Editor } from "./editor";
 import { boxCenter } from "./geom";
 import {
-  arrowHeadPoints, dashArray, drawOutline, drawShape, geoColors, geoLayout, geoStrokeWidth, stickyLayout, textPaint, textX,
+  arrowHeadPoints, dashArray, drawOutline, drawShape, geoColors, geoLayout, geoStrokeWidth, geoTextBox, readableOn, stickyLayout, textPaint, textX,
 } from "./render";
-import { geoPoints, textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
+import { textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
 import { layoutText, type TextLayout } from "./text";
+import { iconColor, preloadIcons } from "./iconImages";
+import { svgDataUrl, tintSvg } from "@open-board/schema";
 import { PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import {
-  ACTIVE_THEME, CANVAS_BG, FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, LABEL_BG, OUTLINE, PALETTE,
+  ACTIVE_THEME, CANVAS_BG, FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, LABEL_BG, OUTLINE, PALETTE,
   STICKY_PADDING, STROKE_WIDTH,
 } from "./theme";
 import { paintBackground } from "./effects";
@@ -47,6 +50,7 @@ export async function exportPng(editor: Editor, ids?: Iterable<string> | null): 
   if (!ctx) return null;
   paintBackground(ctx, canvas.width, canvas.height, ACTIVE_THEME.canvas.background);
   ctx.setTransform(scale, 0, 0, scale, -b.x * scale, -b.y * scale);
+  await preloadIcons(shapes);
   const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false, animate: false };
   for (const s of shapes) drawShape(ctx, s, env);
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
@@ -88,25 +92,29 @@ function dashAttr(dash: string, w: number): string {
   return d.length ? ` stroke-dasharray="${d.map(n).join(" ")}"` : "";
 }
 
-function geoPath(s: Extract<ShapeRecord, { type: "geo" }>): string {
-  const { x, y } = s;
-  const { w, h } = s.props;
-  const pts = geoPoints(s.props.geo, { x, y, w, h });
-  if (pts) return `<polygon points="${pts.map((p) => `${n(p.x)},${n(p.y)}`).join(" ")}"`;
-  switch (s.props.geo) {
-    case "ellipse":
-      return `<ellipse cx="${n(x + w / 2)}" cy="${n(y + h / 2)}" rx="${n(w / 2)}" ry="${n(h / 2)}"`;
-    case "triangle":
-      return `<polygon points="${n(x + w / 2)},${n(y)} ${n(x + w)},${n(y + h)} ${n(x)},${n(y + h)}"`;
-    case "diamond":
-      return `<polygon points="${n(x + w / 2)},${n(y)} ${n(x + w)},${n(y + h / 2)} ${n(x + w / 2)},${n(y + h)} ${n(x)},${n(y + h / 2)}"`;
-    case "rounded": {
-      const r = Math.min(24, w * 0.2, h * 0.2);
-      return `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${n(r)}"`;
-    }
-    default:
-      return `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"`;
+function geoSvg(s: Extract<ShapeRecord, { type: "geo" }>): string {
+  const c = geoColors(s);
+  const w = geoStrokeWidth(s);
+  const p = shapeParts(s.props.geo, s.props.w, s.props.h);
+  const lw = w > 0 ? w : STROKE_WIDTH[s.props.size];
+  const stroke = `stroke="${w > 0 ? c.stroke : "none"}" stroke-width="${n(w)}" stroke-linejoin="round" stroke-linecap="round"`;
+  const dash = dashAttr(p.def.dash ?? s.props.dash, w);
+  const fill = p.def.open ? "none" : c.fill ?? "none";
+  const subpaths = p.def.layered ? splitSubpaths(p.body) : [p.body];
+  let out = subpaths.map((o) => `<path d="${toSvgPath(o, s.x, s.y)}" fill="${fill}" ${stroke}${dash}/>`).join("");
+  const detail = s.props.fill === "solid" && c.fill && !p.def.open ? readableOn(c.fill) : c.stroke;
+  if (p.ink.length) out += `<path d="${toSvgPath(p.ink, s.x, s.y)}" fill="${detail}" fill-rule="evenodd"/>`;
+  if (p.lines.length) out += `<path d="${toSvgPath(p.lines, s.x, s.y)}" fill="none" stroke="${detail}" stroke-width="${n(lw)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  return out;
+}
+
+function splitSubpaths(ops: Ops): Ops[] {
+  const out: Ops[] = [];
+  for (const seg of ops) {
+    if (seg[0] === "M" || !out.length) out.push([]);
+    out[out.length - 1]!.push(seg);
   }
+  return out;
 }
 
 export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
@@ -133,11 +141,8 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       return `${open}${svgText(textLayoutFor(s), { x: b.x + TEXT_PAD, y: b.y + TEXT_PAD, w: b.w - TEXT_PAD * 2, h: b.h }, s.props.align, c, false, textStyleOf(s.props))}</g>`;
     }
     case "geo": {
-      const c = geoColors(s);
-      const w = geoStrokeWidth(s);
-      const inner = { x: s.x + GEO_PADDING, y: s.y + GEO_PADDING, w: s.props.w - GEO_PADDING * 2, h: s.props.h - GEO_PADDING * 2 };
-      return `${open}${geoPath(s)} fill="${c.fill ?? "none"}" stroke="${w > 0 ? c.stroke : "none"}" stroke-width="${n(w)}" stroke-linejoin="round" stroke-linecap="round"${dashAttr(s.props.dash, w)}/>`
-        + (s.props.text ? svgText(geoLayout(s), inner, s.props.align, textPaint(s).color, true, textStyleOf(s.props)) : "")
+      return `${open}${geoSvg(s)}`
+        + (s.props.text ? svgText(geoLayout(s), geoTextBox(s), s.props.align, textPaint(s).color, true, textStyleOf(s.props)) : "")
         + `</g>`;
     }
     case "arrow": {
@@ -171,6 +176,11 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       const d = "M" + o.map((p) => `${n(p[0]! + s.x)},${n(p[1]! + s.y)}`).join("L") + "Z";
       const alpha = s.props.isHighlighter ? ` fill-opacity="0.35"` : "";
       return `${open}<path d="${d}" fill="${PALETTE[s.props.color].solid}"${alpha}/></g>`;
+    }
+    case "icon": {
+      // Embedded as an image: the icon's SVG stays isolated from the exported document.
+      const href = esc(svgDataUrl(tintSvg(s.props.svg, iconColor(s))));
+      return `${open}<image x="${n(s.x)}" y="${n(s.y)}" width="${n(s.props.w)}" height="${n(s.props.h)}" preserveAspectRatio="none" href="${href}"/></g>`;
     }
     case "emoji": {
       const { w, h, emoji, sticker } = s.props;

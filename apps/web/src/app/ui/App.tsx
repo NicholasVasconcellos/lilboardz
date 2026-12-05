@@ -10,11 +10,16 @@ import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, safeFileName, s
 import { StyleBar } from "./StyleBar";
 import { ContextBar } from "./contextbar/ContextBar";
 import { Toolbar } from "./Toolbar";
+import { ShapesPanel } from "./ShapesPanel";
 import { TopBar, type MenuActions } from "./TopBar";
 import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
 import { useUi } from "./useEditor";
+import { draggingPackShape, PACK_DRAG_TYPE } from "./PackSections";
+import { setShapesPanelOpen, toggleShapesPanel } from "./ShapesPanel";
+import { filesFromDrop, isLooseSvgs, packFromPicked, svgShapes } from "../../packs/importer";
+import { library as packLibrary } from "../../packs/library";
 import { Sidebar } from "./Sidebar";
 import { library } from "../store/library";
 import { touchBoard } from "@open-board/schema";
@@ -23,7 +28,6 @@ import { CommentsLayer } from "./Comments";
 import { Minimap } from "./Minimap";
 import { ShortcutsDialog } from "./Shortcuts";
 import { usePrefs } from "./TopBar";
-import { recentBoards } from "../prefs/recent";
 import type { BoardIcon } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
 import { getDefaultThemeId, markFreshBoard, takeFreshBoard } from "./themePrefs";
@@ -62,23 +66,25 @@ export function App() {
 function trackInLibrary(store: BoardStore, boardId: string): () => void {
   const lib = library();
   let offs: Array<() => void> = [];
-  const sync = () => {
+  /** `touch` marks it opened now; meta changes only refresh name and icon. */
+  const sync = (touch: boolean) => {
     const name = store.getName();
+    const icon = store.getIcon();
     const known = lib.get().boards.some((b) => b.id === boardId);
-    if (!known && store.size === 0 && !name) return false;
-    lib.update((l) => touchBoard(l, boardId, { name }));
+    if (!known && store.size === 0 && !name && !icon) return false;
+    lib.update((l) => touchBoard(l, boardId, { name, icon, touch: touch || !known }));
     return true;
   };
   void store.whenLoaded.then(() => {
     if (store.doc.isDestroyed) return;
-    if (sync()) {
-      offs.push(store.subscribeMeta(() => sync()));
+    if (sync(true)) {
+      offs.push(store.subscribeMeta(() => sync(false)));
       return;
     }
     const once = () => {
-      if (!sync()) return;
+      if (!sync(true)) return;
       offs.forEach((o) => o());
-      offs = [store.subscribeMeta(() => sync())];
+      offs = [store.subscribeMeta(() => sync(false))];
     };
     offs.push(store.subscribe(once), store.subscribeMeta(once));
   });
@@ -135,20 +141,10 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         history.replaceState(null, "", `${location.pathname}${location.hash}`);
       });
     }
-    // Remember this board in the local boards list; keep its name and icon fresh.
-    const remember = (touch: boolean) => recentBoards.upsert({ id: boardId, name: store.getName(), icon: store.getIcon() }, touch);
-    let ready = false;
-    void store.whenLoaded.then(() => {
-      if (disposed) return;
-      ready = true;
-      remember(true);
-    });
-    const offMeta = store.subscribeMeta(() => ready && remember(false));
     if (import.meta.env.DEV) Object.assign(window, { __editor: ed, __live: sync });
     return () => {
       disposed = true;
       untrack();
-      offMeta();
       unbind();
       cms.destroy();
       sync.destroy();
@@ -210,6 +206,56 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     };
   }, [editor]);
 
+  // S toggles the shapes panel (when the board has focus).
+  useEffect(() => {
+    if (!editor) return;
+    const on = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "s" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (!editor.isCanvasTarget(e.target)) return;
+      e.preventDefault();
+      toggleShapesPanel();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [editor]);
+
+  /** Drops on the board: a shape from the panel, SVG files (placed), or a pack/folder/zip (imported). */
+  const onDragOver = useCallback((e: React.DragEvent) => {
+    const types = e.dataTransfer.types;
+    if (types.includes(PACK_DRAG_TYPE) || types.includes("Files")) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    }
+  }, []);
+  const onDrop = useCallback(async (e: React.DragEvent) => {
+    if (!editor) return;
+    const rect = editor.container.getBoundingClientRect();
+    const at = editor.screenToPage({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    if (e.dataTransfer.types.includes(PACK_DRAG_TYPE) && draggingPackShape) {
+      e.preventDefault();
+      editor.insertIcon(draggingPackShape.shape, draggingPackShape.pack, at);
+      return;
+    }
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    try {
+      const files = await filesFromDrop(e.dataTransfer);
+      if (files.length === 1 && files[0]!.path.endsWith(FILE_EXT)) return void openFile(files[0]!.file);
+      if (isLooseSvgs(files)) {
+        const shapes = await svgShapes(files);
+        if (!shapes.length) return editor.toast("Those SVG files couldn't be read.");
+        shapes.forEach((s, i) => editor.insertIcon(s, undefined, { x: at.x + i * 24, y: at.y + i * 24 }));
+        return;
+      }
+      const r = await packFromPicked(files);
+      await packLibrary.addUserPack(r.pack);
+      setShapesPanelOpen(true);
+      editor.toast(`Added "${r.pack.name}" with ${r.pack.shapes.length} shapes${r.skipped.length ? ` (${r.skipped.length} skipped)` : ""}.`);
+    } catch (err) {
+      editor.toast(err instanceof Error ? err.message : "Couldn't import that.");
+    }
+  }, [editor, openFile]);
+
   const contextActions = useMemo<ContextActions | null>(() => {
     if (!editor) return null;
     return {
@@ -243,7 +289,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
 
   return (
     <div className={rootClass}>
-      <div className="ob-stage" ref={stageRef} />
+      <div className="ob-stage" ref={stageRef} onDragOver={onDragOver} onDrop={(e) => void onDrop(e)} />
       {editor && actions && live && comments && (
         <>
           <TopBar editor={editor} actions={actions} live={live} boardId={boardId} sidebar={{ open: sidebar, toggle: () => setSidebar(!sidebar) }} />
@@ -254,6 +300,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <StyleBar editor={editor} />
           <ContextBar editor={editor} />
           <Toolbar editor={editor} />
+          <ShapesPanel editor={editor} />
           <CommentsLayer editor={editor} live={live} comments={comments} />
           <EmptyState editor={editor} onOpen={actions.openFile} />
           {contextActions && <ContextMenu editor={editor} actions={contextActions} />}
