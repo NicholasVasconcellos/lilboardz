@@ -1,5 +1,5 @@
 /** Own JSON clipboard: records travel in text/html, readable text in text/plain. */
-import { SCHEMA_VERSION, isShape, parseEmbedUrl, parseRecord, type AnyRecord, type EmbedRef } from "@open-board/schema";
+import { SCHEMA_VERSION, embedOpenUrl, isShape, parseEmbedUrl, parseRecord, type AnyRecord, type EmbedRef } from "@open-board/schema";
 
 export const CLIPBOARD_TYPE = "open-board/clipboard";
 const MAX_RECORDS = 50_000;
@@ -26,6 +26,15 @@ export function plainTextOf(records: readonly AnyRecord[]): string {
   const lines: string[] = [];
   for (const r of records) {
     if (!isShape(r)) continue;
+    if (r.type === "embed") {
+      // Pasting into another app gives the page link.
+      try {
+        lines.push(embedOpenUrl(r.props.source));
+      } catch {
+        /* invalid source: nothing to add */
+      }
+      continue;
+    }
     const p = r.props as { text?: unknown; name?: unknown };
     if (typeof p.text === "string" && p.text.trim()) lines.push(p.text);
     else if (typeof p.name === "string" && p.name.trim()) lines.push(p.name);

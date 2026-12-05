@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ShapeOf } from "@open-board/schema";
-import { embedRefFromText, parseClipboardData, serializeClipboard } from "./clipboard";
+import { embedRefFromText, parseClipboardData, plainTextOf, serializeClipboard } from "./clipboard";
 import { parseBoardFile, serializeBoard } from "./file";
 
 const sticky: ShapeOf<"sticky"> = {
@@ -14,6 +14,14 @@ describe("clipboard", () => {
     const res = parseClipboardData(html, "hello");
     expect(res?.kind).toBe("records");
     if (res?.kind === "records") expect(res.records[0]!.id).toBe(sticky.id);
+  });
+
+  it("text/plain of a copied embed is its page link", () => {
+    const embed: ShapeOf<"embed"> = {
+      ...sticky, id: "shape:clip0002", type: "embed",
+      props: { w: 640, h: 360, title: "YouTube video", source: { provider: "youtube", id: "dQw4w9WgXcQ" } },
+    };
+    expect(plainTextOf([sticky, embed])).toBe("hello\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ");
   });
 
   it("drops invalid records and falls back to plain text", () => {
