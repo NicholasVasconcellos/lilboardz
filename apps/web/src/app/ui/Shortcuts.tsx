@@ -1,52 +1,206 @@
-import { useEffect, useRef } from "react";
-import { KEY_GROUPS, listShortcuts, type ShortcutRow } from "@open-board/schema/keymap";
+/**
+ * Keyboard shortcuts side panel. Non-modal: the board stays usable while it is open.
+ * Rows come from the keymap registry (packages/schema/src/keymap.ts), so the list
+ * can't drift from what the keys do.
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  KEY_GROUPS,
+  chordParts,
+  eventChord,
+  formatChord,
+  getBinding,
+  searchKeymap,
+  type ActionId,
+  type KeyGroup,
+  type KeyPlatform,
+  type ShortcutRow,
+} from "@open-board/schema/keymap";
+import type { Editor } from "../engine/editor";
+import { effectiveBinding, onKeyOverridesChange } from "../engine/keymap";
 import { platform } from "../engine/platform";
+import { shortcutSections } from "./shortcutSections";
 
-function groups(): Array<[string, ShortcutRow[]]> {
-  const rows = listShortcuts(platform());
-  return KEY_GROUPS.map((g) => [g, rows.filter((r) => r.group === g)] as [string, ShortcutRow[]]).filter(([, r]) => r.length);
+export interface ShortcutsPanelProps {
+  editor: Editor;
+  onClose(): void;
+  /** Scroll this group into view and focus its heading (tutorial). */
+  focusGroup?: KeyGroup;
 }
 
-export function ShortcutsDialog({ onClose }: { onClose(): void }) {
-  const closeRef = useRef<HTMLButtonElement>(null);
+/** A row's keys as <kbd> pieces, each chord its own group. */
+function keyPieces(row: ShortcutRow, p: KeyPlatform): string[][] {
+  const b = effectiveBinding(row.id as ActionId);
+  const chords = (p === "mac" && b.mac) || b.keys || [];
+  return chords.map((c) => chordParts(c, p));
+}
+
+function rowsFor(query: string, p: KeyPlatform, filter: ActionId[] | null): ShortcutRow[] {
+  const rows = searchKeymap(filter ? "" : query, p);
+  return filter ? rows.filter((r) => filter.includes(r.id as ActionId)) : rows;
+}
+
+export function ShortcutsPanel({ editor, onClose, focusGroup }: ShortcutsPanelProps) {
+  const [query, setQuery] = useState("");
+  const [p, setP] = useState<KeyPlatform>(platform);
+  const [listening, setListening] = useState(false);
+  const [pressed, setPressed] = useState<{ chord: string; ids: ActionId[] } | null>(null);
+  const [, setTick] = useState(0);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+
+  useEffect(() => onKeyOverridesChange(() => setTick((t) => t + 1)), []);
   useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    closeRef.current?.focus();
-    const esc = (e: KeyboardEvent) => {
+    if (!focusGroup) searchRef.current?.focus({ preventScroll: true });
+  }, [focusGroup]);
+  useEffect(() => {
+    if (!focusGroup) return;
+    const h = bodyRef.current?.querySelector<HTMLElement>(`[data-group="${focusGroup}"] h3`);
+    h?.scrollIntoView?.({ block: "start" });
+    h?.focus({ preventScroll: true });
+  }, [focusGroup]);
+
+  // Press-a-key: the next key combo anywhere is captured, never run.
+  useEffect(() => {
+    if (!listening) return;
+    return editor.keymap.intercept((e) => {
       if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
+        setListening(false);
+        return;
       }
-    };
-    window.addEventListener("keydown", esc, true);
-    return () => {
-      window.removeEventListener("keydown", esc, true);
-      prev?.focus?.();
-    };
-  }, [onClose]);
+      const chord = eventChord(e, platform());
+      if (!chord) return; // lone modifier
+      setPressed({ chord, ids: editor.keymap.resolve(e) });
+    });
+  }, [listening, editor]);
+
+  const close = () => {
+    onClose();
+    editor.focus();
+  };
+
+  const filter = listening && pressed ? pressed.ids : null;
+  const rows = useMemo(() => rowsFor(query, p, filter), [query, p, filter]);
+  const extra = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return shortcutSections()
+      .map((s) => ({ s, rows: s.rows().filter((r) => !q || `${r.label} ${r.keys} ${r.when ?? ""}`.toLowerCase().includes(q)) }))
+      .filter((x) => !filter && x.rows.length);
+  }, [query, filter]);
+  const count = rows.length + extra.reduce((n, x) => n + x.rows.length, 0);
+
+  const onSearchKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (query) setQuery("");
+    else close();
+  };
+
   return (
-    <div className="ob-scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="ob-island ob-dialog" role="dialog" aria-modal="true" aria-labelledby="ob-kb-title">
-        <div className="ob-dialog-head">
-          <h2 id="ob-kb-title">Keyboard shortcuts</h2>
-          <button ref={closeRef} className="ob-btn ob-btn-sm" aria-label="Close" onClick={onClose}>✕</button>
+    <aside
+      className="ob-island ob-kb-panel"
+      aria-label="Keyboard shortcuts"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.defaultPrevented) {
+          e.preventDefault();
+          close();
+        }
+      }}
+    >
+      <div className="ob-kb-head">
+        <h2>Keyboard shortcuts</h2>
+        <div className="ob-kb-seg" role="group" aria-label="Show keys for">
+          <button className="ob-btn ob-btn-sm" aria-pressed={p === "mac"} onClick={() => setP("mac")}>Mac</button>
+          <button className="ob-btn ob-btn-sm" aria-pressed={p === "other"} onClick={() => setP("other")}>Windows & Linux</button>
         </div>
-        <div className="ob-kb-grid">
-          {groups().map(([title, rows]) => (
-            <section key={title}>
-              <h3>{title}</h3>
+        <button className="ob-btn ob-btn-sm" aria-label="Close" title="Close" onClick={close}>✕</button>
+      </div>
+      <div className="ob-kb-search">
+        <input
+          ref={searchRef}
+          type="search"
+          aria-label="Search shortcuts"
+          placeholder="Search shortcuts"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onSearchKey}
+        />
+        {!coarse && (
+          <button
+            className="ob-btn ob-btn-sm"
+            aria-pressed={listening}
+            onClick={() => {
+              setPressed(null);
+              setListening((v) => !v);
+            }}
+          >
+            Press a key
+          </button>
+        )}
+        <button className="ob-btn ob-btn-sm" onClick={() => window.print()}>Print</button>
+      </div>
+      {listening && (
+        <p className="ob-kb-hint">
+          {pressed
+            ? pressed.ids.length
+              ? `${formatChord(pressed.chord, p)}: ${pressed.ids.map((id) => getBinding(id).label).join(", ")}`
+              : `${formatChord(pressed.chord, p)} isn't used.`
+            : "Press any key combo. Esc to stop."}
+        </p>
+      )}
+      <p className="ob-sr-only" aria-live="polite">{`${count} shortcuts`}</p>
+      <div className="ob-kb-list" ref={bodyRef}>
+        {count === 0 && <p className="ob-kb-empty">No shortcut matches. Try the action name, like "align".</p>}
+        {KEY_GROUPS.map((g) => {
+          const inGroup = rows.filter((r) => r.group === g);
+          if (!inGroup.length) return null;
+          return (
+            <section key={g} data-group={g}>
+              <h3 tabIndex={-1}>{g}</h3>
               <dl>
-                {rows.map((r) => (
-                  <div key={r.id}>
-                    <dt><kbd>{r.keys.length ? r.keys.join(" or ") : r.gesture}</kbd></dt>
-                    <dd>{r.label}{r.when ? ` (${r.when})` : ""}</dd>
+                {inGroup.map((r) => (
+                  <div className="ob-kb-row" key={r.id}>
+                    <dt>
+                      {r.label}
+                      {r.when && <span className="ob-kb-when"> {r.when}</span>}
+                    </dt>
+                    <dd>
+                      {r.gesture ? (
+                        <kbd>{r.gesture}</kbd>
+                      ) : (
+                        keyPieces(r, p).map((parts, i) => (
+                          <span key={i}>
+                            {i > 0 && <span className="ob-kb-or"> or </span>}
+                            {parts.map((k, j) => <kbd key={j}>{k}</kbd>)}
+                          </span>
+                        ))
+                      )}
+                    </dd>
                   </div>
                 ))}
               </dl>
             </section>
-          ))}
-        </div>
+          );
+        })}
+        {extra.map(({ s, rows: xs }) => (
+          <section key={s.id} data-group={s.id}>
+            <h3 tabIndex={-1}>{s.title}</h3>
+            <dl>
+              {xs.map((r) => (
+                <div className="ob-kb-row" key={r.label}>
+                  <dt>
+                    {r.label}
+                    {r.when && <span className="ob-kb-when"> {r.when}</span>}
+                  </dt>
+                  <dd><kbd>{r.keys}</kbd></dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
       </div>
-    </div>
+    </aside>
   );
 }

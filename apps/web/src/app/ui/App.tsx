@@ -30,7 +30,8 @@ import { ScreenRecorder } from "./collab/recorder";
 import { SessionOverlays } from "./collab/Overlays";
 import { captureFileName } from "./collab/capture";
 import { Minimap } from "./Minimap";
-import { ShortcutsDialog } from "./Shortcuts";
+import { ShortcutsPanel } from "./Shortcuts";
+import type { KeyGroup } from "@open-board/schema/keymap";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
@@ -180,7 +181,18 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     }
   }, [editor]);
 
-  const [shortcuts, setShortcuts] = useState(false);
+  /** Shortcuts panel: closed, or open (optionally at a group). One right panel at a time. */
+  const [shortcuts, setShortcutsState] = useState<false | { group?: KeyGroup }>(false);
+  const setShortcuts = useCallback((next: false | { group?: KeyGroup }) => {
+    if (next) editor?.setUpdatesOpen(false);
+    setShortcutsState(next);
+  }, [editor]);
+  useEffect(() => {
+    if (!editor) return;
+    return editor.subscribeUi(() => {
+      if (editor.getUi().updatesOpen) setShortcutsState(false);
+    });
+  }, [editor]);
   const p = usePrefs();
 
   const actions = useMemo<MenuActions | null>(() => {
@@ -205,7 +217,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0, theme: store.getThemeId() };
         location.hash = id;
       },
-      showShortcuts: () => setShortcuts(true),
+      showShortcuts: (opts?: { group?: KeyGroup }) => setShortcuts(opts ?? {}),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
         const json = serializeBoard(store.getName(), visibleRecords());
@@ -276,7 +288,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   }, [editor]);
 
   // Ctrl/Cmd+S saves the native file; "?" (F1, Ctrl/Cmd+/) toggles the shortcuts list.
-  useAction(editor, "view.shortcuts", () => setShortcuts((v) => !v));
+  useAction(editor, "view.shortcuts", () => setShortcuts(shortcuts ? false : {}));
   useAction(editor, "file.save", () => {
     if (!actions) return false;
     actions.saveFile();
@@ -304,7 +316,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           {contextActions && <ContextMenu editor={editor} actions={contextActions} />}
           <Toast editor={editor} />
           {p.minimap && <Minimap editor={editor} />}
-          {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
+          {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} onClose={() => setShortcuts(false)} />}
         </>
       )}
       <input
