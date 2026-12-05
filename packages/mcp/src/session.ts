@@ -48,10 +48,10 @@ export interface ServiceOptions {
   changesPerBoardPerMinute?: number;
   /** Directory for persisted undo snapshots (optional). */
   undoDir?: string;
-  /** Name collaborators see on the AI's chat messages, reactions, timers and votes. */
-  agentName?: string;
   /** Shape packs: a PackSource, or an https URL / directory with index.json (default: the public app). */
   packs?: PackSource | string;
+  /** Name collaborators see on the AI's chat messages, reactions, timers and votes. */
+  agentName?: string;
   /** Directory for per-user board libraries (stars, spaces). In memory when unset. */
   libraryDir?: string;
 }
@@ -72,8 +72,8 @@ export class BoardService {
   private readonly pool: ScriptPool;
   private readonly boardBudget: RateLimiter;
   private readonly snapshots: SnapshotStore;
-  readonly agentName: string;
   readonly packs: PackSource;
+  readonly agentName: string;
   readonly library: LibraryStore;
 
   constructor(o: ServiceOptions) {
@@ -88,8 +88,8 @@ export class BoardService {
     const cpb = o.changesPerBoardPerMinute ?? 5000;
     this.boardBudget = new RateLimiter(cpb, cpb / 60);
     this.snapshots = new SnapshotStore(o.undoDir);
-    this.agentName = o.agentName?.trim().slice(0, 64) || 'AI assistant';
     this.packs = o.packs instanceof PackSource ? o.packs : new PackSource(o.packs);
+    this.agentName = o.agentName?.trim().slice(0, 64) || 'AI assistant';
     this.library = new LibraryStore(o.libraryDir);
   }
 

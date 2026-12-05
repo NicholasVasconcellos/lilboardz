@@ -14,14 +14,14 @@ import { zodMessage } from './codemode/sandbox.js';
 import { BOARD_API_DTS } from './codemode/typings.js';
 import { boardIdFromLink } from './board/webrtc.js';
 import { auditBoardId } from './audit.js';
+import { defaultSize } from './packs.js';
+import { COLORS } from './schema.js';
 import { bounds } from './board/store.js';
 import { summarize, type BoardApi } from './board/api.js';
 import {
   CELEBRATE, MAX_CHAT, MAX_CHAT_TEXT, MAX_NOTE_TEXT, PRIVATE_META_KEY, PrivateTag, MAX_VOTE_TITLE, MAX_VOTES_PER_PERSON, MAX_TIMER_MS, REACTION_EMOJIS,
   frameOrder, timerRemaining, type Author, type CollabDoc, type Presentation, type Timer,
 } from '@open-board/schema/collab';
-import { defaultSize } from './packs.js';
-import { COLORS } from './schema.js';
 
 export const SERVER_INFO = { name: 'open-board', version: '0.1.0' };
 
@@ -34,7 +34,6 @@ For icons (UML, Kubernetes, brand logos, general icons) use search_pack_shapes t
 Every change you make can be reverted with undo_last_change. ${UNTRUSTED_NOTE}
 Live session: get_session shows the timer, presentation, vote, private mode, board note and recent chat. Use send_chat_message,
 send_reaction, timer, voting, presentation, private_mode and set_board_note to facilitate. Session actions are seen live by everyone and are not undoable.`;
-
 
 const boardId = z.string().min(1).max(512).describe('Board id from list_boards, or a board link');
 const box = z.object({ x: z.number(), y: z.number(), w: z.number().nonnegative(), h: z.number().nonnegative() });
