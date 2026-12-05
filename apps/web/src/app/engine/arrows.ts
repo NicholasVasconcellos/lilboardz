@@ -3,7 +3,8 @@ import type { Vec } from "./camera";
 import { boxCenter, dist, rotateAround, segmentIntersection } from "./geom";
 import type { ArrowEnds, ShapeGeom } from "./shapes";
 
-export const ARROW_GAP = 6;
+/** Space between a bound arrow end and the shape's edge: none, the tip touches the edge. */
+export const ARROW_GAP = 0;
 
 export function anchorPoint(g: ShapeGeom, anchor: { x: number; y: number }): Vec {
   const p = { x: g.box.x + g.box.w * anchor.x, y: g.box.y + g.box.h * anchor.y };

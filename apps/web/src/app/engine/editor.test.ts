@@ -2,7 +2,11 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { Editor, INDEX_SOFT_MAX, type PointerInfo } from "./editor";
+import { getTheme } from "@open-board/schema";
 import { ARROW_GAP } from "./arrows";
+import { distToPolyline } from "./geom";
+import { surfaceOutline } from "./render";
+import { setActiveTheme } from "./theme";
 import type { Vec } from "./camera";
 import { ArrowCreateInteraction, ArrowHandleInteraction, TranslateInteraction } from "./tools";
 
@@ -441,4 +445,38 @@ describe("placement preview", () => {
     ed.placeAt = at;
     expect(ed.placePreview()).toBeNull();
   });
+});
+
+describe("arrows touch the drawn edge in every theme", () => {
+  const shape = (id: string, x: number, geo: string): ShapeOf<"geo"> => ({
+    id, type: "geo", parentId: "page:main", index: "a0", x, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 120, h: 80, geo, color: "black", fill: "white", dash: "solid", size: "m", align: "middle", text: "" } as ShapeOf<"geo">["props"],
+  });
+  afterEach(() => setActiveTheme(getTheme("classic")));
+
+  for (const themeId of ["classic", "dark", "glass", "3d", "amorphous"]) {
+    for (const geo of ["rectangle", "ellipse", "diamond", "triangle"]) {
+      it(`${themeId} / ${geo}`, () => {
+        const ed = mk();
+        ed.applyTheme(themeId);
+        ed.store.put([shape("shape:aaaaaa01", 0, geo), shape("shape:aaaaaa02", 400, geo)]);
+        const arrow: ShapeOf<"arrow"> = {
+          id: "shape:arrow001", type: "arrow", parentId: "page:main", index: "a1", x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+          props: { start: { x: 60, y: 40 }, end: { x: 460, y: 40 }, bend: 0, color: "black", dash: "solid", size: "m", arrowheadStart: "none", arrowheadEnd: "arrow", text: "" },
+        };
+        ed.store.put([arrow]);
+        ed.store.put([
+          ed.makeBinding(arrow.id, "start", "shape:aaaaaa01", { x: 1, y: 0.5 }),
+          ed.makeBinding(arrow.id, "end", "shape:aaaaaa02", { x: 0, y: 0.5 }),
+        ]);
+        const [a, b] = ed.geom(ed.store.getShape(arrow.id)!).outline as [Vec, Vec];
+        for (const [p, id] of [[a, "shape:aaaaaa01"], [b, "shape:aaaaaa02"]] as const) {
+          const s = ed.store.getShape(id)!;
+          // On the outline the theme actually draws (rounded / wobbly), else the plain geometry.
+          const drawn = surfaceOutline(s) ?? ed.geom(s).outline;
+          expect(distToPolyline(p, drawn, true)).toBeLessThan(0.01);
+        }
+      });
+    }
+  }
 });
