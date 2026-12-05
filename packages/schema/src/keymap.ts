@@ -160,7 +160,7 @@ const TEXT = [
   { id: "text.bold", label: "Bold", group: "Text", scope: ["board", "text"], keys: ["mod+b"], host: "ui", tags: ["format"] },
   { id: "text.italic", label: "Italic", group: "Text", scope: ["board", "text"], keys: ["mod+i"], host: "ui", tags: ["format"] },
   { id: "text.underline", label: "Underline", group: "Text", scope: ["board", "text"], keys: ["mod+u"], host: "ui", tags: ["format"] },
-  { id: "text.finish", label: "Finish editing", group: "Text", scope: "text", keys: ["escape", "mod+enter"], when: "while editing text", tags: ["done", "stop typing"] },
+  { id: "text.finish", label: "Finish editing", group: "Text", scope: "text", keys: ["escape", "mod+enter"], aliases: ["shift+escape", "mod+shift+enter"], when: "while editing text", tags: ["done", "stop typing"] },
   { id: "text.finishFrameName", label: "Finish frame name", group: "Text", scope: "text", keys: ["enter"], aliases: ["shift+enter"], when: "editing a frame name" },
   { id: "text.nextSticky", label: "New sticky note to the right", group: "Text", scope: "text", keys: ["tab"], when: "editing a sticky note", mcpTool: "add_next_shape", tags: ["next", "chain"] },
   { id: "text.prevSticky", label: "New sticky note to the left", group: "Text", scope: "text", keys: ["shift+tab"], when: "editing a sticky note", mcpTool: "add_next_shape", tags: ["next", "chain"] },
@@ -185,7 +185,7 @@ const COLLAB = [
   { id: "present.toggle", label: "Start or stop presenting", group: "Collaborate", scope: "app", keys: ["mod+alt+p"], match: "code", host: "ui", repeat: false, tags: ["presentation", "follow me"] },
   { id: "present.next", label: "Next frame", group: "Collaborate", scope: "present", keys: ["right", "down", "pagedown", "space"], aliases: ["shift+right", "shift+down", "shift+pagedown", "shift+space"], host: "ui", when: "while presenting", tags: ["slide"] },
   { id: "present.prev", label: "Previous frame", group: "Collaborate", scope: "present", keys: ["left", "up", "pageup"], aliases: ["shift+left", "shift+up", "shift+pageup"], host: "ui", when: "while presenting", tags: ["slide"] },
-  { id: "present.stop", label: "Stop presenting", group: "Collaborate", scope: "present", keys: ["escape"], host: "ui", when: "while presenting" },
+  { id: "present.stop", label: "Stop presenting", group: "Collaborate", scope: "present", keys: ["escape"], aliases: ["shift+escape"], host: "ui", when: "while presenting" },
 ] as const satisfies readonly KeyBinding[];
 
 const POINTER = [

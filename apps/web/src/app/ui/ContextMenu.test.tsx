@@ -49,11 +49,11 @@ describe("Select submenu", () => {
     ed.store.put([shape(1), shape(2, "frame")]);
     ed.setSelection([shape(1).id]);
     const m = selectMenu(ed);
-    const rows = m.submenu!.filter((e) => e !== "sep") as Array<{ label: string; disabled?: boolean; keys?: string[] }>;
+    const rows = m.submenu!.filter((e) => e !== "sep") as Array<{ label: string; disabled?: boolean; action?: string }>;
     expect(rows.map((r) => r.label)).toEqual(["Same type", "Frame contents", "Invert", "Select all"]);
     expect(rows[1]!.disabled).toBe(true);
-    expect(rows[0]!.keys).toEqual(["mod", "alt", "A"]);
-    expect(rows[2]!.keys).toEqual(["mod", "shift", "A"]);
+    expect(rows[0]!.action).toBe("select.sameType");
+    expect(rows[2]!.action).toBe("select.invert");
     ed.setSelection([shape(2).id]);
     expect((selectMenu(ed).submenu![1] as { disabled?: boolean }).disabled).toBe(false);
   });

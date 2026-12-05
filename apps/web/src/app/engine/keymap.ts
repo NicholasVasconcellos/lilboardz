@@ -55,7 +55,7 @@ export function setKeyOverrides(o: KeyOverrides): void {
   const clean: KeyOverrides = {};
   for (const [id, chords] of Object.entries(o) as Array<[ActionId, readonly string[] | undefined]>) {
     if (!chords || !getBinding(id)) continue;
-    clean[id] = chords.filter((c) => {
+    const ok = chords.filter((c) => {
       try {
         parseChord(c);
         return true;
@@ -63,6 +63,8 @@ export function setKeyOverrides(o: KeyOverrides): void {
         return false;
       }
     });
+    // Nothing usable: keep the default rather than silently unbinding.
+    if (ok.length) clean[id] = ok;
   }
   overrides = clean;
   overridesVersion++;
