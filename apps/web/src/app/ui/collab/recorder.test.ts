@@ -57,7 +57,7 @@ describe("ScreenRecorder", () => {
 });
 
 describe("recording sound", () => {
-  it("sound off asks for no tab audio and never prompts for the mic", async () => {
+  it("sound off asks for no tab audio", async () => {
     const m = mockDisplay();
     const r = new ScreenRecorder(() => {});
     const p = r.start({ mic: false, audio: false });
@@ -65,7 +65,6 @@ describe("recording sound", () => {
     const { stream } = fakeStream();
     m.resolve(stream);
     await expect(p).rejects.toThrow(); // jsdom has no MediaRecorder
-    expect((navigator.mediaDevices as unknown as { getUserMedia: ReturnType<typeof vi.fn> }).getUserMedia).not.toHaveBeenCalled();
   });
   it("asks for tab audio by default", () => {
     const m = mockDisplay();

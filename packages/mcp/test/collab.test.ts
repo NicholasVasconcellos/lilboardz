@@ -144,6 +144,10 @@ describe('collaboration tools', () => {
 
     expect((await alice('capture_slide', { frameId: inA })).error).toMatch(/not_found/);
     expect((await alice('capture_slide', { frameId: 'shape:nope' })).error).toMatch(/not_found/);
+
+    // The presented frame was deleted: whole board, no error.
+    await svc.write(principal('alice'), 'b1', (api) => api.remove(b!));
+    expect((await alice('capture_slide')).data).toMatchObject({ frameId: null, slide: null, total: 1 });
   });
 
   it('presentation: frames in reading order, next/prev clamp, goto, stop', async () => {

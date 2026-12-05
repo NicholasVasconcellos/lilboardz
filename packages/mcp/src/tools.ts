@@ -737,13 +737,15 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
 
   server.registerTool('capture_slide', {
     title: 'Capture slide',
-    description: `What a screenshot of a slide would show, as data: the frame (default the one being presented, else the whole board), its slide number and box, and the shapes directly in it (first 500; shapeCount has the total) as compact rows {id,type,x,y,w,h,text?,color?}. People can save a PNG screenshot or a screen recording from the presentation bar in the app; those stay on their device. ${UNTRUSTED_NOTE}`,
+    description: `What a screenshot of a slide would show, as data: the frame (default the one being presented, else the whole board), its slide number and box, and the shapes directly in it (not nested frames' contents; first 500, shapeCount has the total) as compact rows {id,type,x,y,w,h,text?,color?}. People can save a PNG screenshot or a screen recording from the presentation bar in the app; those stay on their device. ${UNTRUSTED_NOTE}`,
     inputSchema: z.object({ boardId, frameId: z.string().max(80).optional().describe('Frame to capture; default the presented slide') }),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, guarded('capture_slide', async ({ boardId, frameId }) => ok(capped(await svc.session(p, boardId, 'read', (c, api) => {
     const { order, names } = slides(api);
-    const id = frameId ?? c.presentation()?.frameId ?? null;
-    if (id !== null && !order.includes(id)) throw new BoardError('not_found', `${id} is not a frame on this board`);
+    if (frameId !== undefined && !order.includes(frameId)) throw new BoardError('not_found', `${frameId} is not a frame on this board`);
+    // A presented frame that was since deleted falls back to the whole board, like the app does.
+    const cur = c.presentation()?.frameId ?? null;
+    const id = frameId ?? (cur !== null && order.includes(cur) ? cur : null);
     const frame = id === null ? null : api.store.shapes().find((s) => s.id === id)!;
     const { shapes, total } = api.find(id === null ? { limit: 500 } : { parentId: id, limit: 500 });
     return {

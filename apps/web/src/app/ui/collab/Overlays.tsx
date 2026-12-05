@@ -125,6 +125,7 @@ export function PresenterBar({ session, editor, recorder, onScreenshot }: {
   const slides = session.slides();
   const i = session.slideIndex();
   const frame = i >= 0 ? slides[i] : null;
+  const shotLabel = frame ? "Save screenshot of this slide" : "Save screenshot of the board";
   const [full, setFull] = useState(!!document.fullscreenElement);
   useEffect(() => {
     const on = () => setFull(!!document.fullscreenElement);
@@ -154,7 +155,7 @@ export function PresenterBar({ session, editor, recorder, onScreenshot }: {
           <Icon name="fullscreen" />
         </button>
       )}
-      <button className="ob-btn" aria-label="Save screenshot of this slide" title="Save screenshot of this slide" onClick={() => onScreenshot(frame ? [frame.id] : null)}>
+      <button className="ob-btn" aria-label={shotLabel} title={shotLabel} onClick={() => onScreenshot(frame ? [frame.id] : null)}>
         <Icon name="camera" />
       </button>
       {canRecord &&
@@ -174,8 +175,8 @@ export function PresenterBar({ session, editor, recorder, onScreenshot }: {
           aria-label="Record sound"
           aria-pressed={sound}
           title={rec.status === "recording" ? "Sound can't change while recording" : `Record sound: ${sound ? "on" : "off"}`}
-          disabled={rec.status === "recording"}
-          onClick={() => saveRecSound(!sound)}
+          aria-disabled={rec.status === "recording"}
+          onClick={() => rec.status !== "recording" && saveRecSound(!sound)}
         >
           <Icon name={sound ? "sound" : "sound-off"} />
         </button>

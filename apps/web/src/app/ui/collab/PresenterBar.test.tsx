@@ -36,6 +36,7 @@ function fakeRecorder() {
   return r;
 }
 
+const realMedia = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
 let root: Root;
 let host: HTMLDivElement;
 const editor = { toast: vi.fn() } as unknown as Editor;
@@ -66,6 +67,8 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
+  if (realMedia) Object.defineProperty(navigator, "mediaDevices", realMedia);
+  else delete (navigator as { mediaDevices?: unknown }).mediaDevices;
 });
 
 describe("PresenterBar capture controls", () => {
@@ -75,7 +78,7 @@ describe("PresenterBar capture controls", () => {
     act(() => btn("Save screenshot of this slide")!.click());
     expect(shot).toHaveBeenCalledWith(["f2"]);
     const shot2 = render(fakeSession([], -1), fakeRecorder());
-    act(() => btn("Save screenshot of this slide")!.click());
+    act(() => btn("Save screenshot of the board")!.click());
     expect(shot2).toHaveBeenCalledWith(null);
   });
 
@@ -91,7 +94,9 @@ describe("PresenterBar capture controls", () => {
 
     act(() => rec.set({ status: "recording", startedAt: Date.now() }));
     expect(btn("Record screen")).toBeNull();
-    expect(btn("Record sound")!.disabled).toBe(true);
+    expect(btn("Record sound")!.getAttribute("aria-disabled")).toBe("true");
+    act(() => btn("Record sound")!.click());
+    expect(loadRecSound()).toBe(false);
     act(() => btn("Stop recording and save")!.click());
     expect(rec.stop).toHaveBeenCalled();
   });
@@ -101,6 +106,6 @@ describe("PresenterBar capture controls", () => {
     render(fakeSession([], -1), fakeRecorder());
     expect(btn("Record screen")).toBeNull();
     expect(btn("Record sound")).toBeNull();
-    expect(btn("Save screenshot of this slide")).not.toBeNull();
+    expect(btn("Save screenshot of the board")).not.toBeNull();
   });
 });
