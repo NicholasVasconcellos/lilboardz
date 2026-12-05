@@ -2,11 +2,19 @@ import { useEffect, useState } from "react";
 import type { Vec } from "../../engine/camera";
 import type { Editor } from "../../engine/editor";
 import { boxCenter } from "../../engine/geom";
+import { describeCommands } from "@open-board/schema/commands";
+import { registerShortcutSection } from "../shortcutSections";
 import { useAction } from "../useEditor";
 import { CommandBar } from "./CommandBar";
 
 /** Window event the main menu fires to open the bar (anchored at the viewport centre). */
 export const OPEN_COMMAND_BAR = "ob:open-command-bar";
+
+const TEXT_COMMANDS_SECTION = {
+  id: "text-commands",
+  title: "Text command list",
+  rows: () => describeCommands().map((c) => ({ label: c.summary, keys: c.usage })),
+};
 
 /** Opens the text command bar from "/" or "#" on the board, or from the main menu. */
 export function CommandBarHost({ editor }: { editor: Editor }) {
@@ -17,6 +25,9 @@ export function CommandBarHost({ editor }: { editor: Editor }) {
     if (editor.textEditor.editingId || editor.interaction) return false;
     setAnchor(editor.commandAnchor());
   });
+
+  // The command list in the shortcuts panel, after the "Text commands" key group.
+  useEffect(() => registerShortcutSection(TEXT_COMMANDS_SECTION), []);
 
   useEffect(() => {
     const open = () => setAnchor((a) => a ?? boxCenter(editor.viewport));

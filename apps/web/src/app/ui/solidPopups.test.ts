@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (f: string) => readFileSync(resolve(here, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-const POPUPS = [".ob-menu", ".ob-pop", ".ob-cm", ".ob-picker", ".ob-dialog", ".ob-theme-panel", ".ob-panel", ".ob-sidebar", ".ob-shapes", ".ob-cmt-panel", ".ob-cmt-card", ".ob-cmt-pop", ".ob-cmt-menu", ".ob-cb-pop", ".ob-cmd"];
+const POPUPS = [".ob-menu", ".ob-pop", ".ob-cm", ".ob-picker", ".ob-dialog", ".ob-theme-panel", ".ob-panel", ".ob-sidebar", ".ob-shapes", ".ob-cmt-panel", ".ob-kb-panel", ".ob-cmt-card", ".ob-cmt-pop", ".ob-cmt-menu", ".ob-cb-pop", ".ob-cmd"];
 
 function solidRule(css: string, prefix: string) {
   for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {

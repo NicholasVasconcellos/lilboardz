@@ -18,6 +18,7 @@ import { LiveEditContext } from "./ColorPicker";
 import { CbIcon } from "./icons";
 import { IconSection } from "./sections/IconSection";
 import { ArrowSection } from "./sections/ArrowSection";
+import { ArrangeSection } from "./sections/ArrangeSection";
 import { CommonSection } from "./sections/CommonSection";
 import { ConnectSection } from "./sections/ConnectSection";
 import { ShapeSection } from "./sections/ShapeSection";
@@ -167,6 +168,7 @@ export function ContextBar({ editor }: { editor: Editor }) {
   if (has("arrow") && sel.types.every((t) => t === "arrow")) sections.push(<ArrowSection key="arrow" editor={editor} sel={sel} />);
   // Not gated by has(): connecting and grouping are allowed on locked shapes.
   if (editor.selection.size >= 2) sections.push(<ConnectSection key="connect" editor={editor} sel={sel} />);
+  if (!sel.locked && ui.selectionCount >= 2) sections.push(<ArrangeSection key="arrange" editor={editor} sel={sel} />);
   sections.push(<CommonSection key="common" editor={editor} sel={sel} />);
 
   return (

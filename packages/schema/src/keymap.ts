@@ -94,12 +94,12 @@ export interface KeyBinding {
 const TOOLS = [
   { id: "tool.select", label: "Select", group: "Tools", scope: "board", keys: ["v"], tags: ["pointer", "arrow tool"] },
   { id: "tool.hand", label: "Hand (pan)", group: "Tools", scope: "board", keys: ["h"], tags: ["pan", "move board"] },
-  { id: "tool.sticky", label: "Sticky note", group: "Tools", scope: "board", keys: ["n"], tags: ["note", "post-it"], mcpTool: "add_shapes" },
-  { id: "tool.text", label: "Text", group: "Tools", scope: "board", keys: ["t"], mcpTool: "add_shapes" },
-  { id: "tool.rectangle", label: "Rectangle", group: "Tools", scope: "board", keys: ["r"], tags: ["shape", "box", "square"], mcpTool: "add_shapes" },
-  { id: "tool.ellipse", label: "Ellipse", group: "Tools", scope: "board", keys: ["o"], tags: ["shape", "circle", "oval"], mcpTool: "add_shapes" },
-  { id: "tool.diamond", label: "Diamond", group: "Tools", scope: "board", keys: ["d"], tags: ["shape", "rhombus", "decision"], mcpTool: "add_shapes" },
-  { id: "tool.arrow", label: "Arrow", group: "Tools", scope: "board", keys: ["a"], tags: ["connector", "line", "edge"], mcpTool: "connect" },
+  { id: "tool.sticky", label: "Sticky note", group: "Tools", scope: "board", keys: ["n"], tags: ["note", "post-it"], mcpTool: "create_shapes" },
+  { id: "tool.text", label: "Text", group: "Tools", scope: "board", keys: ["t"], mcpTool: "create_shapes" },
+  { id: "tool.rectangle", label: "Rectangle", group: "Tools", scope: "board", keys: ["r"], tags: ["shape", "box", "square"], mcpTool: "create_shapes" },
+  { id: "tool.ellipse", label: "Ellipse", group: "Tools", scope: "board", keys: ["o"], tags: ["shape", "circle", "oval"], mcpTool: "create_shapes" },
+  { id: "tool.diamond", label: "Diamond", group: "Tools", scope: "board", keys: ["d"], tags: ["shape", "rhombus", "decision"], mcpTool: "create_shapes" },
+  { id: "tool.arrow", label: "Arrow", group: "Tools", scope: "board", keys: ["a"], tags: ["connector", "line", "edge"], mcpTool: "connect_shapes" },
   { id: "tool.pen", label: "Pen", group: "Tools", scope: "board", keys: ["p"], tags: ["draw", "pencil", "freehand"] },
   { id: "tool.eraser", label: "Eraser", group: "Tools", scope: "board", keys: ["e"], tags: ["erase", "rubber"] },
   { id: "tool.frame", label: "Frame", group: "Tools", scope: "board", keys: ["f"], tags: ["section", "slide"] },
@@ -232,10 +232,14 @@ const R3_MULTI_SELECT = [
   { id: "select.sameType", label: "Select same type", group: "Select & edit", scope: "board", keys: ["mod+alt+a"], when: "with a selection", tags: ["similar", "kind"], mcpTool: "find_shapes" },
 ] as const satisfies readonly KeyBinding[]; // plan 02
 const R3_CONNECT = [
-  { id: "arrange.connect", label: "Connect selected shapes", group: "Arrange", scope: "board", keys: ["l"], repeat: false, when: "2 or more selected", tags: ["arrow", "link", "edge"], mcpTool: "connect" },
+  { id: "arrange.connect", label: "Connect selected shapes", group: "Arrange", scope: "board", keys: ["l"], repeat: false, when: "2 or more selected", tags: ["arrow", "link", "edge"], mcpTool: "connect_shapes" },
 ] as const satisfies readonly KeyBinding[]; // plan 03
 const R3_THEME = [] as const satisfies readonly KeyBinding[]; // plan 04
-const R3_AUTO_ALIGN = [] as const satisfies readonly KeyBinding[]; // plan 05
+const R3_AUTO_ALIGN = [ // plan 05
+  { id: "arrange.tidy", label: "Tidy up into a grid", group: "Arrange", scope: "board", keys: ["alt+shift+t"], when: "2 or more selected", tags: ["grid", "clean up", "arrange"], mcpTool: "organize_shapes" },
+  { id: "arrange.layout.right", label: "Auto-layout right", group: "Arrange", scope: "board", keys: ["alt+shift+l"], when: "shapes joined by arrows", tags: ["flow", "flowchart", "graph", "arrange"], mcpTool: "organize_shapes" },
+  { id: "arrange.layout.down", label: "Auto-layout down", group: "Arrange", scope: "board", keys: ["alt+shift+k"], when: "shapes joined by arrows", tags: ["flow", "flowchart", "graph", "arrange"], mcpTool: "organize_shapes" },
+] as const satisfies readonly KeyBinding[];
 const R3_GIF = [] as const satisfies readonly KeyBinding[]; // plan 06
 const R3_FLOW = [] as const satisfies readonly KeyBinding[]; // plan 07
 const R3_FAST_BUILD = [] as const satisfies readonly KeyBinding[]; // plan 08

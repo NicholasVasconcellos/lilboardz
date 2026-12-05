@@ -22,7 +22,8 @@ export interface MenuActions {
   saveFile(): void;
   exportPng(): void;
   exportSvg(): void;
-  showShortcuts(): void;
+  /** Opens the shortcuts panel, optionally at one group (used by the tutorial). */
+  showShortcuts(opts?: { group?: import("@open-board/schema/keymap").KeyGroup }): void;
   /** Opens the text command bar ("/"). */
   showCommandBar(): void;
 }
@@ -308,7 +309,7 @@ export function mainMenuItems(o: {
       kind: "sub", label: "Accessibility", icon: "access", items: [
         { kind: "toggle", label: "Reduce motion", icon: "motion", checked: p.reducedMotion, onChange: (v) => set({ reducedMotion: v }) },
         { kind: "toggle", label: "High contrast", icon: "contrast", checked: p.highContrast, onChange: (v) => set({ highContrast: v }) },
-        { kind: "action", label: "Keyboard shortcuts", icon: "keyboard", kbd: kbd("view.shortcuts"), onSelect: actions.showShortcuts },
+        { kind: "action", label: "Keyboard shortcuts", icon: "keyboard", kbd: kbd("view.shortcuts"), onSelect: () => actions.showShortcuts() },
       ],
     },
     { kind: "sep" },

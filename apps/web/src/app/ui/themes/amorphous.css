@@ -34,6 +34,6 @@
 /* Nested popups keep the wash over an opaque base (see "Layers" in app.css). */
 [data-theme="amorphous"] .ob-root .ob-island .ob-island,
 html[data-theme="amorphous"] .ob-root :is(.ob-menu, .ob-pop, .ob-cm, .ob-picker, .ob-dialog, .ob-welcome, .ob-theme-panel, .ob-panel,
-  .ob-sidebar, .ob-shapes, .ob-cmt-panel, .ob-cmt-card, .ob-cmt-pop, .ob-cmt-menu, .ob-cb-pop, .ob-cmd) {
+  .ob-sidebar, .ob-shapes, .ob-cmt-panel, .ob-kb-panel, .ob-cmt-card, .ob-cmt-pop, .ob-cmt-menu, .ob-cb-pop, .ob-cmd) {
   background-image: linear-gradient(160deg, rgba(255, 236, 222, 0.55), rgba(240, 226, 250, 0.35)), linear-gradient(var(--ob-panel), var(--ob-panel));
 }

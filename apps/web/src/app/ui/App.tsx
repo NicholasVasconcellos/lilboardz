@@ -30,7 +30,8 @@ import { ScreenRecorder } from "./collab/recorder";
 import { SessionOverlays } from "./collab/Overlays";
 import { captureFileName } from "./collab/capture";
 import { Minimap } from "./Minimap";
-import { ShortcutsDialog } from "./Shortcuts";
+import { ShortcutsPanel, useShortcutsPanel } from "./Shortcuts";
+import type { KeyGroup } from "@open-board/schema/keymap";
 import { CommandBarHost, OPEN_COMMAND_BAR } from "./commandbar/CommandBarHost";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon } from "@open-board/schema";
@@ -181,7 +182,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     }
   }, [editor]);
 
-  const [shortcuts, setShortcuts] = useState(false);
+  const [shortcuts, setShortcuts] = useShortcutsPanel(editor);
   const p = usePrefs();
 
   const actions = useMemo<MenuActions | null>(() => {
@@ -206,7 +207,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0, theme: store.getThemeId() };
         location.hash = id;
       },
-      showShortcuts: () => setShortcuts(true),
+      showShortcuts: (opts?: { group?: KeyGroup }) => setShortcuts(opts ?? {}),
       showCommandBar: () => window.dispatchEvent(new Event(OPEN_COMMAND_BAR)),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
@@ -278,7 +279,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   }, [editor]);
 
   // Ctrl/Cmd+S saves the native file; "?" (F1, Ctrl/Cmd+/) toggles the shortcuts list.
-  useAction(editor, "view.shortcuts", () => setShortcuts((v) => !v));
+  useAction(editor, "view.shortcuts", () => setShortcuts(shortcuts ? false : {}));
   useAction(editor, "file.save", () => {
     if (!actions) return false;
     actions.saveFile();
@@ -306,7 +307,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           {contextActions && <ContextMenu editor={editor} actions={contextActions} />}
           <Toast editor={editor} />
           {p.minimap && <Minimap editor={editor} />}
-          {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
+          {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} focusSeq={shortcuts.seq} onClose={() => setShortcuts(false)} />}
           <CommandBarHost editor={editor} />
         </>
       )}

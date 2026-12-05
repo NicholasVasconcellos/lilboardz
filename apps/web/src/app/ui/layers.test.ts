@@ -54,7 +54,7 @@ describe("layer scale", () => {
     const chrome = [
       ".ob-topleft", ".ob-topright", ".ob-zoombar", ".ob-toolbar-wrap", ".ob-stylebar", ".ob-minimap",
       ".ob-contextbar", ".ob-center-stack", ".ob-follow", ".ob-welcome", ".ob-cmt-toggle", ".ob-presenter",
-      ".ob-sidebar", ".ob-shapes", ".ob-panel", ".ob-cmt-panel", ".ob-cm-wrap", ".ob-scrim", ".ob-toast-region",
+      ".ob-sidebar", ".ob-shapes", ".ob-panel", ".ob-cmt-panel", ".ob-kb-panel", ".ob-cm-wrap", ".ob-scrim", ".ob-toast-region",
     ];
     for (const s of chrome) {
       const z = zFor(s);
