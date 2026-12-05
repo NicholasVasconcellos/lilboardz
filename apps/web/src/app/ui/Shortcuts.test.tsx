@@ -67,7 +67,7 @@ describe("ShortcutsPanel", () => {
     type(search(host), "ctrl g");
     const labels = [...rows(host)].map((r) => r.querySelector("dt")!.textContent);
     expect(labels).toContain("Group");
-    expect(host.querySelector('[aria-live="polite"]')!.textContent).toBe(`${rows(host).length} shortcuts`);
+    expect(host.querySelector('.ob-sr-only[aria-live="polite"]')!.textContent).toMatch(new RegExp(`^${rows(host).length} shortcuts?$`));
     type(search(host), "zzzz nothing");
     expect(rows(host).length).toBe(0);
     expect(host.textContent).toContain("No shortcut matches");
@@ -125,6 +125,14 @@ describe("ShortcutsPanel", () => {
     expect(host.textContent).toContain("#swimlane");
   });
 
+  it("hides press-a-key on touch-only (coarse pointer) devices", () => {
+    const orig = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes("coarse"), media: q, addEventListener() {}, removeEventListener() {} })) as never;
+    cleanup.push(() => { window.matchMedia = orig; });
+    const { host } = render();
+    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Press a key")).toBe(false);
+  });
+
   it("is not modal: no aria-modal, no scrim", () => {
     const { host } = render();
     expect(host.querySelector("[aria-modal]")).toBeNull();
@@ -169,7 +177,8 @@ describe("useShortcutsPanel", () => {
     await act(async () => ed.setUpdatesOpen(true));
     await act(async () => api.set!({}));
     expect(ed.getUi().updatesOpen).toBe(false);
-    expect(api.state).toEqual({});
+    expect(api.state).toMatchObject({});
+    expect(api.state && api.state.seq).toBe(1);
     await act(async () => ed.setUpdatesOpen(true));
     expect(api.state).toBe(false);
   });

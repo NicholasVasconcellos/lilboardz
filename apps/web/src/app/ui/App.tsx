@@ -305,7 +305,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           {contextActions && <ContextMenu editor={editor} actions={contextActions} />}
           <Toast editor={editor} />
           {p.minimap && <Minimap editor={editor} />}
-          {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} onClose={() => setShortcuts(false)} />}
+          {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} focusSeq={shortcuts.seq} onClose={() => setShortcuts(false)} />}
         </>
       )}
       <input

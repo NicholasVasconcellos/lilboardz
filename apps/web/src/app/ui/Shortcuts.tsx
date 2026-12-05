@@ -22,7 +22,7 @@ import { effectiveBinding, onKeyOverridesChange } from "../engine/keymap";
 import { platform } from "../engine/platform";
 import { shortcutSections } from "./shortcutSections";
 
-export type ShortcutsPanelState = false | { group?: KeyGroup };
+export type ShortcutsPanelState = false | { group?: KeyGroup; seq?: number };
 
 /**
  * Open state of the shortcuts panel. One right panel at a time: opening it closes
@@ -30,10 +30,12 @@ export type ShortcutsPanelState = false | { group?: KeyGroup };
  */
 export function useShortcutsPanel(editor: Editor | null): [ShortcutsPanelState, (next: ShortcutsPanelState) => void] {
   const [state, setState] = useState<ShortcutsPanelState>(false);
+  const seqRef = useRef(0);
   const set = useCallback((next: ShortcutsPanelState) => {
     if (next) editor?.setUpdatesOpen(false);
     else editor?.focus();
-    setState(next);
+    // seq changes on every open request, so asking for the same group again re-focuses it.
+    setState(next ? { ...next, seq: (seqRef.current += 1) } : false);
   }, [editor]);
   useEffect(() => {
     if (!editor) return;
@@ -49,6 +51,8 @@ export interface ShortcutsPanelProps {
   onClose(): void;
   /** Scroll this group into view and focus its heading (tutorial). */
   focusGroup?: KeyGroup;
+  /** Changes on every open request, so the same group can be focused again. */
+  focusSeq?: number;
 }
 
 /** A row's keys as <kbd> pieces, each chord its own group. */
@@ -63,7 +67,7 @@ function rowsFor(query: string, p: KeyPlatform, filter: ActionId[] | null): Shor
   return filter ? rows.filter((r) => filter.includes(r.id as ActionId)) : rows;
 }
 
-export function ShortcutsPanel({ editor, onClose, focusGroup }: ShortcutsPanelProps) {
+export function ShortcutsPanel({ editor, onClose, focusGroup, focusSeq }: ShortcutsPanelProps) {
   const [query, setQuery] = useState("");
   const [p, setP] = useState<KeyPlatform>(platform);
   const [listening, setListening] = useState(false);
@@ -82,7 +86,7 @@ export function ShortcutsPanel({ editor, onClose, focusGroup }: ShortcutsPanelPr
     const h = bodyRef.current?.querySelector<HTMLElement>(`[data-group="${focusGroup}"] h3`);
     h?.scrollIntoView?.({ block: "start" });
     h?.focus({ preventScroll: true });
-  }, [focusGroup]);
+  }, [focusGroup, focusSeq]);
 
   // Press-a-key: the next key combo anywhere is captured, never run.
   useEffect(() => {
@@ -178,7 +182,7 @@ export function ShortcutsPanel({ editor, onClose, focusGroup }: ShortcutsPanelPr
         </button>
       </div>
       {listening && (
-        <p className="ob-kb-hint">
+        <p className="ob-kb-hint" aria-live="polite">
           {pressed
             ? pressed.ids.length
               ? `${formatChord(pressed.chord, p)}: ${pressed.ids.map((id) => getBinding(id).label).join(", ")}`
@@ -186,7 +190,7 @@ export function ShortcutsPanel({ editor, onClose, focusGroup }: ShortcutsPanelPr
             : "Press any key combo. Esc to stop."}
         </p>
       )}
-      <p className="ob-sr-only" aria-live="polite">{`${count} shortcuts`}</p>
+      <p className="ob-sr-only" aria-live="polite">{`${count} shortcut${count === 1 ? "" : "s"}`}</p>
       <div className="ob-kb-list" ref={bodyRef}>
         {count === 0 && !filter && <p className="ob-kb-empty">No shortcut matches. Try the action name, like "align".</p>}
         {KEY_GROUPS.map((g) => {
