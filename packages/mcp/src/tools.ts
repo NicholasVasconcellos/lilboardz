@@ -8,7 +8,7 @@ import type { BoardService } from './session.js';
 import type { Principal } from './auth/principal.js';
 import { SCOPES } from './auth/principal.js';
 import { BoardError } from './errors.js';
-import { ShapeTypeEnum, SHAPE_TYPES } from './schema.js';
+import { BOARD_ICONS, MAX_BOARD_NAME, ShapeTypeEnum, SHAPE_TYPES } from './schema.js';
 import { zodMessage } from './codemode/sandbox.js';
 import { BOARD_API_DTS } from './codemode/typings.js';
 import { boardIdFromLink } from './board/webrtc.js';
@@ -103,7 +103,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('get_board_summary', {
     title: 'Board summary',
-    description: 'Shape counts by type, overall bounds, and frames (id, name, box). Cheap; call this first.',
+    description: `Board name and icon, shape counts by type, overall bounds, and frames (id, name, box). Cheap; call this first. ${UNTRUSTED_NOTE}`,
     inputSchema: z.object({ boardId }),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, guarded('get_board_summary', async ({ boardId }) => ok(capped(await svc.read(p, boardId, (api) => api.summary())))));
@@ -173,6 +173,21 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
   }, guarded('connect_shapes', async ({ boardId, fromId, toId, props }) => {
     const { result } = await svc.write(p, boardId, (api) => api.connect(fromId, toId, props));
     return ok({ id: result });
+  }));
+
+  server.registerTool('update_board', {
+    title: 'Rename board / set icon',
+    description: `Change the board's name and/or the icon shown before it in the app's top bar. Pass icon "" to remove it. Icons: ${BOARD_ICONS.join(' ')}`,
+    inputSchema: z.object({
+      boardId,
+      name: z.string().max(MAX_BOARD_NAME).optional(),
+      icon: z.union([z.literal(''), z.enum(BOARD_ICONS)]).optional(),
+    }),
+    scopeChallenge: needs(SCOPES.write),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, guarded('update_board', async ({ boardId, name, icon }) => {
+    const { result } = await svc.write(p, boardId, (api) => api.setInfo({ name, icon }));
+    return ok(result);
   }));
 
   server.registerTool('run_board_script', {

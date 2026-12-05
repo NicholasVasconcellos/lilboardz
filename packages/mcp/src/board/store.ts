@@ -7,7 +7,7 @@
 import * as Y from 'yjs';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
-  DEFAULT_PAGE, MAX_SHAPES_PER_BOARD, MAX_TOTAL_POINTS, Meta, ParentId, RECORDS_KEY, SHAPE_TYPES, WORLD_LIMIT,
+  BOARD_ICONS, DEFAULT_PAGE, MAX_BOARD_NAME, META_KEY, parseBoardIcon, parseBoardName, MAX_SHAPES_PER_BOARD, MAX_TOTAL_POINTS, Meta, ParentId, RECORDS_KEY, SHAPE_TYPES, WORLD_LIMIT,
   BindingRecord, createBindingId, createShapeId, parsePartialProps, parseProps, parseRecord, validateRecord,
   type ShapeRecord, type ShapeType,
 } from '../schema.js';
@@ -32,17 +32,51 @@ export interface ShapePatch {
   meta?: Record<string, unknown>;
   order?: 'front' | 'back';
 }
+/** Board-level fields shown in the app's top bar. */
+export interface BoardInfo { name: string; icon: string }
+
 export interface Binding { id: string; fromId: string; toId: string; terminal: 'start' | 'end' }
 
 const Coord = { min: -WORLD_LIMIT, max: WORLD_LIMIT };
 
 export class BoardStore {
   readonly records: Y.Map<Y.Map<unknown>>;
+  readonly meta: Y.Map<unknown>;
   /** Per-instance cache; rebuilt lazily after writes. Instances live for one call. */
   private cache?: { shapes: ShapeRecord[]; byId: Map<string, ShapeRecord>; byParent: Map<string, ShapeRecord[]>; pos: Map<string, number> };
 
   constructor(readonly doc: Y.Doc, readonly origin: unknown = 'mcp') {
     this.records = doc.getMap(RECORDS_KEY);
+    this.meta = doc.getMap(META_KEY);
+  }
+
+  // ---------- board info ----------
+
+  info(): BoardInfo {
+    return { name: parseBoardName(this.meta.get('name')), icon: parseBoardIcon(this.meta.get('icon')) };
+  }
+
+  /** Change the board name and/or icon. icon "" removes it. Returns true if anything changed. */
+  setInfo(patch: { name?: unknown; icon?: unknown }): boolean {
+    const cur = this.info();
+    let name = cur.name, icon = cur.icon;
+    if (patch.name !== undefined) {
+      if (typeof patch.name !== 'string') throw new BoardError('invalid_input', 'name must be a string');
+      name = patch.name.trim();
+      if (name.length > MAX_BOARD_NAME) throw new BoardError('invalid_input', `name is limited to ${MAX_BOARD_NAME} characters`);
+    }
+    if (patch.icon !== undefined) {
+      if (patch.icon !== '' && !parseBoardIcon(patch.icon)) throw new BoardError('invalid_input', `icon must be "" or one of: ${BOARD_ICONS.join(' ')}`);
+      icon = patch.icon as string;
+    }
+    if (name === cur.name && icon === cur.icon) return false;
+    this.transact(() => {
+      if (name !== cur.name) this.meta.set('name', name);
+      if (icon !== cur.icon) {
+        if (icon) this.meta.set('icon', icon); else this.meta.delete('icon');
+      }
+    });
+    return true;
   }
 
   transact<T>(fn: () => T): T {

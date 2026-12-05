@@ -190,7 +190,7 @@ export class BoardService {
     if (!u || u.doc !== doc) {
       u?.manager.destroy();
       const origin = { source: 'mcp', userId: p.userId, clientId: p.clientId };
-      const manager = new Y.UndoManager(doc.getMap('records'), { trackedOrigins: new Set([origin]), captureTimeout: 0 });
+      const manager = new Y.UndoManager([doc.getMap('records'), doc.getMap('meta')], { trackedOrigins: new Set([origin]), captureTimeout: 0 });
       u = { manager, origin, doc };
       this.undo.set(key, u);
       if (this.undo.size > 5000) { const first = this.undo.keys().next().value; if (first) { this.undo.get(first)?.manager.destroy(); this.undo.delete(first); } }

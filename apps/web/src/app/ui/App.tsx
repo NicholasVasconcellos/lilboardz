@@ -12,6 +12,11 @@ import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
 import { useUi } from "./useEditor";
+import { Minimap } from "./Minimap";
+import { ShortcutsDialog } from "./Shortcuts";
+import { usePrefs } from "./TopBar";
+import { recentBoards } from "../prefs/recent";
+import type { BoardIcon } from "@open-board/schema";
 
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
@@ -23,7 +28,7 @@ export function readBoardId(): string {
 }
 
 /** Records waiting to be loaded into a freshly created board (Open file). */
-let pendingImport: { boardId: string; name: string; records: AnyRecord[]; overLimit: number } | null = null;
+let pendingImport: { boardId: string; name: string; icon?: BoardIcon | ""; records: AnyRecord[]; overLimit: number } | null = null;
 
 export function App() {
   const [boardId, setBoardId] = useState(readBoardId);
@@ -58,15 +63,26 @@ function Board({ boardId }: { boardId: string }) {
         store.transact(() => {
           store.put(pending.records);
           if (pending.name) store.setName(pending.name);
+          if (pending.icon) store.setIcon(pending.icon);
         });
         store.undoManager.clear();
         ed.zoomToFit();
         if (pending.overLimit) ed.toast(`This file is too big. ${pending.overLimit} items were left out.`);
       });
     }
+    // Remember this board in the local boards list; keep its name and icon fresh.
+    const remember = (touch: boolean) => recentBoards.upsert({ id: boardId, name: store.getName(), icon: store.getIcon() }, touch);
+    let ready = false;
+    void store.whenLoaded.then(() => {
+      if (disposed) return;
+      ready = true;
+      remember(true);
+    });
+    const offMeta = store.subscribeMeta(() => ready && remember(false));
     if (import.meta.env.DEV) Object.assign(window, { __editor: ed, __live: sync });
     return () => {
       disposed = true;
+      offMeta();
       unbind();
       sync.destroy();
       ed.destroy();
@@ -87,6 +103,9 @@ function Board({ boardId }: { boardId: string }) {
     }
   }, [editor]);
 
+  const [shortcuts, setShortcuts] = useState(false);
+  const p = usePrefs();
+
   const actions = useMemo<MenuActions | null>(() => {
     if (!editor) return null;
     const { store } = editor;
@@ -96,6 +115,13 @@ function Board({ boardId }: { boardId: string }) {
       newBoard: () => {
         location.hash = createBoardId();
       },
+      duplicateBoard: () => {
+        const id = createBoardId();
+        const records = [...store.all()];
+        pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0 };
+        location.hash = id;
+      },
+      showShortcuts: () => setShortcuts(true),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
         const json = serializeBoard(store.getName(), store.all());
@@ -114,10 +140,15 @@ function Board({ boardId }: { boardId: string }) {
     };
   }, [editor]);
 
-  // Ctrl/Cmd+S saves the native file.
+  // Ctrl/Cmd+S saves the native file; "?" lists shortcuts.
   useEffect(() => {
-    if (!actions) return;
+    if (!actions || !editor) return;
     const on = (e: KeyboardEvent) => {
+      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && editor.isCanvasTarget(e.target)) {
+        e.preventDefault();
+        setShortcuts(true);
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         actions.saveFile();
@@ -125,19 +156,23 @@ function Board({ boardId }: { boardId: string }) {
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [actions]);
+  }, [actions, editor]);
+
+  const rootClass = ["ob-root", p.reducedMotion && "ob-reduce-motion", p.highContrast && "ob-high-contrast"].filter(Boolean).join(" ");
 
   return (
-    <div className="ob-root">
+    <div className={rootClass}>
       <div className="ob-stage" ref={stageRef} />
       {editor && actions && live && (
         <>
-          <TopBar editor={editor} actions={actions} live={live} />
+          <TopBar editor={editor} actions={actions} live={live} boardId={boardId} />
           <FollowBanner live={live} />
           <StyleBar editor={editor} />
           <Toolbar editor={editor} />
           <EmptyState editor={editor} onOpen={actions.openFile} />
           <Toast editor={editor} />
+          {p.minimap && <Minimap editor={editor} />}
+          {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
         </>
       )}
       <input

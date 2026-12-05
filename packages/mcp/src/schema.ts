@@ -7,6 +7,11 @@ import { z } from 'zod';
 import * as S from '@open-board/schema';
 
 export const RECORDS_KEY = S.ROOT_MAP;
+export const META_KEY = S.META_MAP;
+export const BOARD_ICONS = S.BOARD_ICONS;
+export const MAX_BOARD_NAME = S.MAX_BOARD_NAME;
+export const parseBoardIcon = S.parseBoardIcon;
+export const parseBoardName = S.parseBoardName;
 export const DEFAULT_PAGE = S.DEFAULT_PAGE_ID;
 export const COLORS = S.COLORS;
 export const GEO_KINDS = S.Geo.options;

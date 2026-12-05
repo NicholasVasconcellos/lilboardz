@@ -19,6 +19,8 @@ import { drawDotGrid, drawShape, type RenderEnv } from "./render";
 import { computeGeom, hitShape, shapeTouchesBox, type ShapeGeom } from "./shapes";
 import { SpatialIndex } from "./spatial";
 import type { Guide } from "./snapping";
+import { prefs as defaultPrefs, type PrefsStore } from "../prefs/prefs";
+import { WheelDetector, wheelAction } from "../prefs/wheel";
 import { ACCENT, CANVAS_BG, FONT_FAMILY, GRID_DOT, SNAP_GUIDE, STICKY_SIZE, type ColorName, type SizeName } from "./theme";
 import { TextEditor } from "./textEditor";
 import * as tools from "./tools";
@@ -167,6 +169,8 @@ export class Editor {
   private lastDown = { t: 0, p: { x: 0, y: 0 } };
   private pinch: { d0: number; z0: number; page: Vec } | null = null;
   lastPointer: Vec = { x: 0, y: 0 };
+  /** Per-device settings (wheel behavior, snapping, grid). */
+  readonly prefs: PrefsStore = defaultPrefs;
 
   constructor(readonly store: BoardStore, readonly container: HTMLElement) {
     this.sceneCanvas = document.createElement("canvas");
@@ -201,6 +205,13 @@ export class Editor {
       um.off("stack-item-popped", onStack);
     });
     this.attachInput();
+    let grid = this.prefs.get().grid;
+    this.disposers.push(this.prefs.subscribe(() => {
+      if (this.prefs.get().grid !== grid) {
+        grid = this.prefs.get().grid;
+        this.requestRender();
+      }
+    }));
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(container);
     this.disposers.push(() => ro.disconnect());
@@ -866,7 +877,7 @@ export class Editor {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = CANVAS_BG;
     ctx.fillRect(0, 0, this.width, this.height);
-    drawDotGrid(ctx, c, this.width, this.height, GRID_DOT, dpr);
+    if (this.prefs.get().grid) drawDotGrid(ctx, c, this.width, this.height, GRID_DOT, dpr);
     ctx.setTransform(dpr * c.z, 0, 0, dpr * c.z, dpr * c.z * c.x, dpr * c.z * c.y);
     const vp = expandBox(this.viewport, 64 / c.z);
     const visible = new Set(this.spatial.query(vp));
@@ -1528,18 +1539,18 @@ export class Editor {
     this.textEditor.start(s.id, false, step);
   }
 
+  private wheelDetector = new WheelDetector();
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const r = this.overlayCanvas.getBoundingClientRect();
     const at = { x: e.clientX - r.left, y: e.clientY - r.top };
     const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.height : 1;
-    if (e.ctrlKey || e.metaKey) {
-      this.setCamera(zoomAt(this.camera, at, this.camera.z * wheelZoomFactor(e.deltaY * k)));
+    this.prefs.setDetected(this.wheelDetector.feed(e, e.timeStamp || performance.now()));
+    const act = wheelAction(e, this.prefs.device(), k);
+    if (act.kind === "zoom") {
+      this.setCamera(zoomAt(this.camera, at, this.camera.z * wheelZoomFactor(act.deltaY)));
     } else {
-      let dx = e.deltaX * k;
-      let dy = e.deltaY * k;
-      if (e.shiftKey && !dx) [dx, dy] = [dy, 0];
-      this.setCamera(panBy(this.camera, -dx, -dy));
+      this.setCamera(panBy(this.camera, -act.dx, -act.dy));
     }
   };
 

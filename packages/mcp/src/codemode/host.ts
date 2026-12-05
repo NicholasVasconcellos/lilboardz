@@ -13,6 +13,8 @@ export function hostMethods(api: BoardApi): HostMethods {
     remove: (ids) => api.remove(ids as string[]),
     connect: (a, b, props) => api.connect(String(a), String(b), (props ?? {}) as Record<string, unknown>),
     stickies: (t, o) => api.stickies(t as string[], (o ?? {}) as Parameters<BoardApi['stickies']>[1]),
+    info: () => api.info(),
+    setInfo: (patch) => api.setInfo((patch ?? {}) as Parameters<BoardApi['setInfo']>[0]),
     arrange: (ids, o) => api.arrange(ids as string[], (o ?? {}) as Parameters<BoardApi['arrange']>[1]),
   };
 }

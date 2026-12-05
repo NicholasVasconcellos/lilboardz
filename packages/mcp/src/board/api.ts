@@ -3,7 +3,7 @@
  * Synchronous on purpose: a whole script runs against a staged copy of the doc and
  * commits as one change, or not at all.
  */
-import { BoardStore, bounds, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
+import { BoardStore, bounds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, type ShapeRecord, type ShapeType } from '../schema.js';
 
@@ -36,6 +36,9 @@ export interface FindQuery {
   offset?: number;
 }
 
+/** Marker in `changed` for a board name/icon change (not a record id). */
+export const BOARD_META_ID = 'board:meta';
+
 export class BoardApi {
   writes = 0;
   deletes = 0;
@@ -61,6 +64,7 @@ export class BoardApi {
       children: this.store.children(f.id).length,
     }));
     return {
+      ...this.store.info(),
       shapeCount: shapes.length,
       counts,
       bounds: shapes.length ? round({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }) : null,
@@ -113,7 +117,19 @@ export class BoardApi {
     return out.slice(0, this.limits.maxFind);
   }
 
+  /** Board name and icon. */
+  info(): BoardInfo {
+    return this.store.info();
+  }
+
   // ---------------- writes ----------------
+
+  /** Rename the board and/or set its icon ("" removes the icon). */
+  setInfo(patch: { name?: string; icon?: string }): BoardInfo {
+    this.spend(1);
+    if (this.store.setInfo(patch ?? {})) this.changed.add(BOARD_META_ID);
+    return this.store.info();
+  }
 
   create(input: ShapeInput | ShapeInput[]): string[] {
     const list = Array.isArray(input) ? input : [input];

@@ -3,7 +3,7 @@
  *
  * Y.Doc layout (SCHEMA_VERSION 1):
  *   doc.getMap(ROOT_MAP)        -> Y.Map<id, Y.Map<field, value>>   (one Y.Map per record)
- *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string }
+ *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string, icon?: BoardIcon }
  * Record fields are stored flat on the record Y.Map. `props` and `meta` are
  * stored as plain JSON values (replaced as a whole on change).
  */
@@ -12,6 +12,7 @@ import { randomId } from "./ids";
 
 export { randomId } from "./ids";
 export * from "./room";
+export * from "./meta";
 
 // No runtime code generation: the app's CSP forbids eval/new Function, and
 // zod's JIT probe would otherwise log a CSP violation on every page load.

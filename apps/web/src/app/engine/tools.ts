@@ -135,7 +135,7 @@ export class TranslateInteraction implements Interaction {
       else dx = 0;
     }
     editor.guides = [];
-    if (!e.mod && this.initBounds) {
+    if (!e.mod && this.initBounds && editor.prefs.get().snapping) {
       const b = this.initBounds;
       const snap = snapBox({ x: b.x + dx, y: b.y + dy, w: b.w, h: b.h }, this.targets(), SNAP_PX / editor.camera.z);
       dx += snap.dx;
