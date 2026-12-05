@@ -4,6 +4,7 @@
  * Each plan (02 to 11) adds one import and one entry below.
  */
 import { rankingJoin } from "./ranking/Participant";
+import { scaleJoin } from "./scale/Participant";
 import { makeUiRegistry, type KindJoinUI } from "./types";
 import { choiceJoin } from "./choice/Participant";
 import { wordcloudJoin } from "./wordcloud/Participant";
@@ -16,5 +17,6 @@ const KINDS: KindJoinUI[] = [
   wordcloudJoin,
   rankingJoin,
   pointsJoin,
+  scaleJoin,
 ];
 for (const k of KINDS) joinKinds.register(k);

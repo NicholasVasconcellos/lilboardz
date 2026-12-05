@@ -36,6 +36,7 @@ type WordCloudOp={op:'hide'|'unhide'|'unmerge',words:string[]}|{op:'merge',from:
 // kind 'choice' (Multiple choice): {kind:'choice',title,options:{text:string}[] /*2-12, text<=80*/,maxVotes?:number/*1-20 picks per person, default 1*/,showAs?:'count'|'percent',chart?:'bars'|'donut' /*donut only with maxVotes 1*/}; response {picks:number[]} (0-based, distinct, <= maxVotes); results {respondents,votes,counts:number[],percents:number[]}
 // ranking: {kind:'ranking',title,items:string[]/*2-10 unique texts; ids are generated*/,allowPartial?:boolean/*default false*/,shuffle?:boolean/*default true*/}; results {voters,rows:{id,sum2/*2x position sum: avg = sum2/(2*voters)*/,ranked,dist,rank}[]} best first; prefer activityResults(id).rows[].text 'N. item (avg x.x)'
 //  points (100 points): {kind:'points',title,items:(string|{text,color?})[]/*2..10*/,total?:number/*10..1000, default 100*/,step?:1|5|10|25|50|100/*default 10*/,mustSpendAll?:boolean}; results {respondents,total,unspentAvg,items:{id,sum,avg,givers}[]} in def order
+//  scale: {kind:'scale',title,statements:string[] /*1-6; one '' = single rating*/,preset?:'agree'|'ten'|'faces'|'stars',steps?:2..10,style?:'numbers'|'stars'|'faces' /*faces: 2..5*/,minLabel?,maxLabel?}; results per statement: counts, n, skipped, avg, median
 type Activity={id:string,kind:string,title:string,state:'draft'|'open'|'closed',hidden:boolean,revision:number,respondents:number};
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {
