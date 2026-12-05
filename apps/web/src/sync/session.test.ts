@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import type { ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../app/store";
@@ -97,7 +97,7 @@ describe("BoardSession", () => {
     b.s.collab.sendMessage("hello", b.s.me(), Date.now() + 10);
     expect(a.s.getView().unread).toBe(1);
     expect(b.s.getView().unread).toBe(0);
-    a.s.setChatOpen(true);
+    a.s.setPanel("chat");
     expect(a.s.getView().unread).toBe(0);
     let sent = 0;
     for (let i = 0; i < 10; i++) if (a.s.react("👍")) sent++;
@@ -108,8 +108,8 @@ describe("BoardSession", () => {
     const a = peer("Ann"), b = peer("Bob");
     link(a.store.doc, b.store.doc);
     b.s.collab.sendMessage("from the future", b.s.me(), 8e15);
-    a.s.setChatOpen(true);
-    a.s.setChatOpen(false);
+    a.s.setPanel("chat");
+    a.s.setPanel(null);
     expect(a.s.getView().unread).toBe(0);
     b.s.collab.sendMessage("now", b.s.me());
     expect(a.s.getView().unread).toBe(1);
@@ -123,5 +123,55 @@ describe("BoardSession", () => {
     a.store.put([frame("shape:" + "f".repeat(300), 0, "Long")]);
     expect(() => a.s.startPresenting()).not.toThrow();
     expect(a.s.getView().presentation?.frameId).toBeNull();
+  });
+
+  it("keeps the open side panel local to each device", () => {
+    const a = peer("Ann"), b = peer("Bob");
+    link(a.store.doc, b.store.doc);
+    a.s.collab.startTimer(60_000, a.s.me());
+    a.s.setPanel("timer");
+    expect(a.s.getView().panel).toBe("timer");
+    expect(b.s.getView().panel).toBeNull();
+    a.s.togglePanel("timer"); // minimize
+    expect(a.s.getView().panel).toBeNull();
+    expect(a.s.getView().timer).not.toBeNull(); // the timer keeps running
+    b.s.togglePanel("poll");
+    expect(b.s.getView().panel).toBe("poll");
+    expect(a.s.getView().panel).toBeNull();
+    // Chat unread still clears while the chat panel is open, and counts again after.
+    b.s.collab.sendMessage("hi", b.s.me());
+    expect(a.s.getView().unread).toBe(1);
+    a.s.setPanel("chat");
+    expect(a.s.getView().unread).toBe(0);
+    b.s.collab.sendMessage("again", b.s.me());
+    expect(a.s.getView().unread).toBe(0);
+    a.s.setPanel(null);
+    b.s.collab.sendMessage("third", b.s.me());
+    expect(a.s.getView().unread).toBe(1);
+  });
+
+  it("polls: peers vote, and the poll ends by itself at endsAt", () => {
+    vi.useFakeTimers();
+    try {
+      const a = peer("Ann"), b = peer("Bob");
+      link(a.store.doc, b.store.doc);
+      a.s.collab.startPoll("Lunch?", ["Pizza", "Salad"], 60_000, a.s.me());
+      expect(b.s.getView().poll?.question).toBe("Lunch?");
+      expect(b.s.getView().pollOpen).toBe(true);
+      expect(b.s.setPollBallot(1)).toBe(true);
+      expect(a.s.setPollBallot(5)).toBe(false);
+      expect(a.s.collab.pollResults()).toEqual({ voters: 1, counts: [0, 1] });
+      let calls = 0;
+      cleanup.push(b.s.subscribe(() => calls++));
+      vi.advanceTimersByTime(60_001);
+      expect(calls).toBeGreaterThan(0);
+      expect(a.s.getView().pollOpen).toBe(false);
+      expect(b.s.getView().pollOpen).toBe(false);
+      expect(b.s.setPollBallot(0)).toBe(false);
+      expect(b.s.getView().poll?.question).toBe("Lunch?"); // results stay until cleared
+      expect(a.s.collab.pollResults().counts).toEqual([0, 1]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

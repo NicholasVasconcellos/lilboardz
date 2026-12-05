@@ -1,11 +1,11 @@
 /**
- * Board session features for the web app: timer, voting, presentation,
+ * Board session features for the web app: timer, voting, polls, presentation,
  * private mode, note, chat and reactions. Data lives in the shared Y.Doc
  * (see @open-board/schema/collab); this class adds the local user and
- * local-only state (presenter follow, unread chat, recording).
+ * local-only state (open side panel, presenter follow, unread chat).
  */
 import {
-  CollabDoc, frameOrder, isHiddenPrivate, type Author, type ChatMessage, type CollabState, type Reaction,
+  CollabDoc, frameOrder, isHiddenPrivate, pollOpen, type Author, type ChatMessage, type CollabState, type Reaction,
 } from "@open-board/schema/collab";
 import type { ShapeOf } from "@open-board/schema";
 import type { Editor } from "../app/engine/editor";
@@ -13,6 +13,12 @@ import type { LiveSync } from "./live";
 import { loadUserKey } from "./presence";
 
 export const COLLAB_ORIGIN = Symbol("open-board-collab");
+
+/** Side panel open on this device. Local only: never synced to peers. */
+export type Panel = "timer" | "vote" | "poll" | "private" | "note" | "chat" | null;
+
+/** Longest delay setTimeout takes (2^31-1 ms); longer ones fire at once. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 export interface SessionView extends CollabState {
   me: Author;
@@ -22,7 +28,10 @@ export interface SessionView extends CollabState {
   presentDetached: boolean;
   chat: ChatMessage[];
   unread: number;
-  chatOpen: boolean;
+  /** Side panel open on this device. */
+  panel: Panel;
+  /** The poll takes ballots (not ended or closed). */
+  pollOpen: boolean;
 }
 
 export class BoardSession {
@@ -38,8 +47,11 @@ export class BoardSession {
    * comparison). Rebuilt from the (capped) chat on every mark.
    */
   private seenChat = new Set<string>();
-  private chatOpen = false;
+  private panel: Panel = null;
   private lastShown = "";
+  /** Fires at the poll's end so pollOpen flips without another doc change. */
+  private pollTimer: ReturnType<typeof setTimeout> | undefined;
+  private pollTimerAt: number | null = null;
 
   constructor(readonly editor: Editor, readonly live: LiveSync) {
     this.collab = new CollabDoc(editor.store.doc, COLLAB_ORIGIN);
@@ -82,10 +94,11 @@ export class BoardSession {
   }
 
   private compute(): SessionView {
-    const st = this.collab.state();
+    const now = Date.now();
+    const st = this.collab.state(now);
     const me = this.me();
     const chat = this.collab.messages();
-    const unread = this.chatOpen ? 0 : chat.filter((m) => !this.seenChat.has(m.id) && m.by.key !== this.key).length;
+    const unread = this.panel === "chat" ? 0 : chat.filter((m) => !this.seenChat.has(m.id) && m.by.key !== this.key).length;
     const p = st.presentation;
     return {
       ...st,
@@ -94,18 +107,37 @@ export class BoardSession {
       presentDetached: !!p && this.detachedFrom === p.id,
       chat,
       unread,
-      chatOpen: this.chatOpen,
+      panel: this.panel,
+      pollOpen: !!st.poll && pollOpen(st.poll, now),
     };
   }
 
   private update = () => {
     const prevMode = this.view.privateMode?.id ?? null;
+    // Messages that arrive while the chat is open count as seen.
+    if (this.panel === "chat") this.markAllSeen();
     this.view = this.compute();
     const mode = this.view.privateMode;
     if ((mode?.id ?? null) !== prevMode || !this.privateApplied) this.applyPrivate();
     this.applyPresentation(false);
+    this.schedulePollEnd();
     for (const l of this.listeners) l();
   };
+
+  private schedulePollEnd() {
+    const p = this.view.poll;
+    const at = p && this.view.pollOpen ? p.endsAt : null;
+    if (at === this.pollTimerAt) return;
+    clearTimeout(this.pollTimer);
+    this.pollTimer = undefined;
+    this.pollTimerAt = at;
+    if (at === null) return;
+    // Past the setTimeout limit, wake up early and reschedule.
+    this.pollTimer = setTimeout(() => {
+      this.pollTimerAt = null;
+      this.update();
+    }, Math.min(MAX_TIMEOUT_MS, Math.max(0, at - Date.now())));
+  }
 
   private privateApplied = false;
   private applyPrivate() {
@@ -176,6 +208,15 @@ export class BoardSession {
       return false;
     }
   }
+  /** Set (null withdraws) my choice in the current poll. False when refused (poll ended, bad option). */
+  setPollBallot(index: number | null): boolean {
+    try {
+      this.collab.setPollBallot(this.key, index);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   /** Viewer: follow the presenter again. */
   rejoin() {
     this.detachedFrom = null;
@@ -207,13 +248,22 @@ export class BoardSession {
 
   // ---------------- chat ----------------
 
-  setChatOpen(open: boolean) {
-    this.chatOpen = open;
-    if (open) this.markAllSeen();
+  // ---------------- side panel (local) ----------------
+
+  setPanel(p: Panel) {
+    if (p === this.panel) return;
+    this.panel = p;
+    if (p === "chat") this.markAllSeen();
     this.update();
   }
+  togglePanel(p: Exclude<Panel, null>) {
+    this.setPanel(this.panel === p ? null : p);
+  }
+
+  // ---------------- chat ----------------
+
   markChatSeen() {
-    if (this.chatOpen) this.markAllSeen();
+    if (this.panel === "chat") this.markAllSeen();
   }
   private markAllSeen() {
     this.seenChat = new Set(this.collab.messages().map((m) => m.id));
@@ -233,6 +283,8 @@ export class BoardSession {
   }
 
   destroy() {
+    clearTimeout(this.pollTimer);
+    this.pollTimer = undefined;
     for (const o of this.off) o();
     this.off = [];
     this.editor.store.privateTag = null;
