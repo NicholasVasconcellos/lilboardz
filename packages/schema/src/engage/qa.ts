@@ -10,10 +10,10 @@
  */
 import { z } from "zod";
 import { KEY, cleanText, time } from "../text";
-import { byCodeUnit } from "./aggregate";
+import { byCodeUnit, parseEnvelope } from "./aggregate";
 import { MAX_PARTICIPANT_NAME, MAX_RESPONDENTS } from "./constants";
 import type { ActivityKind, AggregateCtx, ExportRow, ExtraEntry, KindActionCtx, ResponseEntry } from "./registry";
-import { CommonDef, ResponseEnvelope } from "./types";
+import { CommonDef, type ResponseEnvelope } from "./types";
 
 z.config({ jitless: true });
 
@@ -156,9 +156,12 @@ interface ReadOpts {
 
 /** Envelope with this revision, or null. */
 function envOf(v: unknown, revision: number): ResponseEnvelope | null {
-  const r = ResponseEnvelope.safeParse(v);
-  return r.success && r.data.rev === revision ? (r.data as ResponseEnvelope) : null;
+  const e = parseEnvelope(v);
+  return e && e.rev === revision ? e : null;
 }
+
+/** Same verdict as `QaVoteData.safeParse(d).success`, without zod (there can be ~10k votes per read). */
+const isVote = (d: unknown) => typeof d === "object" && d !== null && !Array.isArray(d) && (d as { t?: unknown }).t === QA_UP;
 
 /**
  * Full Q&A state from the core reader's output. `responses` are the question entries
@@ -193,7 +196,7 @@ export function qaCollect(def: QaDef, responses: readonly ResponseEntry[], extra
     const env = envOf(value, opts.revision);
     if (!env) continue;
     if (parts.length === 3 && parts[0] === QA_UP && KEY.test(parts[1]!) && KEY.test(parts[2]!)) {
-      if (late(env.at) || !QaVoteData.safeParse(env.data).success) continue;
+      if (late(env.at) || !isVote(env.data)) continue;
       rawUp.push({ qid: parts[1]!, voter: parts[2]! });
     } else if (parts.length === 3 && parts[0] === "mod" && parts[1] === "q" && KEY.test(parts[2]!)) {
       const d = QaModData.safeParse(env.data);
