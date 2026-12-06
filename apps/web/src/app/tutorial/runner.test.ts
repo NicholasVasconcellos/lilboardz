@@ -94,6 +94,25 @@ describe("TutorialRunner", () => {
     }
   });
 
+  it("UI events a silent skip coalesced do not reach the next step a tick late", async () => {
+    const { runner } = await start("place-shapes");
+    const next = runner.lesson.def.steps["sticky-place"]!;
+    const { done, pre } = next;
+    // sticky-tool's simulate changes the tool (a coalesced UI event); the next step completes on any UI event.
+    next.pre = () => false;
+    next.done = (ev) => ev.kind === "ui";
+    try {
+      runner.skip();
+      await flush();
+      expect(runner.getState().step.id).toBe("sticky-place");
+      expect(runner.getState().phase).toBe("active");
+    } finally {
+      next.done = done;
+      if (pre) next.pre = pre;
+      else delete next.pre;
+    }
+  });
+
   it("back returns to the previous step without undoing", async () => {
     const { ed, runner } = await start("place-shapes");
     runner.doItForMe();
