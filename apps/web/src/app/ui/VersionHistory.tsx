@@ -9,7 +9,7 @@ import { MAX_NAMED_VERSIONS, MAX_UNNAMED_VERSIONS, MAX_VERSION_NAME, restorePlan
 import type { Author } from "@open-board/schema/collab";
 import { BoardStore } from "../store/store";
 import { Editor } from "../engine/editor";
-import type { VersionHistory } from "../versions/history";
+import { partialPlan, type VersionHistory } from "../versions/history";
 import { dayLabel, formatDateTime, formatTime, groupVersions, versionLabel, type VersionRow } from "../versions/group";
 import { Icon } from "./icons";
 
@@ -389,17 +389,23 @@ export function HistoryMode({ editor, history, onExit }: { editor: Editor; histo
     if (show(id)) setSelected(id);
   }, [show]);
 
-  // First show, and keep "Current version" live while it's selected. Each refresh diffs the
-  // whole board, so live edits refresh it at most every LIVE_PREVIEW_MS, not every frame.
+  // First show, and keep "Current version" live while it's selected. Live edits refresh it
+  // at most every LIVE_PREVIEW_MS, diffing only the records they touched.
   useEffect(() => {
     if (!preview) return;
     if (selected !== null) return;
     show(null);
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const off = editor.store.subscribe(() => {
+    let changed = new Set<string>();
+    const off = editor.store.subscribe((c) => {
+      for (const set of [c.added, c.updated, c.removed]) for (const id of set) changed.add(id);
       timer ??= setTimeout(() => {
         timer = undefined;
-        show(null);
+        const ids = changed;
+        changed = new Set();
+        const s = preview.store;
+        s.restore(partialPlan(editor.store, s, ids));
+        s.undoManager.clear();
       }, LIVE_PREVIEW_MS);
     });
     return () => {

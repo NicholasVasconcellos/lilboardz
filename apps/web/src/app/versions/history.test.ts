@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import type { ShapeOf } from "@open-board/schema";
 import { AUTO_VERSION_INTERVAL_MS, VERSIONS_MAP, createVersion, listVersions } from "@open-board/schema/versions";
 import { BoardStore } from "../store/store";
-import { AUTO_JITTER_MAX_MS, VersionHistory } from "./history";
+import { AUTO_JITTER_MAX_MS, VersionHistory, partialPlan } from "./history";
 
 const sticky = (id: string, x = 0): ShapeOf<"sticky"> => ({
   id, type: "sticky", parentId: "page:main", index: "a0", x, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
@@ -218,5 +218,42 @@ describe("VersionHistory restore", () => {
     expect(h.getList()[0]!.name).toBe("One");
     expect(h.rename(h.getList()[0]!.id, "").ok).toBe(true);
     expect(h.getList()[0]!.name).toBeUndefined();
+  });
+});
+
+describe("partialPlan (live preview of the current version)", () => {
+  it("follows only the changed ids, and matches a full re-diff", async () => {
+    const live = new BoardStore("test-live", { persist: false });
+    const preview = new BoardStore("test-preview", { persist: false });
+    cleanups.push(() => {
+      live.destroy();
+      preview.destroy();
+    });
+    live.put([sticky("shape:aaaaaa01"), sticky("shape:aaaaaa02"), sticky("shape:aaaaaa03")]);
+    preview.restore(partialPlan(live, preview, [...live.all()].map((r) => r.id)));
+    expect([...preview.all()]).toEqual([...live.all()]);
+
+    const changed = new Set<string>();
+    live.subscribe((c) => {
+      for (const set of [c.added, c.updated, c.removed]) for (const id of set) changed.add(id);
+    });
+    live.update("shape:aaaaaa01", { x: 50 });
+    live.delete(["shape:aaaaaa02"]);
+    live.put([sticky("shape:aaaaaa04")]);
+    live.setName("Renamed");
+    // A record the preview has but nobody touched: left alone, not re-diffed.
+    preview.update("shape:aaaaaa03", { x: 7 });
+
+    const plan = partialPlan(live, preview, changed);
+    expect(plan).toMatchObject({ added: 1, updated: 1, removed: 1, deletes: ["shape:aaaaaa02"] });
+    expect(plan.puts.map((r) => r.id).sort()).toEqual(["shape:aaaaaa01", "shape:aaaaaa04"]);
+    expect(plan.meta?.name).toBe("Renamed");
+    preview.restore(plan);
+    expect(preview.getShape("shape:aaaaaa03")?.x).toBe(7);
+    preview.update("shape:aaaaaa03", { x: 0 });
+    const ids = (s: BoardStore) => [...s.all()].map((r) => r.id).sort();
+    expect(ids(preview)).toEqual(ids(live));
+    for (const r of live.all()) expect(preview.get(r.id)).toEqual(r);
+    expect(preview.getName()).toBe("Renamed");
   });
 });

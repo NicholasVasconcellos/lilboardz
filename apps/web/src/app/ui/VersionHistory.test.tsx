@@ -92,6 +92,7 @@ describe("HistoryMode", () => {
   it("follows live edits on Current version at most every LIVE_PREVIEW_MS", () => {
     vi.useFakeTimers();
     const spy = vi.spyOn(BoardStore.prototype, "restore");
+    const all = vi.spyOn(BoardStore.prototype, "all");
     try {
       for (let i = 0; i < 10; i++) act(() => editor.store.update("shape:aaaaaa01", { x: 600 + i }));
       expect(spy.mock.contexts.filter((c) => c !== editor.store)).toHaveLength(0);
@@ -99,8 +100,18 @@ describe("HistoryMode", () => {
       const previews = spy.mock.contexts.filter((c) => c !== editor.store) as BoardStore[];
       expect(previews).toHaveLength(1);
       expect(previews[0]!.getShape("shape:aaaaaa01")?.x).toBe(609);
+      // Only the touched record is diffed and written, not the whole board.
+      expect(all).not.toHaveBeenCalled();
+      expect(spy.mock.calls.at(-1)![0]).toMatchObject({ deletes: [], updated: 1, added: 0, puts: [{ id: "shape:aaaaaa01" }] });
+      expect(previews[0]!.getShape("shape:aaaaaa02")).toBeDefined();
+      // A delete reaches the preview too.
+      act(() => editor.store.delete(["shape:aaaaaa02"]));
+      act(() => void vi.advanceTimersByTime(LIVE_PREVIEW_MS));
+      expect(spy.mock.calls.at(-1)![0]).toMatchObject({ deletes: ["shape:aaaaaa02"], puts: [] });
+      expect(previews[0]!.getShape("shape:aaaaaa02")).toBeUndefined();
     } finally {
       spy.mockRestore();
+      all.mockRestore();
       vi.useRealTimers();
     }
   });

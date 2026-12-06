@@ -9,10 +9,27 @@
 import {
   AUTO_VERSION_HIDDEN_MIN_MS, AUTO_VERSION_INTERVAL_MS, VERSIONS_MAP, VersionError, createVersion, listVersions, markEditor,
   pruneVersions, readVersion, renameVersion, restorePlan,
-  type ReadVersion, type RenameResult, type SaveResult, type VersionContent, type VersionHeader,
+  type ReadVersion, type RenameResult, type RestorePlan, type SaveResult, type VersionContent, type VersionHeader,
 } from "@open-board/schema/versions";
+import type { AnyRecord } from "@open-board/schema";
 import type { Author } from "@open-board/schema/collab";
 import type { BoardStore, StoreChange } from "../store/store";
+
+/**
+ * What it takes to bring `preview` in line with `live` for the given record ids only
+ * (and board meta): a live preview follows edits without re-diffing the whole board.
+ */
+export function partialPlan(live: BoardStore, preview: BoardStore, ids: Iterable<string>): RestorePlan {
+  const cur: AnyRecord[] = [];
+  const target: AnyRecord[] = [];
+  for (const id of ids) {
+    const c = preview.get(id);
+    if (c) cur.push(c);
+    const t = live.get(id);
+    if (t) target.push(t);
+  }
+  return restorePlan(cur, preview.metaSnapshot(), { meta: live.metaSnapshot(), records: target });
+}
 
 export const VERSIONS_ORIGIN = Symbol("open-board-versions");
 
