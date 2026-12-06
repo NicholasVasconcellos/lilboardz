@@ -3,7 +3,7 @@
  * Rows come from the keymap registry (packages/schema/src/keymap.ts), so the list
  * can't drift from what the keys do.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import {
   KEY_GROUPS,
@@ -23,7 +23,7 @@ import { effectiveBinding, effectiveKeymap, keyOverrideConflicts, onKeyOverrides
 import { platform } from "../engine/platform";
 import { keyOverridesStore } from "../prefs/keyOverrides";
 import { RebindCell } from "./ShortcutRebind";
-import { shortcutSections } from "./shortcutSections";
+import { shortcutSections, shortcutSectionsVersion, subscribeShortcutSections } from "./shortcutSections";
 import { emitTourSignal } from "../tutorial/signals";
 
 export type ShortcutsPanelState = false | { group?: KeyGroup; seq?: number; customize?: boolean };
@@ -147,12 +147,14 @@ export function ShortcutsPanel({ editor, onClose, focusGroup, focusSeq, customiz
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const clashes = useMemo(clashMap, [tick]);
   const changed = keyOverridesStore.count();
+  const sectionsVer = useSyncExternalStore(subscribeShortcutSections, shortcutSectionsVersion);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const extra = useMemo(() => {
     const q = query.trim().toLowerCase();
     return shortcutSections()
       .map((s) => ({ s, rows: s.rows().filter((r) => !q || `${r.label} ${r.keys} ${r.when ?? ""}`.toLowerCase().includes(q)) }))
       .filter((x) => !filter && x.rows.length);
-  }, [query, filter]);
+  }, [query, filter, sectionsVer]);
   const count = rows.length + extra.reduce((n, x) => n + x.rows.length, 0);
 
   const onSearchKey = (e: React.KeyboardEvent) => {
