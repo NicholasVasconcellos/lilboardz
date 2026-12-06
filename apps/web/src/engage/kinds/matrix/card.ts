@@ -9,7 +9,7 @@ import {
 import { esc } from "../../../app/engine/export";
 import { PALETTE } from "../../../app/engine/theme";
 import type { CardEnv, KindCanvasUI } from "../types";
-import { fanOut, readableOn, toPx, type Plot } from "./plot";
+import { fanOut, itemColor, readableOn, toPx, type Plot } from "./plot";
 
 export const MARKER_R = 13;
 const DOT_R = 4;
@@ -49,8 +49,8 @@ export interface MatrixCardLayout {
   markers: Marker[];
 }
 
-/** Item color from the board theme (phones use the classic palette; the number keeps them matched). */
-const swatch = (c: MatrixItem["color"]) => PALETTE[c]?.solid ?? PALETTE.grey.solid;
+/** Item color: the same fixed palette as the phones (plot.ts), not the board theme. */
+const swatch = itemColor;
 
 /** Pure layout for a body box. */
 export function matrixCardLayout(def: MatrixDef, results: MatrixResults | null, env: Pick<CardEnv, "x" | "y" | "w" | "h">): MatrixCardLayout {

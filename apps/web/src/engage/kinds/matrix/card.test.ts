@@ -5,7 +5,7 @@ import { INK, PALETTE, setActiveTheme } from "../../../app/engine/theme";
 import { drawActivity, drawActivityHover } from "../../../app/engine/activityCard";
 import type { CardEnv } from "../types";
 import { matrixCard, matrixCardHit, matrixCardLayout, matrixTooltip, MARKER_R } from "./card";
-import { toPx } from "./plot";
+import { itemColor, toPx } from "./plot";
 
 afterEach(() => setActiveTheme(classic));
 
@@ -99,6 +99,16 @@ describe("matrix card drawing", () => {
       expect(() => matrixCard.drawCard(c.ctx, d, res(d, [["a", [["dark01", 1, 2]]]]), env())).not.toThrow();
       expect(c.texts.find((x) => x.t === "Effort")!.fill).toBe(INK);
       expect(matrixCard.cardSvg(d, null, env())).toContain("Effort");
+    }
+  });
+  it("item colors are the phones' fixed palette under every theme", () => {
+    const d = def();
+    const color = d.items[0]!.color;
+    for (const th of THEMES) {
+      setActiveTheme(th);
+      const svg = matrixCard.cardSvg(d, res(d, [["a", [["dark01", 10, 20]]]]), env());
+      expect(svg).toContain(`fill="${itemColor(color)}"`);
+      expect(itemColor(color)).toBe(classic.palette[color].solid);
     }
   });
   it("svg escapes text", () => {

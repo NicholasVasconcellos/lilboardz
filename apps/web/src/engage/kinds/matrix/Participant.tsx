@@ -5,11 +5,9 @@
  * Must not import app or engine code (join chunk rule).
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-// Leaf module: the theme library (index) would add every theme to the join page.
-import { classic } from "@open-board/schema/themes/classic";
 import { MATRIX_MID, matrixRows, type MatrixDef, type MatrixItem, type MatrixResponse, type MatrixResults } from "@open-board/schema/engage";
 import type { KindJoinUI, ParticipantProps } from "../types";
-import { clampValue, readableOn } from "./plot";
+import { clampValue, itemColor, readableOn } from "./plot";
 import "./matrix.css";
 
 export const MX = {
@@ -32,8 +30,7 @@ export const MX = {
 
 type Places = Map<string, [number, number]>;
 
-/** Phones use the classic palette (the board may be themed); the item number keeps them matched. */
-export const itemColor = (c: MatrixItem["color"]) => classic.palette[c]?.solid ?? classic.palette.grey.solid;
+export { itemColor };
 
 function placesFrom(def: MatrixDef, v: MatrixResponse | null): Places {
   const ids = new Set(def.items.map((i) => i.id));
