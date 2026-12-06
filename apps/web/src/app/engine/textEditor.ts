@@ -163,6 +163,8 @@ export class TextEditor {
     // Keep plain keys inside the text box; let app shortcuts (Ctrl/Cmd+S...)
     // reach window listeners. The editor ignores keys from typing targets.
     if (!(e.ctrlKey || e.metaKey) || e.key === "Enter") e.stopPropagation();
+    // Mid-IME composition, keys (Esc, Enter, Ctrl+B...) belong to the IME.
+    if (this.composing || e.isComposing) return;
     // Text-scope shortcuts (finish, next sticky, bold...) live in the keymap registry.
     this.editor.keymap.dispatchText(e);
   };

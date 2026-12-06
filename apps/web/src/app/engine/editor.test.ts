@@ -1442,6 +1442,22 @@ describe("fast build", () => {
     ed.textEditor.el.dispatchEvent(new CompositionEvent("compositionend"));
   });
 
+  it("Esc during an IME composition does not stop editing", () => {
+    const ed = mk();
+    ready(ed);
+    alt(ed, "right", false, "canvas");
+    const b = ed.textEditor.editingId!;
+    ed.textEditor.el.dispatchEvent(new CompositionEvent("compositionstart"));
+    editKey(ed, "Escape");
+    expect(ed.textEditor.editingId).toBe(b);
+    ed.textEditor.el.dispatchEvent(new CompositionEvent("compositionend"));
+    // Some browsers send the closing keydown with isComposing after compositionend.
+    editKey(ed, "Escape", { isComposing: true });
+    expect(ed.textEditor.editingId).toBe(b);
+    editKey(ed, "Escape");
+    expect(ed.textEditor.editingId).toBeNull();
+  });
+
   it("repeated Alt+Arrow in the textarea chains A→B→C", () => {
     const ed = mk();
     ready(ed);
