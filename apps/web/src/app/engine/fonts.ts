@@ -4,6 +4,7 @@
  * when theme fonts finish loading, listeners drop text metrics and redraw.
  */
 import type { BoardTheme } from "@open-board/schema";
+import { ACTIVE_THEME } from "./theme";
 
 const listeners = new Set<() => void>();
 let queued = false;
@@ -19,15 +20,35 @@ function fire() {
   else queueMicrotask(run);
 }
 
+const unquote = (f: string) => f.trim().replace(/^["']|["']$/g, "").toLowerCase();
+
+/** True when a font family is one the theme draws with (any of its font stacks). */
+export function themeUsesFamily(t: BoardTheme, family: string): boolean {
+  const f = unquote(family);
+  return Object.values(t.fonts).some((stack) => stack.split(",").some((s) => unquote(s) === f));
+}
+
+/** `loadingdone` fires for any font on the page: only react when one of the active theme's faces loaded. */
+function onLoadingDone(e: Event) {
+  const faces = (e as Event & { fontfaces?: readonly FontFace[] }).fontfaces;
+  if (!faces?.length || faces.some((f) => themeUsesFamily(ACTIVE_THEME, f.family))) fire();
+}
+
 let watching = false;
 /** Called (once per frame at most) after theme fonts load. Returns an unsubscribe. */
 export function onFontsChanged(fn: () => void): () => void {
   listeners.add(fn);
   if (!watching && typeof document !== "undefined" && document.fonts?.addEventListener) {
     watching = true;
-    document.fonts.addEventListener("loadingdone", fire);
+    document.fonts.addEventListener("loadingdone", onLoadingDone);
   }
-  return () => listeners.delete(fn);
+  return () => {
+    listeners.delete(fn);
+    if (!listeners.size && watching) {
+      watching = false;
+      document.fonts.removeEventListener("loadingdone", onLoadingDone);
+    }
+  };
 }
 
 /** The font shorthands a theme draws its canvas text with (`<weight> 16px <stack>`). */
