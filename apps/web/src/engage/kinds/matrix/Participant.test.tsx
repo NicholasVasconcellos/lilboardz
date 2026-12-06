@@ -158,6 +158,19 @@ describe("MatrixParticipantResults", () => {
     const cells = [...r.host.querySelectorAll("table tbody tr")].map((tr) => tr.textContent);
     expect(cells[0]).toBe("Dark mode25852");
   });
+  it("own placements show as You rings and in the legend; bad mine is ignored", () => {
+    const r = render(<MatrixParticipantResults def={def()} results={results} mine={{ places: [["dark01", 20, 90], ["gone01", 1, 1]] }} />);
+    mounted.push(r);
+    const rings = r.host.querySelectorAll<HTMLElement>(".ob-mx-ring");
+    expect(rings).toHaveLength(1);
+    expect(rings[0]!.style.left).toBe("20%");
+    expect(rings[0]!.textContent).toBe("");
+    expect(r.host.textContent).toContain("You: Effort 20 · Impact 90");
+    const bad = render(<MatrixParticipantResults def={def()} results={results} mine={{ places: [["dark01", 500, 1]] }} />);
+    mounted.push(bad);
+    expect(bad.host.querySelectorAll(".ob-mx-ring")).toHaveLength(0);
+    expect(bad.host.textContent).not.toContain("You:");
+  });
   it("0 answers", () => {
     const r = render(<MatrixParticipantResults def={def()} results={{ ...results, respondents: 0 }} />);
     mounted.push(r);

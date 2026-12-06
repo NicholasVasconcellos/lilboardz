@@ -5,7 +5,7 @@
  * Must not import app or engine code (join chunk rule).
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { MATRIX_MID, matrixRows, type MatrixDef, type MatrixItem, type MatrixResponse, type MatrixResults } from "@open-board/schema/engage";
+import { MATRIX_MID, MatrixResponse as MatrixResponseSchema, matrixRows, type MatrixDef, type MatrixItem, type MatrixResponse, type MatrixResults } from "@open-board/schema/engage";
 import type { KindJoinUI, ParticipantProps } from "../types";
 import { clampValue, itemColor, readableOn } from "./plot";
 import "./matrix.css";
@@ -26,6 +26,7 @@ export const MX = {
   left: (n: number) => (n === 1 ? "1 item left to place." : `${n} items left to place.`),
   noAnswers: "No answers yet",
   answers: (n: number) => (n === 1 ? "1 answer" : `${n} answers`),
+  you: "You",
 } as const;
 
 type Places = Map<string, [number, number]>;
@@ -54,7 +55,7 @@ export function MiniGrid({
   def, dots, onPlace, disabled,
 }: {
   def: MatrixDef;
-  dots: Array<{ item: MatrixItem; index: number; x: number; y: number; hollow?: boolean; small?: boolean }>;
+  dots: Array<{ item: MatrixItem; index: number; x: number; y: number; hollow?: boolean; small?: boolean; ring?: boolean }>;
   onPlace?(x: number, y: number): void;
   disabled?: boolean;
 }) {
@@ -99,13 +100,14 @@ export function MiniGrid({
           <span className="ob-mx-q ob-mx-br">{def.quadrants.br}</span>
           {dots.map((d) => {
             const bg = itemColor(d.item.color);
+            const empty = d.hollow || d.ring;
             return (
               <span
-                key={d.item.id}
-                className={"ob-mx-dot" + (d.hollow ? " ob-mx-hollow" : "") + (d.small ? " ob-mx-small" : "")}
-                style={{ left: pct(d.x), top: pct(100 - d.y), background: d.hollow ? "transparent" : bg, color: readableOn(bg), borderColor: bg }}
+                key={(d.ring ? "you:" : "") + d.item.id}
+                className={"ob-mx-dot" + (d.hollow ? " ob-mx-hollow" : "") + (d.small ? " ob-mx-small" : "") + (d.ring ? " ob-mx-ring" : "")}
+                style={{ left: pct(d.x), top: pct(100 - d.y), background: empty ? "transparent" : bg, color: readableOn(bg), borderColor: bg }}
               >
-                {d.hollow ? "" : d.index + 1}
+                {empty ? "" : d.index + 1}
               </span>
             );
           })}
@@ -255,14 +257,17 @@ export function MatrixParticipant({ def, value, onChange, disabled }: Participan
   );
 }
 
-/** Group averages on the phone (no individual dots of other people). */
-export function MatrixParticipantResults({ def, results }: { def: MatrixDef; results: MatrixResults }) {
+/** Group averages on the phone (no individual dots of other people); `mine`: own placements as "You" rings. */
+export function MatrixParticipantResults({ def, results, mine }: { def: MatrixDef; results: MatrixResults; mine?: unknown }) {
   const rows = matrixRows(def, results);
   if (results.respondents === 0) return <p className="ob-join-line">{MX.noAnswers}</p>;
   const placed = rows.filter((r) => r.r);
+  const parsed = MatrixResponseSchema.safeParse(mine);
+  const you = parsed.success ? placesFrom(def, parsed.data) : new Map<string, [number, number]>();
+  const rings = rows.filter(({ item }) => you.has(item.id)).map(({ item, index }) => ({ item, index, x: you.get(item.id)![0], y: you.get(item.id)![1], ring: true }));
   return (
     <div className="ob-mx" aria-label="Results">
-      <MiniGrid def={def} dots={placed.map(({ item, index, r }) => ({ item, index, x: r!.x!, y: r!.y! }))} />
+      <MiniGrid def={def} dots={[...rings, ...placed.map(({ item, index, r }) => ({ item, index, x: r!.x!, y: r!.y! }))]} />
       <ul className="ob-join-results ob-mx-legend">
         {rows.map(({ item, index, r }) => (
           <li key={item.id}>
@@ -270,7 +275,12 @@ export function MatrixParticipantResults({ def, results }: { def: MatrixDef; res
               <span className="ob-mx-num" style={{ background: itemColor(item.color), color: readableOn(itemColor(item.color)) }} aria-hidden="true">{index + 1}</span>{" "}
               {item.text}
             </span>
-            <span className="ob-join-count">{r ? `${def.x.name} ${r.x} · ${def.y.name} ${r.y} · ${MX.answers(r.n)}` : MX.noAnswers}</span>
+            <span className="ob-join-count">
+              {r ? `${def.x.name} ${r.x} · ${def.y.name} ${r.y} · ${MX.answers(r.n)}` : MX.noAnswers}
+              {you.has(item.id) && (
+                <span className="ob-mx-you">{`${MX.you}: ${def.x.name} ${you.get(item.id)![0]} · ${def.y.name} ${you.get(item.id)![1]}`}</span>
+              )}
+            </span>
           </li>
         ))}
       </ul>

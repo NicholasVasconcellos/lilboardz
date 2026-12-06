@@ -37,6 +37,9 @@
   font-size: 13px; font-weight: 700; pointer-events: none; box-shadow: 0 0 0 2px var(--ob-panel);
 }
 .ob-mx-hollow { border-style: dashed; }
+/* Own placement on the results grid: a small ring under the group markers. */
+.ob-mx-ring { width: 16px; height: 16px; margin: -8px 0 0 -8px; box-shadow: none; }
+.ob-mx-you { display: block; font-size: 12px; font-weight: 400; }
 .ob-mx-xends { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ob-muted); }
 .ob-mx-xname { text-align: center; font-size: 13px; font-weight: 700; color: var(--ob-ink); }
 .ob-mx-hint { margin: 0; font-size: 14px; color: var(--ob-muted); }
