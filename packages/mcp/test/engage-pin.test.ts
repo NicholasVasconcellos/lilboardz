@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import type { Client } from '@modelcontextprotocol/client';
 import { CollabDoc } from '@open-board/schema/collab';
-import { EngageDoc, ENGAGE_MEDIA_MAP, MEDIA_MAP, MAX_PIN_IMAGE_BYTES, pinKind, refFor } from '@open-board/schema/engage';
+import { BOARD_MEDIA_FULL, EngageDoc, ENGAGE_MEDIA_MAP, MEDIA_MAP, MAX_BOARD_MEDIA_BYTES, MAX_PIN_IMAGE_BYTES, pinKind, refFor } from '@open-board/schema/engage';
 import { fakePng } from '@open-board/schema/engage/testing';
 import * as Y from 'yjs';
 import { BoardStore } from '../src/board/store.js';
@@ -69,6 +69,15 @@ describe('pin on image (MCP)', () => {
     // Reuse by media id.
     const r2 = await alice('create_activity', { def: { kind: 'pin', title: 'Again', imageMediaId: ref.id }, x: 600, y: 0 });
     expect((store().get(r2.data.activity.id)!.props as any).def.image.id).toBe(ref.id);
+  });
+
+  it('board picture budget full: says space frees up a day after a delete, and offers no capture', async () => {
+    const { alice, doc } = await ctx();
+    doc.getMap(MEDIA_MAP).set('f'.repeat(32), new Uint8Array(MAX_BOARD_MEDIA_BYTES));
+    const r = await alice('create_activity', { def: { kind: 'pin', title: 'Where?', imageBase64: b64(PNG) }, x: 0, y: 0 });
+    expect(r.error).toContain(BOARD_MEDIA_FULL);
+    expect(r.error).toMatch(/a day later/);
+    expect(r.error).not.toMatch(/imageFromShapeIds/);
   });
 
   it('rejects bad pictures and inputs', async () => {

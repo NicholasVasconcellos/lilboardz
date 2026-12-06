@@ -47,7 +47,7 @@ import { stripImageMetadata } from './imageMeta.js';
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
 import { CollabDoc } from '@open-board/schema/collab';
-import { boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, PinInput } from '@open-board/schema/engage';
+import { BOARD_MEDIA_FULL, boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, PinInput } from '@open-board/schema/engage';
 import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
 
 /** An activity card as the model sees it (plan 01, 6.1). */
@@ -761,7 +761,8 @@ export class BoardApi {
       }
       // No EXIF (GPS, camera serials) or text chunks on the board; size and hash checks see the stripped bytes.
       const ref = putBoardMedia(this.store.doc, stripImageMetadata(bytes), this.store.origin);
-      if (typeof ref === 'string') throw new BoardError('invalid_input', `${ref}; or pass imageFromShapeIds`);
+      // A capture (imageFromShapeIds) counts against the same board budget, so don't offer it then.
+      if (typeof ref === 'string') throw new BoardError('invalid_input', ref === BOARD_MEDIA_FULL ? ref : `${ref}; or pass imageFromShapeIds`);
       out.image = { ...ref, alt };
       out.source = { type: 'upload' };
     } else if (imageMediaId !== undefined) {

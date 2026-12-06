@@ -46,6 +46,9 @@ export function mediaBytes(map: Y.Map<unknown>, ref: MediaRef | null | undefined
   return checkMedia(ref, v) ? v : null;
 }
 
+/** Board picture budget is full. Deleted cards keep their pictures for MEDIA_ORPHAN_GRACE_MS (a day). */
+export const BOARD_MEDIA_FULL = "This board has too many pictures in pin activities. Delete an old pin activity; its picture is removed a day later, which frees up space.";
+
 /**
  * Store a picture in the board's media map (skipped when already there). Returns its ref, or an
  * error message (bad type or size, board budget). Runs inside the caller's transaction if any.
@@ -56,7 +59,7 @@ export function putBoardMedia(board: Y.Doc, bytes: Uint8Array, origin: unknown =
   const map = boardMedia(board);
   if (mediaBytes(map, ref)) return ref;
   if (boardMediaBytes(board) + bytes.length > MAX_BOARD_MEDIA_BYTES) {
-    return "This board has too many pictures in pin activities. Delete an old pin activity first.";
+    return BOARD_MEDIA_FULL;
   }
   board.transact(() => map.set(ref.id, bytes), origin);
   return ref;

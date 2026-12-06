@@ -325,6 +325,8 @@ describe("pin two-doc sync", () => {
       if (typeof r === "string") err = r;
     }
     expect(err).toMatch(/too many pictures/);
+    // Deleted cards keep their pictures for MEDIA_ORPHAN_GRACE_MS: the message says space frees up later.
+    expect(err).toMatch(/a day later/);
     expect(i * 150_000).toBeLessThanOrEqual(MAX_BOARD_MEDIA_BYTES + 150_000);
     rig.board.getMap(MEDIA_MAP).set("junk", 5);
     const t0 = 1_000_000;
