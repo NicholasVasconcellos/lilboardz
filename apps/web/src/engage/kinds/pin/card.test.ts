@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { PinDef, aggregatePins, boardMedia, refFor, type PinImageRef } from "@open-board/schema/engage";
 import { fakePng } from "@open-board/schema/engage/testing";
 import type { CardEnv } from "../types";
-import { attachPinMedia, onPinImageLoaded, pinImage } from "./boardImages";
+import { MAX_DECODED_BYTES, attachPinMedia, onPinImageLoaded, pinCacheBytes, pinImage } from "./boardImages";
 import { COPY, pictureBox, pinCard, pinNote } from "./card";
 
 const PNG = fakePng(400, 200, 3000);
@@ -44,7 +44,7 @@ function withBoard(bytes = true) {
 }
 
 describe("pin card", () => {
-  it("a picture the browser can't decode shows as missing, not loading forever", () => {
+  it("a picture the browser can't decode says it can't be shown, not missing or loading forever", () => {
     const made: Array<{ onerror: (() => void) | null }> = [];
     class FakeImage {
       onload: (() => void) | null = null;
@@ -66,10 +66,58 @@ describe("pin card", () => {
       expect(pinImage(REF).state).toBe("loading");
       made[0]!.onerror!();
       expect(redraws).toBe(1);
-      expect(pinImage(REF).state).toBe("missing");
+      expect(pinImage(REF).state).toBe("bad");
+      const c = stubCtx();
+      pinCard.drawCard(c.ctx, def(), null, env);
+      expect(c.texts).toContain(COPY.bad);
+      expect(c.texts).not.toContain(COPY.missing);
       off();
     } finally {
       create.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+  it("decoded pictures are capped by size; pictures in use stay, unused ones are evicted oldest first", () => {
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      complete = false;
+      naturalWidth = 0;
+      decoding = "";
+      src = "";
+    }
+    vi.stubGlobal("Image", FakeImage);
+    vi.useFakeTimers();
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    try {
+      const doc = withBoard(false);
+      const refs = Array.from({ length: 6 }, (_, i) => {
+        const b = fakePng(1280, 1280, 3000, 50 + i);
+        const r = { ...(refFor(b) as object), alt: "" } as PinImageRef;
+        boardMedia(doc).set(r.id, b);
+        return r;
+      });
+      const big = 1280 * 1280 * 4;
+      // All six on screen in the same frame: none is evicted (no decode loop), even over budget.
+      refs.forEach((r) => pinImage(r));
+      expect(pinCacheBytes()).toBe(6 * big);
+      expect(revoke).not.toHaveBeenCalled();
+      // Later only the last two are drawn: the others go, oldest first, until the cache fits.
+      vi.advanceTimersByTime(5000);
+      pinImage(refs[4]);
+      pinImage(refs[5]);
+      expect(pinCacheBytes()).toBeLessThanOrEqual(MAX_DECODED_BYTES);
+      expect(pinCacheBytes()).toBe(3 * big);
+      expect(revoke).toHaveBeenCalledTimes(3);
+      const made = create.mock.calls.length;
+      pinImage(refs[3]);
+      pinImage(refs[4]);
+      expect(create.mock.calls.length).toBe(made);
+    } finally {
+      create.mockRestore();
+      revoke.mockRestore();
+      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   });

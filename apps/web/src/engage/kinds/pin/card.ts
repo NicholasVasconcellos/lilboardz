@@ -23,6 +23,7 @@ export const COPY = {
   add: "Add a picture",
   capturing: "Capturing the picture…",
   missing: "Picture missing",
+  bad: "This picture can't be shown",
   loading: "Loading the picture…",
 } as const;
 
@@ -99,7 +100,7 @@ export const pinCard: KindCanvasUI<PinDef, PinResults> = {
       ctx.fillStyle = env.muted;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(pic.state === "loading" ? COPY.loading : placeholder(def), b.x + b.w / 2, b.y + b.h / 2);
+      ctx.fillText(pic.state === "loading" ? COPY.loading : pic.state === "bad" ? COPY.bad : placeholder(def), b.x + b.w / 2, b.y + b.h / 2);
     }
     if (s && def.display === "heatmap") {
       const r = (1.6 * Math.max(b.w, b.h)) / PIN_GRID;
