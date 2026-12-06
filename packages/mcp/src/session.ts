@@ -10,7 +10,7 @@ import * as Y from 'yjs';
 import { createHash } from 'node:crypto';
 import { CollabDoc, type Author } from '@open-board/schema/collab';
 import { VersionError, markEditor } from '@open-board/schema/versions';
-import { BoardApi, DEFAULT_LIMITS, type Limits } from './board/api.js';
+import { BoardApi, DEFAULT_LIMITS, MAX_VERSION_READS_PER_CALL, type Limits } from './board/api.js';
 import { BoardStore } from './board/store.js';
 import type { BoardBackend, EngageHandle } from './board/backend.js';
 import {
@@ -488,7 +488,11 @@ export class BoardService {
     try {
       const state = Y.encodeStateAsUpdate(h.doc);
       if (state.byteLength > MAX_DOC_BYTES) throw new BoardError('limit_exceeded', 'board is too large for scripts');
-      const r = await this.pool.run(p.userId, { state, code, sandbox: this.sandbox, limits: this.limits, privateTag: this.privateTag(p, h.doc), author: this.commentAuthor(p) });
+      // Reserve version opens from the board's per-minute limit (as get_version); unused ones go back.
+      const versionReads = this.versionReads.takeUpTo(boardId, MAX_VERSION_READS_PER_CALL);
+      const r = await this.pool.run(p.userId, { state, code, sandbox: this.sandbox, limits: this.limits, privateTag: this.privateTag(p, h.doc), author: this.commentAuthor(p), versionReads });
+      // A killed or crashed worker reports no count: keep the reservation spent.
+      if (r.versionReads !== undefined) this.versionReads.refund(boardId, versionReads - r.versionReads);
       if (!r.ok || dryRun || !r.diff) return { ...r, diff: undefined, saved: false };
       if (r.deletes > 0) this.requireScope(p, SCOPES.delete);
       this.commit(p, boardId, h.doc, r.diff, r.changedIds ?? []);

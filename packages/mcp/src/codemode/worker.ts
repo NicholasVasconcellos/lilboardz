@@ -17,6 +17,8 @@ export interface ScriptJob {
   /** Private-mode tag for shapes the script creates (see BoardStore.privateTag). */
   privateTag?: { session: string; key: string };
   author?: CommentAuthor;
+  /** Versions the script may open (tokens reserved from the board's version-read limit). */
+  versionReads?: number;
 }
 export interface ScriptJobResult {
   id: number;
@@ -32,6 +34,8 @@ export interface ScriptJobResult {
   changed: number;
   changedIds?: string[];
   diff?: Uint8Array;
+  /** Versions the script opened. */
+  versionReads?: number;
 }
 
 export async function runJob(job: ScriptJob): Promise<ScriptJobResult> {
@@ -41,16 +45,17 @@ export async function runJob(job: ScriptJob): Promise<ScriptJobResult> {
   const store = new BoardStore(stage, 'mcp-stage');
   if (job.privateTag) store.privateTag = job.privateTag;
   const api = new BoardApi(store, false, job.limits, job.author);
+  if (job.versionReads !== undefined) api.versionReadBudget = job.versionReads;
   const base = { id: job.id, writes: 0, deletes: 0, changed: 0 };
   try {
     const run = await runScript(job.code, hostMethods(api), job.sandbox);
-    const counts = { writes: api.writes, deletes: api.deletes, changed: api.changed.size };
+    const counts = { writes: api.writes, deletes: api.deletes, changed: api.changed.size, versionReads: api.versionReads };
     if (run.ok && api.poisoned) return { ...base, ...counts, ok: false, error: 'limit_exceeded: a limit was hit during the script (even if caught); nothing was saved', logs: run.logs, ms: run.ms, hostCalls: run.hostCalls };
     if (!run.ok) return { ...base, ...counts, ok: false, error: run.error, logs: run.logs, ms: run.ms, hostCalls: run.hostCalls };
     const diff = api.changed.size ? Y.encodeStateAsUpdate(stage, sv) : undefined;
     return { ...base, ...counts, ok: true, result: run.result, logs: run.logs, ms: run.ms, hostCalls: run.hostCalls, diff, changedIds: [...api.changed] };
   } catch (e) {
-    return { ...base, ok: false, error: e instanceof BoardError ? e.message : 'sandbox error', errorCode: e instanceof BoardError ? e.code : undefined, logs: '', ms: 0, hostCalls: 0 };
+    return { ...base, versionReads: api.versionReads, ok: false, error: e instanceof BoardError ? e.message : 'sandbox error', errorCode: e instanceof BoardError ? e.code : undefined, logs: '', ms: 0, hostCalls: 0 };
   } finally {
     stage.destroy();
   }

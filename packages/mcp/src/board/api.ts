@@ -232,7 +232,9 @@ export class BoardApi {
   /** Set once a limit is hit. A poisoned run must never be committed, even if the caller caught the error. */
   poisoned = false;
   /** Versions opened by this call or script (see MAX_VERSION_READS_PER_CALL). */
-  private versionReads = 0;
+  versionReads = 0;
+  /** Versions this call may open: MAX_VERSION_READS_PER_CALL, or fewer left in the board's per-minute limit (scripts). */
+  versionReadBudget = MAX_VERSION_READS_PER_CALL;
   readonly changed = new Set<string>();
   readonly commentStore: CommentsStore;
   constructor(
@@ -513,9 +515,11 @@ export class BoardApi {
    * its shapes (find query). Reads a throwaway copy; the board is untouched.
    */
   version(id: string, find?: FindQuery) {
-    if (++this.versionReads > MAX_VERSION_READS_PER_CALL) {
+    if (this.versionReads >= this.versionReadBudget) {
+      if (this.versionReadBudget < MAX_VERSION_READS_PER_CALL) throw new BoardError('rate_limited', 'too many versions opened on this board in the last minute; wait and retry');
       throw new BoardError('limit_exceeded', `at most ${MAX_VERSION_READS_PER_CALL} versions can be opened per call or script`);
     }
+    this.versionReads++;
     const v = readVersion(this.store.doc, String(id));
     const cur = docContent(this.store.doc);
     const plan = restorePlan(cur.records, cur.meta, v);
