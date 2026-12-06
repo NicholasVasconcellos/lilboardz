@@ -5,6 +5,7 @@ import { placeNext } from '@open-board/schema';
 import { BoardStore, bounds } from '../src/board/store.js';
 import { BoardApi, MAX_FLOW_STEPS } from '../src/board/api.js';
 import { buildServer } from '../src/tools.js';
+import { CollabDoc } from '@open-board/schema/collab';
 import { setup, principal } from './helpers.js';
 
 const fresh = () => { const doc = new Y.Doc(); return { doc, api: new BoardApi(new BoardStore(doc), false) }; };
@@ -52,6 +53,19 @@ describe('next() modes and flow()', () => {
     const [a] = api.create({ type: 'geo', x: 0, y: 0, parentId: f, props: { w: 100, h: 60 } });
     expect(api.get(api.next(a!, 'right').id).parentId).toBe(f); // x 180..280: inside
     expect(api.get(api.next(a!, 'bottom').id).parentId).toBe('page:main'); // y 140..200: centre outside
+  });
+
+  it("next() skips a frame private mode hides from this agent (#148)", () => {
+    for (const [agent, want] of [['agent-x', 'page:main'], ['person-1', 'frame']] as const) {
+      const { doc, api } = fresh();
+      const mode = new CollabDoc(doc).startPrivateMode({ key: 'person-1', name: 'P', color: '#123456' });
+      const st = store(api);
+      st.privateTag = { session: mode.id, key: 'person-1' };
+      const [f] = api.create({ type: 'frame', x: -50, y: -50, props: { w: 400, h: 200, name: 'T' } });
+      st.privateTag = { session: mode.id, key: agent };
+      const [a] = api.create({ type: 'geo', x: 0, y: 0, props: { w: 100, h: 60 } });
+      expect(api.get(api.next(a!, 'right').id).parentId).toBe(want === 'frame' ? f : want);
+    }
   });
 
   it('flow() builds a chain, a branch and a jump back in one call', () => {

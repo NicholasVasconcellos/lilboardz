@@ -46,7 +46,7 @@ import { describeCommands, planCommand, type CommandInfo } from '@open-board/sch
 import { stripImageMetadata } from './imageMeta.js';
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
-import { CollabDoc } from '@open-board/schema/collab';
+import { CollabDoc, isHiddenPrivate } from '@open-board/schema/collab';
 import { boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, PinInput } from '@open-board/schema/engage';
 import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
 
@@ -1270,9 +1270,15 @@ export class BoardApi {
     return describeCommands();
   }
 
-  /** Frame under a page point: `prefer` if it contains it, else the smallest one that does. */
+  /**
+   * Frame under a page point: `prefer` if it contains it, else the smallest one that does.
+   * Skips frames private mode hides from this agent (as the app's frameAt does).
+   */
   private frameAtPoint(p: { x: number; y: number }, prefer?: string): string | undefined {
+    const tag = this.store.privateTag;
+    const mode = tag ? new CollabDoc(this.store.doc).privateMode() : null;
     const inside = (f: ShapeRecord) => {
+      if (tag && isHiddenPrivate(f.meta, mode, tag.key)) return false;
       const b = bounds(f);
       return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
     };

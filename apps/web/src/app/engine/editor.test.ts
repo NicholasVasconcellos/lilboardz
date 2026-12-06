@@ -1275,6 +1275,12 @@ describe("nested frames (swimlanes)", () => {
     expect(ed.frameAt({ x: 500, y: 20 }, new Set())?.id).toBe(POOL);
   });
 
+  it("frameAt skips frames hidden by private mode", () => {
+    const ed = pool();
+    ed.setHidden((s) => s.id === LANE_B);
+    expect(ed.frameAt({ x: 500, y: 400 }, new Set())?.id).toBe(POOL);
+  });
+
   it("re-sorts when a frame's parent changes", () => {
     const ed = pool();
     ed.zOrder();
