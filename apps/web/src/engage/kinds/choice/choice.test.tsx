@@ -12,7 +12,7 @@ import { canvasKinds } from "../canvas";
 import { editorKinds } from "../editor";
 import { ChoiceBars } from "./ChoiceBars";
 import { choiceCard, choiceLayout } from "./card";
-import { ChoiceEditor } from "./Editor";
+import { CHOICE_EDITOR_COPY, ChoiceEditor } from "./Editor";
 import { choiceHint } from "./Participant";
 
 vi.mock("../../../app/engine/effects", async (orig) => {
@@ -145,7 +145,14 @@ describe("editor", () => {
     const e = mountEditor(def({ options: opts("a", "b") }));
     type(e.rows()[1], "  ");
     expect(e.onChange).not.toHaveBeenCalled();
-    expect(e.r.host.textContent).toContain("Add at least 2 options");
+    expect(e.r.host.textContent).toContain(CHOICE_EDITOR_COPY.tooFew);
+    const msg = e.r.host.querySelector('[role="alert"]')!;
+    expect(e.rows()[1]!.getAttribute("aria-describedby")).toBe(msg.id);
+    expect(e.rows()[1]!.getAttribute("aria-invalid")).toBe("true");
+    expect(e.rows()[0]!.getAttribute("aria-invalid")).toBeNull();
+    type(e.rows()[1], "c");
+    expect(e.r.host.querySelector('[role="alert"]')).toBeNull();
+    expect(e.rows()[1]!.getAttribute("aria-describedby")).toBeNull();
     e.r.unmount();
   });
   it("duplicate warning", () => {
@@ -172,6 +179,7 @@ describe("editor", () => {
     e.onChange.mockClear();
     type(e.rows()[1], "");
     expect(e.onChange).not.toHaveBeenCalled();
+    expect(e.r.host.textContent).toContain(CHOICE_EDITOR_COPY.lockedCount(3));
     e.r.unmount();
   });
   it("reorder moves the option", () => {
