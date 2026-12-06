@@ -4,7 +4,7 @@ import { getKind, MatrixDef, matrixKind, RESPONSES_MAP, type ResponseEnvelope } 
 import { byText, click, render, type } from "../../../test/render";
 import { mountJoin } from "../../../join/testing";
 import { joinKinds } from "../join";
-import { MatrixParticipant, MatrixParticipantResults, MX } from "./Participant";
+import { DRAFT_PREFIX, loadDraft, MatrixParticipant, MatrixParticipantResults, MX } from "./Participant";
 
 const def = (over: Partial<MatrixDef> = {}): MatrixDef => ({ ...MatrixDef.parse(matrixKind.examples.def), ...over });
 
@@ -138,6 +138,45 @@ describe("MatrixParticipant", () => {
     const m = mount(def({ items: [{ id: "evil01", text: evil, color: "red" }] }));
     expect(m.el.querySelector("img")).toBeNull();
     expect(m.h2()).toContain(evil);
+  });
+});
+
+describe("matrix draft (localStorage, per revision)", () => {
+  afterEach(() => localStorage.clear());
+  const mountSeed = (seed: string, d = def(), value: unknown = null) => {
+    const onChange = vi.fn();
+    const r = render(<MatrixParticipant def={d} value={value as never} onChange={onChange} disabled={false} seed={seed} />);
+    mounted.push(r);
+    return { el: r.host, onChange, r };
+  };
+
+  it("placements survive a reload and come back at the review", () => {
+    const a = mountSeed("k|act|0");
+    type(a.el.querySelectorAll<HTMLInputElement>('input[type="range"]')[0], "70");
+    a.r.unmount();
+    mounted = mounted.filter((m) => m !== a.r);
+    expect(JSON.parse(localStorage.getItem(`${DRAFT_PREFIX}k|act|0`)!)).toEqual({ places: [["dark01", 70, 50]] });
+    const b = mountSeed("k|act|0");
+    expect(b.el.querySelector("h2")!.textContent).toBe(MX.check);
+    expect(b.onChange.mock.calls.at(-1)?.[0]).toEqual({ places: [["dark01", 70, 50]] });
+  });
+
+  it("a new revision (host reset) starts fresh and drops the old draft; bad drafts are ignored", () => {
+    localStorage.setItem(`${DRAFT_PREFIX}k|act|0`, JSON.stringify({ places: [["dark01", 70, 50]] }));
+    const a = mountSeed("k|act|1");
+    expect(a.el.textContent).toContain("Item 1 of 3");
+    type(a.el.querySelectorAll<HTMLInputElement>('input[type="range"]')[0], "10");
+    expect(localStorage.getItem(`${DRAFT_PREFIX}k|act|0`)).toBeNull();
+    localStorage.setItem(`${DRAFT_PREFIX}k|other|0`, JSON.stringify({ places: [["dark01", 999, 50]] }));
+    const b = mountSeed("k|other|0");
+    expect(b.el.textContent).toContain("Item 1 of 3");
+    expect(loadDraft("k|other|0", def())).toBeNull();
+  });
+
+  it("a sent answer (Change answer) wins over the draft", () => {
+    localStorage.setItem(`${DRAFT_PREFIX}k|act|0`, JSON.stringify({ places: [["dark01", 70, 50]] }));
+    const a = mountSeed("k|act|0", def(), { places: [["tmpl01", 5, 5]] });
+    expect(a.onChange.mock.calls.at(-1)?.[0]).toEqual({ places: [["tmpl01", 5, 5]] });
   });
 });
 

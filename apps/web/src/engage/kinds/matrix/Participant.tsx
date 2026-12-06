@@ -48,6 +48,42 @@ export function responseOf(def: MatrixDef, places: Places): MatrixResponse | nul
   return { places: list };
 }
 
+/** Draft per participant, activity and revision (the shell's seed): `{ places }`, in localStorage. */
+export const DRAFT_PREFIX = "lb-engage-mx:";
+
+interface Draft {
+  places: Places;
+}
+
+export function loadDraft(seed: string | undefined, def: MatrixDef): Draft | null {
+  if (!seed) return null;
+  try {
+    const raw = JSON.parse(localStorage.getItem(DRAFT_PREFIX + seed) ?? "null") as { places?: unknown } | null;
+    if (!raw || typeof raw !== "object") return null;
+    const places = Array.isArray(raw.places) && raw.places.length ? MatrixResponseSchema.safeParse({ places: raw.places }) : null;
+    if (places && !places.success) return null;
+    return { places: placesFrom(def, places?.data ?? null) };
+  } catch {
+    return null;
+  }
+}
+
+export function saveDraft(seed: string | undefined, d: Draft): void {
+  if (!seed) return;
+  try {
+    // Drafts of older revisions of this activity (host reset) go.
+    const base = DRAFT_PREFIX + seed.slice(0, seed.lastIndexOf("|") + 1);
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k !== DRAFT_PREFIX + seed && k.startsWith(base)) localStorage.removeItem(k);
+    }
+    if (d.places.size === 0) localStorage.removeItem(DRAFT_PREFIX + seed);
+    else localStorage.setItem(DRAFT_PREFIX + seed, JSON.stringify({ places: [...d.places].map(([id, [x, y]]) => [id, x, y]) }));
+  } catch {
+    /* storage full or blocked */
+  }
+}
+
 const pct = (v: number) => `${v}%`;
 
 /** The square grid: interactive (one dot) or read-only (numbered dots). Hidden from screen readers. */
@@ -146,10 +182,11 @@ function Slider({ axis, item, value, onChange, disabled }: { axis: MatrixDef["x"
   );
 }
 
-export function MatrixParticipant({ def, value, onChange, disabled }: ParticipantProps<MatrixDef, MatrixResponse>) {
-  const [places, setPlaces] = useState<Places>(() => placesFrom(def, value));
-  // Coming back to change a sent answer starts at the review.
-  const [step, setStep] = useState(() => (value && placesFrom(def, value).size ? def.items.length : 0));
+export function MatrixParticipant({ def, value, onChange, disabled, seed }: ParticipantProps<MatrixDef, MatrixResponse>) {
+  const [draft] = useState(() => loadDraft(seed, def));
+  const [places, setPlaces] = useState<Places>(() => (value ? placesFrom(def, value) : draft?.places ?? new Map()));
+  // Coming back to change a sent answer (or to a saved draft) starts at the review.
+  const [step, setStep] = useState(() => ((value ? placesFrom(def, value) : draft?.places)?.size ? def.items.length : 0));
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
   const items = def.items;
@@ -169,6 +206,8 @@ export function MatrixParticipant({ def, value, onChange, disabled }: Participan
   useEffect(() => {
     onChange(responseOf(def, places));
   }, [places, def]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => saveDraft(seed, { places }), [places, seed]);
 
   // Screen readers announce the new item: focus its heading on every step (not on mount).
   useEffect(() => {
