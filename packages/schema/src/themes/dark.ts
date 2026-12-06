@@ -59,7 +59,7 @@ export const dark: BoardTheme = {
   hover: { ring: { color: "rgba(138, 162, 255, 0.8)", width: 1 }, glow: { color: "rgba(138, 162, 255, 0.55)", blur: 20 }, fadeMs: 120 },
   ui: {
     bg: BG, panel: PANEL, line: "#33373f", ink: INK, muted: MUTED,
-    accent: ACCENT, accentSoft: "#2a3358", radius: 12,
+    accent: ACCENT, accentSoft: "#2a3358", error: "#ff8787", warn: "#f2c14e", radius: 12,
     shadow: "0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.45)", blur: 0, font: "sans",
   },
   defaults: {
