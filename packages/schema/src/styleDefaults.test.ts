@@ -84,6 +84,18 @@ describe("resolveStyleDefaults", () => {
     expect(b.arrow.kind).toBe("straight");
     expect(b.arrow.color).toBe("grey");
   });
+  it("keeps a geo size with its layer's kind", () => {
+    const classic = getTheme("classic");
+    const r = resolveStyleDefaults(classic, { geo: { geo: "ellipse", w: 300, h: 200 } }, { geo: { geo: "triangle" } });
+    expect(r.geo.geo).toBe("triangle");
+    expect(r.geo.w).toBeUndefined();
+    expect(r.geo.h).toBeUndefined();
+    const same = resolveStyleDefaults(classic, { geo: { geo: "ellipse", w: 300, h: 200 } }, { geo: { geo: "ellipse", color: "red" } });
+    expect(same.geo).toMatchObject({ geo: "ellipse", w: 300, h: 200, color: "red" });
+    const own = resolveStyleDefaults(classic, { geo: { geo: "ellipse", w: 300, h: 200 } }, { geo: { geo: "triangle", w: 90, h: 80 } });
+    expect(own.geo).toMatchObject({ geo: "triangle", w: 90, h: 80 });
+    expect(resolveStyleDefaults(classic, { geo: { w: 300, h: 200 } }, { geo: { geo: "triangle" } }).geo.w).toBeUndefined();
+  });
 });
 
 describe("applyStyleDefaults", () => {

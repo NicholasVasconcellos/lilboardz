@@ -52,4 +52,26 @@ describe("StyleDefaultsStore", () => {
     a.set({ draw: { size: "l" } });
     expect(a.get()).toEqual({ draw: { size: "l" } });
   });
+
+  it("picks up another tab's changes from storage events", () => {
+    const s = mem();
+    const events = new EventTarget();
+    const a = new StyleDefaultsStore(s, events);
+    const b = new StyleDefaultsStore(s, null);
+    let calls = 0;
+    a.subscribe(() => calls++);
+    b.set({ sticky: { color: "pink" } });
+    expect(a.get()).toEqual({});
+    events.dispatchEvent(Object.assign(new Event("storage"), { key: "other" }));
+    expect(calls).toBe(0);
+    events.dispatchEvent(Object.assign(new Event("storage"), { key: STYLE_DEFAULTS_KEY }));
+    expect(a.get()).toEqual({ sticky: { color: "pink" } });
+    expect(calls).toBe(1);
+    events.dispatchEvent(Object.assign(new Event("storage"), { key: STYLE_DEFAULTS_KEY }));
+    expect(calls).toBe(1);
+    s.m.delete(STYLE_DEFAULTS_KEY);
+    events.dispatchEvent(Object.assign(new Event("storage"), { key: null }));
+    expect(a.get()).toEqual({});
+    expect(calls).toBe(2);
+  });
 });
