@@ -108,3 +108,16 @@ describe("Color", () => {
     expect(isHexColor("red")).toBe(false);
   });
 });
+
+describe("dash styles", () => {
+  const arrow = (dash: string) => parseRecord({
+    id: createShapeId(), type: "arrow", parentId: "page:main", index: "a1",
+    x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { start: { x: 0, y: 0 }, end: { x: 10, y: 0 }, bend: 0, color: "black", dash, size: "m", arrowheadStart: "none", arrowheadEnd: "arrow", text: "" },
+  });
+  it("accepts dash-dot and rejects unknown dashes", () => {
+    expect(arrow("dashdot")).not.toBeNull();
+    expect(arrow("dotted")).not.toBeNull();
+    expect(arrow("wavy")).toBeNull();
+  });
+});

@@ -6,22 +6,23 @@ import { Icon } from "../../icons";
 import { CbIcon } from "../icons";
 import { BarButton, BarGroup, ColorDot, ColorGrid, Popover, PopLabel, usePopover } from "../parts";
 
-const HEADS: Array<{ id: Arrowhead; label: string }> = [
+export const HEADS: Array<{ id: Arrowhead; label: string }> = [
   { id: "none", label: "None" },
   { id: "arrow", label: "Arrow" },
   { id: "dot", label: "Dot" },
 ];
-const TYPES: Array<{ id: ArrowKind; label: string }> = [
+export const TYPES: Array<{ id: ArrowKind; label: string }> = [
   { id: "straight", label: "Straight" },
   { id: "elbow", label: "Elbow" },
   { id: "curved", label: "Curved" },
 ];
-const DASHES = [
+export const DASHES = [
   { id: "solid", label: "Solid" },
   { id: "dashed", label: "Dashed" },
   { id: "dotted", label: "Dotted" },
+  { id: "dashdot", label: "Dash-dot" },
 ] as const;
-const SIZES: Array<{ id: SizeName; label: string }> = [
+export const SIZES: Array<{ id: SizeName; label: string }> = [
   { id: "s", label: "Thin" },
   { id: "m", label: "Medium" },
   { id: "l", label: "Thick" },
@@ -29,7 +30,7 @@ const SIZES: Array<{ id: SizeName; label: string }> = [
 ];
 
 /** Line with a head at the right end (mirrored for the start). */
-function HeadIcon({ head, atStart, size = 26 }: { head: Arrowhead | null; atStart: boolean; size?: number }) {
+export function HeadIcon({ head, atStart, size = 26 }: { head: Arrowhead | null; atStart: boolean; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true" style={atStart ? { transform: "scaleX(-1)" } : undefined}>
       <line x1="3" y1="11" x2={head === "arrow" || head === "dot" ? 16 : 19} y2="11" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -103,7 +104,7 @@ export function ArrowSection(props: SectionProps) {
               <button key={d.id} type="button" aria-pressed={sel.dash === d.id} aria-label={d.label} title={d.label} onClick={() => editor.setStyle("dash", d.id)}>
                 <svg width="40" height="12" viewBox="0 0 40 12" aria-hidden="true">
                   <line x1="3" y1="6" x2="37" y2="6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"
-                    strokeDasharray={d.id === "dashed" ? "6 5" : d.id === "dotted" ? "0.1 5" : undefined} />
+                    strokeDasharray={d.id === "dashed" ? "6 5" : d.id === "dotted" ? "0.1 5" : d.id === "dashdot" ? "6 3.5 0.1 3.5" : undefined} />
                 </svg>
               </button>
             ))}

@@ -17,6 +17,7 @@ const DASHES: Array<{ id: DashKind; label: string }> = [
   { id: "solid", label: "Solid" },
   { id: "dashed", label: "Dashed" },
   { id: "dotted", label: "Dotted" },
+  { id: "dashdot", label: "Dash-dot" },
 ];
 const SIZES: SizeName[] = ["s", "m", "l", "xl"];
 const SIZE_LABEL: Record<SizeName, string> = { s: "Thin", m: "Medium", l: "Thick", xl: "Extra thick" };
@@ -144,7 +145,7 @@ export function StyleBar({ editor }: { editor: Editor }) {
             <button key={d.id} className="ob-btn ob-btn-sm" aria-pressed={dash === d.id} aria-label={d.label} title={d.label} onClick={() => editor.setStyle("dash", d.id)}>
               <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
                 <line x1="3" y1="11" x2="19" y2="11" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
-                  strokeDasharray={d.id === "dashed" ? "5 4" : d.id === "dotted" ? "0.1 4" : undefined} />
+                  strokeDasharray={d.id === "dashed" ? "5 4" : d.id === "dotted" ? "0.1 4" : d.id === "dashdot" ? "5 3 0.1 3" : undefined} />
               </svg>
             </button>
           ))}
@@ -165,6 +166,13 @@ export function StyleBar({ editor }: { editor: Editor }) {
               </button>
             ),
           )}
+        </div>
+      )}
+      {!sel && ui.stylesChanged && (
+        <div className="ob-group" role="group" aria-label="Default style">
+          <button className="ob-btn ob-btn-sm ob-text-btn" title="Back to your default style" onClick={() => editor.resetStyles(editor.toolStyleType())}>
+            Reset
+          </button>
         </div>
       )}
       {sel && (

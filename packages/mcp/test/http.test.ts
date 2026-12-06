@@ -91,7 +91,7 @@ describe('HTTP transport', () => {
   it('modern client: lists tools and edits a board end to end', async () => {
     const c = await client(await token());
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'list_shape_kinds', 'create_shapes', 'update_shapes', 'reset_aspect_ratio', 'delete_shapes', 'connect_shapes', 'move_connector_segment', 'set_connection_anchor', 'add_next_shape', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'move_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'run_board_script', 'list_shape_packs', 'search_pack_shapes', 'add_pack_shapes', 'import_shape_pack', 'undo_last_change', 'list_versions', 'get_version', 'save_version', 'rename_version', 'restore_version', 'get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'poll', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
+    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'list_shape_kinds', 'create_shapes', 'update_shapes', 'reset_aspect_ratio', 'delete_shapes', 'connect_shapes', 'move_connector_segment', 'set_connection_anchor', 'add_next_shape', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'move_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'get_default_styles', 'set_default_styles', 'run_board_script', 'list_shape_packs', 'search_pack_shapes', 'add_pack_shapes', 'import_shape_pack', 'undo_last_change', 'list_versions', 'get_version', 'save_version', 'rename_version', 'restore_version', 'get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'poll', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
     expect(tools.find((t) => t.name === 'find_shapes')?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === 'delete_shapes')?.annotations?.destructiveHint).toBe(true);
 
@@ -127,6 +127,19 @@ describe('HTTP transport', () => {
     expect(new BoardStore(ctx.doc).themeId()).toBe('dark');
     expect((await c.callTool({ name: 'set_board_theme', arguments: { boardId: 'b1', themeId: 'nope' } })).isError).toBe(true);
     expect((await c.callTool({ name: 'apply_theme_to_shapes', arguments: { boardId: 'b1' } })).isError).toBeFalsy();
+    const setDefaults = await c.callTool({ name: 'set_default_styles', arguments: { boardId: 'b1', styles: { arrow: { kind: 'elbow', arrowheadStart: 'dot' } } } });
+    expect(setDefaults.structuredContent).toMatchObject({ board: { arrow: { kind: 'elbow', arrowheadStart: 'dot' } }, effective: { arrow: { kind: 'elbow' } } });
+    const two = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'geo', x: 5000, y: 0 }, { type: 'geo', x: 5400, y: 0 }] } });
+    const [g1, g2] = (two.structuredContent as { ids: string[] }).ids;
+    const linked = await c.callTool({ name: 'connect_shapes', arguments: { boardId: 'b1', fromId: g1, toId: g2 } });
+    expect(linked.isError).toBeFalsy();
+    const conn = new BoardStore(ctx.doc).shapes().filter((s) => s.type === 'arrow').pop()!;
+    expect(conn.props).toMatchObject({ kind: 'elbow', arrowheadStart: 'dot' });
+    expect((await c.callTool({ name: 'set_default_styles', arguments: { boardId: 'b1', styles: { arrow: { kind: 'zigzag' } } } })).isError).toBe(true);
+    expect((await c.callTool({ name: 'set_default_styles', arguments: { boardId: 'b1' } })).isError).toBe(true);
+    const got = await c.callTool({ name: 'get_default_styles', arguments: { boardId: 'b1' } });
+    expect((got.structuredContent as { board: object }).board).toEqual({ arrow: { kind: 'elbow', arrowheadStart: 'dot' } });
+    expect((await c.callTool({ name: 'set_default_styles', arguments: { boardId: 'b1', reset: true } })).structuredContent).toMatchObject({ board: {} });
     const script = await c.callTool({ name: 'run_board_script', arguments: { boardId: 'b1', code: `return board.find({text:'from mcp'}).total` } });
     expect((script.structuredContent as { result: number }).result).toBe(1);
     const ids = (created.structuredContent as { ids: string[] }).ids;

@@ -3,7 +3,7 @@
  *
  * Y.Doc layout (SCHEMA_VERSION 1):
  *   doc.getMap(ROOT_MAP)        -> Y.Map<id, Y.Map<field, value>>   (one Y.Map per record)
- *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string, icon?: BoardIcon, theme?: string }
+ *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string, icon?: BoardIcon, theme?: string, styleDefaults?: StyleDefaults }
  *   doc.getMap("versions")      -> saved versions of the board (see ./versions, outside the undo scope)
  * Record fields are stored flat on the record Y.Map. `props` and `meta` are
  * stored as plain JSON values (replaced as a whole on change).
@@ -48,7 +48,7 @@ export const Color = z.union([z.enum(COLORS), z.string().regex(HEX_COLOR_RE, "ex
 export const Size = z.enum(["s", "m", "l", "xl"]);
 export const Align = z.enum(["start", "middle", "end"]);
 export const Fill = z.enum(["none", "semi", "solid", "white"]);
-export const Dash = z.enum(["solid", "dashed", "dotted"]);
+export const Dash = z.enum(["solid", "dashed", "dotted", "dashdot"]);
 /**
  * Shape kind id (see @open-board/shapes). Open-ended so new built-ins and shape packs
  * (`<packId>/<shapeId>`) don't need a schema change; clients draw unknown ids as rectangles.
@@ -304,4 +304,5 @@ export function collectRecords(raw: readonly unknown[]): CollectedRecords {
 }
 
 export * from "./theme";
+export * from "./styleDefaults";
 export { THEMES, DEFAULT_THEME_ID, classic, getTheme, isThemeId, themePatch, type ThemePatchOptions } from "./themes";

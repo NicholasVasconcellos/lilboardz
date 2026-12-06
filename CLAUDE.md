@@ -15,6 +15,7 @@
 - Board caps (`MAX_RECORDS`, `MAX_TOTAL_POINTS` in `packages/schema`) bound what this client loads, renders and writes. They don't bound the shared Y.Doc: a peer can still send a bigger doc, and it syncs and persists in full. Records past the caps just stay out of the store.
 - Text being edited is merged against the exact base (the Yjs item a remote `props` write replaced; see `TextEditor.remoteChanged`). Text stays one string per record; don't switch to Y.Text (schema and MCP depend on it).
 - CSP is injected at build (`vite.config.ts`). New external origins (signaling, embeds, fonts) must be added there.
+- Theme webfonts: self-host latin woff2 + license under `apps/web/src/app/ui/themes/fonts/` (OFL ok), `@font-face` in the theme's CSS; never a font CDN. Rough (hand-drawn) strokes: theme token `rough`, `apps/web/src/app/engine/rough.ts` (cached per shape, seeded by id).
 - No inline `<script>`; no `eval`/`new Function`. Actions pinned to commit SHAs.
 - Deps: no GPL/AGPL/BUSL; no tldraw packages.
 - Before PR: `npm run typecheck && npm test && npm run build` must pass.

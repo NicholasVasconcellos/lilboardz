@@ -2,7 +2,7 @@
  * BoardStore: one Y.Doc per board, laid out as described in @open-board/schema.
  *
  *   doc.getMap(ROOT_MAP): id -> Y.Map of flat record fields (props/meta whole JSON)
- *   doc.getMap(META_MAP): { schemaVersion, name, theme? }
+ *   doc.getMap(META_MAP): { schemaVersion, name, icon?, theme?, styleDefaults? }
  *
  * Every record read from the doc goes through parseRecord; invalid records are
  * ignored (kept out of the cache). Local writes use LOCAL_ORIGIN so only they
@@ -12,8 +12,8 @@ import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { sameJson, type RestorePlan, type VersionMeta } from "@open-board/schema/versions";
 import {
-  MAX_BOARD_NAME, MAX_RECORDS, MAX_TOTAL_POINTS, MAX_TOTAL_SVG_BYTES, META_MAP, ROOT_MAP, SCHEMA_VERSION, THEME_META_KEY, ThemeId, isShape, parseRecord,
-  parseBoardIcon, parseBoardName, type AnyRecord, type BoardIcon, type BindingRecord, type ShapeRecord,
+  MAX_BOARD_NAME, MAX_RECORDS, MAX_TOTAL_POINTS, MAX_TOTAL_SVG_BYTES, META_MAP, ROOT_MAP, SCHEMA_VERSION, STYLE_DEFAULTS_META_KEY, THEME_META_KEY, ThemeId, isShape, parseRecord,
+  parseBoardIcon, parseBoardName, parseStyleDefaults, type AnyRecord, type StyleDefaults, type BoardIcon, type BindingRecord, type ShapeRecord,
 } from "@open-board/schema";
 
 export const LOCAL_ORIGIN = Symbol("open-board-local");
@@ -172,6 +172,21 @@ export class BoardStore {
     const theme = this.getThemeId();
     if (theme) meta.theme = theme;
     return meta;
+  }
+  /** Board default styles for new objects (validated; bad remote values read as {}). */
+  getStyleDefaults(): StyleDefaults {
+    return parseStyleDefaults(this.meta.get(STYLE_DEFAULTS_META_KEY));
+  }
+  /** Replace the board's default styles (an undo step). Empty removes the key. */
+  setStyleDefaults(d: StyleDefaults) {
+    const v = parseStyleDefaults(d);
+    const empty = Object.keys(v).length === 0;
+    const cur = this.meta.get(STYLE_DEFAULTS_META_KEY);
+    if (empty ? cur === undefined : JSON.stringify(cur) === JSON.stringify(v)) return;
+    this.transact(() => {
+      if (empty) this.meta.delete(STYLE_DEFAULTS_META_KEY);
+      else this.meta.set(STYLE_DEFAULTS_META_KEY, v);
+    });
   }
   subscribeMeta(l: () => void) {
     this.metaListeners.add(l);

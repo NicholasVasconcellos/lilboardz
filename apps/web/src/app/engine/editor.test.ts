@@ -8,7 +8,7 @@ import { dist, distToPolyline } from "./geom";
 import { surfaceOutline } from "./render";
 import { ACTIVE_THEME, setActiveTheme } from "./theme";
 import type { Vec } from "./camera";
-import { ArrowCreateInteraction, ArrowHandleInteraction, ElbowSegmentInteraction, TranslateInteraction } from "./tools";
+import { ArrowCreateInteraction, ArrowHandleInteraction, CreateBoxInteraction, ElbowSegmentInteraction, TranslateInteraction } from "./tools";
 
 // jsdom has no 2D canvas or ResizeObserver; the engine only needs no-op stand-ins.
 beforeAll(() => {
@@ -454,7 +454,7 @@ describe("arrows touch the drawn edge in every theme", () => {
   });
   afterEach(() => setActiveTheme(getTheme("classic")));
 
-  for (const themeId of ["classic", "dark", "glass", "3d", "amorphous"]) {
+  for (const themeId of ["classic", "dark", "glass", "3d", "amorphous", "paper"]) {
     for (const geo of ["rectangle", "ellipse", "diamond", "triangle"]) {
       it(`${themeId} / ${geo}`, () => {
         const ed = mk();
@@ -704,5 +704,30 @@ describe("connections snap to the real outline", () => {
     const left = ed.quickDots(ed.store.getShape("shape:aaaaaa01")!).find((d) => d.dir === "left")!;
     expect(left.p.y).toBe(50);
     expect(left.p.x).toBeGreaterThan(0); // in front of the notch, not off the box
+  });
+});
+
+describe("shapes panel pick", () => {
+  it("stays marked while armed, reports the placement, then clears", () => {
+    const ed = mk();
+    ed.setTool("geo", "ellipse");
+    ed.setPanelPick("geo:ellipse");
+    expect(ed.panelPick).toBe("geo:ellipse");
+    let pickAtPlace: string | null = "none";
+    ed.onPlaced(() => { pickAtPlace = ed.panelPick; });
+    const it = new CreateBoxInteraction(ed, ptr(100, 100), "geo");
+    it.up();
+    expect(ed.store.shapes()).toHaveLength(1);
+    expect(pickAtPlace).toBe("geo:ellipse");
+    expect(ed.tool).toBe("select");
+    expect(ed.panelPick).toBeNull();
+  });
+
+  it("any tool change drops the pick", () => {
+    const ed = mk();
+    ed.setTool("geo", "ellipse");
+    ed.setPanelPick("geo:ellipse");
+    ed.setTool("sticky");
+    expect(ed.panelPick).toBeNull();
   });
 });

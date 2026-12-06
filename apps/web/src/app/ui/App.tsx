@@ -31,8 +31,10 @@ import { SessionOverlays } from "./collab/Overlays";
 import { captureFileName } from "./collab/capture";
 import { Minimap } from "./Minimap";
 import { ShortcutsDialog } from "./Shortcuts";
+import { DefaultStylesDialog } from "./DefaultStylesDialog";
+import { IntroDialog } from "./IntroDialog";
 import { usePrefs } from "./TopBar";
-import type { BoardIcon } from "@open-board/schema";
+import type { BoardIcon, StyleDefaults } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
 import { VersionHistory } from "../versions/history";
 import { HistoryMode, NameVersionDialog, versionErrorText } from "./VersionHistory";
@@ -51,7 +53,7 @@ export function readBoardId(): string {
 }
 
 /** Records waiting to be loaded into a freshly created board (Open file). */
-let pendingImport: { boardId: string; name: string; icon?: BoardIcon | ""; records: AnyRecord[]; theme?: string; overLimit: number } | null = null;
+let pendingImport: { boardId: string; name: string; icon?: BoardIcon | ""; records: AnyRecord[]; theme?: string; styleDefaults?: StyleDefaults; overLimit: number } | null = null;
 
 export function App() {
   const [boardId, setBoardId] = useState(readBoardId);
@@ -145,6 +147,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           if (pending.name) store.setName(pending.name);
           if (pending.icon) store.setIcon(pending.icon);
           if (pending.theme) store.setThemeId(pending.theme);
+          if (pending.styleDefaults) store.setStyleDefaults(pending.styleDefaults);
         });
         store.undoManager.clear();
         ed.zoomToFit();
@@ -190,6 +193,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   }, [editor]);
 
   const [shortcuts, setShortcuts] = useState(false);
+
+  const [defaultStyles, setDefaultStyles] = useState(false);
   const p = usePrefs();
 
   const actions = useMemo<MenuActions | null>(() => {
@@ -211,12 +216,13 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       duplicateBoard: () => {
         const id = createBoardId();
         const records = visibleRecords();
-        pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0, theme: store.getThemeId() };
+        pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0, theme: store.getThemeId(), styleDefaults: store.getStyleDefaults() };
         location.hash = id;
       },
       showShortcuts: () => setShortcuts(true),
       showHistory: () => setHistoryOpen(true),
       nameVersion: () => setNaming(true),
+      showDefaultStyles: () => setDefaultStyles(true),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
         const json = serializeBoard(store.getName(), visibleRecords());
@@ -352,6 +358,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <Toast editor={editor} />
           {p.minimap && <Minimap editor={editor} />}
           {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
+          {defaultStyles && <DefaultStylesDialog editor={editor} onClose={() => setDefaultStyles(false)} />}
+          <IntroDialog />
         </>
       )}
       {editor && versions && naming && !historyOpen && (

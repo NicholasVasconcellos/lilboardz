@@ -128,11 +128,5 @@ export const STICKY_SIZE = 200;
 export const STICKY_PADDING = 16;
 export const GEO_PADDING = 12;
 
-/** `{ strokeWidth }` when the active theme sets a default border width for shapes. */
-export function geoStrokeDefault(): { strokeWidth?: number } {
-  const w = ACTIVE_THEME.defaults.geo.strokeWidth;
-  return w === undefined ? {} : { strokeWidth: w };
-}
-
 /** Swatch for any stored color (palette name, custom hex, or junk → black). */
 export const swatch = (c: unknown): Swatch => (PALETTE as unknown as Record<string, Swatch>)[typeof c === "string" ? c : "black"]!;

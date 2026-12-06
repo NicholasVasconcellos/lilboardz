@@ -140,6 +140,9 @@ export function drawGrid(
     const t = 1 / dpr;
     for (let x = ox; x < w; x += s) ctx.rect(snap(x), 0, t, h);
     for (let y = oy; y < h; y += s) ctx.rect(0, snap(y), w, t);
+  } else if (grid.kind === "ruled") {
+    const t = Math.max(1, Math.round(dpr)) / dpr;
+    for (let y = oy; y < h; y += s) ctx.rect(0, snap(y), w, t);
   } else {
     const size = Math.max(1, Math.round(Math.min(1.6, Math.max(1, cam.z * 1.2)) * dpr)) / dpr;
     for (let x = ox; x < w; x += s) {
@@ -148,6 +151,11 @@ export function drawGrid(
     }
   }
   ctx.fill();
+  if (grid.margin && grid.margin.x < w) {
+    // Screen-fixed margin line (stays in view while panning, like a notebook's).
+    ctx.fillStyle = grid.margin.color;
+    ctx.fillRect(snap(grid.margin.x), 0, Math.max(1.5, 2 / dpr), h);
+  }
 }
 
 // ---------- surfaces ----------

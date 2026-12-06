@@ -314,3 +314,30 @@ describe("BoardStore version restore", () => {
     peer.destroy();
   });
 });
+
+describe("BoardStore style defaults", () => {
+  it("round trips, validates remote values and deletes when empty", () => {
+    const s = mk();
+    let calls = 0;
+    s.subscribeMeta(() => calls++);
+    expect(s.getStyleDefaults()).toEqual({});
+    s.setStyleDefaults({ sticky: { color: "pink" }, arrow: { kind: "elbow" } });
+    expect(s.getStyleDefaults()).toEqual({ sticky: { color: "pink" }, arrow: { kind: "elbow" } });
+    expect(calls).toBe(1);
+    s.setStyleDefaults({ sticky: { color: "pink" }, arrow: { kind: "elbow" } });
+    expect(calls).toBe(1);
+    s.doc.getMap(META_MAP).set("styleDefaults", { sticky: { color: "evil", w: 300 }, x: 1 });
+    expect(s.getStyleDefaults()).toEqual({ sticky: { w: 300 } });
+    s.setStyleDefaults({});
+    expect(s.doc.getMap(META_MAP).has("styleDefaults")).toBe(false);
+    s.doc.getMap(META_MAP).set("styleDefaults", "garbage");
+    expect(s.getStyleDefaults()).toEqual({});
+  });
+
+  it("is an undo step", () => {
+    const s = mk();
+    s.setStyleDefaults({ geo: { fill: "solid" } });
+    s.undoManager.undo();
+    expect(s.getStyleDefaults()).toEqual({});
+  });
+});

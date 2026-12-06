@@ -48,12 +48,14 @@ export interface TextLayout {
 
 const layoutCache = new Map<string, TextLayout>();
 const fitCache = new Map<string, TextLayout>();
-// Theme fonts change glyph widths: drop measurements on theme change.
-onThemeChange(() => {
+/** Drop all text measurements (theme change, or a webfont finished loading). */
+export function invalidateTextMetrics() {
   widthCache.clear();
   layoutCache.clear();
   fitCache.clear();
-});
+}
+// Theme fonts change glyph widths: drop measurements on theme change.
+onThemeChange(invalidateTextMetrics);
 
 /** Wrap text into lines that fit `maxWidth` (Infinity = no wrapping). */
 export function layoutText(text: string, fontSize: number, maxWidth: number, st: TextStyle = PLAIN): TextLayout {
