@@ -6,13 +6,15 @@
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { COLORS } from "@open-board/schema";
-// Leaf module: the theme library (index) would add every theme to the join page.
+// Leaf modules: the theme library (index) would add every theme to the join page.
 import { classic } from "@open-board/schema/themes/classic";
+import { dark } from "@open-board/schema/themes/dark";
 type ColorName = (typeof COLORS)[number];
 import {
   checkPointsResponse,
   formatPoints,
   pointsItemColor,
+  PointsResponse as PointsResponseSchema,
   rankPoints,
   type PointsDef,
   type PointsResponse,
@@ -23,8 +25,14 @@ import "./points.css";
 
 type Split = Record<string, number>;
 
-/** Item colour as a CSS custom property (the join page has no canvas theme; classic palette). */
-const swatch = (c: ColorName) => ({ "--ob-points-c": classic.palette[c].solid }) as CSSProperties;
+/**
+ * Item colour as a CSS custom property. The join page has no canvas theme: classic palette, or
+ * the dark theme's when the page is dark (join.css follows prefers-color-scheme), like word cloud.
+ */
+export const swatch = (c: ColorName) => {
+  const darkMode = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+  return { "--ob-points-c": (darkMode ? dark : classic).palette[c].solid } as CSSProperties;
+};
 
 /** Start from the host's value (Change answer), keeping known items only and refusing an over-budget split. */
 function initialSplit(def: PointsDef, value: PointsResponse | null): Split {
@@ -39,6 +47,35 @@ function initialSplit(def: PointsDef, value: PointsResponse | null): Split {
     }
   }
   return spent > def.total ? {} : out;
+}
+
+const DRAFT_PREFIX = "lb-engage-points:";
+
+/** The unsent split saved for this participant, activity and revision (`seed`), checked against the def. */
+function loadDraft(seed: string | undefined, def: PointsDef): Split | null {
+  if (!seed) return null;
+  try {
+    const raw = PointsResponseSchema.safeParse({ points: JSON.parse(sessionStorage.getItem(DRAFT_PREFIX + seed) ?? "null") });
+    const split = raw.success ? initialSplit(def, raw.data) : {};
+    return Object.keys(split).length ? split : null;
+  } catch {
+    return null;
+  }
+}
+function saveDraft(seed: string | undefined, s: Split) {
+  if (!seed) return;
+  try {
+    sessionStorage.setItem(DRAFT_PREFIX + seed, JSON.stringify(s));
+  } catch {
+    /* storage full or blocked */
+  }
+}
+
+/** "Send anyway?" when points are left and the activity doesn't need them all (ActivityHost asks). */
+export function pointsConfirmSend(def: PointsDef, value: PointsResponse): string | null {
+  if (def.mustSpendAll) return null;
+  const left = def.total - spentOf(value.points);
+  return left > 0 ? `${left} ${left === 1 ? "point is" : "points are"} left. Send anyway?` : null;
 }
 
 const spentOf = (s: Split) => Object.values(s).reduce((a, b) => a + b, 0);
@@ -69,8 +106,10 @@ function useDebounced<T>(v: T, ms: number): T {
   return d;
 }
 
-export function PointsParticipant({ def, value, onChange, disabled }: ParticipantProps<PointsDef, PointsResponse>) {
-  const [split, setSplit] = useState<Split>(() => initialSplit(def, value));
+export function PointsParticipant({ def, value, onChange, disabled, seed }: ParticipantProps<PointsDef, PointsResponse>) {
+  // Change answer starts from the sent value; a first answer from the saved draft (reported on mount).
+  const [draft] = useState(() => (value ? null : loadDraft(seed, def)));
+  const [split, setSplit] = useState<Split>(() => draft ?? initialSplit(def, value));
   const spent = spentOf(split);
   const left = def.total - spent;
   const budgetText = left === 0 ? `All ${def.total} points placed` : `${left} ${left === 1 ? "point" : "points"} left`;
@@ -87,11 +126,12 @@ export function PointsParticipant({ def, value, onChange, disabled }: Participan
     });
   }, [def]);
 
-  // Report after each change (not on mount: the host already holds the starting value).
+  // Report after each change (not on mount: the host already holds the starting value, unless it came from a draft).
   useEffect(() => {
+    saveDraft(seed, split);
     if (first.current) {
       first.current = false;
-      return;
+      if (!draft) return;
     }
     onChange(splitToResponse(def, split));
     // onChange is a new function on every host render; the split is what matters.
@@ -186,8 +226,10 @@ export function PointsParticipant({ def, value, onChange, disabled }: Participan
   );
 }
 
-export function PointsParticipantResults({ def, results }: { def: PointsDef; results: PointsResults }) {
+export function PointsParticipantResults({ def, results, mine }: { def: PointsDef; results: PointsResults; mine?: unknown }) {
   const ranked = useMemo(() => rankPoints(def, results), [def, results]);
+  // This participant's own points per item ("You: 30"), from their latest sent answer.
+  const own = PointsResponseSchema.safeParse(mine);
   const max = Math.max(0, ...ranked.map((r) => r.sum));
   return (
     <div className="ob-points-results">
@@ -196,11 +238,12 @@ export function PointsParticipantResults({ def, results }: { def: PointsDef; res
       </p>
       <ol className="ob-points-ranking" aria-label="Results">
         {ranked.map((r) => (
-          <li key={r.id} aria-label={`${r.rank}. ${r.text}, ${formatPoints(r.avg)} points on average`}>
+          <li key={r.id} aria-label={`${r.rank}. ${r.text}, ${formatPoints(r.avg)} points on average${own.success ? `, you gave ${own.data.points[r.id] ?? 0}` : ""}`}>
             <div className="ob-points-item-head">
               <span className="ob-points-item-text">{r.text}</span>
               <span className="ob-join-count">{formatPoints(r.avg)}</span>
             </div>
+            {own.success && <div className="ob-points-you">You: {own.data.points[r.id] ?? 0}</div>}
             <div className="ob-points-track" aria-hidden="true">
               <div className="ob-points-fill" style={{ ...swatch(r.color), width: `${max > 0 ? (r.sum / max) * 100 : 0}%` }} />
             </div>
@@ -215,4 +258,5 @@ export const pointsJoin: KindJoinUI<PointsDef, PointsResponse, PointsResults> = 
   kind: "points",
   Participant: PointsParticipant,
   ParticipantResults: PointsParticipantResults,
+  confirmSend: pointsConfirmSend,
 };

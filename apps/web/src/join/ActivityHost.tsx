@@ -5,7 +5,7 @@
  * The kind's `Participant` component never writes to the doc: it reports a value with
  * `onChange`, and this component owns Send. Everything is rendered as React text nodes.
  */
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { randomId } from "@open-board/schema";
 import { getKind } from "@open-board/schema/engage";
 import { joinKinds } from "../engage/kinds/join";
@@ -27,6 +27,8 @@ export const COPY = {
   unknownTitle: "You're in",
   unknown: "This activity needs a newer version. Reload the page.",
   sendFailed: "Your answer could not be sent. Check it and try again.",
+  sendAnyway: "Send anyway",
+  keepEditing: "Keep editing",
 } as const;
 
 export interface ActivityHostProps {
@@ -109,6 +111,9 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<unknown>(null);
   const [error, setError] = useState(false);
+  // The kind's "Send anyway?" question (ui.confirmSend) while it is shown; Send gets focus back on cancel.
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const refocusSend = useRef(false);
   const screen = screenOf(cur, known, answered, editing);
 
   useEffect(() => {
@@ -218,8 +223,14 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
     );
   }
 
-  const send = () => {
+  const send = (confirmed = false) => {
     if (draft === null) return;
+    const question = confirmed ? null : ui.confirmSend?.(def, draft);
+    if (question) {
+      setConfirm(question);
+      return;
+    }
+    setConfirm(null);
     try {
       client.send(draft, cur.multi ? randomId(12) : undefined);
       setEditing(false);
@@ -233,7 +244,10 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
     <Fragment key="J5">
       {heading(def.title)}
       <div className="ob-join-kind">
-        <Participant def={def} value={draft} onChange={(v) => setDraft(v ?? null)} disabled={false} media={media} seed={`${client.key}|${cur.id}|${cur.revision}`} />
+        <Participant def={def} value={draft} onChange={(v) => {
+          setDraft(v ?? null);
+          setConfirm(null);
+        }} disabled={false} media={media} seed={`${client.key}|${cur.id}|${cur.revision}`} />
       </div>
       <p className="ob-join-line">
         {def.anonymous ? (
@@ -257,11 +271,63 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
           {COPY.sendFailed}
         </p>
       )}
-      <button type="button" className="ob-join-btn ob-join-primary" disabled={draft === null} onClick={send}>
-        {COPY.send}
-      </button>
+      {confirm !== null ? (
+        <SendConfirm
+          question={confirm}
+          onSend={() => send(true)}
+          onCancel={() => {
+            refocusSend.current = true;
+            setConfirm(null);
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          className="ob-join-btn ob-join-primary"
+          disabled={draft === null}
+          onClick={() => send()}
+          ref={(el) => {
+            if (el && refocusSend.current) {
+              refocusSend.current = false;
+              el.focus();
+            }
+          }}
+        >
+          {COPY.send}
+        </button>
+      )}
       {footer?.(screen)}
     </Fragment>
+  );
+}
+
+/** Inline "Send anyway?" step (kind's `confirmSend`). Focus moves to Send anyway; Escape cancels. */
+function SendConfirm({ question, onSend, onCancel }: { question: string; onSend(): void; onCancel(): void }) {
+  const sendRef = useRef<HTMLButtonElement>(null);
+  const qId = useId();
+  useEffect(() => sendRef.current?.focus(), []);
+  return (
+    <div
+      className="ob-join-confirm"
+      role="alertdialog"
+      aria-labelledby={qId}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          onCancel();
+        }
+      }}
+    >
+      <p id={qId} className="ob-join-line">
+        {question}
+      </p>
+      <button type="button" ref={sendRef} className="ob-join-btn ob-join-primary" onClick={onSend}>
+        {COPY.sendAnyway}
+      </button>
+      <button type="button" className="ob-join-btn" onClick={onCancel}>
+        {COPY.keepEditing}
+      </button>
+    </div>
   );
 }
 export { backgroundUi } from "./Background";

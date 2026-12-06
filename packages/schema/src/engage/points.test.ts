@@ -2,7 +2,7 @@ import * as Y from "yjs";
 import { describe, expect, it } from "vitest";
 import { kindContract, createRig } from "./testing";
 import { collectResponses } from "./aggregate";
-import { getKind } from "./registry";
+import { getKind, kindLabel } from "./registry";
 import { MAX_RESPONDENTS, RESPONSES_MAP } from "./constants";
 import { activityCsv } from "./export";
 import {
@@ -94,8 +94,15 @@ describe("points schema", () => {
     expect(checkPointsResponse(d, { points: {} })).toMatchObject({ ok: false, reason: "empty" });
     expect(checkPointsResponse(d, { points: { a: 0, b: 0 } })).toMatchObject({ ok: false, reason: "empty" });
     expect(checkPointsResponse(d, { points: { a: 10, zz: 5 } })).toMatchObject({ ok: false, reason: "unknown", unknown: "zz" });
+    expect(checkPointsResponse(d, { points: { a: 10, zz: 5 } }, { lenient: true })).toEqual({ ok: true, points: { a: 10 }, spent: 10 });
+    expect(checkPointsResponse(d, { points: { zz: 5 } }, { lenient: true })).toMatchObject({ ok: false, reason: "empty" });
     const ok = checkPointsResponse(d, { points: { a: 10, b: 0 } });
     expect(ok.ok && ok.points).toEqual({ a: 10 });
+  });
+
+  it("card label follows the total", () => {
+    expect(kindLabel(pointsKind, def())).toBe("100 points");
+    expect(kindLabel(pointsKind, def({ total: 30 }))).toBe("30 points");
   });
 
   it("check hook messages", () => {
@@ -103,8 +110,12 @@ describe("points schema", () => {
     expect(pointsKind.check!(d, { points: {} })).toBe("place at least 1 point");
     expect(pointsKind.check!(d, { points: { a: 120 } })).toBe("over the budget of 100 points (got 120)");
     expect(pointsKind.check!(d, { points: { a: 70 } })).toBe("this activity needs all 100 points placed (got 70)");
-    expect(pointsKind.check!(d, { points: { x: 1 } })).toMatch(/unknown item "x"; items are a, b, c/);
+    expect(pointsKind.checkSubmit!(d, { points: { x: 1 } })).toMatch(/unknown item "x"; items are a, b, c/);
+    expect(pointsKind.checkSubmit!(d, { points: { a: 100, x: 1 } })).toMatch(/unknown item "x"/);
     expect(pointsKind.check!(d, { points: { a: 100 } })).toBe(true);
+    // Reading is lenient about removed items: the rest of the answer still counts.
+    expect(pointsKind.check!(d, { points: { a: 100, x: 1 } })).toBe(true);
+    expect(pointsKind.check!(d, { points: { x: 1 } })).toMatch(/unknown item "x"/);
   });
 });
 
@@ -129,7 +140,17 @@ describe("points aggregate", () => {
     expect(PointsResults.safeParse(r).success).toBe(true);
   });
 
-  it("ignores over-budget, all-zero and unknown-item answers", () => {
+  it("counts the known items of an answer that names a removed item", () => {
+    const d = def();
+    const r = aggregatePoints({ ...d, items: d.items.slice(0, 2) }, [entry("p1", { a: 30, c: 70 }), entry("p2", { b: 50 })]);
+    expect(r.respondents).toBe(2);
+    expect(r.items).toEqual([
+      { id: "a", sum: 30, avg: 15, givers: 1 },
+      { id: "b", sum: 50, avg: 25, givers: 1 },
+    ]);
+  });
+
+  it("ignores over-budget, all-zero and only-unknown-item answers", () => {
     const r = aggregatePoints(def(), [entry("p1", { a: 120 }), entry("p2", { a: 0 }), entry("p3", { gone: 10 }), entry("p4", { b: 50 })]);
     expect(r.respondents).toBe(1);
     expect(r.items.find((i) => i.id === "b")!.sum).toBe(50);
@@ -169,6 +190,13 @@ describe("points through the response reader", () => {
     });
     expect(c.responses.map((r) => r.key)).toEqual(["p1"]);
     expect(aggregatePoints(d, c.responses as never).respondents).toBe(1);
+  });
+
+  it("keeps an answer that names an item removed after it was sent", () => {
+    const d = def();
+    const c = read(d, { p1: { rev: 0, at: 1, data: { points: { a: 40, gone: 20 } } } });
+    expect(c.responses.map((r) => r.key)).toEqual(["p1"]);
+    expect(aggregatePoints(d, c.responses as never).items[0]).toEqual({ id: "a", sum: 40, avg: 40, givers: 1 });
   });
 });
 

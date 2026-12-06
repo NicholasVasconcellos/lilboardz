@@ -5,6 +5,7 @@
  */
 import type { ShapeOf } from "@open-board/schema";
 import { cardState, getKind, parseDef, parseResults, type ActivitySnapshot, type AnyDef } from "@open-board/schema/engage";
+import { kindLabel } from "@open-board/schema/engage";
 import { cleanText } from "@open-board/schema/collab";
 import type { Box } from "./camera";
 import { fillSurface, rectSurfacePath } from "./effects";
@@ -111,7 +112,7 @@ export function activityModel(s: ShapeOf<"activity">, ctx: EngageCardContext): A
   }
   const state = cardState(results, ctx.liveSessionId);
   const title = cleanText(def.title, 200);
-  const label = kind.label;
+  const label = kindLabel(kind, def);
   if (state === "draft" || !results) {
     return {
       label, title,

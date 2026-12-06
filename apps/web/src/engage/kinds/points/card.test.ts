@@ -5,6 +5,7 @@ import { PALETTE, setActiveTheme } from "../../../app/engine/theme";
 import type { CardEnv } from "../types";
 import { canvasKinds } from "../canvas";
 import { layoutPoints, pointsCard, pointsRows } from "./card";
+import { activityModel, NO_ENGAGE } from "../../../app/engine/activityCard";
 
 afterEach(() => setActiveTheme(classic));
 
@@ -36,6 +37,12 @@ function stubCtx() {
 }
 
 describe("points card", () => {
+  it("labels the card with its own total", () => {
+    const model = (d: Def) => activityModel({ props: { def: d } } as never, NO_ENGAGE).label;
+    expect(model(def())).toBe("100 points");
+    expect(model(def({ total: 250 }))).toBe("250 points");
+  });
+
   it("is registered", () => {
     expect(canvasKinds.get("points")).toBe(pointsCard);
   });

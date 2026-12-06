@@ -95,6 +95,8 @@ export interface KindJoinUI<D = any, R = any, S = any> {
   LiveScreen?: React.FC<KindScreenProps<D, S>>;
   /** Optional: replaces the send / sent / closed screens with the kind's own (open-ended). */
   Session?: React.FC<SessionProps<D>>;
+  /** A question to confirm before Send ("20 points are left. Send anyway?"), or null to send at once. */
+  confirmSend?(def: D, value: R): string | null;
   /** `mine`: this participant's latest sent answer (raw; parse before use), or null. */
   ParticipantResults?: React.FC<{ def: D; results: S; media?: EngageMediaSource; mine?: unknown }>;
   /** Full screen instead of Participant + Send (the kind writes through `engage`). Used for background activities. */
