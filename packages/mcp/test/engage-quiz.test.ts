@@ -52,7 +52,7 @@ describe('quiz over MCP', () => {
     // Phones never see the correct answer before the reveal.
     expect((engageDoc().activity(id)!.def as any).correct).toEqual([]);
     expect((await alice('respond_activity', { id, response: { option: 1 } })).data.accepted).toBe(true);
-    expect((await alice('respond_activity', { id, response: { option: 0 } })).error).toMatch(/already answered/);
+    expect((await alice('respond_activity', { id, response: { option: 0 } })).error).toMatch(/invalid_input.*cannot be changed/);
     expect((await carol('respond_activity', { id, response: { option: 0, elapsedMs: 3000 } })).data.accepted).toBe(true);
     expect((await alice('activity', { id, action: 'reveal' })).error).toMatch(/stop the activity first/);
     expect((await alice('activity', { id, action: 'stop' })).error).toBeUndefined();
@@ -148,7 +148,7 @@ describe('quiz over MCP', () => {
     expect((await alice('respond_activity', { id, response: { option: 0 } })).data.accepted).toBe(true);
     const r = await alice('respond_activity', { id, retract: true });
     expect(r.error).toMatch(/invalid_input.*final/);
-    expect((await alice('respond_activity', { id, response: { option: 1 } })).error).toMatch(/already answered/);
+    expect((await alice('respond_activity', { id, response: { option: 1 } })).error).toMatch(/invalid_input.*cannot be changed/);
   });
 
   it('starting another card or ending the session stops a quiz through the bridge (auto reveal)', async () => {

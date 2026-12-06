@@ -1511,7 +1511,6 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     else {
       if (response === undefined) throw new BoardError('invalid_input', 'response is required');
       const d = parseDef((card.props as { def: unknown }).def);
-      if (kind && !kind.canChange && !kind.respondOp && engage.myResponses(id, ctx.me.key).length) throw new BoardError('invalid_input', 'already answered');
       if (kind?.respondOp) extra = kind.respondOp(engage, id, ctx.me.key, response, who, Date.now(), itemId);
       else {
         const input = kindResponse(pub.def, response);
