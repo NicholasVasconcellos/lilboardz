@@ -48,7 +48,7 @@ import { EmbedLayer } from "./embedLayer";
 import { EMBED_ANY_URL } from "../../config";
 import * as tools from "./tools";
 import { embedRefFromText, readClipboardEvent, writeClipboardEvent } from "./clipboard";
-import { expandGroups } from "./commands";
+import { expandGroupsSelectable } from "./commands";
 import { KeymapDispatcher, isTypingTarget } from "./keymap";
 import { POINTER_MODS } from "@open-board/schema/keymap";
 import { engineHandlers } from "./keymapHandlers";
@@ -2809,10 +2809,18 @@ export class Editor {
   // ===================================================================
   // Selection and tools
   // ===================================================================
+  /**
+   * The one rule for what may be selected: not hidden, and unlocked unless `includeLocked`.
+   * A click can select a locked shape (default); queries like Select all pass `includeLocked: false`.
+   */
+  canSelect(s: ShapeRecord, { includeLocked = true }: { includeLocked?: boolean } = {}): boolean {
+    return !this.isHidden(s) && (includeLocked || !s.isLocked);
+  }
+
   private selectable(ids: Iterable<string>): string[] {
     return [...ids].filter((id) => {
       const s = this.store.getShape(id);
-      return !!s && !this.isHidden(s);
+      return !!s && this.canSelect(s);
     });
   }
 
@@ -2884,7 +2892,7 @@ export class Editor {
 
   selectAll() {
     this.setTool("select");
-    this.setSelection(this.store.shapes().filter((s) => !s.isLocked).map((s) => s.id));
+    this.setSelection(this.store.shapes().filter((s) => this.canSelect(s, { includeLocked: false })).map((s) => s.id));
   }
 
   setTool(tool: ToolId, geo?: GeoKind) {
@@ -3895,7 +3903,7 @@ export class Editor {
       : null;
     if (this.tool !== "select") this.setTool("select");
     if (hit) {
-      if (!this.selection.has(hit.id)) this.setSelection(expandGroups(this, [hit.id]));
+      if (!this.selection.has(hit.id)) this.setSelection(expandGroupsSelectable(this, [hit.id]));
     } else {
       this.setSelection([]);
     }

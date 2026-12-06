@@ -47,6 +47,19 @@ export function expandGroups(editor: Editor, ids: Iterable<string>): string[] {
   return [...out];
 }
 
+/**
+ * expandGroups for selecting: members reached through a group are left out when locked or
+ * hidden, as in Select same type and Frame contents. The given ids themselves are kept.
+ */
+export function expandGroupsSelectable(editor: Editor, ids: Iterable<string>): string[] {
+  const seeds = new Set(ids);
+  return expandGroups(editor, seeds).filter((id) => {
+    if (seeds.has(id)) return true;
+    const s = editor.store.getShape(id);
+    return !!s && editor.canSelect(s, { includeLocked: false });
+  });
+}
+
 /** True when the whole selection is one group already. */
 export function isSingleGroup(editor: Editor): boolean {
   const shapes = editor.selectedShapes();
@@ -216,7 +229,7 @@ export function connectShapes(editor: Editor): string[] {
 // ---------------------------------------------------------------------
 // Selection queries (results are "not ordered": no click order)
 // ---------------------------------------------------------------------
-const selectable = (editor: Editor) => editor.store.shapes().filter((s) => !s.isLocked && !editor.isHidden(s));
+const selectable = (editor: Editor) => editor.store.shapes().filter((s) => editor.canSelect(s, { includeLocked: false }));
 
 /** Mod+Shift+A: every unlocked, visible shape that is not selected. */
 export function invertSelection(editor: Editor) {
@@ -698,7 +711,7 @@ export async function copyLink(editor: Editor) {
 export function focusItem(editor: Editor, id: string): boolean {
   const s = editor.store.getShape(id);
   if (!s) return false;
-  editor.setSelection(expandGroups(editor, [id]));
+  editor.setSelection(expandGroupsSelectable(editor, [id]));
   const b = editor.contentBounds(editor.selection);
   if (b) editor.showBox(b);
   return true;

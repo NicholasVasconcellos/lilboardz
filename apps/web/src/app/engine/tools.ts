@@ -1,6 +1,6 @@
 /** Pointer interactions for each tool. Each drag is one undo step. */
 import { getShapeDef } from "@open-board/shapes";
-import { expandGroups } from "./commands";
+import { expandGroupsSelectable } from "./commands";
 import { ACTIVITY_MIN_H, ACTIVITY_MIN_W, DEFAULT_PAGE_ID, JOINCARD_MIN, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import { POINTER_MODS } from "@open-board/schema/keymap";
 import type { RecordPatch, UndoStep } from "../store";
@@ -642,7 +642,7 @@ export class MarqueeInteraction implements Interaction {
     const b = e.page;
     const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
     this.editor.marquee = box;
-    const hits = expandGroups(this.editor, this.editor.shapesInBox(box));
+    const hits = expandGroupsSelectable(this.editor, this.editor.shapesInBox(box));
     const mode = marqueeMode(e);
     const result = marqueeResult(this.before.ids, hits, mode);
     // Add/subtract: ids kept from the pointer-down selection keep their click order and "picked"
@@ -865,7 +865,7 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
   const hit = editor.getShapeAt(e.page);
   if (hit) {
     // Grouped shapes select together, unless Alt picks one member.
-    const unit = deep ? [hit.id] : expandGroups(editor, [hit.id]);
+    const unit = deep ? [hit.id] : expandGroupsSelectable(editor, [hit.id]);
     const wasSelected = unit.every((id) => editor.selection.has(id));
     if (add) {
       if (!wasSelected) editor.pick(unit, "add");
