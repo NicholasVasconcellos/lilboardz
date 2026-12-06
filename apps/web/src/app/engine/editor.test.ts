@@ -874,8 +874,9 @@ describe("web embeds", () => {
     const ed = big();
     ed.setCamera({ x: 0, y: 0, z: 2 });
     const s = ed.insertEmbed(parseEmbedUrl(`https://www.youtube.com/shorts/${YT}`)!, { x: 50, y: 60 }) as ShapeOf<"embed">;
-    expect(s.props.w).toBe(240);
-    expect(s.props.h).toBe(Math.round((240 * 480) / 270));
+    // Tall (9:16 Shorts): the long side gets the 480 screen px, so the card fits the viewport.
+    expect(s.props.h).toBe(240);
+    expect(s.props.w).toBe(Math.round((240 * 270) / 480));
     expect(s.x + s.props.w / 2).toBeCloseTo(50);
     expect(s.y + s.props.h / 2).toBeCloseTo(60);
   });
