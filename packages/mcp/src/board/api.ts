@@ -1168,9 +1168,12 @@ export class BoardApi {
     if (o.type !== undefined && o.type !== 'geo' && o.type !== 'sticky') throw new BoardError('invalid_input', "type must be 'geo' or 'sticky'");
     const [a0, b0] = arrowEnds(arrow);
     const ends = this.resolvedEnds(arrow, a0, b0);
-    const terminal = o.terminal ?? (!ends.bound.end ? 'end' : !ends.bound.start ? 'start' : null);
-    if (!terminal) throw new BoardError('invalid_input', `both ends of ${arrow.id} are already connected`);
-    if (ends.bound[terminal]) throw new BoardError('invalid_input', `the ${terminal} of ${arrow.id} is already connected`);
+    // Any binding holds its end, even one whose shape is gone (the app shows no "+" there either).
+    const held = new Map(this.store.bindings().filter((x) => x.fromId === arrow.id).map((x) => [x.terminal, x.toId]));
+    const stale = (t: 'start' | 'end') => (held.has(t) && !ends.bound[t] ? ` (bound to ${held.get(t)}, which no longer exists)` : '');
+    const terminal = o.terminal ?? (!held.has('end') ? 'end' : !held.has('start') ? 'start' : null);
+    if (!terminal) throw new BoardError('invalid_input', `both ends of ${arrow.id} are already connected${stale('end') || stale('start')}`);
+    if (held.has(terminal)) throw new BoardError('invalid_input', `the ${terminal} of ${arrow.id} is already connected${stale(terminal)}`);
     this.store.assertRoom(2);
     // Template: the shape at the other end, unless the caller picked a type.
     const otherId = ends.bound[terminal === 'end' ? 'start' : 'end'];

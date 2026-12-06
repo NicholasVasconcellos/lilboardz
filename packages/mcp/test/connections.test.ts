@@ -360,6 +360,22 @@ describe('addShapeAtArrowEnd', () => {
     expect(() => api.addShapeAtArrowEnd(a)).toThrow(/locked/);
   });
 
+  it('an end bound to a deleted shape counts as connected, with a clear error', () => {
+    const { api, doc } = fresh();
+    const a = looseArrow(api);
+    const [g] = api.create({ type: 'geo', x: 200, y: -30 });
+    store(api).bindTerminal(a, 'end', g!, { x: 0, y: 0.5 });
+    // A peer removed the shape but its binding is still there.
+    doc.getMap('records').delete(g!);
+    store(api).invalidate();
+    expect(binding(api, a, 'end').toId).toBe(g);
+    const count = store(api).shapes().length;
+    expect(() => api.addShapeAtArrowEnd(a, { terminal: 'end' })).toThrow(`the end of ${a} is already connected (bound to ${g}, which no longer exists)`);
+    expect(store(api).shapes().length).toBe(count);
+    // No terminal given: the free start is used.
+    expect(api.addShapeAtArrowEnd(a).terminal).toBe('start');
+  });
+
   it('tool add_shape_at_arrow_end returns { id, terminal }', async () => {
     const { svc } = setup();
     const [t1, t2] = InMemoryTransport.createLinkedPair();
