@@ -226,6 +226,18 @@ describe("listing and search", () => {
     expect(rows.find((r) => r.id === "pointer.axisLock")!.gesture).toBe("Shift + drag");
     expect(rows.find((r) => r.id === "view.pan.space")!.gesture).toBe("Space + drag");
   });
+  it("shownAs points at a listed entry, and only hidden entries have it", () => {
+    const listed = new Set(listShortcuts("other").map((r) => r.id));
+    for (const x of MAP) {
+      if (x.shownAs) {
+        expect(x.listed, x.id).toBe(false);
+        expect(listed.has(x.shownAs), x.id).toBe(true);
+      }
+    }
+    expect(getBinding("edit.nudgeBig.left").shownAs).toBe("edit.nudge");
+    expect(getBinding("build.next.right").shownAs).toBe("build.next");
+    expect(getBinding("build.branch.down").shownAs).toBe("build.branch");
+  });
   it("finds Group by 'ctrl g', 'cmd g', '⌘G' and 'group'", () => {
     for (const q of ["ctrl g", "cmd g", "⌘G", "group", "Ctrl+G"]) {
       expect(searchKeymap(q, "other").map((r) => r.id), q).toContain("arrange.group");

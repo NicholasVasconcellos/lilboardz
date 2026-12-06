@@ -80,6 +80,8 @@ export interface KeyBinding {
   dispatch?: false;
   /** false: dispatched but not listed (covered by a combined display row). */
   listed?: false;
+  /** For a listed:false entry: id of the listed row that shows its key (press-a-key mode). */
+  shownAs?: string;
   /** "ui": a React component registers the handler with useAction. Default: the engine. */
   host?: "ui";
   /** false: held-key auto-repeat is ignored. Default: repeats. */
@@ -122,14 +124,14 @@ const EDIT = [
   { id: "edit.editText", label: "Edit text (embed: open it)", group: "Select & edit", scope: "board", keys: ["enter"], aliases: ["shift+enter"], when: "1 shape selected", tags: ["type", "rename"] },
   { id: "edit.escape", label: "Close embed, cancel, then deselect, then Select tool", group: "Select & edit", scope: "board", keys: ["escape"], aliases: ["shift+escape"], preventDefault: false, tags: ["deselect", "cancel"] },
   { id: "edit.nudge", label: "Nudge 1 px (Shift: 10 px)", group: "Select & edit", scope: "board", gesture: "Arrow keys", dispatch: false, tags: ["move"] },
-  { id: "edit.nudge.left", label: "Nudge left", group: "Select & edit", scope: "board", keys: ["left"], listed: false },
-  { id: "edit.nudge.right", label: "Nudge right", group: "Select & edit", scope: "board", keys: ["right"], listed: false },
-  { id: "edit.nudge.up", label: "Nudge up", group: "Select & edit", scope: "board", keys: ["up"], listed: false },
-  { id: "edit.nudge.down", label: "Nudge down", group: "Select & edit", scope: "board", keys: ["down"], listed: false },
-  { id: "edit.nudgeBig.left", label: "Nudge left 10 px", group: "Select & edit", scope: "board", keys: ["shift+left"], listed: false },
-  { id: "edit.nudgeBig.right", label: "Nudge right 10 px", group: "Select & edit", scope: "board", keys: ["shift+right"], listed: false },
-  { id: "edit.nudgeBig.up", label: "Nudge up 10 px", group: "Select & edit", scope: "board", keys: ["shift+up"], listed: false },
-  { id: "edit.nudgeBig.down", label: "Nudge down 10 px", group: "Select & edit", scope: "board", keys: ["shift+down"], listed: false },
+  { id: "edit.nudge.left", label: "Nudge left", group: "Select & edit", scope: "board", keys: ["left"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudge.right", label: "Nudge right", group: "Select & edit", scope: "board", keys: ["right"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudge.up", label: "Nudge up", group: "Select & edit", scope: "board", keys: ["up"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudge.down", label: "Nudge down", group: "Select & edit", scope: "board", keys: ["down"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudgeBig.left", label: "Nudge left 10 px", group: "Select & edit", scope: "board", keys: ["shift+left"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudgeBig.right", label: "Nudge right 10 px", group: "Select & edit", scope: "board", keys: ["shift+right"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudgeBig.up", label: "Nudge up 10 px", group: "Select & edit", scope: "board", keys: ["shift+up"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudgeBig.down", label: "Nudge down 10 px", group: "Select & edit", scope: "board", keys: ["shift+down"], listed: false, shownAs: "edit.nudge" },
   { id: "edit.clearText", label: "Clear content", group: "Select & edit", scope: "board", keys: ["mod+backspace"], when: "with a selection", tags: ["empty text"] },
   { id: "edit.copyImage", label: "Copy as image (PNG)", group: "Select & edit", scope: "board", keys: ["mod+shift+c"], match: "code", when: "with a selection", tags: ["png", "screenshot"] },
   { id: "edit.copyStyle", label: "Copy style", group: "Select & edit", scope: "board", keys: ["mod+alt+c"], when: "with a selection", tags: ["format painter"] },
@@ -259,14 +261,14 @@ const R3_FAST_BUILD = [
   { id: "build.branchDot", label: "Branch from a shape", group: "Fast build", scope: "board", gesture: "click a hover dot", pointerMod: "branchFromDot", dispatch: false, tags: ["fork", "flow"] },
   { id: "build.repeat", label: "Add another in the same or opposite direction", group: "Fast build", scope: "text", keys: ["tab", "shift+tab"], dispatch: false, when: "while fast building", tags: ["flow", "repeat"] },
   { id: "build.end", label: "Finish (removes an empty new shape)", group: "Fast build", scope: "text", keys: ["escape"], dispatch: false, when: "while fast building", tags: ["done", "stop"] },
-  { id: "build.next.right", label: "Add a connected shape right", group: "Fast build", scope: ["board", "text"], keys: ["alt+right"], listed: false },
-  { id: "build.next.left", label: "Add a connected shape left", group: "Fast build", scope: ["board", "text"], keys: ["alt+left"], listed: false },
-  { id: "build.next.up", label: "Add a connected shape up", group: "Fast build", scope: ["board", "text"], keys: ["alt+up"], listed: false },
-  { id: "build.next.down", label: "Add a connected shape down", group: "Fast build", scope: ["board", "text"], keys: ["alt+down"], listed: false },
-  { id: "build.branch.right", label: "Branch right", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+right"], listed: false },
-  { id: "build.branch.left", label: "Branch left", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+left"], listed: false },
-  { id: "build.branch.up", label: "Branch up", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+up"], listed: false },
-  { id: "build.branch.down", label: "Branch down", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+down"], listed: false },
+  { id: "build.next.right", label: "Add a connected shape right", group: "Fast build", scope: ["board", "text"], keys: ["alt+right"], listed: false, shownAs: "build.next" },
+  { id: "build.next.left", label: "Add a connected shape left", group: "Fast build", scope: ["board", "text"], keys: ["alt+left"], listed: false, shownAs: "build.next" },
+  { id: "build.next.up", label: "Add a connected shape up", group: "Fast build", scope: ["board", "text"], keys: ["alt+up"], listed: false, shownAs: "build.next" },
+  { id: "build.next.down", label: "Add a connected shape down", group: "Fast build", scope: ["board", "text"], keys: ["alt+down"], listed: false, shownAs: "build.next" },
+  { id: "build.branch.right", label: "Branch right", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+right"], listed: false, shownAs: "build.branch" },
+  { id: "build.branch.left", label: "Branch left", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+left"], listed: false, shownAs: "build.branch" },
+  { id: "build.branch.up", label: "Branch up", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+up"], listed: false, shownAs: "build.branch" },
+  { id: "build.branch.down", label: "Branch down", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+down"], listed: false, shownAs: "build.branch" },
   // Reserved: mod+arrows for future "select the neighbour" navigation.
 ] as const satisfies readonly KeyBinding[]; // plan 08
 const R3_TEXT_COMMANDS = [

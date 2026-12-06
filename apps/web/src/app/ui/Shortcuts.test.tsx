@@ -107,6 +107,22 @@ describe("ShortcutsPanel", () => {
     expect(host.querySelector(".ob-kb-hint")).toBeNull();
   });
 
+  it("press-a-key shows the combined row for hidden per-direction keys", () => {
+    setPlatformForTests("other");
+    const { host } = render();
+    act(() => btn(host, "Press a key").click());
+    const press = (init: KeyboardEventInit) => act(() => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }));
+    });
+    const has = (label: string) => [...rows(host)].some((r) => r.querySelector("dt")!.textContent!.startsWith(label));
+    press({ key: "ArrowLeft", code: "ArrowLeft" });
+    expect(has(getBinding("edit.nudge").label)).toBe(true);
+    press({ key: "ArrowRight", code: "ArrowRight", altKey: true });
+    expect(has(getBinding("build.next").label)).toBe(true);
+    press({ key: "ArrowUp", code: "ArrowUp", altKey: true, shiftKey: true });
+    expect(has(getBinding("build.branch").label)).toBe(true);
+  });
+
   it("Esc clears the search, then closes", () => {
     const { host, onClose } = render();
     type(search(host), "undo");
