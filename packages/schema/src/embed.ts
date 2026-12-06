@@ -215,6 +215,10 @@ export function embedOpenUrl(source: EmbedSource): string {
   }
 }
 
+/** Web hostnames by URL: embedSiteName runs per card per frame. Bounded; cleared when full. */
+const siteNames = new Map<string, string>();
+const SITE_NAMES_MAX = 1000;
+
 /** Site name shown on the card and bar: "youtube.com", or the real hostname for web. */
 export function embedSiteName(source: EmbedSource): string {
   switch (source.provider) {
@@ -224,11 +228,17 @@ export function embedSiteName(source: EmbedSource): string {
     case "figma": return "figma.com";
     case "gdoc": return "docs.google.com";
     case "web": {
+      const hit = siteNames.get(source.url);
+      if (hit !== undefined) return hit;
+      let name = "";
       try {
-        return new URL(source.url).hostname;
+        name = new URL(source.url).hostname;
       } catch {
-        return "";
+        // not a URL: no site name
       }
+      if (siteNames.size >= SITE_NAMES_MAX) siteNames.clear();
+      siteNames.set(source.url, name);
+      return name;
     }
   }
 }

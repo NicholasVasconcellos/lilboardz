@@ -3396,12 +3396,14 @@ export class Editor {
 
   /**
    * Place a web embed card from a parsed link at the viewport center (or `at`),
-   * about 480 screen px wide, select it and switch to Select.
+   * its long side about 480 screen px (so tall Shorts fit too), select it and switch to Select.
    */
   insertEmbed(ref: EmbedRef, at?: Vec): ShapeRecord | null {
     const c = at ?? boxCenter(this.viewport);
-    const w = Math.round(Math.min(4000, Math.max(160, 480 / this.camera.z)));
-    const h = Math.max(1, Math.round((w * ref.h) / ref.w));
+    const long = Math.round(Math.min(4000, Math.max(160, 480 / this.camera.z)));
+    const tall = ref.h > ref.w;
+    const w = tall ? Math.max(1, Math.round((long * ref.w) / ref.h)) : long;
+    const h = tall ? long : Math.max(1, Math.round((long * ref.h) / ref.w));
     const s: ShapeOf<"embed"> = {
       ...this.baseShape(c.x - w / 2, c.y - h / 2), type: "embed",
       props: { w, h, title: ref.title.slice(0, 200), source: ref.source },
