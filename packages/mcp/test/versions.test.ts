@@ -222,14 +222,40 @@ describe('version history tools', () => {
     const carol = await connect(svc, principal('carol'));
     expect((await carol('get_version', { versionId: id })).error).toBeUndefined();
     expect((await alice('get_version', { versionId: id })).error).toMatch(/^rate_limited/);
+    await svc.close();
+    const ctx = await boardWithVersion();
     try {
-      const r = await svc.script(principal('alice'), 'b1', `
+      const r = await ctx.svc.script(principal('alice'), 'b1', `
         const id = board.versions().versions[0].id;
         for (let i = 0; i < 3; i++) board.version(id);
         try { board.version(id); return 'opened'; } catch (e) { return String(e.message ?? e); }
       `);
       expect(r.ok).toBe(true);
       expect(String(r.result)).toMatch(/at most 3 versions/);
+    } finally { await ctx.svc.close(); }
+  });
+
+  it('script version opens count against the per-board limit; unused ones are given back (#96)', async () => {
+    const { svc } = setup({ versionReadsPerBoardPerMinute: 4 });
+    const alice = await connect(svc);
+    await alice('create_shapes', { shapes: [{ type: 'sticky', props: { text: 'a' } }] });
+    const { id } = (await alice('save_version', { name: 'one' })).data;
+    const open = (n: number) => svc.script(principal('alice'), 'b1', `
+      const id = board.versions().versions[0].id;
+      const out = [];
+      for (let i = 0; i < ${n}; i++) { try { board.version(id); out.push('ok'); } catch (e) { out.push(String(e.message ?? e)); } }
+      return out;
+    `);
+    try {
+      // A script that opens none spends nothing.
+      expect((await open(0)).result).toEqual([]);
+      expect((await open(2)).result).toEqual(['ok', 'ok']);
+      expect((await alice('get_version', { versionId: id })).error).toBeUndefined();
+      // One token left: the script gets one open, then the board's limit.
+      const r = (await open(2)).result as string[];
+      expect(r[0]).toBe('ok');
+      expect(r[1]).toMatch(/^rate_limited/);
+      expect((await alice('get_version', { versionId: id })).error).toMatch(/^rate_limited/);
     } finally { await svc.close(); }
   });
 

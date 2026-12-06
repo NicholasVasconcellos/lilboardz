@@ -1522,13 +1522,13 @@ export class Editor {
     return out;
   }
 
-  /** Topmost frame containing a page point, excluding some ids. */
+  /** Topmost frame containing a page point, excluding some ids and frames hidden from this user (private mode). */
   frameAt(p: Vec, exclude: Set<string>): ShapeOf<"frame"> | null {
     const ids = this.sortByZ(this.spatial.query({ x: p.x, y: p.y, w: 0, h: 0 })).reverse();
     for (const id of ids) {
       if (exclude.has(id)) continue;
       const s = this.store.getShape(id);
-      if (s?.type !== "frame") continue;
+      if (s?.type !== "frame" || this.isHidden(s)) continue;
       const b = this.geom(s).box;
       if (p.x >= b.x && p.y >= b.y && p.x <= b.x + b.w && p.y <= b.y + b.h) return s;
     }

@@ -107,6 +107,15 @@ describe('default styles (MCP parity with the app)', () => {
     expect(api.create({ type: 'sticky' })).toHaveLength(1);
   });
 
+  it('missing styles is invalid_input, spends no op and clears nothing (#83)', () => {
+    const api = fresh();
+    api.setDefaultStyles({ sticky: { color: 'pink' } });
+    const writes = api.writes;
+    expect(() => api.setDefaultStyles(undefined)).toThrow(expect.objectContaining({ code: 'invalid_input' }));
+    expect(api.writes).toBe(writes);
+    expect(api.defaultStyles().board).toEqual({ sticky: { color: 'pink' } });
+  });
+
   it('read-only access cannot set defaults', () => {
     const api = new BoardApi(new BoardStore(new Y.Doc()), true);
     expect(() => api.setDefaultStyles({ sticky: { color: 'pink' } })).toThrow(/read-only/);
@@ -128,6 +137,17 @@ describe('default styles through the service', () => {
     const { id, d } = r.result as { id: string; d: object };
     expect(d).toEqual({ sticky: { color: 'violet' } });
     expect(new BoardStore(ctx.doc).get(id)!.props).toMatchObject({ color: 'violet' });
+  });
+
+  it('script setDefaultStyles() with no argument is invalid_input like the tool, not a spent no-op (#79)', async () => {
+    const r = await ctx.svc.script(principal(), 'b1', `
+      let code = '';
+      try { board.setDefaultStyles(); } catch (e) { code = String(e.message); }
+      return code;
+    `);
+    expect(r.ok).toBe(true);
+    expect(r.result).toMatch(/^invalid_input/);
+    expect(r.writes).toBe(0);
   });
 
   it('undo after a restart restores the previous defaults', async () => {

@@ -46,7 +46,7 @@ import { describeCommands, planCommand, type CommandInfo } from '@open-board/sch
 import { stripImageMetadata } from './imageMeta.js';
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
-import { CollabDoc } from '@open-board/schema/collab';
+import { CollabDoc, isHiddenPrivate } from '@open-board/schema/collab';
 import { boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, PinInput } from '@open-board/schema/engage';
 import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
 
@@ -229,7 +229,9 @@ export class BoardApi {
   /** Set once a limit is hit. A poisoned run must never be committed, even if the caller caught the error. */
   poisoned = false;
   /** Versions opened by this call or script (see MAX_VERSION_READS_PER_CALL). */
-  private versionReads = 0;
+  versionReads = 0;
+  /** Versions this call may open: MAX_VERSION_READS_PER_CALL, or fewer left in the board's per-minute limit (scripts). */
+  versionReadBudget = MAX_VERSION_READS_PER_CALL;
   readonly changed = new Set<string>();
   readonly commentStore: CommentsStore;
   constructor(
@@ -513,9 +515,11 @@ export class BoardApi {
    * its shapes (find query). Reads a throwaway copy; the board is untouched.
    */
   version(id: string, find?: FindQuery) {
-    if (++this.versionReads > MAX_VERSION_READS_PER_CALL) {
+    if (this.versionReads >= this.versionReadBudget) {
+      if (this.versionReadBudget < MAX_VERSION_READS_PER_CALL) throw new BoardError('rate_limited', 'too many versions opened on this board in the last minute; wait and retry');
       throw new BoardError('limit_exceeded', `at most ${MAX_VERSION_READS_PER_CALL} versions can be opened per call or script`);
     }
+    this.versionReads++;
     const v = readVersion(this.store.doc, String(id));
     const cur = docContent(this.store.doc);
     const plan = restorePlan(cur.records, cur.meta, v);
@@ -643,6 +647,7 @@ export class BoardApi {
 
   create(input: CreateInput | CreateInput[]): string[] {
     const list = Array.isArray(input) ? input : [input];
+    if (list.some((i) => !i || typeof i !== 'object' || Array.isArray(i))) throw new BoardError('invalid_input', 'each shape must be an object');
     this.spend(list.length);
     const d = this.newShapeDefaults();
     const node = list.some((i) => i?.type === 'node') ? this.defaultNode() : null;
@@ -915,10 +920,12 @@ export class BoardApi {
    * a null type clears that type, null clears everything.
    */
   setDefaultStyles(styles: unknown): { board: StyleDefaults; effective: ResolvedStyleDefaults } {
+    // Missing styles is a mistake, not a reset (null resets); same answer as the tool form.
+    if (styles === undefined) throw new BoardError('invalid_input', 'pass styles (a partial update) or null to clear all');
     this.spend(1);
     let next: StyleDefaults;
     try {
-      next = patchStyleDefaults(this.store.styleDefaults(), styles ?? null);
+      next = patchStyleDefaults(this.store.styleDefaults(), styles);
     } catch (e) {
       if (e instanceof z.ZodError || (e as Error | undefined)?.name === 'ZodError') {
         throw new BoardError('invalid_input', (e as z.ZodError).issues.map((x) => `${x.path.join('.') || 'styles'}: ${x.message}`).join('; '));
@@ -1274,9 +1281,15 @@ export class BoardApi {
     return describeCommands();
   }
 
-  /** Frame under a page point: `prefer` if it contains it, else the smallest one that does. */
+  /**
+   * Frame under a page point: `prefer` if it contains it, else the smallest one that does.
+   * Skips frames private mode hides from this agent (as the app's frameAt does).
+   */
   private frameAtPoint(p: { x: number; y: number }, prefer?: string): string | undefined {
+    const tag = this.store.privateTag;
+    const mode = tag ? new CollabDoc(this.store.doc).privateMode() : null;
     const inside = (f: ShapeRecord) => {
+      if (tag && isHiddenPrivate(f.meta, mode, tag.key)) return false;
       const b = bounds(f);
       return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
     };

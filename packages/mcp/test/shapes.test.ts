@@ -10,6 +10,17 @@ import { parseRecord } from '@open-board/schema';
 
 const fresh = () => new BoardApi(new BoardStore(new Y.Doc()), false);
 
+describe('create input', () => {
+  it('a non-object entry is a BoardError, not a TypeError, and creates nothing (#94)', () => {
+    for (const bad of [[null], [{ type: 'sticky' }, null], [42], null, [[]]] as unknown[]) {
+      const api = fresh();
+      expect(() => api.create(bad as never), JSON.stringify(bad)).toThrow(expect.objectContaining({ code: 'invalid_input' }));
+      expect(api.store.shapes()).toHaveLength(0);
+      expect(api.writes).toBe(0);
+    }
+  });
+});
+
 describe('geo shape kinds', () => {
   it('lists every built-in kind, including flowchart and BPMN', () => {
     expect(GEO_KINDS.length).toBeGreaterThan(70);
