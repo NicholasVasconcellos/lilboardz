@@ -216,7 +216,7 @@ export function connectShapes(editor: Editor): string[] {
 // ---------------------------------------------------------------------
 // Selection queries (results are "not ordered": no click order)
 // ---------------------------------------------------------------------
-const selectable = (editor: Editor) => editor.store.shapes().filter((s) => !s.isLocked && !editor.isHidden(s));
+const selectable = (editor: Editor) => editor.store.shapes().filter((s) => editor.canSelect(s, { includeLocked: false }));
 
 /** Mod+Shift+A: every unlocked, visible shape that is not selected. */
 export function invertSelection(editor: Editor) {

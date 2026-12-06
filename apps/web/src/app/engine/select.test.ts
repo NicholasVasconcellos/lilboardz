@@ -4,6 +4,7 @@ import { BoardStore } from "../store";
 import { Editor, type PointerInfo } from "./editor";
 import { setPlatformForTests } from "./platform";
 import * as tools from "./tools";
+import * as cmd from "./commands";
 
 // Multi-select: click matrix, marquee modes, click order, Mac Ctrl-click.
 
@@ -467,5 +468,27 @@ describe("pointer events", () => {
     fire(ed, "pointerdown", { ...at(2), metaKey: true, button: 0 });
     fire(ed, "pointerup", { ...at(2), metaKey: true, button: 0 });
     expect(sel(ed)).toEqual([id(1), id(2)]);
+  });
+});
+
+describe("canSelect (#188)", () => {
+  it("one rule: hidden never, locked only with includeLocked", () => {
+    const ed = mk();
+    ed.store.put([sticky(1), sticky(2, { isLocked: true }), sticky(3)]);
+    ed.setHidden((s) => s.id === id(3));
+    const shapes = [1, 2, 3].map((n) => ed.store.getShape(id(n))!);
+    expect(shapes.map((s) => ed.canSelect(s))).toEqual([true, true, false]);
+    expect(shapes.map((s) => ed.canSelect(s, { includeLocked: false }))).toEqual([true, false, false]);
+  });
+
+  it("Select all and Invert share it: no locked, no hidden", () => {
+    const ed = mk();
+    ed.store.put([sticky(1), sticky(2, { isLocked: true }), sticky(3), sticky(4)]);
+    ed.setHidden((s) => s.id === id(3));
+    ed.selectAll();
+    expect(sel(ed).sort()).toEqual([id(1), id(4)]);
+    ed.setSelection([id(1)]);
+    cmd.invertSelection(ed);
+    expect(sel(ed)).toEqual([id(4)]);
   });
 });
