@@ -108,6 +108,11 @@ describe('link mode (peer-to-peer, hosted MVP)', () => {
       expect(conn.roomName).not.toBe((await defaultRoomOptions(id)).roomName);
       expect(conn.maxConns).toBe(ENGAGE_AGENT_MAX_CONNS);
       expect(h.participants()).toBe(0);
+      // Not announced as a host until a write call (or a session start) opens it with host: true.
+      expect(conn.hosting).toBe(false);
+      expect(h.hostPresent!()).toBe(false);
+      (await backend.openEngage(principal('local'), id, { create: false, key: 'agent-0123456789abcdef', host: true })).release();
+      expect(backend.engageConnection(id)!.hosting).toBe(true);
       new EngageDoc(h.doc).startSession('sess1', 'S', { key: 'agent-0123456789abcdef', name: 'AI', color: '#7c3aed' });
       h.release();
       // A live session it started stays connected past the idle timeout.
