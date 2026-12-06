@@ -1890,7 +1890,10 @@ export class Editor {
       return true;
     }
     if (this.textEditor.editingId || this.selection.size === 0) return false;
-    this.flowNext(dir, { branch });
+    if (!this.flowNext(dir, { branch }) && !this.interaction) {
+      const only = this.selection.size === 1 ? this.store.getShape([...this.selection][0]!) : null;
+      if (!only?.isLocked) this.toast("Select one shape or sticky to build from");
+    }
     return true;
   }
 

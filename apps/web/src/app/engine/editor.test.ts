@@ -1614,6 +1614,25 @@ describe("fast build", () => {
     expect(ed.store.shapes()).toHaveLength(2);
   });
 
+  it("Alt+Arrow on an ineligible selection says why instead of doing nothing silently", async () => {
+    const ed = mk();
+    ready(ed, geo(A), geo("shape:aaaaaa02", 0, 400));
+    ed.setSelection([A, "shape:aaaaaa02"]);
+    alt(ed, "right", false, "canvas");
+    await tick();
+    expect(ed.getUi().toast).toBe("Select one shape or sticky to build from");
+    // A single arrow: same hint.
+    const ed2 = mk();
+    ready(ed2, geo(A), geo("shape:aaaaaa02", 300, 0));
+    alt(ed2, "right", false, "canvas");
+    ed2.textEditor.stop();
+    ed2.setSelection([arrows(ed2)[0]!.id]);
+    expect(alt(ed2, "right", false, "canvas").defaultPrevented).toBe(true);
+    expect(arrows(ed2)).toHaveLength(1);
+    await tick();
+    expect(ed2.getUi().toast).toBe("Select one shape or sticky to build from");
+  });
+
   it("Alt+Arrow connects to the single eligible shape already in the slot instead of creating", () => {
     const ed = mk();
     ready(ed, geo(A), geo("shape:aaaaaa02", 200, 0));
