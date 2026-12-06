@@ -22,7 +22,7 @@ export interface FlowTick { stepChanged: boolean; changed: boolean; finished: bo
 type Phase = "step" | "hold" | "fade" | "done";
 
 export class FlowPlayer {
-  readonly order: FlowOrder;
+  private _order: FlowOrder;
   playing = true;
   speed: FlowSpeed = 1;
   loop = false;
@@ -35,9 +35,26 @@ export class FlowPlayer {
   private litCache: { step: number; nodes: Set<string>; arrows: Set<string> } | null = null;
 
   constructor(order: FlowOrder, opts: { reduced: boolean; now: number }) {
-    this.order = order;
+    this._order = order;
     this.reduced = opts.reduced;
     this.last = opts.now;
+  }
+
+  get order(): FlowOrder {
+    return this._order;
+  }
+
+  /**
+   * Swap in a recomputed order (the arrows changed mid-play). Keeps the step number, clamped
+   * to the new length; a clamped step shows complete.
+   */
+  setOrder(order: FlowOrder): void {
+    this._order = order;
+    this.litCache = null;
+    if (this.idx > this.total - 1) {
+      this.idx = Math.max(0, this.total - 1);
+      if (this.phase === "step") this.t = this.dur();
+    }
   }
 
   get step(): number {

@@ -698,23 +698,39 @@ export class Editor {
 
   /** Start (or restart) a play-through. Returns false when nothing flows from the start shapes. */
   playFlow(startIds: string[] = this.flowStartIds()): boolean {
-    const order = flowOrder(this.flowGraph(), startIds, {
-      pos: (id) => {
-        const s = this.store.getShape(id);
-        return s && { x: s.x, y: s.y };
-      },
-    });
+    const order = this.flowOrderFrom(startIds);
     if (order.steps.length < 2) {
       this.toast(this.selection.size ? "Nothing flows out of this shape." : "Nothing on this board flows anywhere yet.");
       return false;
     }
     this.playback = new FlowPlayer(order, { reduced: motionOff(this.prefs), now: performance.now() });
+    this.flowStarts = startIds;
     this.flowScopeOff ??= this.keymap.pushScope("flow");
     if (order.truncated) this.toast("This flow is very large. Only the first part plays.");
     this.requestRender();
     this.emitUi();
     this.flowFollowStep();
     return true;
+  }
+
+  private flowStarts: string[] = [];
+
+  private flowOrderFrom(startIds: string[]) {
+    return flowOrder(this.flowGraph(), startIds, {
+      pos: (id) => {
+        const s = this.store.getShape(id);
+        return s && { x: s.x, y: s.y };
+      },
+    });
+  }
+
+  /** Arrows were bound or unbound mid-play (drawn, undone, remote): replay from the same start. */
+  private reflow() {
+    const f = this.playback;
+    if (!f) return;
+    const order = this.flowOrderFrom(this.flowStarts);
+    if (order.steps.length < 2) return this.stopFlow();
+    f.setOrder(order);
   }
 
   stopFlow() {
@@ -1241,6 +1257,7 @@ export class Editor {
     }
     if (bindingsChanged) this.rebuildBindings();
     if (bindingsChanged || c.added.size || c.removed.size || this.graphTouched(c)) this.graphVersion++;
+    if (bindingsChanged) this.reflow();
     // Arrows bound to changed shapes move with them.
     for (const id of [...touched]) for (const a of this.arrowsBoundTo(id)) touched.add(a);
     for (const id of touched) {
@@ -2537,6 +2554,7 @@ export class Editor {
         toS,
         zoom: this.camera.z,
         viewport: this.viewport,
+        inView: () => this.spatial.query(this.viewport),
       });
     }
     this.renderQuick(ctx);
@@ -3779,7 +3797,12 @@ export class Editor {
       return;
     }
     // A tap on empty canvas stops a play-through (checked on release: drags don't).
-    if (this.playback && this.tool === "select" && !this.getShapeAt(info.page)) this.flowTap = info.screen;
+    // Handles and hover dots can lie outside the shape: a tap there is not on empty canvas.
+    const touch = e.pointerType === "touch";
+    if (
+      this.playback && this.tool === "select" && !this.getShapeAt(info.page) &&
+      !this.handleAt(info.screen, touch) && !this.quickDotAt(info.screen, touch) && !this.arrowAddAt(info.screen, touch)
+    ) this.flowTap = info.screen;
     this.interaction = tools.startInteraction(this, info);
     this.requestRender(false);
   };
@@ -4051,6 +4074,8 @@ export class Editor {
     this.interaction = null;
     this.flow = null;
     this.playback = null;
+    this.flowScopeOff?.();
+    this.flowScopeOff = null;
     cancelAnimationFrame(this.frame);
     clearTimeout(this.toastTimer);
     if (this.gifTimer) clearTimeout(this.gifTimer);

@@ -157,7 +157,7 @@ export interface FlowHopView { id: string; from: string; to?: string; label?: st
 export interface FlowView {
   start: string[];
   steps: Array<{ step: number; nodes: Array<{ id: string; type: string; text?: string }>; arrows: FlowHopView[]; loopBacks: FlowHopView[]; deadEnds: FlowHopView[] }>;
-  /** Shapes the walk reached (start included). */
+  /** Shapes listed in steps (start included); shapes the output cap cut are not counted. */
   reached: number;
   /** Shapes with at least one arrow attached that the walk never reached. */
   unreached: number;
@@ -449,24 +449,27 @@ export class BoardApi {
       const st = order.steps[i]!;
       if (chars + STEP_SHELL > FLOW_MAX_CHARS) break;
       chars += STEP_SHELL;
-      for (const n of st.nodes) reached.add(n);
+      const nodes = take(st.nodes, (id) => {
+        const s = this.store.get(id);
+        const o: { id: string; type: string; text?: string } = { id, type: s?.type ?? 'unknown' };
+        const text = cut(s ? searchText(s) : '');
+        if (text) o.text = text;
+        return o;
+      });
+      for (const n of nodes) reached.add(n.id);
       steps.push({
         step: i,
-        nodes: take(st.nodes, (id) => {
-          const s = this.store.get(id);
-          const o: { id: string; type: string; text?: string } = { id, type: s?.type ?? 'unknown' };
-          const text = cut(s ? searchText(s) : '');
-          if (text) o.text = text;
-          return o;
-        }),
+        nodes,
         arrows: take(st.arrows, hopView),
         loopBacks: take(st.backArrows, hopView),
         deadEnds: take(st.deadEnds, hopView),
       });
     }
     if (steps.length < order.steps.length) truncated = true;
+    const walked = new Set<string>();
+    for (const st of order.steps) for (const n of st.nodes) walked.add(n);
     let unreached = 0;
-    for (const id of g.byNode.keys()) if (!reached.has(id)) unreached++;
+    for (const id of g.byNode.keys()) if (!walked.has(id)) unreached++;
     return { start, steps, reached: reached.size, unreached, truncated };
   }
 
@@ -1292,6 +1295,9 @@ export class BoardApi {
    * The app's fast build in one call: chain by default, `branch` makes the current
    * shape a fork point (this and later steps attach to it, stacked), `from` jumps
    * back to the start or an earlier step's shape and clears the fork.
+   * A step that fails after earlier ones were made throws a BoardError with `partial` (their
+   * ids); the message names how many and the last node. They stay unless the run is undone
+   * (a failed write tool call keeps none of them).
    */
   flow(fromId: string, steps: FlowStep[], opts: { arrow?: Record<string, unknown> } = {}): { nodes: string[]; arrows: string[] } {
     if (!Array.isArray(steps) || steps.length < 1 || steps.length > MAX_FLOW_STEPS) {
@@ -1301,7 +1307,7 @@ export class BoardApi {
     const nodes: string[] = [], arrows: string[] = [];
     let current = start;
     let fork: string | null = null;
-    steps.forEach((step, i) => {
+    const one = (step: FlowStep, i: number) => {
       if (!step || typeof step !== 'object') throw new BoardError('invalid_input', `step ${i}: must be an object`);
       if (step.from !== undefined) {
         if (step.from === 'start') current = start;
@@ -1314,6 +1320,16 @@ export class BoardApi {
       nodes.push(r.id);
       arrows.push(r.arrow);
       current = r.id;
+    };
+    steps.forEach((step, i) => {
+      try {
+        one(step, i);
+      } catch (e) {
+        if (!i) throw e;
+        const partial = { nodes: [...nodes], arrows: [...arrows] };
+        if (!(e instanceof BoardError)) throw Object.assign(e as object, { partial });
+        throw Object.assign(new BoardError(e.code, `${e.message} (steps 0-${i - 1} were made first; last node ${nodes[i - 1]})`), { partial });
+      }
     });
     return { nodes, arrows };
   }

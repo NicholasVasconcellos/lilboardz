@@ -70,7 +70,7 @@ declare const board: {
   resetAspect(ids:string|string[]): string[];             // undo stretch: natural w:h, same center + longer side; returns changed ids
   next(fromId:string,dir:'top'|'right'|'bottom'|'left',o?:{text?,props?,arrow?:object,mode?:'chain'|'fork'}): {id,arrow}; // copy beside + bound arrow; mode 'fork' stacks siblings
   addAtArrowEnd(arrowId:string,o?:{terminal?:'start'|'end',type?:'geo'|'sticky',geo?:string,text?,props?}): {id,terminal}; // shape at a loose arrow end, bound (copies the other end's shape, else the theme's default node)
-  flow(fromId:string,steps:{dir:'top'|'right'|'bottom'|'left',text?,branch?:boolean,from?:number|'start',props?}[],o?:{arrow?:object}): {nodes:string[],arrows:string[]}; // fast build: chain, branch forks, from jumps back
+  flow(fromId:string,steps:{dir:'top'|'right'|'bottom'|'left',text?,branch?:boolean,from?:number|'start',props?}[],o?:{arrow?:object}): {nodes:string[],arrows:string[]}; // fast build: chain, branch forks, from jumps back; a failing step throws after earlier steps were made (the message names the last node)
   command(line:string,o?:{x?,y?,parentId?}): {ids:string[],refs:Record<string,string>,arrows:string[],warnings:string[]}; // text command, e.g. '#kanban To do, Doing, Done' or '#swimlane vertical, Design, Build'; x,y = top-left; board.commands() lists them
   commands(): {name,aliases,summary,usage,params}[];
   group(ids:string[]): string;            // >=2 shapes; returns groupId (selected/moved together in the app)

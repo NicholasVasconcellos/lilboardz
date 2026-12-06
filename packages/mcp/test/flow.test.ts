@@ -84,6 +84,32 @@ describe('next() modes and flow()', () => {
     expect(() => api.flow(s!, [{ dir: 'right' }, { dir: 'right', from: 1 }])).toThrow(/earlier step/);
     expect(() => api.flow(s!, [{ dir: 'right', from: -1 }])).toThrow(/earlier step/);
   });
+
+  it('flow() failing partway names the steps already made and attaches their ids', () => {
+    const { api } = fresh();
+    const [s] = api.create({ type: 'geo', x: 0, y: 0 });
+    const before = store(api).shapes().length;
+    let err: unknown;
+    try {
+      api.flow(s!, [{ dir: 'right' }, { dir: 'right' }, { dir: 'right', from: 5 }]);
+    } catch (e) {
+      err = e;
+    }
+    const partial = (err as { partial?: { nodes: string[]; arrows: string[] } }).partial!;
+    expect(partial.nodes).toHaveLength(2);
+    expect(partial.arrows).toHaveLength(2);
+    expect((err as Error).message).toMatch(/earlier step/);
+    expect((err as Error).message).toContain(`steps 0-1 were made first; last node ${partial.nodes[1]}`);
+    // Called directly, the earlier steps stay on the board.
+    expect(store(api).shapes().length).toBe(before + 4);
+    for (const id of [...partial.nodes, ...partial.arrows]) expect(api.get(id).id).toBe(id);
+    // A first step that fails made nothing: plain error, no partial.
+    try {
+      api.flow(s!, [{ dir: 'right', from: 0 }]);
+    } catch (e) {
+      expect((e as { partial?: unknown }).partial).toBeUndefined();
+    }
+  });
 });
 
 describe('build_flow tool', () => {

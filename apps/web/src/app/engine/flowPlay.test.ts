@@ -27,6 +27,24 @@ function run(p: FlowPlayer, from: number, to: number, cb?: (now: number, r: Retu
 }
 
 describe("FlowPlayer", () => {
+  it("setOrder swaps the order, clamps the step and refreshes what is lit", () => {
+    const p = new FlowPlayer(ORDER, { reduced: false, now: 0 });
+    p.stepBy(1);
+    p.stepBy(1);
+    p.stepBy(1);
+    expect(p.step).toBe(3);
+    expect(p.lit().nodes.has("D")).toBe(true);
+    p.setOrder({ ...ORDER, steps: ORDER.steps.slice(0, 2) });
+    expect(p.total).toBe(2);
+    expect(p.step).toBe(1);
+    expect([...p.lit().nodes]).toEqual(["A", "B"]);
+    expect(p.frame().travel).toBe(1);
+    // A longer order keeps the step where it was.
+    p.setOrder(ORDER);
+    expect(p.step).toBe(1);
+    expect(p.total).toBe(4);
+  });
+
   it("tick advances steps on the 400 / 900 ms timeline at 1x; 2x halves it, 0.5x doubles it", () => {
     const stepAt = (speed: 0.5 | 1 | 2, ms: number) => {
       const p = new FlowPlayer(ORDER, { reduced: false, now: 0 });
