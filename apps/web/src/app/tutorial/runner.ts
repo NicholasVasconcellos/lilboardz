@@ -58,6 +58,8 @@ export class TutorialRunner {
   private memo: Record<string, unknown> = {};
   /** Events are ignored while true (re-seeding, silent skip). */
   private quiet = false;
+  /** Silent skips whose coalesced UI events (a microtask later) are still to come: ignored too. */
+  private settling = 0;
   /** Seed records going back in: they never become `$last`. */
   private seeding = false;
   private pending = false;
@@ -198,7 +200,7 @@ export class TutorialRunner {
   private dispatch(ev: TourEvent) {
     // Quiet covers every event kind: a silent skip's camera or UI change must not complete
     // (and, with no success pause, advance) the step being skipped.
-    if (this.destroyed || this.quiet || this.phase !== "active" || this.pending) return;
+    if (this.destroyed || this.quiet || this.settling || this.phase !== "active" || this.pending) return;
     const def = this.def();
     if (def.done === "ack") return;
     if (def.done(ev, this.ctx())) this.complete();
@@ -251,6 +253,11 @@ export class TutorialRunner {
       } finally {
         this.quiet = false;
       }
+      // The editor sends UI changes in a microtask queued during simulate: drop those too.
+      this.settling += 1;
+      queueMicrotask(() => {
+        this.settling -= 1;
+      });
     }
     this.advance();
   }

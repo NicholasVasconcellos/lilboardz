@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exitUrl, readTourParam, tourUrl } from "./route";
+import { exitUrl, openTour, readTourParam, tourUrl } from "./route";
 
 const known = (id: string) => id === "move-around";
 
@@ -25,5 +25,18 @@ describe("tutorial route", () => {
     const loc = { pathname: "/app/", search: "?item=shape%3Aabc", hash: "#b" };
     expect(tourUrl("move-around", loc)).toBe("/app/?item=shape%3Aabc&tour=move-around#b");
     expect(exitUrl({ ...loc, search: "?item=shape%3Aabc&tour=menu" })).toBe("/app/?item=shape%3Aabc#b");
+  });
+
+  it("openTour to the page already shown adds no history entry", () => {
+    history.replaceState(null, "", "/app/#b");
+    const n = history.length;
+    openTour("menu");
+    expect(location.search).toBe("?tour=menu");
+    expect(history.length).toBe(n + 1);
+    openTour("menu");
+    expect(history.length).toBe(n + 1);
+    openTour("move-around");
+    expect(history.length).toBe(n + 2);
+    expect(location.hash).toBe("#b");
   });
 });

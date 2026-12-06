@@ -45,7 +45,9 @@ export function openTour(id: string, opts: { newTab?: boolean } = {}): void {
     window.open(url, "_blank", "noopener");
     return;
   }
-  history.pushState(null, "", url);
+  // Already there (e.g. Lessons on the picker): no second history entry for Back to skip.
+  if (url === `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, "", url);
+  else history.pushState(null, "", url);
   window.dispatchEvent(new Event(TOUR_EVENT));
 }
 

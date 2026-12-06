@@ -54,6 +54,11 @@ describe("tutorial lessons", () => {
     }
   });
 
+  it("flow-play tells reduced-motion users steps show without animation", () => {
+    const play = getLessonText("flow-play")!.steps.find((s) => s.id === "play")!;
+    for (const body of [play.body, play.bodyTouch!]) expect(body).toMatch(/reduced motion.*without animation/i);
+  });
+
   it("tutorialPath encodes the id", () => {
     expect(tutorialPath("move-around")).toBe("/app/?tour=move-around");
     expect(tutorialPath("a b&c")).toBe("/app/?tour=a%20b%26c");
