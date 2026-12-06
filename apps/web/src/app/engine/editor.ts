@@ -2528,6 +2528,7 @@ export class Editor {
         toS,
         zoom: this.camera.z,
         viewport: this.viewport,
+        inView: () => this.spatial.query(this.viewport),
       });
     }
     this.renderQuick(ctx);
