@@ -31,15 +31,17 @@ import { randomId } from "@open-board/schema";
 import { engageRoomOptions } from "../sync/room";
 import type { EngageMediaSource } from "../engage/kinds/types";
 import { PRESENCE_COLORS } from "../sync/presence";
-import { localEngageDoc } from "../engage/localDocs";
+import { joinLocally, localEngageDoc } from "../engage/localDocs";
 import {
   cleanName,
   cleanupOld,
   engageDbName,
   loadName,
+  loadOfflineSent,
   participantKey,
   safeStorage,
   saveName,
+  saveOfflineSent,
   type KeyStorage,
 } from "./identity";
 
@@ -230,6 +232,7 @@ export class ParticipantClient {
       },
     };
     this.key = participantKey(engageId, this.storage);
+    this.offlineSent = loadOfflineSent(engageId, this.storage);
     this.color = colorForKey(this.key);
     this.persistName = opts.name === undefined;
     this.name = opts.name === undefined ? loadName(this.storage) : cleanName(opts.name) || null;
@@ -241,9 +244,12 @@ export class ParticipantClient {
 
     const unsubEngage = this.engage.subscribe(this.schedule);
     this.engage.responses.observe(this.onResponses);
+    // Answering on the host tab's doc: this awareness isn't broadcast, so count us there (#91).
+    const offLocal = inTab ? joinLocally(engageId, this.key) : () => {};
     this.unsubDoc = () => {
       unsubEngage();
       this.engage.responses.unobserve(this.onResponses);
+      offLocal();
     };
     this.doc.on("update", this.onUpdate);
     if (typeof window !== "undefined") {
@@ -510,9 +516,11 @@ export class ParticipantClient {
   private onUpdate = (_u: Uint8Array, origin: unknown) => {
     if (origin === this || !this.offlineSent.size || !this.connected()) return;
     // A remote update after reconnecting shows the activity still open: our answer made it.
+    const before = this.offlineSent.size;
     for (const id of [...this.offlineSent]) {
       if (this.engage.activity(id)?.state === "open") this.offlineSent.delete(id);
     }
+    if (this.offlineSent.size !== before) saveOfflineSent(this.engageId, this.offlineSent, this.storage);
   };
 
   private onPeers = (e: { webrtcPeers: string[]; bcPeers: string[] }) => {
@@ -607,6 +615,7 @@ export class ParticipantClient {
     if (!this.connected()) {
       this.pending = true;
       this.offlineSent.add(cur.id);
+      saveOfflineSent(this.engageId, this.offlineSent, this.storage);
     }
     this.update();
   }

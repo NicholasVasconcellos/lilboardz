@@ -4,6 +4,7 @@ import { registerKind } from "@open-board/schema/engage";
 import { testKind } from "@open-board/schema/engage/testkind";
 import { byText, click, flush, render } from "../../../test/render";
 import { ActivityOverlay, MAX_OVERLAYS, pickOverlays } from "./ActivityOverlay";
+import { setEmptyTitle } from "./emptyTitle";
 import { activityView, emptyView, fakeEditor, fakeHost, liveView, LINK, type FakeHost } from "./fakeHost";
 import type { EngageActivityView } from "../../../engage/hostTypes";
 
@@ -114,6 +115,18 @@ describe("ActivityOverlay", () => {
     expect(labels(menu)).toEqual(["Answer here", "Download CSV"]);
     click(byText(menu, "Answer here"));
     expect(m.onAnswer).toHaveBeenCalled();
+  });
+
+  it("Start is disabled while the question is emptied in the editor (#88)", () => {
+    const { el, host } = mount({ state: "draft" });
+    const id = host.getView().activities[0]!.id;
+    const start = () => el.querySelector<HTMLButtonElement>(`button[aria-label="Start activity: ${TITLE}"]`)!;
+    expect(start().disabled).toBe(false);
+    act(() => setEmptyTitle(id, true));
+    expect(start().disabled).toBe(true);
+    expect(start().title).toBe("Add a question");
+    act(() => setEmptyTitle(id, false));
+    expect(start().disabled).toBe(false);
   });
 
   it("aria-labels include the title", () => {

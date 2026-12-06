@@ -63,7 +63,7 @@ export interface EngageHostApi {
   reset(shapeId: string): void;
   /** Kinds with `toPublic`: publish the full def. */
   reveal(shapeId: string): void;
-  /** Kinds with `kindAction`. Throws when the op is refused (bad payload, unknown item). */
+  /** Kinds with `kindAction`. Throws when the op is refused (bad payload, unknown item); an op that waits for the session to sync toasts instead. */
   kindOp(shapeId: string, payload: unknown): void;
   /** The live engage doc while this tab hosts the session (Q&A panel reads it), else null. */
   liveDoc(): EngageDoc | null;

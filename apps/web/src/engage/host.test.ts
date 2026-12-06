@@ -12,9 +12,10 @@ import { BoardStore, type StoreChange } from "../app/store";
 import { Editor } from "../app/engine/editor";
 import { LiveSync } from "../sync/live";
 import { BoardSession } from "../sync/session";
-import { CAP_NOTICE, EngageHost, SESSION_WAIT_MS, SIZE_WATCH_MS } from "./host";
+import { CAP_NOTICE, EngageHost, SESSION_UNREACHABLE, SESSION_WAIT_MS, SESSION_WAITING, SIZE_WATCH_MS } from "./host";
 import { insertActivity } from "./insert";
 import { AUTOSTART_KEY } from "./storage";
+import { ParticipantClient } from "../join/client";
 
 const offs: Array<() => void> = [];
 beforeAll(() => {
@@ -165,6 +166,55 @@ describe("EngageHost session", () => {
     Y.applyUpdate(t.host.engage!.doc, Y.encodeStateAsUpdate(peer.doc));
     await flush();
     expect(t.host.engage!.activity(id)!.state).toBe("closed");
+  });
+
+  it("a control after a take-over whose wait timed out says the session can't be reached (#87)", async () => {
+    const t = mk();
+    const id = insertActivity(t.editor, "test")!;
+    const toast = vi.spyOn(t.editor, "toast");
+    t.session.collab.setEngage({ engageId: createBoardId(), sessionId: "s1", by: { key: "someoneelse", name: "Bob", color: "#1971c2" }, startedAt: 1 });
+    await flush();
+    const taking = t.host.takeOver();
+    await flush();
+    // Pending state while waiting.
+    expect(toast).toHaveBeenCalledWith(SESSION_WAITING);
+    await vi.advanceTimersByTimeAsync(SESSION_WAIT_MS);
+    await taking;
+    toast.mockClear();
+    // The doc is ready but still empty: the control waits again, then says so instead of doing nothing.
+    t.host.setReactions(false);
+    await flush();
+    expect(toast).toHaveBeenCalledWith(SESSION_WAITING);
+    await vi.advanceTimersByTimeAsync(SESSION_WAIT_MS);
+    expect(toast).toHaveBeenCalledWith(SESSION_UNREACHABLE);
+    // Once the session syncs, controls act at once.
+    const peer = new EngageDoc(new Y.Doc(), "peer");
+    peer.startSession("s1", "", { key: "someoneelse", name: "Bob", color: "#1971c2" });
+    peer.open(id, t.card(id).props.def as StoredDef);
+    Y.applyUpdate(t.host.engage!.doc, Y.encodeStateAsUpdate(peer.doc));
+    toast.mockClear();
+    t.host.stop(id);
+    expect(t.host.engage!.activity(id)!.state).toBe("closed");
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("kindOp refused after waiting for the session shows a toast, not an unhandled rejection (#142)", async () => {
+    const t = mk();
+    const id = insertActivity(t.editor, "test")!;
+    const toast = vi.spyOn(t.editor, "toast");
+    t.session.collab.setEngage({ engageId: createBoardId(), sessionId: "s1", by: { key: "someoneelse", name: "Bob", color: "#1971c2" }, startedAt: 1 });
+    await flush();
+    // Not ready yet: nothing throws to the caller.
+    expect(() => t.host.kindOp(id, { op: "next" })).not.toThrow();
+    await flush();
+    // The session arrives, but the activity is not published: the op is refused.
+    const peer = new EngageDoc(new Y.Doc(), "peer");
+    peer.startSession("s1", "", { key: "someoneelse", name: "Bob", color: "#1971c2" });
+    Y.applyUpdate(t.host.engage!.doc, Y.encodeStateAsUpdate(peer.doc));
+    await flush();
+    expect(toast).toHaveBeenCalledWith("Activity is not published");
+    // Ready now: a refusal throws to the caller, which shows its own message.
+    expect(() => t.host.kindOp(id, { op: "next" })).toThrow();
   });
 
   it("endSession from a tab that is not hosting ends the engage session too", async () => {
@@ -579,5 +629,17 @@ describe("EngageHost participant count", () => {
     expect(t.host.getView().participants).toBe(1);
     vi.advanceTimersByTime(1000);
     expect(t.host.getView().participants).toBe(2);
+  });
+
+  it("counts Answer here in the hosting tab (its awareness is not broadcast) (#91)", async () => {
+    const t = mk();
+    await t.host.startSession();
+    const engageId = t.host.getView().link!.engageId;
+    const p = new ParticipantClient(engageId, { connect: false, persist: false, storage: null });
+    expect(p.engage.doc).toBe(t.host.engage!.doc);
+    expect(t.host.getView().participants).toBe(1);
+    p.destroy();
+    vi.advanceTimersByTime(1000);
+    expect(t.host.getView().participants).toBe(0);
   });
 });

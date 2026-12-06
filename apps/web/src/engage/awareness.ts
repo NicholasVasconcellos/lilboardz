@@ -12,9 +12,12 @@ export function readEngageAwareness(v: unknown): EngageAwareness | null {
   return r.success ? r.data : null;
 }
 
-/** Distinct participant keys among valid states with `r: "p"` (hosts and malformed states ignored). */
-export function countParticipants(states: ReadonlyMap<number, unknown>): number {
-  const keys = new Set<string>();
+/**
+ * Distinct participant keys among valid states with `r: "p"` (hosts and malformed states ignored),
+ * plus `local` keys (participants answering in this tab, whose awareness isn't broadcast).
+ */
+export function countParticipants(states: ReadonlyMap<number, unknown>, local: Iterable<string> = []): number {
+  const keys = new Set<string>(local);
   let read = 0;
   for (const v of states.values()) {
     if (read++ >= MAX_AWARENESS_READ) break;
