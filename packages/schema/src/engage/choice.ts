@@ -14,8 +14,6 @@ export const MIN_CHOICE_OPTIONS = 2;
 export const MAX_CHOICE_OPTIONS = 12;
 export const MAX_CHOICE_OPTION_TEXT = 80; // same as MAX_POLL_OPTION
 export const MAX_CHOICE_VOTES = 20; // picks per person; same as MAX_VOTES_PER_PERSON
-/** Answers stamped later than closedAt + this are ignored (same allowance as TIMER_SKEW_MS). */
-const CLOSE_SKEW_MS = 5 * 60 * 1000;
 
 /** Already-clean text: writers call cleanText first, readers reject anything else. */
 const clean = (max: number) =>
@@ -138,7 +136,7 @@ export const choiceKind: ActivityKind<ChoiceDef, ChoiceResponse, ChoiceResults> 
     const byKey = new Map<string, number[]>();
     for (const { key, env } of responses) {
       if (env.rev !== ctx.revision) continue;
-      if (ctx.closedAt !== null && env.at > ctx.closedAt + CLOSE_SKEW_MS) continue; // sent after Stop
+      // No late-answer rule on `env.at` (the participant's clock): the bridge freezes the closed snapshot.
       const picks = readChoicePicks(def, env.data);
       if (picks.length) byKey.set(key, picks);
       else byKey.delete(key);
