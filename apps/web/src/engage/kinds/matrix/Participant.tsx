@@ -5,7 +5,7 @@
  * Must not import app or engine code (join chunk rule).
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { MATRIX_MID, MatrixResponse as MatrixResponseSchema, matrixRows, type MatrixDef, type MatrixItem, type MatrixResponse, type MatrixResults } from "@open-board/schema/engage";
+import { MATRIX_ITEM_ID, MATRIX_MID, MatrixResponse as MatrixResponseSchema, matrixRows, type MatrixDef, type MatrixItem, type MatrixResponse, type MatrixResults } from "@open-board/schema/engage";
 import type { KindJoinUI, ParticipantProps } from "../types";
 import { clampValue, itemColor, readableOn } from "./plot";
 import "./matrix.css";
@@ -27,6 +27,8 @@ export const MX = {
   noAnswers: "No answers yet",
   answers: (n: number) => (n === 1 ? "1 answer" : `${n} answers`),
   you: "You",
+  newItems: (n: number) => (n === 1 ? "1 new item to place" : `${n} new items to place`),
+  placeIt: (n: number) => (n === 1 ? "Place it" : "Place them"),
 } as const;
 
 type Places = Map<string, [number, number]>;
@@ -48,21 +50,27 @@ export function responseOf(def: MatrixDef, places: Places): MatrixResponse | nul
   return { places: list };
 }
 
-/** Draft per participant, activity and revision (the shell's seed): `{ places }`, in localStorage. */
+/**
+ * Draft per participant, activity and revision (the shell's seed), in localStorage:
+ * `{ places, seen }`; `seen` = item ids this person was shown (items the host adds later are new).
+ */
 export const DRAFT_PREFIX = "lb-engage-mx:";
+const MAX_SEEN = 50;
 
 interface Draft {
   places: Places;
+  seen?: string[] | null;
 }
 
 export function loadDraft(seed: string | undefined, def: MatrixDef): Draft | null {
   if (!seed) return null;
   try {
-    const raw = JSON.parse(localStorage.getItem(DRAFT_PREFIX + seed) ?? "null") as { places?: unknown } | null;
+    const raw = JSON.parse(localStorage.getItem(DRAFT_PREFIX + seed) ?? "null") as { places?: unknown; seen?: unknown } | null;
     if (!raw || typeof raw !== "object") return null;
     const places = Array.isArray(raw.places) && raw.places.length ? MatrixResponseSchema.safeParse({ places: raw.places }) : null;
     if (places && !places.success) return null;
-    return { places: placesFrom(def, places?.data ?? null) };
+    const seen = Array.isArray(raw.seen) && raw.seen.length <= MAX_SEEN && raw.seen.every((x) => typeof x === "string" && MATRIX_ITEM_ID.test(x)) ? (raw.seen as string[]) : null;
+    return { places: placesFrom(def, places?.data ?? null), seen };
   } catch {
     return null;
   }
@@ -78,7 +86,7 @@ export function saveDraft(seed: string | undefined, d: Draft): void {
       if (k && k !== DRAFT_PREFIX + seed && k.startsWith(base)) localStorage.removeItem(k);
     }
     if (d.places.size === 0) localStorage.removeItem(DRAFT_PREFIX + seed);
-    else localStorage.setItem(DRAFT_PREFIX + seed, JSON.stringify({ places: [...d.places].map(([id, [x, y]]) => [id, x, y]) }));
+    else localStorage.setItem(DRAFT_PREFIX + seed, JSON.stringify({ places: [...d.places].map(([id, [x, y]]) => [id, x, y]), seen: (d.seen ?? []).slice(-MAX_SEEN) }));
   } catch {
     /* storage full or blocked */
   }
@@ -187,11 +195,14 @@ export function MatrixParticipant({ def, value, onChange, disabled, seed }: Part
   const [places, setPlaces] = useState<Places>(() => (value ? placesFrom(def, value) : draft?.places ?? new Map()));
   // Coming back to change a sent answer (or to a saved draft) starts at the review.
   const [step, setStep] = useState(() => ((value ? placesFrom(def, value) : draft?.places)?.size ? def.items.length : 0));
+  // Items this person was shown; ones the host adds later get the "new items" banner.
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set(draft?.seen ?? def.items.map((i) => i.id)));
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
   const items = def.items;
   const n = items.length;
   const at = Math.min(step, n);
+  const fresh = places.size > 0 ? items.filter((i) => !seen.has(i.id) && !places.has(i.id)) : [];
 
   // Items removed by the host: drop their places; the step stays in range.
   const ids = items.map((i) => i.id).join(",");
@@ -207,7 +218,23 @@ export function MatrixParticipant({ def, value, onChange, disabled, seed }: Part
     onChange(responseOf(def, places));
   }, [places, def]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => saveDraft(seed, { places }), [places, seed]);
+  // The item on screen counts as seen.
+  const shownId = at < n ? items[at]!.id : null;
+  useEffect(() => {
+    if (shownId) setSeen((s) => (s.has(shownId) ? s : new Set(s).add(shownId)));
+  }, [shownId]);
+
+  useEffect(() => saveDraft(seed, { places, seen: [...seen] }), [places, seen, seed]);
+
+  const banner =
+    fresh.length > 0 ? (
+      <div className="ob-mx-banner" role="status">
+        <span>{MX.newItems(fresh.length)}</span>
+        <button type="button" className="ob-join-btn" disabled={disabled} onClick={() => setStep(items.indexOf(fresh[0]!))}>
+          {MX.placeIt(fresh.length)}
+        </button>
+      </div>
+    ) : null;
 
   // Screen readers announce the new item: focus its heading on every step (not on mount).
   useEffect(() => {
@@ -226,6 +253,7 @@ export function MatrixParticipant({ def, value, onChange, disabled, seed }: Part
     const label = placed.map(({ item, index, p }) => `${index + 1}, ${item.text}: ${def.x.name} ${p![0]}, ${def.y.name} ${p![1]}`).join(". ");
     return (
       <div className="ob-mx">
+        {banner}
         <h2 ref={heading} tabIndex={-1} className="ob-mx-h2">{MX.check}</h2>
         <div role="img" aria-label={label || MX.nothing}>
           <MiniGrid def={def} dots={placed.map(({ item, index, p }) => ({ item, index, x: p![0], y: p![1] }))} />
@@ -259,6 +287,7 @@ export function MatrixParticipant({ def, value, onChange, disabled, seed }: Part
   const last = at === n - 1;
   return (
     <div className="ob-mx">
+      {banner}
       <p className="ob-mx-progress">{MX.progress(at + 1, n)}</p>
       <div className="ob-mx-bar" role="progressbar" aria-valuemin={0} aria-valuemax={n} aria-valuenow={at + 1} aria-label={MX.progress(at + 1, n)}>
         <span style={{ width: pct(((at + 1) / n) * 100) }} />

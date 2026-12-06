@@ -155,7 +155,7 @@ describe("matrix draft (localStorage, per revision)", () => {
     type(a.el.querySelectorAll<HTMLInputElement>('input[type="range"]')[0], "70");
     a.r.unmount();
     mounted = mounted.filter((m) => m !== a.r);
-    expect(JSON.parse(localStorage.getItem(`${DRAFT_PREFIX}k|act|0`)!)).toEqual({ places: [["dark01", 70, 50]] });
+    expect(JSON.parse(localStorage.getItem(`${DRAFT_PREFIX}k|act|0`)!)).toMatchObject({ places: [["dark01", 70, 50]] });
     const b = mountSeed("k|act|0");
     expect(b.el.querySelector("h2")!.textContent).toBe(MX.check);
     expect(b.onChange.mock.calls.at(-1)?.[0]).toEqual({ places: [["dark01", 70, 50]] });
@@ -177,6 +177,39 @@ describe("matrix draft (localStorage, per revision)", () => {
     localStorage.setItem(`${DRAFT_PREFIX}k|act|0`, JSON.stringify({ places: [["dark01", 70, 50]] }));
     const a = mountSeed("k|act|0", def(), { places: [["tmpl01", 5, 5]] });
     expect(a.onChange.mock.calls.at(-1)?.[0]).toEqual({ places: [["tmpl01", 5, 5]] });
+  });
+});
+
+describe("matrix new items banner", () => {
+  afterEach(() => localStorage.clear());
+  const render2 = (d: MatrixDef, value: unknown = null) => {
+    const r = render(<MatrixParticipant def={d} value={value as never} onChange={vi.fn()} disabled={false} seed="k|act|0" />);
+    mounted.push(r);
+    return r;
+  };
+
+  it("items added after this person answered get a banner that goes to the first one", () => {
+    localStorage.setItem(`${DRAFT_PREFIX}k|act|0`, JSON.stringify({ places: [["dark01", 70, 50]], seen: ["dark01", "offl01"] }));
+    const r = render2(def(), { places: [["dark01", 70, 50]] });
+    expect(r.host.querySelector("h2")!.textContent).toBe(MX.check);
+    expect(r.host.querySelector(".ob-mx-banner")!.textContent).toContain("1 new item to place");
+    click(byText(r.host, "Place it"));
+    expect(r.host.querySelector("h2")!.textContent).toContain("Templates");
+    expect(r.host.querySelector(".ob-mx-banner")).toBeNull();
+    expect(JSON.parse(localStorage.getItem(`${DRAFT_PREFIX}k|act|0`)!).seen).toContain("tmpl01");
+  });
+
+  it("an item added while answering shows the banner; nothing placed yet or no draft: none", () => {
+    const two = def({ items: def().items.slice(0, 2) });
+    const r = render2(two);
+    expect(r.host.querySelector(".ob-mx-banner")).toBeNull();
+    type(r.host.querySelectorAll<HTMLInputElement>('input[type="range"]')[0], "30");
+    r.rerender(<MatrixParticipant def={def()} value={null} onChange={vi.fn()} disabled={false} seed="k|act|0" />);
+    expect(r.host.querySelector(".ob-mx-banner")!.textContent).toContain("1 new item to place");
+    localStorage.clear();
+    const fresh = render(<MatrixParticipant def={def()} value={{ places: [["dark01", 1, 1]] } as never} onChange={vi.fn()} disabled={false} seed="k|act|9" />);
+    mounted.push(fresh);
+    expect(fresh.host.querySelector(".ob-mx-banner")).toBeNull();
   });
 });
 
