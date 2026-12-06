@@ -209,6 +209,7 @@ export const MORE_DEFS: LessonDef[] = [
       add: {
         anchor: { kind: "arrowAdd", ref: "r" }, fallbackAnchor: { kind: "ui", id: "arrow-add" }, needs: ["a", "r"],
         done: boundEnd("r"), demo: "click",
+        pre: (ctx) => ctx.editor.selection.has(ctx.ref("r") ?? ""),
         simulate: (ctx) => {
           ctx.editor.arrowAddShape(need(ctx, "r"), "end");
         },

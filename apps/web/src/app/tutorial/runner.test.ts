@@ -200,6 +200,14 @@ describe("TutorialRunner", () => {
     expect(runner.getState().phase).toBe("finished");
   });
 
+  it("arrow-add-shape: skipping select selects the arrow, so its + is offered", async () => {
+    const { ed, runner } = await start("arrow-add-shape");
+    runner.skip();
+    await flush();
+    expect(runner.getState().step.id).toBe("add");
+    expect([...ed.selection]).toEqual([runner.ctx().ref("r")]);
+  });
+
   it("finishing calls onFinish with the lesson id", async () => {
     const { runner, onFinish } = await start("move-around");
     for (let i = 0; i < 3; i++) {
