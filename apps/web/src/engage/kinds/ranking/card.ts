@@ -10,7 +10,7 @@ import { textStyleOf, type TextStyle } from "../../../app/engine/textStyle";
 import type { CardEnv, KindCanvasUI } from "../types";
 import { rankPositions } from "./rankAnim";
 
-export const RANK_CARD_COPY = { waiting: "Waiting for rankings", none: "No rankings", noneYet: "No rankings yet" } as const;
+export const RANK_CARD_COPY = { waiting: "Waiting for rankings", none: "No rankings", noneYet: "No rankings yet", hidden: "Results hidden" } as const;
 const ELLIPSIS = "…";
 const MSG_H = 24;
 const regular = (): TextStyle => textStyleOf({}, "geo");
@@ -57,9 +57,10 @@ interface Layout {
 
 /** Layout per (results, def) pair and size; positions come from the tween. */
 function layout(def: RankingDef, results: RankingResults | null, env: CardEnv, now: number): Layout {
-  const v: RankingView = rankingView(def, results);
+  // Hidden (plan 3.1): definition order, bullets, no bars or numbers, and "Results hidden".
+  const v: RankingView = rankingView(def, env.hidden ? null : results);
   const n = Math.max(1, v.rows.length);
-  const msg = v.ranked ? null : env.state === "open" ? RANK_CARD_COPY.waiting : env.state === "closed" ? RANK_CARD_COPY.none : null;
+  const msg = env.hidden ? RANK_CARD_COPY.hidden : v.ranked ? null : env.state === "open" ? RANK_CARD_COPY.waiting : env.state === "closed" ? RANK_CARD_COPY.none : null;
   const rowH = Math.max(1, Math.min(56, (env.h - (msg ? MSG_H : 0)) / n));
   const px = Math.max(12, Math.min(20, rowH * 0.36));
   const badgeR = Math.max(4, Math.min(14, rowH * 0.38));
@@ -91,6 +92,7 @@ const now = () => (typeof performance !== "undefined" ? performance.now() : Date
 
 export const rankingCard: KindCanvasUI<RankingDef, RankingResults> = {
   kind: "ranking",
+  drawsHidden: true,
   drawCard(ctx, def, results, env) {
     const L = layout(def, results, env, now());
     const alpha = ctx.globalAlpha;

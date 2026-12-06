@@ -36,6 +36,11 @@ describe("RankingEditor", () => {
     expect(editorKinds.get("ranking")).toBe(rankingEditor);
   });
 
+  it("card height grows with the item count (96 + 44 per item)", () => {
+    expect(rankingEditor.minHeight!(mkDef(3))).toBe(228);
+    expect(rankingEditor.minHeight!(mkDef(10))).toBe(536);
+  });
+
   it("add up to 10, then disabled with a hint; remove down to 2, then disabled", () => {
     const m = mount(mkDef(9));
     click(byText(m.host, `+ ${RANK_EDITOR_COPY.add}`));

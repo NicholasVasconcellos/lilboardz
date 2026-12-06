@@ -102,6 +102,18 @@ export interface KindJoinUI<D = any, R = any, S = any> {
   /** Button text and badge for a background activity on the join page. */
   backgroundLabel?: string;
   badge?(engage: EngageDoc, activityId: string): { count: number; dot: boolean } | null;
+  /** Optional: this participant's own sent answer on the sent (J6) and closed (J7) screens (ranking: their order). */
+  ParticipantSent?: React.FC<ParticipantSentProps<D>>;
+}
+
+/** Props of a kind's own-answer view on the sent and closed screens. */
+export interface ParticipantSentProps<D = any> {
+  def: D;
+  /** This participant's latest sent answer (raw; parse before use). */
+  mine: unknown;
+  state: "open" | "closed";
+  /** The core shows "Change answer" while open. */
+  canChange: boolean;
 }
 
 export interface CardEnv {
@@ -218,6 +230,11 @@ export interface KindEditorUI<D = any> {
   Review?: React.FC<ReviewProps>;
   /** Menu label that opens Review ("Review answers"). */
   reviewLabel?: string;
+  /**
+   * Card height the def needs (ranking: grows with the item count). When an edit changes it, a
+   * shorter card grows to it in the same undo step; a card is never shrunk.
+   */
+  minHeight?(def: D): number;
 }
 
 /** A tiny keyed registry. register() returns unregister. */

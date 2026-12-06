@@ -174,6 +174,12 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
         <ParticipantResults def={def} results={data} media={media} mine={view.mine[view.mine.length - 1]?.env.data ?? null} />
       </div>
     ) : null;
+  // The kind's view of this participant's own sent answer (J6 / J7), when it has one.
+  const Sent = ui.ParticipantSent;
+  const sent =
+    Sent && answered ? (
+      <Sent def={def} mine={view.mine[view.mine.length - 1]?.env.data ?? null} state={cur.state} canChange={cur.canChange} />
+    ) : null;
 
   if (screen === "J7") {
     return (
@@ -181,6 +187,7 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
         {heading(def.title)}
         <p className="ob-join-line">{COPY.closed}</p>
         {view.closedOffline && <p className="ob-join-line ob-join-warn">{COPY.closedOffline}</p>}
+        {sent}
         {results}
         {footer?.(screen)}
       </Fragment>
@@ -213,6 +220,7 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
           </button>
         )}
         {cur.hidden ? <p className="ob-join-line">{COPY.hostWillShow}</p> : results}
+        {sent}
         {footer?.(screen)}
       </Fragment>
     );

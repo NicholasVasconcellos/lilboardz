@@ -114,6 +114,32 @@ describe("ActivityEditor", () => {
     }
   });
 
+  it("kind minHeight: an edit that raises it grows a shorter card in the same step; never shrinks", () => {
+    const Buttons = ({ def, onChange }: { def: { title: string }; onChange(d: unknown): void }) => (
+      <div>
+        <button type="button" onClick={() => onChange({ ...def, title: "Big" })}>Big</button>
+        <button type="button" onClick={() => onChange({ ...def, title: "Small" })}>Small</button>
+      </div>
+    );
+    const undo = editorKinds.register({ ...testEditor, Editor: Buttons as never, minHeight: (d: { title?: string }) => (d.title === "Big" ? 500 : 100) });
+    try {
+      const { el, id, def, store } = setup();
+      const h = () => (store.getShape(id) as ShapeOf<"activity">).props.h;
+      const btn = (t: string) => byText(el.querySelector(".ob-engage-kind-fields")!, t)!;
+      click(btn("Big"));
+      expect(h()).toBe(500);
+      click(btn("Small"));
+      expect(h()).toBe(500);
+      act(() => store.undo());
+      act(() => store.undo());
+      expect(def().title).toBe("Pick one");
+      expect(h()).toBe(360);
+    } finally {
+      undo();
+      editorKinds.register(testEditor);
+    }
+  });
+
   it("renders the kind's Editor; no warning on a draft", () => {
     const { el } = setup();
     expect(el.querySelector(".ob-engage-test-note")).not.toBeNull();

@@ -61,7 +61,10 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
   const write = (next: StoredDef, merge: boolean) => {
     if (shape.isLocked) return;
     if (merge && !step.current) step.current = editor.store.beginStep();
-    editor.store.update(id, { props: { def: next } }, merge && step.current ? { merge: step.current } : undefined);
+    // The kind's needed height changed (ranking item count): grow a shorter card, never shrink it.
+    const minH = ui?.minHeight?.(next) ?? 0;
+    const grow = minH > shape.props.h && minH !== ui?.minHeight?.(def) ? { h: minH } : {};
+    editor.store.update(id, { props: { def: next, ...grow } }, merge && step.current ? { merge: step.current } : undefined);
   };
   const fieldFocus = () => {
     step.current = editor.store.beginStep();
