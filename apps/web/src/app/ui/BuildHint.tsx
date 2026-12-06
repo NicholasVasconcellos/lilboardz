@@ -11,12 +11,12 @@ function mods(id: "build.next.right" | "build.branch.right"): string {
 }
 
 /** Hint pill shown while fast building. Plain text; sits in the toast live region. */
-export function FlowHint({ mode }: { mode: "chain" | "fork" | null }) {
+export function BuildHint({ mode }: { mode: "chain" | "fork" | null }) {
   if (!mode) return null;
   const next = mods("build.next.right"), branch = mods("build.branch.right");
   const text =
     mode === "fork"
       ? `Branching · ${next} + arrows add from the outlined shape · Esc done`
       : `Fast build · ${next} + arrows add · ${branch} + arrows branch · Tab repeat · Esc done`;
-  return <div className="ob-toast ob-flow-hint">{text}</div>;
+  return <div className="ob-toast ob-build-hint">{text}</div>;
 }

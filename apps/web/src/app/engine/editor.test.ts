@@ -1488,7 +1488,7 @@ describe("fast build", () => {
     expect(bs.find((b) => b.terminal === "start")).toMatchObject({ toId: A, normalizedAnchor: { x: 1, y: 0.5 } });
     expect(bs.find((b) => b.terminal === "end")).toMatchObject({ toId: id, normalizedAnchor: { x: 0, y: 0.5 } });
     await tick();
-    expect(ed.getUi().flow).toBe("chain");
+    expect(ed.getUi().build).toBe("chain");
   });
 
   it("board full mid-write leaves no half-made shape or arrow and keeps the selection", () => {
@@ -1508,7 +1508,7 @@ describe("fast build", () => {
     expect(ed.store.undoManager.redoStack.length).toBe(0);
     expect(ed.textEditor.editingId).toBeNull();
     expect([...ed.selection]).toEqual([A]);
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
   });
 
   it("board full while connecting to a neighbour leaves no half-made arrow and still moves into it", () => {
@@ -1525,7 +1525,7 @@ describe("fast build", () => {
     expect(ed.store.undoManager.undoStack.length).toBe(steps);
     expect(ed.store.undoManager.redoStack.length).toBe(0);
     expect(ed.textEditor.editingId).toBe(B);
-    expect(ed.flow).toMatchObject({ current: B, step: null });
+    expect(ed.build).toMatchObject({ current: B, step: null });
   });
 
   it("Tab during an IME composition does not add a shape", () => {
@@ -1582,7 +1582,7 @@ describe("fast build", () => {
       expect(p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h).toBe(false);
     }
     await tick();
-    expect(ed.getUi().flow).toBe("fork");
+    expect(ed.getUi().build).toBe("fork");
   });
 
   it("Tab repeats the last direction and Shift+Tab goes the opposite way during a session", () => {
@@ -1608,7 +1608,7 @@ describe("fast build", () => {
     ed.store.put([{ ...ed.store.getShape(A)!, isLocked: true }]); // locked by a peer mid-session
     const t = editKey(ed, "Tab");
     expect(t.defaultPrevented).toBe(false);
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
     expect(nonArrows(ed)).toHaveLength(2);
     expect(ed.textEditor.editingId).toBe(b);
   });
@@ -1621,7 +1621,7 @@ describe("fast build", () => {
     editKey(ed, "Tab");
     expect(ed.store.shapes().filter((s) => s.type === "sticky")).toHaveLength(2);
     expect(arrows(ed)).toHaveLength(0);
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
   });
 
   it("Option+Arrow in the textarea outside a session is left alone", () => {
@@ -1643,7 +1643,7 @@ describe("fast build", () => {
     expect(ed.store.bindings()).toHaveLength(0);
     expect(ed.store.undoManager.undoStack.length).toBe(before);
     expect([...ed.selection]).toEqual([A]);
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
     expect(ed.textEditor.editingId).toBeNull();
   });
 
@@ -1674,7 +1674,7 @@ describe("fast build", () => {
     type(ed, "Step 2");
     editKey(ed, "Escape");
     expect(ed.store.getShape(b)).toBeTruthy();
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
     expect([...ed.selection]).toEqual([b]);
   });
 
@@ -1694,7 +1694,7 @@ describe("fast build", () => {
     ready(ed, geo(A), geo("shape:aaaaaa02", 0, 400));
     alt(ed, "bottom", true, "canvas"); // fork at A
     ed.textEditor.stop(); // what pointer down does first
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
     ed.setSelection(["shape:aaaaaa02"]);
     alt(ed, "right", false, "canvas");
     expect(ends(ed).at(-1)![0]).toBe("shape:aaaaaa02");
@@ -1811,8 +1811,8 @@ describe("fast build", () => {
     const ed = mk();
     ready(ed);
     ed.quickCreate(A, "right", { mode: "fork" });
-    expect(ed.flow?.fork).toBe(A);
-    ed.flowNext("right");
+    expect(ed.build?.fork).toBe(A);
+    ed.buildNext("right");
     expect(ends(ed).map(([f]) => f)).toEqual([A, A]);
   });
 
@@ -1823,14 +1823,14 @@ describe("fast build", () => {
     expect(ed.quickMode(A, true)).toBe("fork");
     ed.quickCreate(A, "right", { mode: "fork" });
     expect(ed.quickMode(A, false)).toBe("fork");
-    expect(ed.quickMode(ed.flow!.current, false)).toBe("chain");
+    expect(ed.quickMode(ed.build!.current, false)).toBe("chain");
   });
 
   it("a plain hover dot click starts a chain session", () => {
     const ed = mk();
     ready(ed);
     const b = ed.quickCreate(A, "right")!;
-    expect(ed.flow).toMatchObject({ fork: null, current: b, prev: A });
+    expect(ed.build).toMatchObject({ fork: null, current: b, prev: A });
   });
 
   it("remote deletion of the fork shape ends the session", () => {
@@ -1838,7 +1838,7 @@ describe("fast build", () => {
     ready(ed);
     alt(ed, "bottom", true, "canvas");
     ed.store.delete([A]);
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
   });
 
   it("ensureVisible pans only when the box is off screen", () => {
@@ -1868,7 +1868,7 @@ describe("fast build", () => {
     alt(ed, "right", false, "canvas");
     const b = ed.textEditor.editingId!;
     editKey(ed, "Enter", { ctrlKey: true });
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
     expect(ed.store.getShape(b)).toBeTruthy();
   });
 });

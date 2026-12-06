@@ -217,7 +217,7 @@ describe("flow play-through", () => {
     expect(ed.getUi().toast).toBe("Nothing flows out of this shape.");
   });
 
-  it("ui.flow reports step/total and a label with the node text", async () => {
+  it("ui.playback reports step/total and a label with the node text", async () => {
     const ed = mk();
     chain(ed);
     ed.setSelection([id("1")]);

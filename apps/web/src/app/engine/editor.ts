@@ -161,7 +161,7 @@ export interface UiState {
   /** The selection has somewhere to start a flow play-through from. */
   canPlayFlow: boolean;
   /** Fast build session mode, or null when none. */
-  flow: "chain" | "fork" | null;
+  build: "chain" | "fork" | null;
 }
 
 export interface FlowUi {
@@ -214,8 +214,8 @@ const ARROW_ADD_OFFSET = 22;
 /** Id of the arrow "+" plan record (hover ghost). Never written to the store. */
 const ARROW_ADD_PREVIEW_ID = "shape:arrow-add-preview";
 
-/** A fast build run (see Editor.flowNext). Local UI state; never stored. */
-export interface FlowSession {
+/** A fast build run (see Editor.buildNext). Local UI state; never stored. */
+export interface BuildSession {
   /** Set by Branch: Next anchors here while set. */
   fork: string | null;
   /** Shape in text edit. */
@@ -603,7 +603,7 @@ export class Editor {
       updatesOpen: this.updatesOpen,
       playback: this.flowUi(),
       canPlayFlow: this.canPlayFlowSelection(),
-      flow: this.flow ? (this.flow.fork ? "fork" : "chain") : null,
+      build: this.build ? (this.build.fork ? "fork" : "chain") : null,
     };
   }
 
@@ -1294,8 +1294,8 @@ export class Editor {
       }
     }
     // The session's shape or fork point went away (remote delete, undo).
-    if (this.flow && (!this.store.getShape(this.flow.current) || (this.flow.fork && !this.store.getShape(this.flow.fork)))) {
-      this.endFlow();
+    if (this.build && (!this.store.getShape(this.build.current) || (this.build.fork && !this.store.getShape(this.build.fork)))) {
+      this.endBuild();
     }
     if (this.textEditor.editingId && touched.has(this.textEditor.editingId)) {
       // Someone else changed the text being edited: merge it into the textarea.
@@ -1725,19 +1725,19 @@ export class Editor {
     const src = this.store.getShape(id);
     if (!this.quickEligible(src)) return null;
     const mode = opts.mode ?? "chain";
-    const r = this.flowCreate(src, dir, mode);
+    const r = this.buildCreate(src, dir, mode);
     if (!r) {
-      this.endFlow();
+      this.endBuild();
       return null;
     }
-    this.flow = { fork: mode === "fork" ? id : null, current: r.id, prev: id, lastDir: dir, step: r.step };
+    this.build = { fork: mode === "fork" ? id : null, current: r.id, prev: id, lastDir: dir, step: r.step };
     this.emitUi();
     this.requestRender(false);
     return r.id;
   }
 
   /** Create the next shape + arrow from `from`, select it and open its text edit. */
-  private flowCreate(from: ShapeOf<"geo"> | ShapeOf<"sticky">, dir: QuickDir, mode: PlaceMode): { id: string; step: UndoStep } | null {
+  private buildCreate(from: ShapeOf<"geo"> | ShapeOf<"sticky">, dir: QuickDir, mode: PlaceMode): { id: string; step: UndoStep } | null {
     const box = this.quickBox(from, dir, mode);
     const [shapeIndex, arrowIndex] = this.indexAbove(2) as [string, string];
     const shape = {
@@ -1747,7 +1747,7 @@ export class Editor {
     } as ShapeRecord;
     const frame = this.frameAt(boxCenter(box), new Set());
     if (frame) shape.parentId = frame.id;
-    const arrow = this.flowArrow(from, box, arrowIndex);
+    const arrow = this.buildArrow(from, box, arrowIndex);
     const bindings = [
       this.makeBinding(arrow.id, "start", from.id, EDGE_MIDPOINTS[dir]),
       this.makeBinding(arrow.id, "end", shape.id, EDGE_MIDPOINTS[OPPOSITE_SIDE[dir]]),
@@ -1764,12 +1764,12 @@ export class Editor {
     }
     this.quickId = shape.id;
     this.quickHover = null;
-    this.flowSwitchEdit(shape.id, box, step);
+    this.buildSwitchEdit(shape.id, box, step);
     return { id: shape.id, step };
   }
 
   /** Arrow from `from` to a page box, in the board's current arrow style. */
-  private flowArrow(from: ShapeRecord, to: Box, index: string): ShapeOf<"arrow"> {
+  private buildArrow(from: ShapeRecord, to: Box, index: string): ShapeOf<"arrow"> {
     const a = boxCenter(this.geom(from).box);
     const b = boxCenter(to);
     return {
@@ -1783,14 +1783,14 @@ export class Editor {
   }
 
   /** Select `id`, bring it on screen and edit its text, without ending the session. */
-  private flowSwitchEdit(id: string, box: Box, createdIn?: UndoStep) {
-    this.flowHold++;
+  private buildSwitchEdit(id: string, box: Box, createdIn?: UndoStep) {
+    this.buildHold++;
     try {
       this.setSelection([id]);
       this.ensureVisible(box);
       this.textEditor.start(id, false, createdIn);
     } finally {
-      this.flowHold--;
+      this.buildHold--;
     }
   }
 
@@ -1798,38 +1798,38 @@ export class Editor {
   // Fast build: Alt+Arrow adds the next connected shape, Alt+Shift+Arrow branches.
   // ===================================================================
   /** Active fast build session, or null. Exists only while `current` is in text edit. */
-  flow: FlowSession | null = null;
+  build: BuildSession | null = null;
   /** >0 while we swap the text editor between shapes ourselves. */
-  private flowHold = 0;
+  private buildHold = 0;
 
   /** Next/Branch from the session anchor, or from the single selected shape. True if it acted. */
-  flowNext(dir: QuickDir, opts: { branch?: boolean } = {}): boolean {
-    const base = this.flow?.current ?? (this.selection.size === 1 ? [...this.selection][0]! : null);
+  buildNext(dir: QuickDir, opts: { branch?: boolean } = {}): boolean {
+    const base = this.build?.current ?? (this.selection.size === 1 ? [...this.selection][0]! : null);
     if (!base) return false;
-    const fork = opts.branch ? base : this.flow?.fork ?? null;
+    const fork = opts.branch ? base : this.build?.fork ?? null;
     const anchorId = fork ?? base;
     const anchor = this.store.getShape(anchorId);
     if (!this.quickEligible(anchor)) {
       if (anchor?.isLocked) this.toast("Can't add from a locked shape");
       return false;
     }
-    if (!this.flow && this.tool !== "select") this.setTool("select");
+    if (!this.build && this.tool !== "select") this.setTool("select");
     if (this.interaction) return false;
     if (!fork) {
       const n = slotNeighbor(this.geom(anchor).box, dir, this.placeBlockers(anchor, dir, "chain"));
       const t = n ? this.store.getShape(n.id) : null;
       // Never move into a shape hidden from this user (private mode): it would show its text.
       if (this.quickEligible(t) && !this.isHidden(t)) {
-        this.flowReuse(anchor, t.id, dir);
+        this.buildReuse(anchor, t.id, dir);
         return true;
       }
     }
-    const r = this.flowCreate(anchor, dir, fork ? "fork" : "chain");
+    const r = this.buildCreate(anchor, dir, fork ? "fork" : "chain");
     if (!r) {
-      this.endFlow();
+      this.endBuild();
       return true;
     }
-    this.flow = { fork, current: r.id, prev: anchorId, lastDir: dir, step: r.step };
+    this.build = { fork, current: r.id, prev: anchorId, lastDir: dir, step: r.step };
     this.emitUi();
     this.requestRender(false);
     return true;
@@ -1848,12 +1848,12 @@ export class Editor {
   }
 
   /** Chain Next onto an existing shape: connect to it (once) and edit it. */
-  private flowReuse(anchor: ShapeRecord, targetId: string, dir: QuickDir) {
+  private buildReuse(anchor: ShapeRecord, targetId: string, dir: QuickDir) {
     const target = this.store.getShape(targetId)!;
     const tbox = this.geom(target).bounds;
     if (!this.joined(anchor.id, targetId)) {
       const [arrowIndex] = this.indexAbove(1) as [string];
-      const arrow = this.flowArrow(anchor, this.geom(target).box, arrowIndex);
+      const arrow = this.buildArrow(anchor, this.geom(target).box, arrowIndex);
       const bindings = [
         this.makeBinding(arrow.id, "start", anchor.id, EDGE_MIDPOINTS[dir]),
         this.makeBinding(arrow.id, "end", targetId, EDGE_MIDPOINTS[OPPOSITE_SIDE[dir]]),
@@ -1866,42 +1866,42 @@ export class Editor {
       // Board full: drop a half-made link (the store already toasted).
       if (!this.allStored([arrow.id, ...bindings.map((b) => b.id)])) this.store.rollbackStep(step);
     }
-    this.flowSwitchEdit(targetId, tbox);
-    this.flow = { fork: null, current: targetId, prev: anchor.id, lastDir: dir, step: null };
+    this.buildSwitchEdit(targetId, tbox);
+    this.build = { fork: null, current: targetId, prev: anchor.id, lastDir: dir, step: null };
     this.emitUi();
     this.requestRender(false);
   }
 
   /** Tab / Shift+Tab during a session: Next in the last / opposite direction. */
-  flowRepeat(back: boolean): boolean {
-    if (!this.flow || this.textEditor.composing) return false;
-    const d = this.flow.lastDir;
-    if (this.flowNext(back ? OPPOSITE_SIDE[d] : d)) return true;
+  buildRepeat(back: boolean): boolean {
+    if (!this.build || this.textEditor.composing) return false;
+    const d = this.build.lastDir;
+    if (this.buildNext(back ? OPPOSITE_SIDE[d] : d)) return true;
     // Nothing to add from (e.g. the anchor was locked remotely): end the session, let Tab fall through.
-    this.endFlow();
+    this.endBuild();
     return false;
   }
 
   /** Called by TextEditor.stop(). Ends the session unless we are switching shapes ourselves. */
-  flowEditStopped(): void {
-    if (!this.flowHold) this.endFlow();
+  buildEditStopped(): void {
+    if (!this.buildHold) this.endBuild();
   }
 
-  endFlow(): void {
-    if (!this.flow) return;
-    this.flow = null;
+  endBuild(): void {
+    if (!this.build) return;
+    this.build = null;
     this.emitUi();
     this.requestRender(false);
   }
 
   /** Esc in the textarea. True if it rolled back an empty new shape (caller must not stop again). */
-  flowEscape(): boolean {
-    const f = this.flow;
+  buildEscape(): boolean {
+    const f = this.build;
     if (!f?.step || this.textEditor.composing) return false;
     const s = this.store.getShape(f.current);
     if (!s || String((s.props as { text?: unknown }).text ?? "").trim() !== "") return false;
     const { prev, step } = f;
-    this.flow = null;
+    this.build = null;
     this.textEditor.stop();
     this.store.rollbackStep(step);
     this.setSelection(prev && this.store.getShape(prev) ? [prev] : []);
@@ -1911,15 +1911,15 @@ export class Editor {
   }
 
   /** Fast build keys. `where`: the canvas, or the label textarea. True if the key was consumed. */
-  flowKey(e: KeyboardEvent | null, dir: QuickDir, branch: boolean, where: "canvas" | "edit"): boolean {
+  buildKey(e: KeyboardEvent | null, dir: QuickDir, branch: boolean, where: "canvas" | "edit"): boolean {
     if (e?.isComposing || this.textEditor.composing) return false;
     if (where === "edit") {
-      if (!this.flow) return false;
-      this.flowNext(dir, { branch });
+      if (!this.build) return false;
+      this.buildNext(dir, { branch });
       return true;
     }
     if (this.textEditor.editingId || this.selection.size === 0) return false;
-    if (!this.flowNext(dir, { branch }) && !this.interaction) {
+    if (!this.buildNext(dir, { branch }) && !this.interaction) {
       const only = this.selection.size === 1 ? this.store.getShape([...this.selection][0]!) : null;
       if (!only?.isLocked) this.toast("Select one shape or sticky to build from");
     }
@@ -1942,7 +1942,7 @@ export class Editor {
 
   /** Dot click mode: fork with the branch modifier (Shift), or from the shape a fast build branch forks at. */
   quickMode(id: string, branch: boolean): PlaceMode {
-    return branch || this.flow?.fork === id ? "fork" : "chain";
+    return branch || this.build?.fork === id ? "fork" : "chain";
   }
 
   /** Update hover state for dots; true if the pointer is on a dot. */
@@ -2559,7 +2559,7 @@ export class Editor {
     }
     this.renderQuick(ctx);
     this.renderArrowAdd(ctx);
-    this.renderFlow(ctx);
+    this.renderBuild(ctx);
     if (this.interaction instanceof tools.FreeRotateInteraction) this.renderFreeRotate(ctx, this.interaction);
     // Marquee
     if (this.marquee) {
@@ -2656,8 +2656,8 @@ export class Editor {
   }
 
   /** Dashed outline on the fork shape while a fast build branch is active. */
-  private renderFlow(ctx: CanvasRenderingContext2D) {
-    const id = this.flow?.fork;
+  private renderBuild(ctx: CanvasRenderingContext2D) {
+    const id = this.build?.fork;
     const s = id ? this.store.getShape(id) : null;
     if (!s) return;
     const b = this.geom(s).bounds;
@@ -4072,7 +4072,7 @@ export class Editor {
   destroy() {
     this.destroyed = true;
     this.interaction = null;
-    this.flow = null;
+    this.build = null;
     this.playback = null;
     this.flowScopeOff?.();
     this.flowScopeOff = null;

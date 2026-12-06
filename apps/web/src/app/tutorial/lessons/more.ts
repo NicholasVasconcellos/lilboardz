@@ -4,7 +4,7 @@ import { embedRefFromText } from "../../engine/clipboard";
 import { runCommandLine } from "../../engine/textCommands";
 import { need, selectRefs, type LessonDef, type StepRunCtx } from "../kit";
 import {
-  addedMany, boundBetween, boundEnd, created, createdLinked, createdLinkedFrom, embedOpen, flowEnded, flowMode, flowPlaying, flowStopped, movedMany,
+  addedMany, boundBetween, boundEnd, created, createdLinked, createdLinkedFrom, embedOpen, buildEnded, buildMode, flowPlaying, flowStopped, movedMany,
   pickedExactly, selected, selectedRef, selectedRefs, signal, themeChanged,
 } from "../predicates";
 import { emitTourSignal } from "../signals";
@@ -152,28 +152,28 @@ export const MORE_DEFS: LessonDef[] = [
         anchor: { kind: "shape", ref: "a" }, needs: ["a"], done: createdLinkedFrom("a"), demo: "keys",
         pre: (ctx) => ctx.editor.selection.size === 1,
         simulate: (ctx) => {
-          if (!ctx.editor.flow) selectRefs(ctx, ["a"]);
-          ctx.editor.flowNext("right");
+          if (!ctx.editor.build) selectRefs(ctx, ["a"]);
+          ctx.editor.buildNext("right");
         },
       },
       repeat: {
         anchor: { kind: "shape", ref: "$last" }, fallbackAnchor: { kind: "none" }, done: createdLinked(1), demo: "keys",
-        pre: (ctx) => !!ctx.editor.flow,
+        pre: (ctx) => !!ctx.editor.build,
         simulate: ({ editor }) => {
-          editor.flowRepeat(false);
+          editor.buildRepeat(false);
         },
       },
       branch: {
-        anchor: { kind: "none" }, done: flowMode("fork"), demo: "keys",
-        pre: (ctx) => !!ctx.editor.flow,
+        anchor: { kind: "none" }, done: buildMode("fork"), demo: "keys",
+        pre: (ctx) => !!ctx.editor.build,
         simulate: ({ editor }) => {
-          editor.flowNext("bottom", { branch: true });
+          editor.buildNext("bottom", { branch: true });
         },
       },
       end: {
-        anchor: { kind: "none" }, done: flowEnded(), demo: "keys",
+        anchor: { kind: "none" }, done: buildEnded(), demo: "keys",
         simulate: ({ editor }) => {
-          if (!editor.flowEscape()) editor.endFlow();
+          if (!editor.buildEscape()) editor.endBuild();
           editor.textEditor.stop();
         },
       },

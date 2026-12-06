@@ -327,16 +327,16 @@ export const showsAll = (): Predicate => (ev, ctx) => {
 export const signal = (name: TourSignal): Predicate => (ev) => ev.kind === "signal" && ev.name === name;
 
 /** Fast build mode is in `mode` ("fork" after a branch). */
-export const flowMode = (mode: "chain" | "fork"): Predicate => state((ev, ctx) => {
+export const buildMode = (mode: "chain" | "fork"): Predicate => state((ev, ctx) => {
   if (ev.kind !== "ui" && ev.kind !== "enter") return false;
-  const f = ctx.editor.flow;
+  const f = ctx.editor.build;
   return !!f && (mode === "fork" ? !!f.fork : !f.fork);
 });
 
 /** Fast build ended and no text is being edited. Needs to have seen it running first. */
-export const flowEnded = (): Predicate => (ev, ctx) => {
+export const buildEnded = (): Predicate => (ev, ctx) => {
   if (ev.kind !== "ui" && ev.kind !== "enter" && ev.kind !== "store") return false;
-  if (ctx.editor.flow || ctx.editor.textEditor.editingId) {
+  if (ctx.editor.build || ctx.editor.textEditor.editingId) {
     ctx.memo.running = true;
     return false;
   }
