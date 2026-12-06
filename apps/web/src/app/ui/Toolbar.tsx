@@ -12,7 +12,7 @@ import {
 import { EmojiPicker } from "./EmojiPicker";
 import { Icon } from "./icons";
 import { MenuList, useDismiss } from "./MenuList";
-import { flip, slideFor, targetIndex } from "./toolbarDrag";
+import { clampCenter, edgeScroll, flip, slideFor, targetIndex } from "./toolbarDrag";
 import { ShapeIcon } from "./ShapeIcon";
 import { MoreShapesButton, toggleShapesPanel, useShapesPanelOpen } from "./ShapesPanel";
 import { useUi, useKeymapVersion } from "./useEditor";
@@ -53,11 +53,18 @@ interface Drag {
   source: "bar" | "tray";
   el: HTMLElement;
   pointerId: number;
+  pointerType: string;
   x0: number;
   y0: number;
   started: boolean;
   /** Bar items at rest, in order (the dragged one included when it comes from the bar). */
   items: HTMLElement[];
+  /** Separator and Customize button after the items: they slide with the end of the bar. */
+  tail: HTMLElement[];
+  /** Copy of a bar item drawn over the wrap while the bar scrolls (a scrolling bar clips a lifted item). */
+  ghost: HTMLElement | null;
+  /** Bar scroll at drag start; auto-scroll shifts the items by the difference. */
+  scroll0: number;
   from: number | null;
   to: number | null;
   mids: number[];
@@ -70,6 +77,11 @@ interface Drag {
   /** Removes the window listeners. */
   detach: () => void;
 }
+
+/** Width of the item menu (.ob-tb-menu-anchor > .ob-menu in app.css). */
+const MENU_W = 220;
+/** The bar is narrower than its items and scrolls sideways. */
+const scrolls = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 1;
 
 /** Vertical follow: damped near the bar (floaty, stays on the bar), 1:1 once clearly lifted. */
 const liftY = (dy: number) => (Math.abs(dy) < 30 ? dy * 0.4 : Math.sign(dy) * (12 + Math.abs(dy) - 30));
@@ -124,15 +136,21 @@ export function Toolbar({ editor, recorder, layoutOverride, customizable = true 
     };
     const key = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      // An open dialog or menu keeps its own Escape.
+      const t = e.target as Element | null;
+      if (t?.closest?.("[role=dialog], [role=menu]")) return;
+      // Captured first and stopped here, so the board doesn't also deselect or switch tools.
+      e.preventDefault();
+      e.stopPropagation();
       // First Escape drops a drag in progress; the next one leaves edit mode.
       if (drag.current?.started) abortDrag();
       else setToolbarEditing(false);
     };
     document.addEventListener("pointerdown", down, true);
-    window.addEventListener("keydown", key);
+    window.addEventListener("keydown", key, true);
     return () => {
       document.removeEventListener("pointerdown", down, true);
-      window.removeEventListener("keydown", key);
+      window.removeEventListener("keydown", key, true);
       // Leaving edit mode (or unmounting) mid-drag: drop the drag, nothing is committed.
       abortDrag();
     };
@@ -148,12 +166,24 @@ export function Toolbar({ editor, recorder, layoutOverride, customizable = true 
     if (d.raf) cancelAnimationFrame(d.raf);
     if (!d.started) return;
     if (d.el.hasPointerCapture?.(d.pointerId)) d.el.releasePointerCapture(d.pointerId);
+    unghost(d);
     const root = wrapRef.current;
     if (root) flip(root, () => {}, d.id);
-    else for (const el of [d.el, ...d.items]) {
+    else for (const el of [d.el, ...d.items, ...d.tail]) {
       el.style.transform = "";
-      el.classList.remove("is-dragging", "is-leaving");
+      el.classList.remove("is-dragging", "is-leaving", "is-ghosted");
     }
+  };
+
+  /** Drop the ghost, drawing the real item where the ghost was so the FLIP glide starts there. */
+  const unghost = (d: Drag) => {
+    const g = d.ghost;
+    if (!g) return;
+    d.ghost = null;
+    const a = g.getBoundingClientRect();
+    const b = d.el.getBoundingClientRect();
+    g.remove();
+    d.el.style.transform = `translate(${a.left + a.width / 2 - (b.left + b.width / 2)}px, ${a.top + a.height / 2 - (b.top + b.height / 2)}px)`;
   };
 
   /** Change the layout with a FLIP glide from where items are drawn now. */
@@ -184,8 +214,9 @@ export function Toolbar({ editor, recorder, layoutOverride, customizable = true 
       window.removeEventListener("pointercancel", end);
     };
     drag.current = {
-      id, source, el, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, started: false,
-      items: [], from: null, to: null, mids: [], w: 0, rect: el.getBoundingClientRect(), barTop: 0, raf: 0, detach,
+      id, source, el, pointerId: e.pointerId, pointerType: e.pointerType, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY,
+      started: false, items: [], tail: [], ghost: null, scroll0: 0, from: null, to: null, mids: [], w: 0,
+      rect: el.getBoundingClientRect(), barTop: 0, raf: 0, detach,
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end);
@@ -204,10 +235,27 @@ export function Toolbar({ editor, recorder, layoutOverride, customizable = true 
       const r = el.getBoundingClientRect();
       return r.left + r.width / 2;
     });
-    d.w = (items[0]?.getBoundingClientRect().width ?? d.rect.width) + 2;
+    d.tail = [...bar.querySelectorAll<HTMLElement>(":scope > [data-tb-flip]")];
+    // Others make room for the dragged item: its own width plus the bar's gap.
+    d.w = d.rect.width + (parseFloat(getComputedStyle(bar).columnGap) || 0);
     d.barTop = bar.getBoundingClientRect().top;
+    d.scroll0 = bar.scrollLeft;
     d.el.setPointerCapture?.(d.pointerId);
-    d.el.classList.add("is-dragging");
+    const wrap = wrapRef.current;
+    if (d.source === "bar" && wrap && scrolls(bar)) {
+      // A scrolling bar clips anything above it, so drag a copy drawn on the wrap instead.
+      const g = d.el.cloneNode(true) as HTMLElement;
+      g.removeAttribute("data-tb-id");
+      g.setAttribute("aria-hidden", "true");
+      g.inert = true;
+      g.classList.add("ob-tb-ghost", "is-dragging");
+      const w = wrap.getBoundingClientRect();
+      g.style.left = `${d.rect.left - w.left}px`;
+      g.style.top = `${d.rect.top - w.top}px`;
+      wrap.appendChild(g);
+      d.ghost = g;
+      d.el.classList.add("is-ghosted");
+    } else d.el.classList.add("is-dragging");
     d.started = true;
   };
 
@@ -215,14 +263,27 @@ export function Toolbar({ editor, recorder, layoutOverride, customizable = true 
     d.raf = 0;
     const dx = d.x - d.x0;
     const dy = d.y - d.y0;
-    d.el.style.transform = `translate(${dx}px, ${d.source === "bar" ? liftY(dy) : dy}px)`;
+    const moved = d.ghost ?? d.el;
+    moved.style.transform = `translate(${dx}px, ${d.source === "bar" ? liftY(dy) : dy}px)`;
+    // Over a scrolling bar near its edge: scroll it, and keep going while the pointer rests there.
+    const bar = barRef.current;
+    if (bar && d.y > d.barTop - 12 && scrolls(bar)) {
+      const r = bar.getBoundingClientRect();
+      const step = edgeScroll(d.x, r.left, r.right);
+      if (step) {
+        bar.scrollLeft += step;
+        if (drag.current === d && !d.raf) d.raf = requestAnimationFrame(() => paint(d));
+      }
+    }
+    // Slots were measured at the start; scrolling since then moves the items, not the pointer.
+    const cx = d.rect.left + d.rect.width / 2 + dx + (bar ? bar.scrollLeft - d.scroll0 : 0);
     let to: number | null;
     if (d.source === "bar") {
       const leaving = d.y < d.barTop - 8 && !LOCKED.has(d.id);
-      d.el.classList.toggle("is-leaving", leaving);
-      to = leaving ? null : targetIndex(d.rect.left + d.rect.width / 2 + dx, d.mids);
+      moved.classList.toggle("is-leaving", leaving);
+      to = leaving ? null : targetIndex(cx, d.mids);
     } else {
-      to = d.y > d.barTop - 12 ? targetIndex(d.rect.left + d.rect.width / 2 + dx, d.mids) : null;
+      to = d.y > d.barTop - 12 ? targetIndex(cx, d.mids) : null;
     }
     if (to === d.to) return;
     d.to = to;
@@ -231,6 +292,8 @@ export function Toolbar({ editor, recorder, layoutOverride, customizable = true 
       const s = slideFor(k, d.from, to);
       el.style.transform = s ? `translateX(${s * d.w}px)` : "";
     });
+    const t = slideFor(d.items.length, d.from, to);
+    for (const el of d.tail) el.style.transform = t ? `translateX(${t * d.w}px)` : "";
   };
 
   type PointerLike = Pick<PointerEvent, "pointerId" | "clientX" | "clientY">;
@@ -241,6 +304,13 @@ export function Toolbar({ editor, recorder, layoutOverride, customizable = true 
     d.y = e.clientY;
     if (!d.started) {
       if (Math.hypot(d.x - d.x0, d.y - d.y0) < 5) return;
+      // Touch on a scrolling bar: a sideways swipe scrolls it (pan-x); lift an item up to drag it.
+      const bar = barRef.current;
+      if (d.pointerType === "touch" && d.source === "bar" && bar && scrolls(bar) && Math.abs(d.x - d.x0) > Math.abs(d.y - d.y0)) {
+        drag.current = null;
+        d.detach();
+        return;
+      }
       start(d);
     }
     if (!d.raf) d.raf = requestAnimationFrame(() => paint(d));
@@ -255,6 +325,7 @@ export function Toolbar({ editor, recorder, layoutOverride, customizable = true 
     justDragged.current = true;
     setTimeout(() => (justDragged.current = false), 0);
     if (!cancel) paint(d);
+    unghost(d);
     const to = cancel ? (d.source === "bar" ? d.from : null) : d.to;
     if (d.source === "bar" && to === null) return hide(d.id);
     if (to === null) return commit((l) => l, d.id); // glide back to the tray / its slot
@@ -361,7 +432,14 @@ export function Toolbar({ editor, recorder, layoutOverride, customizable = true 
             autoFocus
             onClose={closeMenu}
             items={[
-              { kind: "action", label: "Hide from toolbar", icon: "eyeoff", disabled: LOCKED.has(menu.id), onSelect: () => hide(menu.id) },
+              {
+                kind: "action", label: "Hide from toolbar", icon: "eyeoff", disabled: LOCKED.has(menu.id),
+                onSelect: () => {
+                  const i = visible.indexOf(menu.id);
+                  hide(menu.id);
+                  focusItem(visible[i + 1] ?? visible[i - 1]);
+                },
+              },
               { kind: "action", label: "Customize toolbar…", icon: "dots", onSelect: () => setToolbarEditing(true) },
             ]}
           />
@@ -429,7 +507,8 @@ export function Toolbar({ editor, recorder, layoutOverride, customizable = true 
               e.preventDefault();
               const r = e.currentTarget.getBoundingClientRect();
               const w = wrapRef.current!.getBoundingClientRect();
-              setMenu({ id, x: r.left + r.width / 2 - w.left });
+              // Centred on the item, but kept on screen for items near the edges.
+              setMenu({ id, x: clampCenter(r.left + r.width / 2, MENU_W, window.innerWidth) - w.left });
             }}
           >
             {barButton(id)}
@@ -442,9 +521,10 @@ export function Toolbar({ editor, recorder, layoutOverride, customizable = true 
         ))}
         {customizable && (
           <>
-            <span className="ob-sep" aria-hidden="true" />
+            <span className="ob-sep" aria-hidden="true" data-tb-flip="sep" />
             <button
               className="ob-btn"
+              data-tb-flip="customize"
               aria-pressed={editing}
               title={editing ? "Done customizing" : "Customize toolbar"}
               aria-label="Customize toolbar"
