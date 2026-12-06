@@ -643,6 +643,7 @@ export class BoardApi {
 
   create(input: CreateInput | CreateInput[]): string[] {
     const list = Array.isArray(input) ? input : [input];
+    if (list.some((i) => !i || typeof i !== 'object' || Array.isArray(i))) throw new BoardError('invalid_input', 'each shape must be an object');
     this.spend(list.length);
     const d = this.newShapeDefaults();
     const node = list.some((i) => i?.type === 'node') ? this.defaultNode() : null;
