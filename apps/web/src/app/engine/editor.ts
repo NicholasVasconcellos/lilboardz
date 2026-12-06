@@ -1849,8 +1849,10 @@ export class Editor {
   flowRepeat(back: boolean): boolean {
     if (!this.flow || this.textEditor.composing) return false;
     const d = this.flow.lastDir;
-    this.flowNext(back ? OPPOSITE_SIDE[d] : d);
-    return true;
+    if (this.flowNext(back ? OPPOSITE_SIDE[d] : d)) return true;
+    // Nothing to add from (e.g. the anchor was locked remotely): end the session, let Tab fall through.
+    this.endFlow();
+    return false;
   }
 
   /** Called by TextEditor.stop(). Ends the session unless we are switching shapes ourselves. */
