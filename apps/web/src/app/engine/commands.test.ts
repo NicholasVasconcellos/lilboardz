@@ -220,6 +220,33 @@ describe("arrange: align, distribute, tidy, auto-layout", () => {
     expect(ed.store.getShape(id(2))!.parentId).toBe(fid(1));
   });
 
+  it("align moves a selected grandchild once, with its selected grandparent frame", () => {
+    const ed = mk();
+    ed.store.put([
+      frame(1, "a0", 0, 100), { ...frame(2, "a1", 20, 120, 200, 200), parentId: fid(1) },
+      { ...sticky(2, "a2", 40, 140), parentId: fid(2) }, sticky(3, "a3", 500, 0),
+    ]);
+    ed.setSelection([id(2), fid(1), id(3)]);
+    cmd.align(ed, "top");
+    expect(pos(ed, fid(1))).toEqual([0, 0]);
+    expect(pos(ed, fid(2))).toEqual([20, 20]);
+    expect(pos(ed, id(2))).toEqual([40, 40]);
+    ed.undo();
+    cmd.tidy(ed);
+    expect(lastToast(ed)).toBe("Tidied 2 items");
+  });
+
+  it("align moves a selected child of a selected locked frame", () => {
+    const ed = mk();
+    const f = frame(1, "a0", 0, 100);
+    f.isLocked = true;
+    ed.store.put([f, { ...sticky(2, "a1", 20, 120), parentId: fid(1) }, sticky(3, "a2", 500, 0)]);
+    ed.setSelection([fid(1), id(2), id(3)]);
+    cmd.align(ed, "top");
+    expect(pos(ed, fid(1))).toEqual([0, 100]);
+    expect(pos(ed, id(2))).toEqual([20, 0]);
+  });
+
   it("align moves a group as one block next to another shape", () => {
     const ed = mk();
     const a = sticky(1, "a0", 0, 100), b = sticky(2, "a1", 200, 200), c = sticky(3, "a2", 500, 0);
@@ -431,6 +458,31 @@ describe("arrange: align, distribute, tidy, auto-layout", () => {
     expect(PARITY_IDS.map((n) => pos(ed, n))).toEqual(PARITY_LAYOUT);
   });
 });
+/** Shared with packages/mcp/test/organize.test.ts ("free arrows measure like the app"): keep the numbers identical. */
+function freeArrowFixture(ed: Editor) {
+  const curved = { ...arrow(1, "a1"), x: 300, y: 100 };
+  curved.props = { ...curved.props, end: { x: 200, y: 0 }, kind: "curved" };
+  const elbow = { ...arrow(2, "a2"), x: 300, y: 300 };
+  elbow.props = { ...elbow.props, end: { x: 200, y: 100 }, kind: "elbow", bend: 150 };
+  ed.store.put([sticky(1, "a0", 0, 0), curved, elbow]);
+  ed.setSelection([id(1), aid(1), aid(2)]);
+}
+const FREE_ARROW_IDS = [id(1), aid(1), aid(2)];
+
+describe("arrange measures free arrows by their drawn route", () => {
+  it("free arrow parity (same numbers as the MCP test)", () => {
+    const ed = mk();
+    freeArrowFixture(ed);
+    cmd.align(ed, "bottom");
+    expect(FREE_ARROW_IDS.map((n) => pos(ed, n))).toEqual(FREE_ARROW_BOTTOM);
+    ed.undo();
+    cmd.align(ed, "right");
+    expect(FREE_ARROW_IDS.map((n) => pos(ed, n))).toEqual(FREE_ARROW_RIGHT);
+  });
+});
+const FREE_ARROW_BOTTOM = [[0, 300], [300, 350], [300, 300]];
+const FREE_ARROW_RIGHT = [[450, 0], [350, 100], [300, 300]];
+
 const PARITY_TIDY = [[0, -20], [220, -20], [440, -20], [0, 260], [220, 260], [820, 20], [440, 260], [550, 290]];
 const PARITY_LAYOUT = [[0, 0], [180, 0], [360, -85], [0, 345], [0, 575], [330, 95], [180, 295], [290, 325]];
 

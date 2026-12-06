@@ -413,11 +413,19 @@ function selectionUnits(editor: Editor): UnitSet {
       id: s.id,
       box: rotatedAabb(g.box, g.rotation),
       parentId: s.parentId,
+      ancestorIds: ancestorIdsOf(editor, s),
       locked: s.isLocked,
       groupId: groupIdOf(s),
       boundArrow: s.type === "arrow" && editor.bindingsOf(s.id).length > 0,
     };
   }));
+}
+
+/** Parent chain, nearest first (stops at the page). */
+function ancestorIdsOf(editor: Editor, s: ShapeRecord): string[] {
+  const out: string[] = [];
+  for (let p: string | undefined = s.parentId; p && !out.includes(p); p = editor.store.getShape(p)?.parentId) out.push(p);
+  return out;
 }
 
 /**

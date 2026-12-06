@@ -1415,8 +1415,9 @@ export class BoardApi {
     }
     const items = list.map((s): LayoutItem => ({
       id: s.id,
-      box: rotatedAabb(bounds(s), s.type === 'arrow' || s.type === 'frame' ? 0 : s.rotation),
+      box: this.layoutBox(s),
       parentId: s.parentId,
+      ancestorIds: this.ancestorIds(s),
       locked: s.isLocked,
       groupId: groupOf(s),
       boundArrow: s.type === 'arrow' && byArrow.has(s.id),
@@ -1458,6 +1459,30 @@ export class BoardApi {
       }
     }
     return { updated: this.applyMoves(set, moves, extra, anchors), skipped: set.skipped };
+  }
+
+  /**
+   * Box arrange measures, as the app's `geom.box`: arrows by their drawn route
+   * (curve or elbow included), rotation ignored where the app ignores it.
+   */
+  private layoutBox(s: ShapeRecord): Bounds {
+    if (s.type === 'arrow') {
+      const p = s.props as { kind?: string; bend?: number };
+      const [a, b] = arrowEnds(s);
+      const pts = p.kind === 'elbow' ? this.connectorRoute(s.id) : p.kind === 'curved' ? curvePoints(a, b, Number(p.bend ?? 0)) : [a, b];
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const q of pts) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
+    const flat = s.type === 'frame' || s.type === 'embed' || s.type === 'activity' || s.type === 'joincard';
+    return rotatedAabb(bounds(s), flat ? 0 : s.rotation);
+  }
+
+  /** Parent chain, nearest first (stops at the page). */
+  private ancestorIds(s: ShapeRecord): string[] {
+    const out: string[] = [];
+    for (let p: string | undefined = s.parentId; p && !out.includes(p); p = this.store.get(p)?.parentId) out.push(p);
+    return out;
   }
 
   /** Arrows bound at both ends to two different units (frame children count as their frame). */
@@ -1739,6 +1764,21 @@ function pivotOf(list: ShapeRecord[]): Pt {
  */
 function resetRoutePatch(arrow: ShapeRecord): ShapePatch | null {
   return (arrow.props as { bend?: number }).bend !== 0 ? { id: arrow.id, props: { bend: 0 } } : null;
+}
+
+/** Page points of a curved arrow, as the app's arrowRoute draws it (32 steps of a quadratic). */
+function curvePoints(a: Pt, b: Pt, bend: number): Pt[] {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return [a, b];
+  const off = bend !== 0 ? bend : len * 0.25;
+  const c = { x: (a.x + b.x) / 2 + (-dy / len) * off * 2, y: (a.y + b.y) / 2 + (dx / len) * off * 2 };
+  const pts: Pt[] = [];
+  for (let i = 0; i <= 32; i++) {
+    const t = i / 32, u = 1 - t;
+    pts.push({ x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y });
+  }
+  return pts;
 }
 
 function groupOf(s: ShapeRecord): string | null {

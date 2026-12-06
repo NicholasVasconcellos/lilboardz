@@ -55,6 +55,24 @@ describe("collectUnits", () => {
     expect(s.units.map((x) => x.id)).toEqual(["f", "b"]);
     expect(s.skipped).toEqual([]);
   });
+  it("a selected grandchild travels with its selected grandparent (frame between not selected)", () => {
+    const s = collectUnits([
+      item("outer", 0, 0), item("gk", 0, 0, { parentId: "inner", ancestorIds: ["inner", "outer"] }), item("b", 0, 0),
+    ]);
+    expect(s.units.map((x) => x.id)).toEqual(["outer", "b"]);
+  });
+  it("a child of a selected locked frame is its own unit", () => {
+    const s = collectUnits([item("f", 0, 0, { locked: true }), item("kid", 0, 0, { parentId: "f" }), item("b", 0, 0)]);
+    expect(s.units.map((x) => x.id)).toEqual(["kid", "b"]);
+    expect(s.skipped).toEqual(["f"]);
+  });
+  it("a frame inside a locked selected frame carries its own children", () => {
+    const s = collectUnits([
+      item("lf", 0, 0, { locked: true }), item("f", 0, 0, { parentId: "lf" }),
+      item("kid", 0, 0, { parentId: "f", ancestorIds: ["f", "lf"] }), item("b", 0, 0),
+    ]);
+    expect(s.units.map((x) => x.id)).toEqual(["f", "b"]);
+  });
   it("a group among other shapes is one unit with the union box and all members", () => {
     const s = collectUnits([item("a", 0, 0, { groupId: "g" }), item("b", 200, 50, { groupId: "g" }), item("c", 500, 0)]);
     expect(s.units).toEqual([{ id: "a", box: { x: 0, y: 0, w: 300, h: 150 } }, { id: "c", box: { x: 500, y: 0, w: 100, h: 100 } }]);
@@ -175,6 +193,28 @@ describe("tidyMoves", () => {
     expect(after.a!.x).toBeLessThan(after.b!.x);
     expect(after.b!.x).toBeLessThan(after.c!.x);
   });
+  it("a tall item beside a column of small ones joins the same row on either side", () => {
+    // Column a/b; tall t spans both rows with its center level with b's.
+    const rowsOf = (tx: number) => {
+      const units = [u("a", 100, 0), u("b", 100, 150), u("t", tx, 0, 100, 400)];
+      const after = apply(units, tidyMoves(units));
+      return { t: after.t!.y, a: after.a!.y, b: after.b!.y };
+    };
+    const left = rowsOf(-100), right = rowsOf(300);
+    expect(left.t).toBe(left.a);
+    expect(right.t).toBe(right.a);
+    expect(right.b).toBe(left.b);
+  });
+  it("a 200,000-item row does not overflow min/max", () => {
+    const units = Array.from({ length: 200_000 }, (_, k) => u(`n${k}`, k * 2, 0, 1, 1)).concat(u("below", 0, 50, 1, 1));
+    expect(tidyMoves(units)).toHaveLength(200_001);
+  }, 20_000);
+  it("a 20,000-item column tidies quickly", () => {
+    const units = Array.from({ length: 20_000 }, (_, k) => u(`n${k}`, 0, k * 150));
+    const t0 = performance.now();
+    tidyMoves(units);
+    expect(performance.now() - t0).toBeLessThan(1000);
+  });
   it("a single clean row stays one row", () => {
     const units = [u("a", 0, 0), u("b", 140, 4), u("c", 280, -3), u("d", 420, 2)];
     const after = apply(units, tidyMoves(units));
@@ -228,6 +268,21 @@ describe("layoutMoves", () => {
     const { moves, ranks } = layoutMoves(units, edges, { direction: "right" });
     expect(ranks.get("d")).toBe(2);
     expect(overlapping(Object.values(apply(units, moves)))).toBe(false);
+  });
+  it("diamond: D is centered between its two parents", () => {
+    const units = [u("a", 0, 0), u("b", 200, 0), u("c", 200, 300), u("d", 400, 0)];
+    const edges = [{ from: "a", to: "b" }, { from: "a", to: "c" }, { from: "b", to: "d" }, { from: "c", to: "d" }];
+    const after = apply(units, layoutMoves(units, edges, { direction: "right" }).moves);
+    const c = (b: LayoutBox) => b.y + b.h / 2;
+    expect(c(after.d!)).toBeCloseTo((c(after.b!) + c(after.c!)) / 2);
+    expect(c(after.a!)).toBeCloseTo(c(after.d!));
+  });
+  it("a chain below a diamond follows its centered node", () => {
+    const units = [u("a", 0, 0), u("b", 200, 0), u("c", 200, 300), u("d", 400, 0), u("e", 600, 0)];
+    const edges = [{ from: "a", to: "b" }, { from: "a", to: "c" }, { from: "b", to: "d" }, { from: "c", to: "d" }, { from: "d", to: "e" }];
+    const after = apply(units, layoutMoves(units, edges, { direction: "down" }).moves);
+    expect(after.e!.x).toBe(after.d!.x);
+    expect(after.d!.x).toBe((after.b!.x + after.c!.x) / 2);
   });
   it("cycle A>B>A terminates, is deterministic and gives two ranks", () => {
     const units = [u("a", 0, 0), u("b", 300, 0)];

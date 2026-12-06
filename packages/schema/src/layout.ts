@@ -27,6 +27,9 @@ const r2 = (v: number) => {
 };
 const move = (id: string, dx: number, dy: number): LayoutMove => ({ id, dx: r2(dx), dy: r2(dy) });
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+/** Min / max of a list without spreading it into arguments (no stack limit on huge lists). */
+const minOf = (vs: readonly number[]) => vs.reduce((a, v) => (v < a ? v : a), Infinity);
+const maxOf = (vs: readonly number[]) => vs.reduce((a, v) => (v > a ? v : a), -Infinity);
 
 /** Axis-aligned box of `box` rotated by `rotation` (radians) around its center. */
 export function rotatedAabb(box: LayoutBox, rotation: number): LayoutBox {
@@ -54,6 +57,8 @@ export interface LayoutItem {
   /** Already rotated: pass rotatedAabb(box, rotation). */
   box: LayoutBox;
   parentId: string;
+  /** Parent chain, nearest first (parentId, its parent, ...). Defaults to [parentId]. */
+  ancestorIds?: readonly string[];
   locked: boolean;
   groupId: string | null;
   /** Arrow with at least one bound end. */
@@ -68,18 +73,20 @@ export interface UnitSet {
 }
 
 /**
- * What moves as one item: locked shapes and bound arrows are skipped, children
- * of a selected frame travel with it, a group is one block unless the whole
- * selection is that one group. Unit id = first member id; units keep input order.
+ * What moves as one item: locked shapes and bound arrows are skipped, shapes
+ * inside a selected (unlocked) frame, at any depth, travel with it, a group is
+ * one block unless the whole selection is that one group. Unit id = first
+ * member id; units keep input order.
  */
 export function collectUnits(items: readonly LayoutItem[]): UnitSet {
-  const sel = new Set(items.map((i) => i.id));
+  // Selected shapes that move and so carry everything inside them.
+  const carriers = new Set(items.filter((i) => !i.locked && !i.boundArrow).map((i) => i.id));
   const skipped: string[] = [];
   const order: string[] = [];
   const byKey = new Map<string, LayoutItem[]>();
   for (const it of items) {
     if (it.locked) { skipped.push(it.id); continue; }
-    if (sel.has(it.parentId)) continue;
+    if ((it.ancestorIds ?? [it.parentId]).some((a) => carriers.has(a))) continue;
     if (it.boundArrow) { skipped.push(it.id); continue; }
     const key = it.groupId ? `g:${it.groupId}` : `s:${it.id}`;
     const list = byKey.get(key);
@@ -167,19 +174,30 @@ export function tidyMoves(units: readonly LayoutUnit[], opts: { gap?: number; co
   const cx = (b: LayoutBox) => b.x + b.w / 2;
   const sorted = [...idx].sort((p, q) => cy(p.b) - cy(q.b) || cx(p.b) - cx(q.b) || p.i - q.i);
 
-  // 1. Rows: an item joins the current row while its center is above the bottom of
-  // the row's first item, or it overlaps that item vertically by at least half the
+  // 1. Rows: an item can join a row while its center is above the bottom of the
+  // row's first item, or it overlaps that item vertically by at least half the
   // smaller height (a tall item top-aligned with a short one). Measuring from the first
   // item, not the growing row, stops a staircase of items from chaining into one row.
+  // Of the rows it can join, it takes the one it overlaps most (the upper one on a tie),
+  // so a tall item beside a column of small ones lands the same whichever side it is on.
   const rows: Array<typeof idx> = [];
-  let first: LayoutBox | null = null;
+  const maxH = maxOf(units.map((x) => x.box.h));
   for (const it of sorted) {
-    const row = rows[rows.length - 1];
-    const overlap = first ? Math.min(it.b.y + it.b.h, first.y + first.h) - Math.max(it.b.y, first.y) : -Infinity;
-    if (!row || !first || (cy(it.b) >= first.y + first.h && overlap < 0.5 * Math.min(it.b.h, first.h))) {
-      rows.push([it]);
-      first = it.b;
-    } else row.push(it);
+    let best: (typeof idx) | null = null;
+    let bestScore = -Infinity;
+    // Rows start in center order, so scan back only while a first item could reach this one.
+    for (let k = rows.length - 1; k >= 0; k--) {
+      const row = rows[k]!;
+      const first = row[0]!.b;
+      if (cy(first) + maxH / 2 <= it.b.y) break;
+      const overlap = Math.min(it.b.y + it.b.h, first.y + first.h) - Math.max(it.b.y, first.y);
+      const minH = Math.min(it.b.h, first.h);
+      if (cy(it.b) >= first.y + first.h && overlap < 0.5 * minH) continue;
+      const score = minH > 0 ? overlap / minH : overlap;
+      if (score >= bestScore) { best = row; bestScore = score; }
+    }
+    if (best) best.push(it);
+    else rows.push([it]);
   }
   // 2. Each row left to right.
   for (const row of rows) row.sort((p, q) => p.b.x - q.b.x || p.i - q.i);
@@ -194,8 +212,8 @@ export function tidyMoves(units: readonly LayoutUnit[], opts: { gap?: number; co
   }
   const vGaps: number[] = [];
   for (let k = 1; k < rows.length; k++) {
-    const bottom = Math.max(...rows[k - 1]!.map((it) => it.b.y + it.b.h));
-    const top = Math.min(...rows[k]!.map((it) => it.b.y));
+    const bottom = maxOf(rows[k - 1]!.map((it) => it.b.y + it.b.h));
+    const top = minOf(rows[k]!.map((it) => it.b.y));
     if (top - bottom > 0) vGaps.push(top - bottom);
   }
   let gap: number;
@@ -207,7 +225,7 @@ export function tidyMoves(units: readonly LayoutUnit[], opts: { gap?: number; co
 
   // 4. Grid shape.
   const lens = rows.map((r) => r.length);
-  const ragged = rows.length > 1 && Math.max(...lens) / Math.min(...lens) > 2;
+  const ragged = rows.length > 1 && maxOf(lens) / minOf(lens) > 2;
   const pile = rows.length === 1 && n > 3 && hGaps.length === 0;
   const colsOpt = opts.cols !== undefined && Number.isFinite(opts.cols) ? clamp(Math.round(opts.cols), 1, 100) : undefined;
   let grid: Array<typeof idx> = rows;
@@ -349,7 +367,7 @@ export function layoutMoves(
   }
   for (let v = 0; v < n; v++) {
     if (!hasEdge[v] || preds[v]!.length || !dag[v]!.length) continue;
-    rank[v] = Math.min(...dag[v]!.map((w) => rank[w]!)) - 1;
+    rank[v] = minOf(dag[v]!.map((w) => rank[w]!)) - 1;
   }
 
   // Group nodes into components, ordered by their first node in reading order.
@@ -371,9 +389,9 @@ export function layoutMoves(
 
   for (const comp of comps) {
     // Normalize ranks so the component starts at layer 0.
-    const minRank = Math.min(...comp.map((v) => rank[v]!));
+    const minRank = minOf(comp.map((v) => rank[v]!));
     for (const v of comp) rank[v] = rank[v]! - minRank;
-    const layerCount = Math.max(...comp.map((v) => rank[v]!)) + 1;
+    const layerCount = maxOf(comp.map((v) => rank[v]!)) + 1;
     const layers: number[][] = Array.from({ length: layerCount }, () => []);
     for (const v of comp) layers[rank[v]!]!.push(v);
 
@@ -402,7 +420,7 @@ export function layoutMoves(
     // 7. Main coordinate: layers one after another, nodes centered in their layer.
     let m = 0;
     for (const layer of layers) {
-      const thick = Math.max(...layer.map((v) => mainLen(units[v]!.box)));
+      const thick = maxOf(layer.map((v) => mainLen(units[v]!.box)));
       for (const v of layer) mainAt[v] = m + (thick - mainLen(units[v]!.box)) / 2;
       m += thick + rankGap;
     }
@@ -434,10 +452,24 @@ export function layoutMoves(
         const want = new Map<number, number>();
         for (const v of layers[r]!) {
           const cs = dag[v]!.map(ccenter);
-          want.set(v, cs.length ? (Math.min(...cs) + Math.max(...cs)) / 2 : ccenter(v));
+          want.set(v, cs.length ? (minOf(cs) + maxOf(cs)) / 2 : ccenter(v));
         }
         place(layers[r]!, (v) => want.get(v)!);
       }
+    }
+    // Then center nodes with several parents between them (a diamond's bottom), and
+    // let a lone child follow its parent down the chain.
+    for (let r = 1; r < layerCount; r++) {
+      const want = new Map<number, number>();
+      for (const v of layers[r]!) {
+        const ps = preds[v]!;
+        if (ps.length > 1) {
+          const pc = ps.map(ccenter);
+          want.set(v, (minOf(pc) + maxOf(pc)) / 2);
+        } else if (ps.length === 1 && dag[ps[0]!]!.length === 1) want.set(v, ccenter(ps[0]!));
+        else want.set(v, ccenter(v));
+      }
+      place(layers[r]!, (v) => want.get(v)!);
     }
 
     // 9. Stack components across the flow.
