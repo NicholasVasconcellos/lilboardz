@@ -36,7 +36,7 @@ afterEach(() => {
 const noop = () => {};
 const actions = (startTutorial = vi.fn()): MenuActions => ({
   newBoard: noop, duplicateBoard: noop, openFile: noop, saveFile: noop, exportPng: noop, exportSvg: noop,
-  showShortcuts: noop, showDefaultStyles: noop, showCommandBar: noop, startTutorial,
+  showShortcuts: noop, showDefaultStyles: noop, showHistory: noop, nameVersion: noop, showCommandBar: noop, startTutorial,
 });
 
 describe("tutorial entry points", () => {

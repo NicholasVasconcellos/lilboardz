@@ -282,9 +282,18 @@ export class Editor {
   isHidden(s: ShapeRecord): boolean {
     return !!this.hidden?.(s);
   }
+  private hiddenListeners = new Set<() => void>();
+  /** Called after setHidden (private mode turned on, off or changed). */
+  subscribeHidden(l: () => void) {
+    this.hiddenListeners.add(l);
+    return () => {
+      this.hiddenListeners.delete(l);
+    };
+  }
   setHidden(fn: ((s: ShapeRecord) => boolean) | null) {
     this.hidden = fn;
     this.graphVersion++;
+    for (const l of this.hiddenListeners) l();
     if (fn) {
       const keep = [...this.selection].filter((id) => {
         const s = this.store.getShape(id);
@@ -383,7 +392,14 @@ export class Editor {
   /** Per-device settings (wheel behavior, snapping, grid). */
   readonly prefs: PrefsStore = defaultPrefs;
 
-  constructor(readonly store: BoardStore, readonly container: HTMLElement, opts: EditorOptions = {}) {
+  /** Pan and zoom only: no tools, keys, clipboard or drops (version preview). Never writes. */
+  readonly readOnly: boolean;
+  /** Suspended: no keys, clipboard, rendering or theme changes (another editor is on screen). */
+  private suspended = false;
+
+  constructor(readonly store: BoardStore, readonly container: HTMLElement, opts: EditorOptions & { readOnly?: boolean } = {}) {
+    this.readOnly = !!opts.readOnly;
+    if (this.readOnly) this.tool = "hand";
     this.styleDefaults = opts.styleDefaults ?? defaultStyleDefaults;
     this.sceneCanvas = document.createElement("canvas");
     this.overlayCanvas = document.createElement("canvas");
@@ -392,7 +408,7 @@ export class Editor {
       container.appendChild(c);
     }
     this.overlayCanvas.setAttribute("role", "application");
-    this.overlayCanvas.setAttribute("aria-label", "Whiteboard canvas");
+    this.overlayCanvas.setAttribute("aria-label", this.readOnly ? "Version preview (read-only)" : "Whiteboard canvas");
     this.overlayCanvas.tabIndex = 0;
     this.sceneCtx = this.sceneCanvas.getContext("2d")!;
     this.overlayCtx = this.overlayCanvas.getContext("2d")!;
@@ -440,7 +456,7 @@ export class Editor {
     this.disposers.push(onIconLoaded(() => this.requestRender()));
     this.disposers.push(attachPinMedia({ doc: store.doc, render: () => this.requestRender(), editor: this }));
     this.attachInput();
-    this.attachShapeDrop();
+    if (!this.readOnly) this.attachShapeDrop();
     this.reduceMotion = motionOff(this.prefs);
     this.disposers.push(onMotionChange(() => {
       this.reduceMotion = motionOff(this.prefs);
@@ -870,6 +886,7 @@ export class Editor {
   // ===================================================================
   /** Make the board's stored theme the active one (fonts, colors, effects). */
   private syncTheme(rebuild = true) {
+    if (this.suspended) return;
     const t = getTheme(this.store.getThemeId());
     if (t === ACTIVE_THEME && rebuild) return;
     const changed = t !== ACTIVE_THEME;
@@ -2219,7 +2236,7 @@ export class Editor {
   }
 
   private schedule() {
-    if (this.frame || this.destroyed) return;
+    if (this.frame || this.destroyed || this.suspended) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       this.tickFlow();
@@ -2846,6 +2863,7 @@ export class Editor {
 
   setTool(tool: ToolId, geo?: GeoKind) {
     this.toolPristine = false;
+    if (this.readOnly) return;
     if (this.interaction) this.cancelInteraction();
     this.textEditor.stop();
     if (this.embeds.activeId) this.embeds.stop({ focus: false });
@@ -3639,10 +3657,11 @@ export class Editor {
         this.requestRender(false);
       }
     });
-    on(el, "contextmenu", this.onContextMenu);
+    on(el, "contextmenu", this.readOnly ? (e: MouseEvent) => e.preventDefault() : this.onContextMenu);
     on(this.container, "wheel", this.onWheel, { passive: false });
     on(this.container, "gesturestart", this.onGesture, { passive: false } as AddEventListenerOptions);
     on(this.container, "gesturechange", this.onGesture, { passive: false } as AddEventListenerOptions);
+    if (this.readOnly) return;
     // Stop browser zoom from pinch/Ctrl+wheel over the UI chrome too.
     on(window, "wheel", (e: WheelEvent) => e.ctrlKey && e.preventDefault(), { passive: false });
     on(window, "keydown", this.onKeyDownCapture, { capture: true });
@@ -3902,8 +3921,36 @@ export class Editor {
     );
   }
 
+  /**
+   * Suspend while another editor (the version preview) is on screen: the live one keeps
+   * tracking the store but ignores keys and clipboard, and neither renders nor changes the theme.
+   */
+  setSuspended(on: boolean) {
+    if (on === this.suspended || this.destroyed) return;
+    if (on) {
+      if (this.interaction) this.cancelInteraction();
+      this.textEditor.stop();
+      this.spaceHeld = false;
+      this.pointers.clear();
+      this.pinch = null;
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      this.suspended = true;
+      return;
+    }
+    this.suspended = false;
+    this.syncTheme();
+    this.rebuildAll();
+    this.requestRender();
+    this.emitUi();
+  }
+
+  get isSuspended() {
+    return this.suspended;
+  }
+
   private onKeyDown = (e: KeyboardEvent) => {
-    if (this.isTypingTarget(e.target)) return;
+    if (this.suspended || this.isTypingTarget(e.target)) return;
     const mod = e.ctrlKey || e.metaKey;
     // Plain keys on a focused button, link or menu belong to that control.
     if (!mod && !this.isCanvasTarget(e.target)) return;
@@ -3930,6 +3977,7 @@ export class Editor {
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
+    if (this.suspended) return;
     if (e.code === "Space") {
       this.spaceHeld = false;
       this.updateCursor();
@@ -3937,6 +3985,7 @@ export class Editor {
   };
 
   private onCopy(e: ClipboardEvent, cut: boolean) {
+    if (this.suspended) return;
     if (this.isTypingTarget(document.activeElement) || this.textEditor.editingId) return;
     if (!this.selection.size || !e.clipboardData) return;
     const recs = this.collectRecords(this.selection);
@@ -3946,6 +3995,7 @@ export class Editor {
   }
 
   private onPaste = (e: ClipboardEvent) => {
+    if (this.suspended) return;
     if (this.isTypingTarget(document.activeElement) || this.textEditor.editingId) return;
     if (!e.clipboardData) return;
     const res = readClipboardEvent(e.clipboardData);

@@ -651,6 +651,8 @@ describe("keymap source rules", () => {
       "ui/IntroDialog.tsx", "ui/DefaultStylesDialog.tsx",
       // Engage modal views (PR 56): Escape closes them.
       "ui/engage/JoinFullscreen.tsx", "ui/engage/ParticipantPanel.tsx",
+      // Version history panel (PR 72): Escape and arrow keys inside the panel.
+      "ui/VersionHistory.tsx",
     ]);
     const found = sources().filter((f) => /addEventListener\(\s*["']keydown["']|on\([^,]+,\s*["']keydown["']/.test(readFileSync(f, "utf8")));
     const stray = found.map(rel).filter((f) => !allow.has(f));

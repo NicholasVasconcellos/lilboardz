@@ -13,6 +13,7 @@ This policy covers the Lil Boardz site at https://lilboardz.com/, run by {OPERAT
 - **Your browser.** Boards and settings (theme, shortcuts) are saved in your browser's storage (IndexedDB and localStorage) so the app works offline. Clearing site data deletes them. Keep an export if it matters.
 - **Other people on the board.** When someone opens the same board link, your browsers connect directly (WebRTC) and swap board content, your display name, cursor position and color. They can also see your IP address, as with any direct connection.
 - **Anyone with the link.** The board ID in the link is the only key. Share it only with people you trust.
+- **Version history.** Boards keep earlier versions inside the board, shared with everyone who has the link. Content you delete from a board can stay in its version history until that version is pruned (the oldest autosaves go first) or its name is removed and it ages out.
 
 ## Outside services we use
 - **GitHub Pages** serves the site files. GitHub logs visitor IP addresses for security. See the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).

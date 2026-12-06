@@ -14,13 +14,15 @@
     "./engage/testkind": "./src/engage/testkind.ts",
     "./engage/testing": "./src/engage/testing.ts",
     "./themes/classic": "./src/themes/classic.ts",
-    "./themes/dark": "./src/themes/dark.ts"
+    "./themes/dark": "./src/themes/dark.ts",
+    "./versions": "./src/versions.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run"
   },
   "dependencies": {
+    "fflate": "^0.8.3",
     "lib0": "^0.2.120",
     "yjs": "^13.6.27",
     "zod": "^4.1.0"

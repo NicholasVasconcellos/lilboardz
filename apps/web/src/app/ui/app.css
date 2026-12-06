@@ -1139,6 +1139,72 @@ body {
 }
 .ob-share { gap: 6px; }
 
+
+/* Version history */
+.ob-stage-hidden { visibility: hidden; }
+.ob-ver-stage { background: var(--ob-bg); }
+.ob-ver-banner {
+  position: absolute; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  max-width: calc(100vw - 24px - 340px); gap: 10px; padding: 6px; border-radius: 999px;
+}
+.ob-ver-back { display: inline-flex; align-items: center; gap: 4px; padding-left: 10px; }
+.ob-ver-info { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 6px; white-space: nowrap; overflow: hidden; }
+.ob-ver-info strong { overflow: hidden; text-overflow: ellipsis; }
+.ob-ver-when { color: var(--ob-muted); }
+.ob-ver-banner .ob-pill:disabled { opacity: 0.45; cursor: default; }
+.ob-ver-panel {
+  position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom)); width: 320px; max-width: calc(100vw - 24px); padding: 10px 6px 6px; border-radius: 18px;
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+}
+.ob-ver-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 6px; padding: 8px;
+  border: 0; border-radius: 9px; background: transparent; color: var(--ob-ink); font: inherit; cursor: pointer; text-align: left;
+}
+.ob-ver-toggle:hover { background: var(--ob-hover); }
+.ob-ver-toggle:focus-visible, .ob-ver-main:focus-visible, .ob-ver-expand:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: -2px; }
+.ob-ver-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 0 2px; }
+.ob-ver-day h3 { margin: 12px 10px 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ob-muted); }
+.ob-ver-row { position: relative; display: flex; align-items: flex-start; border-radius: 10px; }
+.ob-ver-row:hover { background: var(--ob-hover); }
+/* Rows are positioned: lift an open menu above the rows after it. */
+.ob-ver-row .ob-cmt-menu { z-index: var(--ob-z-raised); }
+.ob-ver-row.is-nested { margin-left: 14px; }
+.ob-ver-main {
+  flex: 1; min-width: 0; display: grid; grid-template-columns: 64px 1fr; column-gap: 6px; row-gap: 2px; align-items: baseline;
+  padding: 8px 6px 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--ob-ink); font: inherit; text-align: left; cursor: pointer;
+}
+.ob-ver-row:has(> .ob-ver-main[aria-current="true"]) { background: var(--ob-accent-soft); box-shadow: inset 3px 0 0 var(--ob-accent); }
+.ob-ver-time { font-size: 12.5px; color: var(--ob-muted); font-variant-numeric: tabular-nums; }
+.ob-ver-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-ver-title.is-named { font-weight: 650; }
+.ob-ver-main .ob-ver-editors { grid-column: 2; }
+.ob-ver-editors { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12.5px; color: var(--ob-muted); min-width: 0; }
+.ob-ver-person { display: inline-flex; align-items: center; gap: 5px; max-width: 140px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ob-ver-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.ob-ver-ai {
+  padding: 0 4px; border-radius: 4px; background: var(--ob-hover); color: var(--ob-ink); font-size: 10px; font-weight: 700; line-height: 15px;
+}
+.ob-ver-more { margin: 4px 4px 0 0; opacity: 0; }
+.ob-ver-row:hover .ob-ver-more, .ob-ver-more:focus-visible, .ob-ver-more[aria-expanded="true"], .ob-ver-main[aria-current="true"] + * .ob-ver-more { opacity: 1; }
+@media (hover: none) { .ob-ver-more { opacity: 1; } }
+.ob-ver-expand {
+  display: inline-flex; align-items: center; gap: 4px; margin: 0 0 2px 76px; padding: 4px 8px 4px 4px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--ob-accent); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.ob-ver-expand:hover { background: var(--ob-hover); }
+.ob-ver-empty { margin: 16px 12px; color: var(--ob-muted); font-size: 13px; }
+.ob-ver-foot { margin: 0; padding: 8px 10px 4px; border-top: 1px solid var(--ob-line); font-size: 12px; color: var(--ob-muted); }
+.ob-ver-dialog { width: min(420px, calc(100vw - 24px)); gap: 12px; }
+.ob-ver-dialog h2 { margin: 0; font-size: 18px; }
+.ob-ver-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.ob-ver-error { margin: 0; font-size: 13px; color: #c92a2a; }
+.ob-ver-actions .ob-pill:disabled { opacity: 0.45; cursor: default; }
+@media (max-width: 760px) {
+  .ob-ver-banner { top: auto; bottom: max(12px, env(safe-area-inset-bottom)); max-width: calc(100vw - 24px); }
+  .ob-ver-panel { top: max(12px, env(safe-area-inset-top)); bottom: 84px; left: 12px; right: 12px; width: auto; }
+}
+
 /* ---- Layers ----
    Each layer below is a direct child of .ob-root with an explicit tier, so it is its own
    stacking context: z-indexes inside a layer only order things within it. Board-space layers
@@ -1151,8 +1217,8 @@ body {
 /* Tutorial card and ring sit over the bars (the card is placed next to toolbar buttons; the ring
    never takes clicks). Panel tier, rendered before the side panels so those still cover the card. */
 .ob-coach, .ob-coach-ring { z-index: var(--ob-z-panel); }
-.ob-topleft, .ob-topright, .ob-zoombar, .ob-toolbar-wrap, .ob-stylebar, .ob-contextbar, .ob-minimap, .ob-cmt-toggle, .ob-presenter { z-index: var(--ob-z-bar); }
-.ob-sidebar, .ob-shapes, .ob-panel, .ob-cmt-panel, .ob-kb-panel { z-index: var(--ob-z-panel); }
+.ob-topleft, .ob-topright, .ob-zoombar, .ob-toolbar-wrap, .ob-stylebar, .ob-contextbar, .ob-minimap, .ob-cmt-toggle, .ob-presenter, .ob-ver-banner { z-index: var(--ob-z-bar); }
+.ob-sidebar, .ob-shapes, .ob-panel, .ob-cmt-panel, .ob-kb-panel, .ob-ver-panel { z-index: var(--ob-z-panel); }
 .ob-cm-wrap { z-index: var(--ob-z-context-menu); }
 .ob-scrim { z-index: var(--ob-z-dialog); }
 .ob-toast-region { z-index: var(--ob-z-toast); }
@@ -1168,7 +1234,7 @@ body {
    Bars (toolbar, zoom, top bars) stay frosted. `html` lifts specificity over theme files. */
 .ob-root .ob-island .ob-island,
 html .ob-root :is(.ob-menu, .ob-pop, .ob-cm, .ob-picker, .ob-dialog, .ob-welcome, .ob-theme-panel, .ob-panel,
-  .ob-sidebar, .ob-shapes, .ob-cmt-panel, .ob-kb-panel, .ob-cmt-card, .ob-cmt-pop, .ob-cmt-menu, .ob-cb-pop, .ob-cmd) {
+  .ob-sidebar, .ob-shapes, .ob-cmt-panel, .ob-kb-panel, .ob-ver-panel, .ob-cmt-card, .ob-cmt-pop, .ob-cmt-menu, .ob-cb-pop, .ob-cmd) {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   background-color: var(--ob-bg);

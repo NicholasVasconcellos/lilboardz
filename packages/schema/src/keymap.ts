@@ -182,6 +182,7 @@ const VIEW = [
 
 const FILE = [
   { id: "file.save", label: "Save to file", group: "File", scope: "app", keys: ["mod+s"], host: "ui", tags: ["download", "export"] },
+  { id: "file.nameVersion", label: "Name current version", group: "File", scope: "app", keys: ["mod+alt+s"], match: "code", host: "ui", repeat: false, tags: ["version history", "snapshot"] },
 ] as const satisfies readonly KeyBinding[];
 
 const COLLAB = [

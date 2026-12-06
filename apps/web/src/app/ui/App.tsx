@@ -50,6 +50,8 @@ import { usePrefs } from "./TopBar";
 import type { BoardIcon, StyleDefaults } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
 import { setRankAnimEnabled } from "../../engage/kinds/ranking/rankAnim";
+import { VersionHistory } from "../versions/history";
+import { HistoryMode, NameVersionDialog, versionErrorText } from "./VersionHistory";
 import { getDefaultThemeId, markFreshBoard, takeFreshBoard } from "./themePrefs";
 
 installChrome();
@@ -157,6 +159,10 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   const [live, setLive] = useState<LiveSync | null>(null);
   const [comments, setComments] = useState<CommentStore | null>(null);
   const [session, setSession] = useState<{ s: BoardSession; rec: ScreenRecorder; engage: EngageCtx } | null>(null);
+  const [versions, setVersions] = useState<VersionHistory | null>(null);
+  /** Version history mode: the live board is swapped for a read-only preview. */
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [naming, setNaming] = useState(false);
 
   useEffect(() => {
     let disposed = false;
@@ -184,6 +190,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       ed.toast("Recording saved to your downloads");
     });
     setSession({ s: bs, rec, engage: { host: eh, ui: new EngageUi() } });
+    const vh = new VersionHistory(store, { me: () => bs.me(), privateMode: () => !!bs.getView().privateMode });
+    setVersions(vh);
     const pending = pendingImport?.boardId === boardId ? pendingImport : null;
     if (pending) {
       pendingImport = null;
@@ -219,6 +227,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       unbind();
       rec.destroy();
       eh.destroy();
+      vh.destroy();
       bs.destroy();
       cms.destroy();
       sync.destroy();
@@ -275,6 +284,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       showCommandBar: () => window.dispatchEvent(new Event(OPEN_COMMAND_BAR)),
       startTutorial: () => startTutorial(TUTORIAL_MENU, sessionRef.current),
       showDefaultStyles: () => setDefaultStyles(true),
+      showHistory: () => setHistoryOpen(true),
+      nameVersion: () => setNaming(true),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
         const records = visibleRecords();
@@ -369,16 +380,30 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   // Ctrl/Cmd+S saves the native file; "?" (F1, Ctrl/Cmd+/) toggles the shortcuts list.
   useAction(editor, "view.shortcuts", () => setShortcuts(shortcuts ? false : {}));
   useAction(editor, "file.save", () => {
-    if (!actions) return false;
+    if (!actions || historyOpen) return false;
     actions.saveFile();
   });
+  useAction(editor, "file.nameVersion", () => {
+    if (!actions || historyOpen) return false;
+    actions.nameVersion();
+  });
 
+  const exitHistory = useCallback(() => setHistoryOpen(false), []);
   const rootClass = ["ob-root", sidebar && "ob-has-sidebar", p.reducedMotion && "ob-reduce-motion", p.highContrast && "ob-high-contrast"].filter(Boolean).join(" ");
 
   return (
     <div className={rootClass}>
-      <div className="ob-stage" ref={stageRef} onDragOver={onDragOver} onDrop={(e) => void onDrop(e)} />
-      {editor && actions && live && comments && session && (
+      <div
+        className={historyOpen ? "ob-stage ob-stage-hidden" : "ob-stage"} ref={stageRef} aria-hidden={historyOpen || undefined}
+        onDragOver={onDragOver} onDrop={(e) => void onDrop(e)}
+      />
+      {editor && versions && historyOpen && (
+        <>
+          <HistoryMode editor={editor} history={versions} onExit={exitHistory} />
+          <Toast editor={editor} />
+        </>
+      )}
+      {editor && actions && live && comments && session && !historyOpen && (
         <>
           <TopBar editor={editor} actions={actions} live={live} boardId={boardId} sidebar={{ open: sidebar, toggle: () => setSidebar(!sidebar) }} session={session.s} recorder={session.rec} engage={session.engage} />
           <SessionOverlays editor={editor} session={session.s} recorder={session.rec} engage={session.engage} />
@@ -401,6 +426,18 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <IntroDialog onTour={() => startTutorial(firstLesson(), session)} />
           {defaultStyles && <DefaultStylesDialog editor={editor} onClose={() => setDefaultStyles(false)} />}
         </>
+      )}
+      {editor && versions && naming && !historyOpen && (
+        <NameVersionDialog
+          title="Name current version"
+          onClose={() => setNaming(false)}
+          onSave={(name) => {
+            const r = versions.save(name);
+            if (!r.ok) return versionErrorText(r.reason);
+            editor.toast(`Saved version “${r.header.name ?? name}”`);
+            return null;
+          }}
+        />
       )}
       <input
         ref={fileRef}

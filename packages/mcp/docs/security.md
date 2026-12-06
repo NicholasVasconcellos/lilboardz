@@ -28,6 +28,7 @@
 - Each call is capped at 500 shapes, 2,000 writes and 200 deletes.
 - Each board is capped at 20,000 shapes and 20 MB.
 - Invalid records written by other people are skipped, not trusted.
+- Saved versions (the board's `versions` map) are untrusted too: headers are schema-checked, future-dated ones are ignored, payloads inflate with a 16 MB output cap (zip bombs are refused) and every record is re-validated with the board caps. Version names and authors are returned as claimed, with the untrusted-content note.
 
 **Authentication (http mode)**
 - The server is an OAuth 2.1 resource server. Tokens must be JWTs with an allow-listed algorithm, the right issuer, an audience equal to this server's URL (RFC 8707), an expiry and a subject.
@@ -62,6 +63,7 @@
 - Every change saves a before-image, so `undo_last_change` works even after a restart (set `OPENBOARD_MCP_UNDO_DIR` to keep them on disk).
 - The script queue is bounded.
 - Results that carry other people's content are capped at 32 KB.
+- Version history: saves and renames are limited to 10 per board per minute and restores to 3, across users. A restore charges at most 1,000 to the board's change budget, needs `board:delete` (it deletes shapes the version lacks) and editor access, and can be dry-run first.
 
 **Audit**
 - One JSON line per call records the user, client, board, tool, outcome and duration. Tokens and board content are never logged.

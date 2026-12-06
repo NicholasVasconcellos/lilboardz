@@ -46,6 +46,8 @@ type OpenResults={total:number,hidden:number,respondents:number,more:number,mask
 // quiz: {kind:'quiz',title,options:(string|{text:string})[] /*2-6*/,correct:number[] /*0-based, distinct, at least one*/,timeLimitSec?:5..120|null /*default 30*/,speedBonus?:boolean /*default true*/,reveal?:'manual'|'auto'} (never anonymous); results {answered,counts:number[],revealed,correctCount,scores:{name,option,correct,ms,points/*<=1000*/}[] /*empty until revealed*/,endsAt,closedAt}
 // leaderboard: {kind:'leaderboard',title?} (sums the revealed quizzes of the session; nothing to answer); results {quizzes,players,rows:{rank,name,points,correct,ms}[]}
 type Activity={id:string,kind:string,title:string,state:'draft'|'open'|'closed',hidden:boolean,revision:number,respondents:number};
+type Version={id:string,at:string/*ISO*/,kind:'auto'|'manual'|'before-restore'|'restore',name?:string,by:{name:string,isAgent?:true,you?:true},editors?:object[],records:number,bytes:number,restoredFrom?:{id,at,name?}};
+type FindQuery={type?:Type|Type[],parentId?:string,text?:string,within?:Box,ids?:string[],limit?:number/*<=500*/,offset?:number};
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {
   summary(): {name:string,icon:string,shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
@@ -93,6 +95,9 @@ declare const board: {
   moveComment(threadId:string,to:{shapeId?:string,x?:number,y?:number}): string; // only your own threads
   deleteComment(id:string): string[];     // thread (with replies) or one reply
   info(): {name:string,icon:string};
+  // Version history (read-only here; use the save_version / restore_version tools to change it). Authors are as claimed.
+  versions(q?:{namedOnly?:boolean,limit?:number/*<=100, default 50*/}): {versions:Version[],total:number,limits:{named,unnamed}};
+  version(id:string,find?:FindQuery): {version:Version,summary:object/*like summary()*/,diff:{added,updated,removed,boardInfo:boolean}/*if restored*/,shapes?:{shapes:Shape[],total,nextOffset}};
   setInfo(p:{name?:string,icon?:string/*icon id from update_board's list, '' removes*/}): {name:string,icon:string};
   // Themes restyle the whole board (colors, fonts, effects). New shapes get the theme's defaults.
   defaultNode(): {type:'sticky'}|{type:'geo',geo:string}; // what a new node is on this board (theme default)
