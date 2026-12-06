@@ -301,6 +301,21 @@ describe('addShapeAtArrowEnd', () => {
     expect(api.get(r.id).props).toMatchObject({ w: 100, h: 60 });
   });
 
+  it('a hand-edited elbow route: the side follows the drawn last segment (like the app)', () => {
+    const got: unknown[] = [];
+    for (const axis of ['x', 'y'] as const) {
+      const { api } = fresh();
+      const a = looseArrow(api, { x: 200, y: 200 }, { kind: 'elbow', route: { axis, lanes: [100] } });
+      const route = api.connectorRoute(a);
+      const vertical = Math.abs(route[route.length - 2]!.x - 200) < 1e-6;
+      api.addShapeAtArrowEnd(a);
+      const anchor = binding(api, a, 'end').normalizedAnchor;
+      expect(anchor).toEqual(vertical ? { x: 0.5, y: 0 } : { x: 0, y: 0.5 });
+      got.push(anchor);
+    }
+    expect(got[0]).not.toEqual(got[1]);
+  });
+
   it('skips occupied spots and moves the stored end to the shape', () => {
     const { api } = fresh();
     const a = looseArrow(api);
@@ -343,6 +358,22 @@ describe('addShapeAtArrowEnd', () => {
     expect(() => api.addShapeAtArrowEnd(a, { terminal: 'end' })).toThrow(/already connected/);
     api.update({ id: a, isLocked: true });
     expect(() => api.addShapeAtArrowEnd(a)).toThrow(/locked/);
+  });
+
+  it('an end bound to a deleted shape counts as connected, with a clear error', () => {
+    const { api, doc } = fresh();
+    const a = looseArrow(api);
+    const [g] = api.create({ type: 'geo', x: 200, y: -30 });
+    store(api).bindTerminal(a, 'end', g!, { x: 0, y: 0.5 });
+    // A peer removed the shape but its binding is still there.
+    doc.getMap('records').delete(g!);
+    store(api).invalidate();
+    expect(binding(api, a, 'end').toId).toBe(g);
+    const count = store(api).shapes().length;
+    expect(() => api.addShapeAtArrowEnd(a, { terminal: 'end' })).toThrow(`the end of ${a} is already connected (bound to ${g}, which no longer exists)`);
+    expect(store(api).shapes().length).toBe(count);
+    // No terminal given: the free start is used.
+    expect(api.addShapeAtArrowEnd(a).terminal).toBe('start');
   });
 
   it('tool add_shape_at_arrow_end returns { id, terminal }', async () => {

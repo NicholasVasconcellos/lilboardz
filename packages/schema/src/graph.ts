@@ -68,14 +68,25 @@ function makeEdge(arrowId: string, start: string | undefined, end: string | unde
   return { arrowId, from: start, to: end, directed: dir === "forward", reversed: false };
 }
 
-function endsOf(list: readonly BindingLike[], node: GraphSource["node"]): { start?: string; end?: string } {
-  let start: BindingLike | undefined, end: BindingLike | undefined;
-  for (const b of list) {
-    if (b.terminal === "start") { if (!start || b.id < start.id) start = b; }
-    else if (b.terminal === "end") { if (!end || b.id < end.id) end = b; }
+/**
+ * arrow id -> the binding on each of its terminals. Several bindings on one terminal
+ * (a merge race): the lowest binding id wins, so every peer and the MCP server agree.
+ */
+export function arrowEndsMap<B extends BindingLike>(bindings: Iterable<B>): Map<string, { start?: B; end?: B }> {
+  const out = new Map<string, { start?: B; end?: B }>();
+  for (const b of bindings) {
+    if (b.terminal !== "start" && b.terminal !== "end") continue;
+    let e = out.get(b.fromId);
+    if (!e) out.set(b.fromId, (e = {}));
+    const cur = e[b.terminal];
+    if (!cur || b.id < cur.id) e[b.terminal] = b;
   }
+  return out;
+}
+
+function endsOf(e: { start?: BindingLike; end?: BindingLike } | undefined, node: GraphSource["node"]): { start?: string; end?: string } {
   const ok = (id: string | undefined) => (id !== undefined && (!node || node(id)) ? id : undefined);
-  return { start: ok(start?.toId), end: ok(end?.toId) };
+  return { start: ok(e?.start?.toId), end: ok(e?.end?.toId) };
 }
 
 /** The edge of one arrow, from that arrow's bindings only (cheap; no full graph). */
@@ -83,24 +94,18 @@ export function edgeOf(arrowId: string, bindings: Iterable<BindingLike>, src: Pi
   const heads = src.arrow(arrowId);
   if (!heads) return null;
   const mine = [...bindings].filter((b) => b.fromId === arrowId);
-  const { start, end } = endsOf(mine, src.node?.bind(src));
+  const { start, end } = endsOf(arrowEndsMap(mine).get(arrowId), src.node?.bind(src));
   return makeEdge(arrowId, start, end, heads);
 }
 
 /** Every arrow with at least one usable end, sorted by arrow id. */
 export function graphEdges(src: GraphSource): GraphEdge[] {
-  const byArrow = new Map<string, BindingLike[]>();
-  for (const b of src.bindings) {
-    let l = byArrow.get(b.fromId);
-    if (!l) byArrow.set(b.fromId, (l = []));
-    l.push(b);
-  }
   const node = src.node?.bind(src);
   const out: GraphEdge[] = [];
-  for (const [arrowId, list] of byArrow) {
+  for (const [arrowId, ends] of arrowEndsMap(src.bindings)) {
     const heads = src.arrow(arrowId);
     if (!heads) continue;
-    const { start, end } = endsOf(list, node);
+    const { start, end } = endsOf(ends, node);
     const e = makeEdge(arrowId, start, end, heads);
     if (e) out.push(e);
   }

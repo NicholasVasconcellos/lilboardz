@@ -21,7 +21,7 @@ import {
   clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
   wheelZoomFactor, zoomAt, type Box, type Camera, type Vec,
 } from "./camera";
-import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, nearestOnOutline, newArrowProps, resolveArrowEnds, segmentOf, sidePoint, snapPoints } from "./arrows";
+import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, headFrom, nearestOnOutline, newArrowProps, resolveArrowEnds, segmentOf, sidePoint, snapPoints } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
 import { boundsOfPoints, boxCenter, boxContainsBox, boxCorners, dist, distToSegment, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, surfaceOutline, type RenderEnv } from "./render";
@@ -41,7 +41,7 @@ import { ensureThemeFonts, onFontsChanged } from "./fonts";
 import { invalidateTextMetrics } from "./text";
 import { beginGlassFrame, drawGrid, paintBackgroundCached, withAlpha } from "./effects";
 import { OPPOSITE_SIDE, placeNext, placeReach, slotNeighbor, type PlaceMode } from "@open-board/schema";
-import { arrowEndAim, arrowEndBox, arrowEndReach, arrowEndSide, boxAtArrowEnd, sideMidpoint } from "@open-board/schema";
+import { arrowEndBox, arrowEndReach, arrowEndSide, boxAtArrowEnd, sideMidpoint } from "@open-board/schema";
 import { defaultNodeOf, getTheme, resolveNodeDefaults, themeNodeLayer, themePatch, type BoardTheme, type DefaultNode, type DefaultNodeType, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
 import { EmbedLayer } from "./embedLayer";
@@ -2012,12 +2012,12 @@ export class Editor {
     return { arrow: s, terminals: this.freeEnds(s) };
   }
 
-  /** Tip of an arrow end and the point its route approaches it from. */
+  /** Tip of an arrow end and the point its drawn route approaches it from (as the arrowhead aims). */
   private arrowEndInfo(arrow: ShapeOf<"arrow">, terminal: "start" | "end"): { tip: Vec; aim: Vec } {
     const g = this.geom(arrow);
     const [a, b] = g.outline as [Vec, Vec];
-    const aim = arrowEndAim(arrow.props.kind, a, b, arrow.props.bend, terminal, g.ends?.da, g.ends?.db, g.ends?.boxes);
-    return { tip: terminal === "end" ? b : a, aim };
+    const tip = terminal === "end" ? b : a;
+    return { tip, aim: g.path ? headFrom(g.path, terminal) : terminal === "end" ? a : b };
   }
 
   /** "+" positions in page space, ARROW_ADD_OFFSET screen px past each loose tip. */

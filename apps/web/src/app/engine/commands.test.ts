@@ -354,6 +354,18 @@ describe("arrange: align, distribute, tidy, auto-layout", () => {
     expect(binding(ed, b.end).normalizedAnchor).toEqual({ x: 0, y: 0.5 });
   });
 
+  it("autoLayout: two bindings on one arrow end use the lowest binding id (same rule as MCP)", () => {
+    const ed = mk();
+    ed.store.put([sticky(1, "a0", 0, 0), sticky(2, "a1", 40, 300), sticky(3, "a2", 500, 600)]);
+    const b = connect(ed, 1, id(1), id(2));
+    const extra = { ...binding(ed, b.end), id: "binding:zzzzzz", toId: id(3) };
+    ed.store.put([extra]);
+    ed.setSelection([id(1), id(2), id(3)]);
+    cmd.autoLayout(ed, "right");
+    expect(binding(ed, b.end).normalizedAnchor).toEqual({ x: 0, y: 0.5 });
+    expect(binding(ed, extra.id).normalizedAnchor).toEqual({ x: 0.5, y: 0 });
+  });
+
   it("autoLayout keeps a hand-placed anchor and a non-precise end", () => {
     const ed = mk();
     ed.store.put([sticky(1, "a0", 0, 0), sticky(2, "a1", 40, 300), sticky(3, "a2", 80, 600)]);

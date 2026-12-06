@@ -4,10 +4,10 @@
  * frames, templates, CSV, links and clipboard helpers.
  */
 import {
-  connected, downstream,
-  alignMoves, collectUnits, createShapeId, DEFAULT_PAGE_ID, distributeMoves, facingSides, flowSides, invertIds, isShape,
-  layoutMoves, MAX_CONNECT_NODES, MAX_RECORDS, orderNodes, planConnections, rotatedAabb, sameKindIds, ShapeId, SIDE_ANCHORS, tidyMoves,
-  type AlignKind, type AnyRecord, type BindingRecord, type ConnectNode, type ExistingLink, type LayoutDirection, type LayoutEdge,
+  arrowEndsMap, connected, downstream,
+  alignMoves, collectUnits, createShapeId, DEFAULT_PAGE_ID, distributeMoves, facingSides, invertIds, isShape,
+  layoutArrowPlan, layoutArrows, layoutMoves, MAX_CONNECT_NODES, MAX_RECORDS, orderNodes, planConnections, rotatedAabb, sameKindIds, ShapeId, SIDE_ANCHORS, tidyMoves,
+  type AlignKind, type AnyRecord, type BindingRecord, type ConnectNode, type ExistingLink, type LayoutDirection,
   type LayoutItem, type LayoutMove, type ShapeOf, type ShapeRecord, type UnitSet,
 } from "@open-board/schema";
 import type { RecordPatch } from "../store";
@@ -168,15 +168,9 @@ export function connectShapes(editor: Editor): string[] {
   const nodeOf = new Map<string, string>();
   for (const n of nodes) for (const m of n.members) nodeOf.set(m.id, n.id);
   // Arrows already joining two of these nodes, either way.
-  const ends = new Map<string, { start?: string; end?: string }>();
-  for (const b of editor.store.bindings()) {
-    const e = ends.get(b.fromId) ?? {};
-    e[b.terminal] = b.toId;
-    ends.set(b.fromId, e);
-  }
   const existing: ExistingLink[] = [];
-  for (const [arrowId, e] of ends) {
-    const from = e.start && nodeOf.get(e.start), to = e.end && nodeOf.get(e.end);
+  for (const [arrowId, e] of arrowEndsMap(editor.store.bindings())) {
+    const from = e.start && nodeOf.get(e.start.toId), to = e.end && nodeOf.get(e.end.toId);
     if (from && to && from !== to) existing.push({ arrowId, from, to });
   }
   const plan = planConnections(ordered, existing);
@@ -480,32 +474,16 @@ export function tidy(editor: Editor) {
   editor.toast(`Tidied ${set.units.length} items`);
 }
 
-interface LayoutArrow { arrow: ShapeOf<"arrow">; from: string; to: string; start: BindingRecord; end: BindingRecord }
-
 /** Arrows (selected or not, not hidden) bound at both ends to two different units. */
-function layoutEdges(editor: Editor, set: UnitSet): { edges: LayoutEdge[]; arrows: LayoutArrow[] } {
+function layoutEdges(editor: Editor, set: UnitSet) {
   const owner = new Map<string, string>();
   for (const [unit, members] of set.members) {
     for (const m of members) for (const id of editor.withDescendants([m])) if (!owner.has(id)) owner.set(id, unit);
   }
-  const ends = new Map<string, { start?: BindingRecord; end?: BindingRecord }>();
-  for (const b of editor.store.bindings()) {
-    const e = ends.get(b.fromId) ?? {};
-    e[b.terminal] = b;
-    ends.set(b.fromId, e);
-  }
-  const edges: LayoutEdge[] = [];
-  const arrows: LayoutArrow[] = [];
-  for (const [arrowId, { start, end }] of ends) {
-    if (!start || !end) continue;
-    const arrow = editor.store.getShape(arrowId);
-    if (arrow?.type !== "arrow" || editor.isHidden(arrow)) continue;
-    const from = owner.get(start.toId), to = owner.get(end.toId);
-    if (!from || !to || from === to) continue;
-    edges.push({ from, to });
-    arrows.push({ arrow, from, to, start, end });
-  }
-  return { edges, arrows };
+  return layoutArrows(editor.store.bindings(), (id) => owner.get(id), (id) => {
+    const arrow = editor.store.getShape(id);
+    return arrow?.type === "arrow" && !editor.isHidden(arrow) ? arrow : undefined;
+  });
 }
 
 /**
@@ -515,10 +493,6 @@ function layoutEdges(editor: Editor, set: UnitSet): { edges: LayoutEdge[]; arrow
 function resetRoutePatch(arrow: ShapeOf<"arrow">): RecordPatch | null {
   return arrow.props.bend !== 0 ? { props: { bend: 0 } } : null;
 }
-
-const SIDE_VALUES = Object.values(SIDE_ANCHORS);
-const onSideMidpoint = (a: { x: number; y: number }) =>
-  SIDE_VALUES.some((v) => Math.abs(v.x - a.x) < 1e-6 && Math.abs(v.y - a.y) < 1e-6);
 
 /** Arrange shapes joined by arrows into a flow (right or down). */
 export function autoLayout(editor: Editor, direction: LayoutDirection) {
@@ -530,21 +504,14 @@ export function autoLayout(editor: Editor, direction: LayoutDirection) {
     return;
   }
   const { moves, ranks } = layoutMoves(set.units, edges, { direction });
-  const sides = flowSides(direction);
   const extra: Array<[string, RecordPatch]> = [];
-  for (const { arrow, from, to, start, end } of arrows) {
-    if (arrow.isLocked) continue;
+  const live = arrows.filter((l) => !l.arrow.isLocked);
+  for (const { arrow } of live) {
     const route = resetRoutePatch(arrow);
     if (route) extra.push([arrow.id, route]);
-    if ((ranks.get(to) ?? 0) <= (ranks.get(from) ?? 0)) continue;
-    // Skip pinned ends here if the keep-connection-points work adds a flag.
-    for (const [b, side] of [[start, sides.out], [end, sides.in]] as const) {
-      const want = SIDE_ANCHORS[side];
-      if (!b.isPrecise || !onSideMidpoint(b.normalizedAnchor)) continue;
-      if (b.normalizedAnchor.x === want.x && b.normalizedAnchor.y === want.y) continue;
-      extra.push([b.id, { normalizedAnchor: { x: want.x, y: want.y } }]);
-    }
   }
+  // Skip pinned ends in layoutArrowPlan if the keep-connection-points work adds a flag.
+  for (const { binding, anchor } of layoutArrowPlan(live, ranks, direction)) extra.push([binding.id, { normalizedAnchor: anchor }]);
   applyMoves(editor, set, moves, extra);
   editor.toast(`Laid out ${set.units.length} items`);
 }

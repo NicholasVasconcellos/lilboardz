@@ -185,6 +185,21 @@ describe("arrow end add", () => {
     expect(bindingOf(cu, "end")!.normalizedAnchor).toEqual({ x: 0.5, y: 1 });
   });
 
+  it("a hand-edited elbow route: the side follows the drawn last segment", () => {
+    const got: unknown[] = [];
+    for (const axis of ["x", "y"] as const) {
+      const ed = setup(arrow({ x: 0, y: 0 }, { x: 200, y: 200 }, { kind: "elbow", route: { axis, lanes: [100] } }));
+      const path = ed.geom(ed.store.getShape(ARROW)!).path!;
+      const vertical = Math.abs(path[path.length - 2]!.x - 200) < 1e-6;
+      ed.arrowAddShape(ARROW, "end");
+      const anchor = bindingOf(ed, "end")!.normalizedAnchor;
+      expect(anchor).toEqual(vertical ? { x: 0.5, y: 0 } : { x: 0, y: 0.5 });
+      got.push(anchor);
+    }
+    // The two routes enter the tip from different sides (so one differs from the automatic route).
+    expect(got[0]).not.toEqual(got[1]);
+  });
+
   it("copies the other end's sticky/geo type and props with text cleared", () => {
     const ed = setup();
     ed.store.put([geo("shape:src00001", -100, -30)]);
@@ -288,6 +303,21 @@ describe("arrow end add", () => {
     expect(added(ed2).length).toBe(0);
     const a = ed2.store.getShape(ARROW) as ShapeOf<"arrow">;
     expect(a.x + a.props.end.x).not.toBe(200);
+  });
+
+  it("drag from the + keeps the grab offset (no jump); over a shape the pointer picks the binding", () => {
+    const ed = setup();
+    const it1 = tools.startInteraction(ed, ptr(222, 0)) as PointingInteraction;
+    it1.move(ptr(260, 50));
+    let a = ed.store.getShape(ARROW) as ShapeOf<"arrow">;
+    expect({ x: a.x + a.props.end.x, y: a.y + a.props.end.y }).toEqual({ x: 238, y: 50 });
+    // Pointer over a shape whose edge the offset tip would miss: binds to it.
+    ed.store.put([geo("shape:tgt00001", 300, 80, { w: 100, h: 100 })]);
+    it1.move(ptr(305, 120));
+    it1.up(ptr(305, 120));
+    expect(bindingOf(ed, "end")?.toId).toBe("shape:tgt00001");
+    a = ed.store.getShape(ARROW) as ShapeOf<"arrow">;
+    expect(a.x + a.props.end.x).toBe(305);
   });
 
   it("touch uses a bigger hit area", () => {

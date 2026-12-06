@@ -16,10 +16,10 @@ import * as Shapes from '@open-board/shapes';
 import { resetAspectBox } from '@open-board/shapes';
 import { z } from 'zod';
 import { CONNECTION_SIDES, OPPOSITE_SIDE, placeNext, type PlaceMode } from '@open-board/schema';
-import { arrowEndAim, arrowEndBox, arrowEndSide, sideMidpoint, type ElbowBoxes } from '@open-board/schema';
+import { arrowEndAim, arrowEndBox, arrowEndSide, routeAim, sideMidpoint, type ElbowBoxes } from '@open-board/schema';
 import {
-  ALIGN_KINDS, alignMoves, collectUnits, distributeMoves, flowSides, layoutMoves, rotatedAabb, SIDE_ANCHORS, tidyMoves,
-  type AlignKind, type LayoutDirection, type LayoutEdge, type LayoutItem, type LayoutMove, type UnitSet,
+  ALIGN_KINDS, alignMoves, collectUnits, distributeMoves, layoutArrowPlan, layoutArrows, layoutMoves, rotatedAabb, SIDE_ANCHORS, tidyMoves,
+  type AlignKind, type LayoutDirection, type LayoutItem, type LayoutMove, type UnitSet,
 } from '@open-board/schema';
 import { DEFAULT_PAGE } from '../schema.js';
 import { MAX_CONNECT_NODES, orderNodes, planConnections, type ExistingLink } from '@open-board/schema';
@@ -174,9 +174,6 @@ export type LayoutOp =
   | { op: 'tidy'; gap?: number; cols?: number }
   | { op: 'layout'; direction: LayoutDirection; rankGap?: number; nodeGap?: number };
 const LAYOUT_MIN = { align: 2, distribute: 3, tidy: 2, layout: 2 } as const;
-const SIDE_VALUES = Object.values(SIDE_ANCHORS);
-const onSideMidpoint = (a: { x: number; y: number }) =>
-  SIDE_VALUES.some((v) => Math.abs(v.x - a.x) < 1e-6 && Math.abs(v.y - a.y) < 1e-6);
 const gapOpt = (v: unknown, name: string): number | undefined => {
   if (v === undefined) return undefined;
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new BoardError('invalid_input', `${name} must be a number`);
@@ -1171,9 +1168,12 @@ export class BoardApi {
     if (o.type !== undefined && o.type !== 'geo' && o.type !== 'sticky') throw new BoardError('invalid_input', "type must be 'geo' or 'sticky'");
     const [a0, b0] = arrowEnds(arrow);
     const ends = this.resolvedEnds(arrow, a0, b0);
-    const terminal = o.terminal ?? (!ends.bound.end ? 'end' : !ends.bound.start ? 'start' : null);
-    if (!terminal) throw new BoardError('invalid_input', `both ends of ${arrow.id} are already connected`);
-    if (ends.bound[terminal]) throw new BoardError('invalid_input', `the ${terminal} of ${arrow.id} is already connected`);
+    // Any binding holds its end, even one whose shape is gone (the app shows no "+" there either).
+    const held = new Map(this.store.bindings().filter((x) => x.fromId === arrow.id).map((x) => [x.terminal, x.toId]));
+    const stale = (t: 'start' | 'end') => (held.has(t) && !ends.bound[t] ? ` (bound to ${held.get(t)}, which no longer exists)` : '');
+    const terminal = o.terminal ?? (!held.has('end') ? 'end' : !held.has('start') ? 'start' : null);
+    if (!terminal) throw new BoardError('invalid_input', `both ends of ${arrow.id} are already connected${stale('end') || stale('start')}`);
+    if (held.has(terminal)) throw new BoardError('invalid_input', `the ${terminal} of ${arrow.id} is already connected${stale(terminal)}`);
     this.store.assertRoom(2);
     // Template: the shape at the other end, unless the caller picked a type.
     const otherId = ends.bound[terminal === 'end' ? 'start' : 'end'];
@@ -1196,7 +1196,8 @@ export class BoardApi {
     const size = { w: Number(full.w), h: Number(full.h) };
     const tip = terminal === 'end' ? ends.b : ends.a;
     const p = arrow.props;
-    const aim = arrowEndAim(p.kind, ends.a, ends.b, p.bend, terminal, ends.da, ends.db, ends.boxes);
+    // Elbow: the drawn route (a hand-edited one included), as the app does.
+    const aim = p.kind === 'elbow' ? routeAim(this.connectorRoute(arrow.id), terminal) : arrowEndAim(p.kind, ends.a, ends.b, p.bend, terminal, ends.da, ends.db, ends.boxes);
     const side = arrowEndSide(aim, tip, terminal);
     const box = arrowEndBox(tip, side, size, this.store.shapes().filter((s) => s.type !== 'arrow' && s.type !== 'frame').map(bounds));
     const parentId = this.frameAtPoint({ x: box.x + box.w / 2, y: box.y + box.h / 2 });
@@ -1440,20 +1441,15 @@ export class BoardApi {
         }
         const r = layoutMoves(set.units, edges, { direction: o.direction, rankGap: gapOpt(o.rankGap, 'rankGap'), nodeGap: gapOpt(o.nodeGap, 'nodeGap') });
         moves = r.moves;
-        const sides = flowSides(o.direction);
-        for (const { arrow, from, to, start, end } of arrows) {
-          if (arrow.isLocked) continue;
+        const live = arrows.filter((l) => !l.arrow.isLocked);
+        for (const { arrow } of live) {
           const route = resetRoutePatch(arrow);
           if (route) extra.push(route);
-          if ((r.ranks.get(to) ?? 0) <= (r.ranks.get(from) ?? 0)) continue;
-          // Skip pinned ends here if the keep-connection-points work adds a flag.
-          for (const [b, side] of [[start, sides.out], [end, sides.in]] as const) {
-            const want = SIDE_ANCHORS[side];
-            if (!b.isPrecise || !onSideMidpoint(b.normalizedAnchor)) continue;
-            if (b.normalizedAnchor.x === want.x && b.normalizedAnchor.y === want.y) continue;
-            anchors.push([b.id, { x: want.x, y: want.y }]);
-            this.changed.add(arrow.id);
-          }
+        }
+        // Skip pinned ends in layoutArrowPlan if the keep-connection-points work adds a flag.
+        for (const { binding, anchor } of layoutArrowPlan(live, r.ranks, o.direction)) {
+          anchors.push([binding.id, anchor]);
+          this.changed.add(binding.fromId);
         }
         break;
       }
@@ -1491,19 +1487,10 @@ export class BoardApi {
     for (const [unit, members] of set.members) {
       for (const m of members) for (const id of this.descendants(m)) if (!owner.has(id)) owner.set(id, unit);
     }
-    const edges: LayoutEdge[] = [];
-    const arrows: Array<{ arrow: ShapeRecord; from: string; to: string; start: Binding; end: Binding }> = [];
-    for (const [arrowId, bs] of byArrow) {
-      const start = bs.find((b) => b.terminal === 'start'), end = bs.find((b) => b.terminal === 'end');
-      if (!start || !end) continue;
-      const arrow = this.store.get(arrowId);
-      if (arrow?.type !== 'arrow') continue;
-      const from = owner.get(start.toId), to = owner.get(end.toId);
-      if (!from || !to || from === to) continue;
-      edges.push({ from, to });
-      arrows.push({ arrow, from, to, start, end });
-    }
-    return { edges, arrows };
+    return layoutArrows([...byArrow.values()].flat(), (id) => owner.get(id), (id) => {
+      const arrow = this.store.get(id);
+      return arrow?.type === 'arrow' ? arrow : undefined;
+    });
   }
 
   /** The id and every shape inside it (frames can hold frames). */
