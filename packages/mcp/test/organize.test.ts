@@ -186,6 +186,19 @@ describe('align, distribute, tidy, layout (shared layout math)', () => {
     expect(api.changed.has(arrow)).toBe(true);
   });
 
+  it('layout: two bindings on one arrow end use the lowest binding id (same rule as the app)', () => {
+    const api = fresh();
+    const ids = api.create([[0, 0], [40, 300], [500, 600]].map(([x, y]) => ({ type: 'sticky' as const, x, y, props: { w: 100, h: 100 } })));
+    const arrow = api.connect(ids[0]!, ids[1]!, {}, { from: 'bottom', to: 'top' });
+    const end = api.store.bindings().find((b) => b.fromId === arrow && b.terminal === 'end')!;
+    const extra = { ...end, id: 'binding:------', toId: ids[2]! };
+    api.store.records.set(extra.id, new Y.Map(Object.entries(extra)));
+    api.layout(ids, { direction: 'right' });
+    const anchor = (bid: string) => api.store.bindings().find((b) => b.id === bid)!.normalizedAnchor;
+    expect(anchor(extra.id)).toEqual({ x: 0, y: 0.5 });
+    expect(anchor(end.id)).toEqual({ x: 0.5, y: 0 });
+  });
+
   it('layout without arrows is invalid_input', () => {
     const api = fresh();
     const ids = three(api);
