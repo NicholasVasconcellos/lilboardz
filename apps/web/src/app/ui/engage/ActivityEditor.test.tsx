@@ -9,6 +9,7 @@ import { editorKinds } from "../../../engage/kinds/editor";
 import { testEditor } from "../../../engage/kinds/test/Editor";
 import { byText, click, render, type } from "../../../test/render";
 import { ActivityEditor } from "./ActivityEditor";
+import { isEmptyTitle } from "./emptyTitle";
 import { activityView, fakeHost, liveView } from "./fakeHost";
 
 const un: Array<() => void> = [];
@@ -100,5 +101,21 @@ describe("ActivityEditor", () => {
     expect(at("Test activity: people pick")).toBeLessThan(at("Anonymous answers"));
     expect(at("Anonymous answers")).toBeLessThan(at("Hide results until I show them"));
     expect(at("Hide results until I show them")).toBeLessThan(at("I can answer too"));
+  });
+
+  it("an emptied question marks the card so Start stays disabled until fixed or closed (#88)", () => {
+    const { el, id } = setup();
+    const q = el.querySelector("textarea")!;
+    act(() => q.focus());
+    type(q, "   ");
+    expect(isEmptyTitle(id)).toBe(true);
+    type(q, "Back");
+    expect(isEmptyTitle(id)).toBe(false);
+    type(q, "");
+    expect(isEmptyTitle(id)).toBe(true);
+    // Closing the editor drops the empty draft: the card keeps its saved question.
+    act(() => out!.unmount());
+    out = null;
+    expect(isEmptyTitle(id)).toBe(false);
   });
 });

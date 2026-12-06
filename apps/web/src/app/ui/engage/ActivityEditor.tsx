@@ -4,7 +4,7 @@
  * field commit: a text field (or the kind's form) collects its writes into one step from
  * focus to blur; each checkbox is one step.
  */
-import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cleanText } from "@open-board/schema/collab";
 import { MAX_ACTIVITY_TITLE, parseDef, parseResults, readSnapshot, type StoredDef } from "@open-board/schema/engage";
 import type { ShapeOf } from "@open-board/schema";
@@ -14,6 +14,7 @@ import type { EngageHostApi } from "../../../engage/hostTypes";
 import { editorKinds } from "../../../engage/kinds/editor";
 import { useEngage } from "./useEngage";
 import { ConfirmDialog, type ConfirmRequest } from "./Confirm";
+import { setEmptyTitle } from "./emptyTitle";
 import type { KindEditorCtx } from "../../../engage/kinds/types";
 
 export interface ActivityEditorProps {
@@ -42,6 +43,12 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
   const step = useRef<UndoStep | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  // An emptied question isn't written (the schema needs one): Start stays disabled meanwhile.
+  const emptyTitle = draft !== null && !cleanText(draft, MAX_ACTIVITY_TITLE);
+  useEffect(() => {
+    setEmptyTitle(id, emptyTitle);
+    return () => setEmptyTitle(id, false);
+  }, [id, emptyTitle]);
 
   if (!shape) {
     return (
