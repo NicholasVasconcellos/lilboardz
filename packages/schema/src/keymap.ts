@@ -749,11 +749,17 @@ export const KEY_OVERRIDES_VERSION = 1;
 export const MAX_OVERRIDE_CHORDS = 4;
 /** Esc must always get you out. */
 export const REBIND_LOCKED: ReadonlySet<string> = new Set(["edit.escape", "text.finish", "present.stop"]);
-/** Combos the browser or OS keeps for itself. */
+/**
+ * Combos the browser or OS keeps for itself (tabs, windows, screenshots, input source,
+ * DevTools). Policy: a custom key can never be one of these; an action whose default
+ * key is one (Copy as image Ctrl+Shift+C, Copy style Cmd+Option+C) keeps that default.
+ */
 export const RESERVED_CHORDS: readonly string[] = [
   "mod+w", "mod+shift+w", "mod+t", "mod+shift+t", "mod+n", "mod+shift+n", "mod+q", "mod+shift+q",
   "mod+r", "mod+shift+r", "mod+l", "mod+h", "mod+m", "mod+c", "mod+x", "mod+v",
-  "mod+shift+i", "mod+shift+j", "mod+alt+i", "f5", "f11", "f12", "alt+f4",
+  "mod+space", "mod+pageup", "mod+pagedown", "mod+shift+3", "mod+shift+4", "mod+shift+5",
+  "mod+shift+i", "mod+shift+j", "mod+shift+c", "mod+alt+i", "mod+alt+j", "mod+alt+c",
+  "f5", "f11", "f12", "alt+f4",
 ];
 
 /** Dispatched, listed, has keys, and not one of the Esc family. */
@@ -784,7 +790,12 @@ export function checkOverrideChord(b: KeyBinding, chord: string, p?: KeyPlatform
   if (!norm) return "bad-chord";
   const c = parseChord(norm);
   if (c.key === "escape" || c.key === "tab" || norm === "enter" || norm === "space") return "kept-key";
-  if (c.ctrl || c.meta || RESERVED_CHORDS.includes(norm)) return "reserved";
+  if (c.ctrl || c.meta) return "reserved";
+  if (RESERVED_CHORDS.includes(norm)) {
+    // The action's own default key stays allowed (see RESERVED_CHORDS).
+    const defaults = p ? allChordsOf(b, p) : [...(b.keys ?? []), ...(b.mac ?? []), ...(b.aliases ?? [])];
+    if (!defaults.some((d) => canonical(d) === norm)) return "reserved";
+  }
   const scopes = scopesOf(b);
   if (scopes.includes("app") || scopes.includes("text")) {
     if (!c.mod) return "needs-mod";

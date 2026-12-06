@@ -333,12 +333,28 @@ describe("overrides (plan 01b)", () => {
     expect(checkOverrideChord(b("edit.copy"), "k")).toBe("locked");
   });
 
-  it("no default chord of a rebindable entry is reserved", () => {
+  it("a rebindable entry's own default chord is never refused as reserved", () => {
     for (const x of MAP.filter(canRebind)) {
       for (const p of ["mac", "other"] as const) {
-        for (const c of chordsOf(x, p)) expect(RESERVED_CHORDS, `${x.id} ${c}`).not.toContain(c);
+        for (const c of chordsOf(x, p)) {
+          expect(checkOverrideChord(x, c, p), `${x.id} ${c}`).not.toBe("reserved");
+          expect(checkOverrideChord(x, c), `${x.id} ${c}`).not.toBe("reserved");
+        }
       }
     }
+  });
+
+  it("refuses OS and DevTools chords for other actions; defaults keep them (#191)", () => {
+    for (const c of ["mod+space", "mod+shift+3", "mod+shift+4", "mod+shift+5", "mod+pageup", "mod+pagedown",
+      "mod+shift+c", "mod+alt+c", "mod+alt+j", "mod+shift+i", "mod+alt+i"]) {
+      expect(RESERVED_CHORDS, c).toContain(c);
+      expect(checkOverrideChord(b("tool.hand"), c, "other"), c).toBe("reserved");
+      expect(checkOverrideChord(b("tool.hand"), c, "mac"), c).toBe("reserved");
+    }
+    expect(checkOverrideChord(b("edit.copyImage"), "mod+shift+c", "other")).toBeNull();
+    expect(checkOverrideChord(b("edit.copyStyle"), "mod+alt+c", "mac")).toBeNull();
+    expect(checkOverrideChord(b("edit.copyStyle"), "mod+shift+c", "mac")).toBe("reserved");
+    expect(sanitizeOverrides({ "edit.copyImage": ["mod+shift+c", "mod+alt+c"] }, MAP, "other").overrides).toEqual({ "edit.copyImage": ["mod+shift+c"] });
   });
 
   it("sanitizeOverrides drops unknown ids, bad shapes and bad chords, and never throws", () => {
