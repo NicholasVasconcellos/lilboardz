@@ -16,7 +16,7 @@ import {
   openSetLike,
   type OpenDef,
 } from "@open-board/schema/engage";
-import type { KindJoinUI, ParticipantProps, SessionProps } from "../types";
+import type { KindJoinUI, KindScreenProps, ParticipantProps } from "../types";
 import "./open.css";
 
 export const WALL_PAGE = 50;
@@ -53,7 +53,7 @@ const points = (s: string) => [...s].length;
 const cut = (s: string) => [...s].slice(0, MAX_OPEN_TEXT).join("");
 
 /** Re-render on any engage doc change. */
-function useEngageVersion(engage: SessionProps["engage"]): number {
+function useEngageVersion(engage: KindScreenProps["engage"]): number {
   const v = useRef(0);
   return useSyncExternalStore(
     (l) =>
@@ -65,8 +65,9 @@ function useEngageVersion(engage: SessionProps["engage"]): number {
   );
 }
 
-export function OpenSession({ def: d, activityId: id, engage, me, state, hidden, connected, heading }: SessionProps<OpenDef>) {
+export function OpenSession({ def: d, activityId: id, engage, participantKey, name, color, state, hidden, connected, heading, onScreen }: KindScreenProps<OpenDef>) {
   const def = d as OpenDef;
+  const me = { key: participantKey, name, color };
   const version = useEngageVersion(engage);
   const mine = useMemo(() => openMine(engage, id, me.key), [engage, id, me.key, version]);
   const likes = useMemo(() => new Set(openMyLikes(engage, id, me.key)), [engage, id, me.key, version]);
@@ -92,6 +93,9 @@ export function OpenSession({ def: d, activityId: id, engage, me, state, hidden,
   const cleaned = cleanAnswer(text);
   const tooFast = Date.now() - lastSent < SEND_GAP_MS;
   const mineIds = useMemo(() => new Set(mine.map((m) => m.id)), [mine]);
+  // J6 once something is sent (the join page shows reactions there).
+  const screen = !open ? "J7" : mine.length > 0 ? "J6" : "J5";
+  useEffect(() => onScreen?.(screen), [screen, onScreen]);
 
   // Closed before a queued answer went out: drop it (3.6), so a late sync cannot add it to the closed card.
   // Runs before the settle effect below, which would otherwise mark it as sent.
@@ -294,7 +298,7 @@ export function OpenSession({ def: d, activityId: id, engage, me, state, hidden,
   );
 }
 
-/** Not used (the kind has its own Session screen); kept for the registry shape. */
+/** Not used (the kind has its own LiveScreen); kept for the registry shape. */
 function OpenParticipant(_props: ParticipantProps<OpenDef>) {
   return null;
 }
@@ -302,5 +306,5 @@ function OpenParticipant(_props: ParticipantProps<OpenDef>) {
 export const openJoin: KindJoinUI<OpenDef> = {
   kind: "open",
   Participant: OpenParticipant,
-  Session: OpenSession,
+  LiveScreen: OpenSession,
 };

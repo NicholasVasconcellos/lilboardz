@@ -61,7 +61,7 @@ function ActivityBody(props: ActivityHostProps & { cur: CurrentActivity }) {
   return <GenericBody {...props} />;
 }
 
-/** Kinds with their own screens (quiz, leaderboard). */
+/** Kinds with their own screens (quiz, leaderboard, open-ended). */
 function ScreenBody({ client, view, heading, footer, onScreen, cur }: ActivityHostProps & { cur: CurrentActivity }) {
   const Screen = joinKinds.get(cur.kind)!.LiveScreen!;
   const [screen, setScreen] = useState<ActivityScreen>(cur.state === "closed" ? "J7" : "J5");
@@ -89,7 +89,9 @@ function ScreenBody({ client, view, heading, footer, onScreen, cur }: ActivityHo
         results={view.results?.data ?? null}
         name={view.name}
         participantKey={client.key}
+        color={client.color}
         online={view.online}
+        connected={() => client.connected()}
         hostSeen={view.hostSeen}
         engage={client.engage}
         send={(d) => client.send(d)}
@@ -140,27 +142,6 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
       <Fragment key="unknown">
         {heading(COPY.unknownTitle)}
         <p>{COPY.unknown}</p>
-        {footer?.(screen)}
-      </Fragment>
-    );
-  }
-
-  if (ui.Session) {
-    const { Session } = ui;
-    return (
-      // Stable key: the kind keeps its own state across "answered" (J5 / J6) changes.
-      <Fragment key="session">
-        <Session
-          def={def}
-          activityId={cur.id}
-          engage={client.engage}
-          me={{ key: client.key, name: view.name, color: client.color }}
-          state={cur.state}
-          hidden={cur.hidden}
-          online={view.online}
-          connected={() => client.connected()}
-          heading={heading}
-        />
         {footer?.(screen)}
       </Fragment>
     );

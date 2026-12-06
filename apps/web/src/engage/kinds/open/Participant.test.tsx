@@ -175,6 +175,15 @@ describe("open-ended join screen", () => {
     expect(answers(j)).toHaveLength(0);
     expect(j.text()).toContain(OPEN_COPY.droppedClosed);
   });
+  it("runs as the kind's LiveScreen: reactions bar once an answer is sent (J6), not before or after close", () => {
+    const j = mount();
+    const bar = () => j.host.querySelector(".ob-join-reactions");
+    expect(bar()).toBeNull();
+    send(j, "first");
+    expect(bar()).not.toBeNull();
+    j.act(() => j.engage.close(j.activityId));
+    expect(bar()).toBeNull();
+  });
   it("Enter while composing (IME) does not send", () => {
     const j = mount();
     type(area(j), "かな");
