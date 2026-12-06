@@ -229,6 +229,28 @@ describe("ParticipantClient", () => {
     expect(p.disconnects).toBe(1); // not alone: no reconnect
   });
 
+  it("late: a start and an open in the same frame are seen live; a join into an open activity is late (#174)", () => {
+    const doc = new Y.Doc();
+    const c = new ParticipantClient(TEST_ENGAGE_ID, { connect: false, persist: false, doc, storage: memoryStorage() });
+    clients.push(c);
+    const host = new EngageDoc(doc, "host");
+    // Two transactions, no frame in between (no flush).
+    host.startSession("s1", "Talk", HOST);
+    host.open(createShapeId(), testKind.examples.def);
+    expect(c.getView().current!.late).toBe(false);
+
+    const doc2 = new Y.Doc();
+    Y.applyUpdate(doc2, Y.encodeStateAsUpdate(doc)); // state arrives in one update
+    const c2 = new ParticipantClient(TEST_ENGAGE_ID, { connect: false, persist: false, doc: doc2, storage: memoryStorage() });
+    clients.push(c2);
+    expect(c2.getView().current!.late).toBe(true);
+    const doc3 = new Y.Doc();
+    const c3 = new ParticipantClient(TEST_ENGAGE_ID, { connect: false, persist: false, doc: doc3, storage: memoryStorage() });
+    clients.push(c3);
+    Y.applyUpdate(doc3, Y.encodeStateAsUpdate(doc)); // joins first, then the open state syncs in
+    expect(c3.getView().current!.late).toBe(true);
+  });
+
   it("reactions: at most 6 per 3 s", () => {
     fakeTimers();
     const doc = new Y.Doc();

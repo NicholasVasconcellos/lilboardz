@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import "./kinds";
 import { registerKind } from "./registry";
 import { testKind } from "./testkind";
 import { QaError, qaAsk, qaLive, qaVote, qaWithdraw, qaVoted } from "./qaDoc";
-import { qaKind, qaList, type QaResults } from "./qa";
+import { QaVoteData, qaKeys, qaKind, qaList, type QaResults } from "./qa";
+import { ResponseEnvelope } from "./types";
 import { createRig, recordIsValid } from "./testing";
 
 const baseDef = { ...qaKind.defaults(), title: "Ask us" };
@@ -217,5 +218,49 @@ describe("qa two-doc sync", () => {
     const qs = qaLive(rig.hostA, rig.cardId)!.questions;
     expect(qs.find((q) => q.text === "Named")!.name).toBe("Ann");
     expect(qs.find((q) => q.text === "Anon")!.name).toBeUndefined();
+  });
+});
+
+describe("qa read cost (#171)", () => {
+  it("repeat reads reuse parsed envelopes per stored value; votes skip zod", () => {
+    const rig = live();
+    const pub = rig.hostA.activity(rig.cardId)!;
+    rig.hostA.doc.transact(() => {
+      for (let i = 0; i < 200; i++) {
+        rig.hostA.responses.set(`${rig.cardId}|asker${i}|q${i}`, { rev: pub.revision, at: 1000 + i, data: { t: "q", text: `Question ${i}` } });
+        for (let v = 0; v < 20; v++) rig.hostA.responses.set(qaKeys.vote(rig.cardId, `q${i}`, `voter${v}`), { rev: pub.revision, at: 2000, data: { t: "up" } });
+      }
+    });
+    const phone = rig.parts[0]!; // remote doc: values arrive decoded from Yjs updates
+    const first = qaLive(phone, rig.cardId)!;
+    expect(first.questions).toHaveLength(200);
+    expect(first.questions.every((q) => q.votes === 20)).toBe(true);
+
+    const env = vi.spyOn(ResponseEnvelope, "safeParse");
+    const vote = vi.spyOn(QaVoteData, "safeParse");
+    try {
+      expect(qaLive(phone, rig.cardId)).toEqual(first);
+      expect(env).not.toHaveBeenCalled();
+      expect(vote).not.toHaveBeenCalled();
+      // A new write is a new stored value: only that one is parsed.
+      rig.hostA.responses.set(qaKeys.vote(rig.cardId, "q0", "voterX"), { rev: pub.revision, at: 2001, data: { t: "up" } });
+      expect(qaLive(phone, rig.cardId)!.questions.find((q) => q.id === "q0")!.votes).toBe(21);
+      expect(env).toHaveBeenCalledTimes(1);
+      expect(vote).not.toHaveBeenCalled();
+    } finally {
+      env.mockRestore();
+      vote.mockRestore();
+    }
+  });
+
+  it("the structural vote check rejects what QaVoteData rejects", () => {
+    const rig = live();
+    const { questionId } = qaAsk(rig.parts[0]!, rig.cardId, rig.keys[0]!, "Q1", undefined);
+    const rev = rig.hostA.activity(rig.cardId)!.revision;
+    const bad: unknown[] = [{ t: "down" }, ["up"], "up", null, {}];
+    bad.forEach((data, i) => rig.parts[1]!.responses.set(qaKeys.vote(rig.cardId, questionId, `bad${i}`), { rev, at: 1, data }));
+    rig.parts[1]!.responses.set(qaKeys.vote(rig.cardId, questionId, "good"), { rev, at: 1, data: { t: "up" } });
+    for (const d of bad) expect(QaVoteData.safeParse(d).success).toBe(false);
+    expect(qaLive(rig.hostA, rig.cardId)!.questions[0]!.votes).toBe(1);
   });
 });

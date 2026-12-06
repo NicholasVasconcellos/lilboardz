@@ -25,12 +25,40 @@ export interface Collected {
   capped: boolean;
 }
 
-function jsonLength(v: unknown): number {
+function measure(v: unknown): number {
   try {
     return (JSON.stringify(v) ?? "").length;
   } catch {
     return Infinity;
   }
+}
+
+/*
+ * Per-value caches. A Y.Map returns the same stored object for a key until that key is written
+ * again (a write makes a new Yjs item holding a new object), so a WeakMap on the value is a cache
+ * per Y item: repeat reads (host bridge every second, throttled phone reads) skip the stringify
+ * and the zod parse. Stored values are never mutated in place.
+ */
+const lengths = new WeakMap<object, number>();
+const envelopes = new WeakMap<object, ResponseEnvelope | null>();
+
+function jsonLength(v: unknown): number {
+  if (typeof v !== "object" || v === null) return measure(v);
+  let n = lengths.get(v);
+  if (n === undefined) lengths.set(v, (n = measure(v)));
+  return n;
+}
+
+/** `ResponseEnvelope.safeParse` result (or null), cached per stored value. Never throws. */
+export function parseEnvelope(v: unknown): ResponseEnvelope | null {
+  if (typeof v !== "object" || v === null) return null;
+  let e = envelopes.get(v);
+  if (e === undefined) {
+    const r = ResponseEnvelope.safeParse(v);
+    e = r.success ? (r.data as ResponseEnvelope) : null;
+    envelopes.set(v, e);
+  }
+  return e;
 }
 
 /** Code-unit order (same on every client; no locale). */
@@ -75,10 +103,10 @@ export function collectResponses(
     const p = parts[0]!;
     if (!KEY.test(p)) continue;
     if (jsonLength(v) > MAX_RESPONSE_BYTES) continue;
-    const env = ResponseEnvelope.safeParse(v);
-    if (!env.success) continue;
-    if (env.data.rev !== revision) continue;
-    const data = kind.response.safeParse(env.data.data);
+    const env = parseEnvelope(v);
+    if (!env) continue;
+    if (env.rev !== revision) continue;
+    const data = kind.response.safeParse(env.data);
     if (!data.success) continue;
     if (kind.check) {
       try {
@@ -96,9 +124,9 @@ export function collectResponses(
     }
     if (seen.get(p)! >= limit) continue;
     seen.set(p, seen.get(p)! + 1);
-    const name = def.anonymous ? undefined : cleanText(env.data.name, MAX_PARTICIPANT_NAME) || undefined;
-    const color = def.anonymous ? undefined : env.data.color;
-    const e: ResponseEntry["env"] = { rev: env.data.rev, at: env.data.at, data: data.data };
+    const name = def.anonymous ? undefined : cleanText(env.name, MAX_PARTICIPANT_NAME) || undefined;
+    const color = def.anonymous ? undefined : env.color;
+    const e: ResponseEntry["env"] = { rev: env.rev, at: env.at, data: data.data };
     if (name) e.name = name;
     if (color) e.color = color;
     out.push({ key: rest, env: e });

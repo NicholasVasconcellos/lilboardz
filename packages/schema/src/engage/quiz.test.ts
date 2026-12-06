@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { kindContract } from "./testing";
 import type { AggregateCtx, ExtraEntry, ResponseEntry } from "./registry";
 import {
-  LeaderboardDef, LeaderboardResponse, LeaderboardResults, MAX_QUIZ_ELAPSED_MS, QuizAnswer, QuizDef, QuizResults, QuizStamp,
+  LeaderboardDef, LeaderboardResponse, LeaderboardResults, MAX_QUIZ_ELAPSED_MS, QUIZ_CLOSE_SKEW_MS, QuizAnswer, QuizDef, QuizResults, QuizStamp,
   aggregateQuiz, cleanQuizDef, leaderboardKind, quizCsvRows, quizFromInput, quizKind, quizPoints, quizReady, redactQuiz,
   readStamps, stampQuiz, standings, type QuizDef as QuizDefT,
 } from "./quiz";
@@ -153,7 +153,10 @@ describe("stampQuiz: invalid stamps (review fixes)", () => {
     const ok: ExtraEntry = { key: w!.key, value: w!.value };
     expect(readStamps(d, [ok], 0, { seal })).toHaveLength(1);
     expect(readStamps(d, [ok], 0, { seal, closedAt: 9 })).toHaveLength(1);
-    expect(readStamps(d, [ok], 0, { seal, closedAt: 8 })).toHaveLength(0);
+    // A co-host's clock may run ahead of the closing host's: a little after the close still counts.
+    expect(readStamps(d, [ok], 0, { seal, closedAt: 8 })).toHaveLength(1);
+    expect(readStamps(d, [ok], 0, { seal, closedAt: 9 - QUIZ_CLOSE_SKEW_MS })).toHaveLength(1);
+    expect(readStamps(d, [ok], 0, { seal, closedAt: 8 - QUIZ_CLOSE_SKEW_MS })).toHaveLength(0);
     expect(readStamps(d, [{ ...ok, key: "stamp|bo" }], 0, { seal })).toHaveLength(0);
     expect(readStamps(d, [{ ...ok, value: { ...w!.value, data: { ...w!.value.data, ms: 0 } } }], 0, { seal })).toHaveLength(0);
     expect(readStamps(d, [{ ...ok, value: { ...w!.value, name: "Other" } }], 0, { seal })).toHaveLength(0);

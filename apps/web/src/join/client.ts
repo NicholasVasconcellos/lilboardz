@@ -149,6 +149,8 @@ export function colorForKey(key: string): string {
   return PRESENCE_COLORS[h % PRESENCE_COLORS.length]!;
 }
 
+/** One "late" decision per activity, revision and open. */
+const lateTag = (id: string, pub: { revision: number; openedAt: number }) => `${id}|${pub.revision}|${pub.openedAt}`;
 const navOnline = () => typeof navigator === "undefined" || navigator.onLine !== false;
 
 export class ParticipantClient {
@@ -244,11 +246,15 @@ export class ParticipantClient {
 
     const unsubEngage = this.engage.subscribe(this.schedule);
     this.engage.responses.observe(this.onResponses);
+    this.engage.session_.observe(this.noteLate);
+    this.engage.activitiesMap.observe(this.noteLate);
     // Answering on the host tab's doc: this awareness isn't broadcast, so count us there (#91).
     const offLocal = inTab ? joinLocally(engageId, this.key) : () => {};
     this.unsubDoc = () => {
       unsubEngage();
       this.engage.responses.unobserve(this.onResponses);
+      this.engage.session_.unobserve(this.noteLate);
+      this.engage.activitiesMap.unobserve(this.noteLate);
       offLocal();
     };
     this.doc.on("update", this.onUpdate);
@@ -350,6 +356,25 @@ export class ParticipantClient {
     return has;
   }
 
+  /**
+   * Decide "late" for the current activity the first time its state is seen. Runs per transaction
+   * on session and activity changes (not per frame): a session start and an open that land in
+   * the same frame are two transactions, so the open is seen live, not as a late join.
+   */
+  private noteLate = () => {
+    const session = this.engage.session();
+    if (!session || session.endedAt !== null) return;
+    const pub = session.current ? this.engage.activity(session.current) : null;
+    if (session.current && pub) {
+      const tag = lateTag(session.current, pub);
+      if (!this.late.has(tag)) {
+        if (this.late.size > 200) this.late.clear();
+        this.late.set(tag, pub.state === "open" && !this.observed);
+      }
+    }
+    this.observed = true;
+  };
+
   private onResponses = (e: Y.YMapEvent<unknown>) => {
     if (!this.answered.size) return;
     for (const k of e.keysChanged) {
@@ -391,12 +416,8 @@ export class ParticipantClient {
           revealed: pub.revealed,
           late: false,
         };
-        const tag = `${current.id}|${current.revision}|${current.openedAt}`;
-        if (!this.late.has(tag)) {
-          if (this.late.size > 200) this.late.clear();
-          this.late.set(tag, pub.state === "open" && !this.observed);
-        }
-        current.late = this.late.get(tag)!;
+        this.noteLate();
+        current.late = this.late.get(lateTag(current.id, pub)) ?? false;
         phase = pub.state === "open" ? "activity" : "closed";
       }
       this.observed = true;
