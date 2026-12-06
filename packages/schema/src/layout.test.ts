@@ -193,10 +193,28 @@ describe("tidyMoves", () => {
     expect(after.a!.x).toBeLessThan(after.b!.x);
     expect(after.b!.x).toBeLessThan(after.c!.x);
   });
+  it("a tall item beside a column of small ones joins the same row on either side", () => {
+    // Column a/b; tall t spans both rows with its center level with b's.
+    const rowsOf = (tx: number) => {
+      const units = [u("a", 100, 0), u("b", 100, 150), u("t", tx, 0, 100, 400)];
+      const after = apply(units, tidyMoves(units));
+      return { t: after.t!.y, a: after.a!.y, b: after.b!.y };
+    };
+    const left = rowsOf(-100), right = rowsOf(300);
+    expect(left.t).toBe(left.a);
+    expect(right.t).toBe(right.a);
+    expect(right.b).toBe(left.b);
+  });
   it("a 200,000-item row does not overflow min/max", () => {
     const units = Array.from({ length: 200_000 }, (_, k) => u(`n${k}`, k * 2, 0, 1, 1)).concat(u("below", 0, 50, 1, 1));
     expect(tidyMoves(units)).toHaveLength(200_001);
   }, 20_000);
+  it("a 20,000-item column tidies quickly", () => {
+    const units = Array.from({ length: 20_000 }, (_, k) => u(`n${k}`, 0, k * 150));
+    const t0 = performance.now();
+    tidyMoves(units);
+    expect(performance.now() - t0).toBeLessThan(1000);
+  });
   it("a single clean row stays one row", () => {
     const units = [u("a", 0, 0), u("b", 140, 4), u("c", 280, -3), u("d", 420, 2)];
     const after = apply(units, tidyMoves(units));

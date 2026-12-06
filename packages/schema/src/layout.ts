@@ -174,19 +174,30 @@ export function tidyMoves(units: readonly LayoutUnit[], opts: { gap?: number; co
   const cx = (b: LayoutBox) => b.x + b.w / 2;
   const sorted = [...idx].sort((p, q) => cy(p.b) - cy(q.b) || cx(p.b) - cx(q.b) || p.i - q.i);
 
-  // 1. Rows: an item joins the current row while its center is above the bottom of
-  // the row's first item, or it overlaps that item vertically by at least half the
+  // 1. Rows: an item can join a row while its center is above the bottom of the
+  // row's first item, or it overlaps that item vertically by at least half the
   // smaller height (a tall item top-aligned with a short one). Measuring from the first
   // item, not the growing row, stops a staircase of items from chaining into one row.
+  // Of the rows it can join, it takes the one it overlaps most (the upper one on a tie),
+  // so a tall item beside a column of small ones lands the same whichever side it is on.
   const rows: Array<typeof idx> = [];
-  let first: LayoutBox | null = null;
+  const maxH = maxOf(units.map((x) => x.box.h));
   for (const it of sorted) {
-    const row = rows[rows.length - 1];
-    const overlap = first ? Math.min(it.b.y + it.b.h, first.y + first.h) - Math.max(it.b.y, first.y) : -Infinity;
-    if (!row || !first || (cy(it.b) >= first.y + first.h && overlap < 0.5 * Math.min(it.b.h, first.h))) {
-      rows.push([it]);
-      first = it.b;
-    } else row.push(it);
+    let best: (typeof idx) | null = null;
+    let bestScore = -Infinity;
+    // Rows start in center order, so scan back only while a first item could reach this one.
+    for (let k = rows.length - 1; k >= 0; k--) {
+      const row = rows[k]!;
+      const first = row[0]!.b;
+      if (cy(first) + maxH / 2 <= it.b.y) break;
+      const overlap = Math.min(it.b.y + it.b.h, first.y + first.h) - Math.max(it.b.y, first.y);
+      const minH = Math.min(it.b.h, first.h);
+      if (cy(it.b) >= first.y + first.h && overlap < 0.5 * minH) continue;
+      const score = minH > 0 ? overlap / minH : overlap;
+      if (score >= bestScore) { best = row; bestScore = score; }
+    }
+    if (best) best.push(it);
+    else rows.push([it]);
   }
   // 2. Each row left to right.
   for (const row of rows) row.sort((p, q) => p.b.x - q.b.x || p.i - q.i);
