@@ -57,6 +57,8 @@ export interface LayoutItem {
   /** Already rotated: pass rotatedAabb(box, rotation). */
   box: LayoutBox;
   parentId: string;
+  /** Parent chain, nearest first (parentId, its parent, ...). Defaults to [parentId]. */
+  ancestorIds?: readonly string[];
   locked: boolean;
   groupId: string | null;
   /** Arrow with at least one bound end. */
@@ -71,18 +73,20 @@ export interface UnitSet {
 }
 
 /**
- * What moves as one item: locked shapes and bound arrows are skipped, children
- * of a selected frame travel with it, a group is one block unless the whole
- * selection is that one group. Unit id = first member id; units keep input order.
+ * What moves as one item: locked shapes and bound arrows are skipped, shapes
+ * inside a selected (unlocked) frame, at any depth, travel with it, a group is
+ * one block unless the whole selection is that one group. Unit id = first
+ * member id; units keep input order.
  */
 export function collectUnits(items: readonly LayoutItem[]): UnitSet {
-  const sel = new Set(items.map((i) => i.id));
+  // Selected shapes that move and so carry everything inside them.
+  const carriers = new Set(items.filter((i) => !i.locked && !i.boundArrow).map((i) => i.id));
   const skipped: string[] = [];
   const order: string[] = [];
   const byKey = new Map<string, LayoutItem[]>();
   for (const it of items) {
     if (it.locked) { skipped.push(it.id); continue; }
-    if (sel.has(it.parentId)) continue;
+    if ((it.ancestorIds ?? [it.parentId]).some((a) => carriers.has(a))) continue;
     if (it.boundArrow) { skipped.push(it.id); continue; }
     const key = it.groupId ? `g:${it.groupId}` : `s:${it.id}`;
     const list = byKey.get(key);

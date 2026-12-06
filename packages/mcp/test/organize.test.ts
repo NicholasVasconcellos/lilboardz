@@ -127,6 +127,24 @@ describe('align, distribute, tidy, layout (shared layout math)', () => {
     expect(api.get(kid!).parentId).toBe(f);
   });
 
+  it('align moves a listed grandchild once, with its listed grandparent frame', () => {
+    const api = fresh();
+    const [outer, s] = api.create([{ type: 'frame', x: 0, y: 100, props: { w: 400, h: 300 } }, { type: 'sticky', x: 500, y: 0, props: { w: 100, h: 100 } }]);
+    const [inner] = api.create([{ type: 'frame', x: 20, y: 120, parentId: outer!, props: { w: 200, h: 200 } }]);
+    const [kid] = api.create([{ type: 'sticky', x: 40, y: 140, parentId: inner!, props: { w: 100, h: 100 } }]);
+    api.align([kid!, outer!, s!], 'top');
+    expect(xy(api, [outer!, inner!, kid!])).toEqual([[0, 0], [20, 20], [40, 40]]);
+  });
+
+  it('align moves a listed child of a listed locked frame', () => {
+    const api = fresh();
+    const [f, s] = api.create([{ type: 'frame', x: 0, y: 100, props: { w: 300, h: 300 } }, { type: 'sticky', x: 500, y: 0, props: { w: 100, h: 100 } }]);
+    const [kid] = api.create([{ type: 'sticky', x: 20, y: 120, parentId: f!, props: { w: 100, h: 100 } }]);
+    api.lock([f!]);
+    expect(api.organize([f!, kid!, s!], { op: 'align', kind: 'top' }).skipped).toEqual([f]);
+    expect(xy(api, [f!, kid!])).toEqual([[0, 100], [20, 0]]);
+  });
+
   it('free arrows measure like the app (curve and elbow route; parity with commands.test.ts)', () => {
     const api = fresh();
     const ids = api.create([

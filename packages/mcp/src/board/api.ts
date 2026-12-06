@@ -1417,6 +1417,7 @@ export class BoardApi {
       id: s.id,
       box: this.layoutBox(s),
       parentId: s.parentId,
+      ancestorIds: this.ancestorIds(s),
       locked: s.isLocked,
       groupId: groupOf(s),
       boundArrow: s.type === 'arrow' && byArrow.has(s.id),
@@ -1475,6 +1476,13 @@ export class BoardApi {
     }
     const flat = s.type === 'frame' || s.type === 'embed' || s.type === 'activity' || s.type === 'joincard';
     return rotatedAabb(bounds(s), flat ? 0 : s.rotation);
+  }
+
+  /** Parent chain, nearest first (stops at the page). */
+  private ancestorIds(s: ShapeRecord): string[] {
+    const out: string[] = [];
+    for (let p: string | undefined = s.parentId; p && !out.includes(p); p = this.store.get(p)?.parentId) out.push(p);
+    return out;
   }
 
   /** Arrows bound at both ends to two different units (frame children count as their frame). */

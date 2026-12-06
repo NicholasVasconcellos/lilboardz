@@ -55,6 +55,24 @@ describe("collectUnits", () => {
     expect(s.units.map((x) => x.id)).toEqual(["f", "b"]);
     expect(s.skipped).toEqual([]);
   });
+  it("a selected grandchild travels with its selected grandparent (frame between not selected)", () => {
+    const s = collectUnits([
+      item("outer", 0, 0), item("gk", 0, 0, { parentId: "inner", ancestorIds: ["inner", "outer"] }), item("b", 0, 0),
+    ]);
+    expect(s.units.map((x) => x.id)).toEqual(["outer", "b"]);
+  });
+  it("a child of a selected locked frame is its own unit", () => {
+    const s = collectUnits([item("f", 0, 0, { locked: true }), item("kid", 0, 0, { parentId: "f" }), item("b", 0, 0)]);
+    expect(s.units.map((x) => x.id)).toEqual(["kid", "b"]);
+    expect(s.skipped).toEqual(["f"]);
+  });
+  it("a frame inside a locked selected frame carries its own children", () => {
+    const s = collectUnits([
+      item("lf", 0, 0, { locked: true }), item("f", 0, 0, { parentId: "lf" }),
+      item("kid", 0, 0, { parentId: "f", ancestorIds: ["f", "lf"] }), item("b", 0, 0),
+    ]);
+    expect(s.units.map((x) => x.id)).toEqual(["f", "b"]);
+  });
   it("a group among other shapes is one unit with the union box and all members", () => {
     const s = collectUnits([item("a", 0, 0, { groupId: "g" }), item("b", 200, 50, { groupId: "g" }), item("c", 500, 0)]);
     expect(s.units).toEqual([{ id: "a", box: { x: 0, y: 0, w: 300, h: 150 } }, { id: "c", box: { x: 500, y: 0, w: 100, h: 100 } }]);

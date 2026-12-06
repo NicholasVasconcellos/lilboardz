@@ -220,6 +220,33 @@ describe("arrange: align, distribute, tidy, auto-layout", () => {
     expect(ed.store.getShape(id(2))!.parentId).toBe(fid(1));
   });
 
+  it("align moves a selected grandchild once, with its selected grandparent frame", () => {
+    const ed = mk();
+    ed.store.put([
+      frame(1, "a0", 0, 100), { ...frame(2, "a1", 20, 120, 200, 200), parentId: fid(1) },
+      { ...sticky(2, "a2", 40, 140), parentId: fid(2) }, sticky(3, "a3", 500, 0),
+    ]);
+    ed.setSelection([id(2), fid(1), id(3)]);
+    cmd.align(ed, "top");
+    expect(pos(ed, fid(1))).toEqual([0, 0]);
+    expect(pos(ed, fid(2))).toEqual([20, 20]);
+    expect(pos(ed, id(2))).toEqual([40, 40]);
+    ed.undo();
+    cmd.tidy(ed);
+    expect(lastToast(ed)).toBe("Tidied 2 items");
+  });
+
+  it("align moves a selected child of a selected locked frame", () => {
+    const ed = mk();
+    const f = frame(1, "a0", 0, 100);
+    f.isLocked = true;
+    ed.store.put([f, { ...sticky(2, "a1", 20, 120), parentId: fid(1) }, sticky(3, "a2", 500, 0)]);
+    ed.setSelection([fid(1), id(2), id(3)]);
+    cmd.align(ed, "top");
+    expect(pos(ed, fid(1))).toEqual([0, 100]);
+    expect(pos(ed, id(2))).toEqual([20, 0]);
+  });
+
   it("align moves a group as one block next to another shape", () => {
     const ed = mk();
     const a = sticky(1, "a0", 0, 100), b = sticky(2, "a1", 200, 200), c = sticky(3, "a2", 500, 0);
