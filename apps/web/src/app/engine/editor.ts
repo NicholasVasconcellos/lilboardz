@@ -48,7 +48,7 @@ import { EmbedLayer } from "./embedLayer";
 import { EMBED_ANY_URL } from "../../config";
 import * as tools from "./tools";
 import { embedRefFromText, readClipboardEvent, writeClipboardEvent } from "./clipboard";
-import { expandGroups } from "./commands";
+import { expandGroupsSelectable } from "./commands";
 import { KeymapDispatcher, isTypingTarget } from "./keymap";
 import { POINTER_MODS } from "@open-board/schema/keymap";
 import { engineHandlers } from "./keymapHandlers";
@@ -3875,7 +3875,7 @@ export class Editor {
       : null;
     if (this.tool !== "select") this.setTool("select");
     if (hit) {
-      if (!this.selection.has(hit.id)) this.setSelection(expandGroups(this, [hit.id]));
+      if (!this.selection.has(hit.id)) this.setSelection(expandGroupsSelectable(this, [hit.id]));
     } else {
       this.setSelection([]);
     }
