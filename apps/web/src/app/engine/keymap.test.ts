@@ -360,8 +360,9 @@ describe("KeymapDispatcher", () => {
     setPlatformForTests("other");
     const ed = mk();
     ed.setTool("select");
-    setKeyOverrides({ "tool.hand": ["mod+space"], "tool.pen": ["alt+space"], "tool.eraser": ["shift+space"] });
-    document.body.dispatchEvent(eventFor("mod+space", "other"));
+    // mod+space is reserved (Spotlight, input source), so Mod+Shift+Space here.
+    setKeyOverrides({ "tool.hand": ["mod+shift+space"], "tool.pen": ["alt+space"], "tool.eraser": ["shift+space"] });
+    document.body.dispatchEvent(eventFor("mod+shift+space", "other"));
     expect(ed.tool).toBe("hand");
     document.body.dispatchEvent(eventFor("alt+space", "other"));
     expect(ed.tool).toBe("draw");
