@@ -915,10 +915,12 @@ export class BoardApi {
    * a null type clears that type, null clears everything.
    */
   setDefaultStyles(styles: unknown): { board: StyleDefaults; effective: ResolvedStyleDefaults } {
+    // Missing styles is a mistake, not a reset (null resets); same answer as the tool form.
+    if (styles === undefined) throw new BoardError('invalid_input', 'pass styles (a partial update) or null to clear all');
     this.spend(1);
     let next: StyleDefaults;
     try {
-      next = patchStyleDefaults(this.store.styleDefaults(), styles ?? null);
+      next = patchStyleDefaults(this.store.styleDefaults(), styles);
     } catch (e) {
       if (e instanceof z.ZodError || (e as Error | undefined)?.name === 'ZodError') {
         throw new BoardError('invalid_input', (e as z.ZodError).issues.map((x) => `${x.path.join('.') || 'styles'}: ${x.message}`).join('; '));
