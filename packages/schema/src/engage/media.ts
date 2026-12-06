@@ -26,8 +26,14 @@ export const MEDIA_ORPHANS_MAP = "engageMediaOrphans";
 export const MEDIA_ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
 /** All pictures of one board. */
 export const MAX_BOARD_MEDIA_BYTES = 2_000_000;
-/** Pictures kept in the engage doc: one, so a late joiner's first sync stays under 256 KiB. */
-export const MAX_ENGAGE_MEDIA_ENTRIES = 1;
+/**
+ * Pictures kept in the engage doc: the current one, plus the last one when both together fit
+ * MAX_ENGAGE_MEDIA_BYTES, so switching back doesn't send it again. A late joiner's first sync
+ * stays under 256 KiB.
+ */
+export const MAX_ENGAGE_MEDIA_ENTRIES = 2;
+/** Bytes of the pictures kept in the engage doc: never more than one picture at the cap. */
+export const MAX_ENGAGE_MEDIA_BYTES = MAX_PIN_IMAGE_BYTES;
 export const MEDIA_ID_RE = /^[0-9a-f]{32}$/;
 
 export interface MediaRef {
