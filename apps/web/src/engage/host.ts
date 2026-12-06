@@ -6,7 +6,7 @@
  */
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
-import { shareEngageDoc } from "./localDocs";
+import { localParticipants, shareEngageDoc, subscribeLocalParticipants } from "./localDocs";
 import { WebrtcProvider } from "y-webrtc";
 import { Awareness } from "y-protocols/awareness";
 import { randomId, type ShapeOf, type ShapeRecord } from "@open-board/schema";
@@ -284,6 +284,7 @@ export class EngageHost implements EngageHostApi {
     this.conn = conn;
     // "Answer here" in this tab reuses this doc (one provider per room per tab).
     conn.offs.push(shareEngageDoc(engageId, doc));
+    conn.offs.push(subscribeLocalParticipants(engageId, () => this.onAwareness(conn)));
     {
       // One call per transaction. Only session or activity changes need the full pass
       // (one open, media, clocks for every activity); answers just feed their own bridge.
@@ -948,7 +949,7 @@ export class EngageHost implements EngageHostApi {
       this.countTimer = undefined;
       if (this.conn !== c || !this.countDirty) return;
       this.countDirty = false;
-      const n = countParticipants(c.awareness.getStates());
+      const n = countParticipants(c.awareness.getStates(), localParticipants(c.engageId));
       if (n !== this.participants) {
         this.participants = n;
         this.changed();

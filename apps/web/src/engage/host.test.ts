@@ -15,6 +15,7 @@ import { BoardSession } from "../sync/session";
 import { CAP_NOTICE, EngageHost, SESSION_UNREACHABLE, SESSION_WAIT_MS, SESSION_WAITING, SIZE_WATCH_MS } from "./host";
 import { insertActivity } from "./insert";
 import { AUTOSTART_KEY } from "./storage";
+import { ParticipantClient } from "../join/client";
 
 const offs: Array<() => void> = [];
 beforeAll(() => {
@@ -611,5 +612,17 @@ describe("EngageHost participant count", () => {
     expect(t.host.getView().participants).toBe(1);
     vi.advanceTimersByTime(1000);
     expect(t.host.getView().participants).toBe(2);
+  });
+
+  it("counts Answer here in the hosting tab (its awareness is not broadcast) (#91)", async () => {
+    const t = mk();
+    await t.host.startSession();
+    const engageId = t.host.getView().link!.engageId;
+    const p = new ParticipantClient(engageId, { connect: false, persist: false, storage: null });
+    expect(p.engage.doc).toBe(t.host.engage!.doc);
+    expect(t.host.getView().participants).toBe(1);
+    p.destroy();
+    vi.advanceTimersByTime(1000);
+    expect(t.host.getView().participants).toBe(0);
   });
 });

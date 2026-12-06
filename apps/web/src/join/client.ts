@@ -31,7 +31,7 @@ import { randomId } from "@open-board/schema";
 import { engageRoomOptions } from "../sync/room";
 import type { EngageMediaSource } from "../engage/kinds/types";
 import { PRESENCE_COLORS } from "../sync/presence";
-import { localEngageDoc } from "../engage/localDocs";
+import { joinLocally, localEngageDoc } from "../engage/localDocs";
 import {
   cleanName,
   cleanupOld,
@@ -244,9 +244,12 @@ export class ParticipantClient {
 
     const unsubEngage = this.engage.subscribe(this.schedule);
     this.engage.responses.observe(this.onResponses);
+    // Answering on the host tab's doc: this awareness isn't broadcast, so count us there (#91).
+    const offLocal = inTab ? joinLocally(engageId, this.key) : () => {};
     this.unsubDoc = () => {
       unsubEngage();
       this.engage.responses.unobserve(this.onResponses);
+      offLocal();
     };
     this.doc.on("update", this.onUpdate);
     if (typeof window !== "undefined") {
