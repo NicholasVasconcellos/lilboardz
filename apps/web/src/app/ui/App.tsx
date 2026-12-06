@@ -36,6 +36,8 @@ import { IntroDialog } from "./IntroDialog";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon, StyleDefaults } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
+import { VersionHistory } from "../versions/history";
+import { HistoryMode, NameVersionDialog, versionErrorText } from "./VersionHistory";
 import { getDefaultThemeId, markFreshBoard, takeFreshBoard } from "./themePrefs";
 
 installChrome();
@@ -104,6 +106,10 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   const [live, setLive] = useState<LiveSync | null>(null);
   const [comments, setComments] = useState<CommentStore | null>(null);
   const [session, setSession] = useState<{ s: BoardSession; rec: ScreenRecorder } | null>(null);
+  const [versions, setVersions] = useState<VersionHistory | null>(null);
+  /** Version history mode: the live board is swapped for a read-only preview. */
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [naming, setNaming] = useState(false);
 
   useEffect(() => {
     let disposed = false;
@@ -129,6 +135,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       ed.toast("Recording saved to your downloads");
     });
     setSession({ s: bs, rec });
+    const vh = new VersionHistory(store, { me: () => bs.me(), privateMode: () => !!bs.getView().privateMode });
+    setVersions(vh);
     const pending = pendingImport?.boardId === boardId ? pendingImport : null;
     if (pending) {
       pendingImport = null;
@@ -161,6 +169,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       untrack();
       unbind();
       rec.destroy();
+      vh.destroy();
       bs.destroy();
       cms.destroy();
       sync.destroy();
@@ -211,6 +220,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         location.hash = id;
       },
       showShortcuts: () => setShortcuts(true),
+      showHistory: () => setHistoryOpen(true),
+      nameVersion: () => setNaming(true),
       showDefaultStyles: () => setDefaultStyles(true),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
@@ -232,7 +243,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
 
   // S toggles the shapes panel (when the board has focus).
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || historyOpen) return;
     const on = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== "s" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       if (!editor.isCanvasTarget(e.target)) return;
@@ -241,7 +252,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [editor]);
+  }, [editor, historyOpen]);
 
   /** Drops on the board: a shape from the panel, SVG files (placed), or a pack/folder/zip (imported). */
   const onDragOver = useCallback((e: React.DragEvent) => {
@@ -291,10 +302,15 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     };
   }, [editor]);
 
-  // Ctrl/Cmd+S saves the native file; "?" lists shortcuts.
+  // Ctrl/Cmd+S saves the native file; Ctrl/Cmd+Alt+S names the current version; "?" lists shortcuts.
   useEffect(() => {
-    if (!actions || !editor) return;
+    if (!actions || !editor || historyOpen) return;
     const on = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "KeyS") {
+        e.preventDefault();
+        if (!e.repeat) actions.nameVersion();
+        return;
+      }
       if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && editor.isCanvasTarget(e.target)) {
         e.preventDefault();
         setShortcuts(true);
@@ -307,14 +323,24 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [actions, editor]);
+  }, [actions, editor, historyOpen]);
 
+  const exitHistory = useCallback(() => setHistoryOpen(false), []);
   const rootClass = ["ob-root", sidebar && "ob-has-sidebar", p.reducedMotion && "ob-reduce-motion", p.highContrast && "ob-high-contrast"].filter(Boolean).join(" ");
 
   return (
     <div className={rootClass}>
-      <div className="ob-stage" ref={stageRef} onDragOver={onDragOver} onDrop={(e) => void onDrop(e)} />
-      {editor && actions && live && comments && session && (
+      <div
+        className={historyOpen ? "ob-stage ob-stage-hidden" : "ob-stage"} ref={stageRef} aria-hidden={historyOpen || undefined}
+        onDragOver={onDragOver} onDrop={(e) => void onDrop(e)}
+      />
+      {editor && versions && historyOpen && (
+        <>
+          <HistoryMode editor={editor} history={versions} onExit={exitHistory} />
+          <Toast editor={editor} />
+        </>
+      )}
+      {editor && actions && live && comments && session && !historyOpen && (
         <>
           <TopBar editor={editor} actions={actions} live={live} boardId={boardId} sidebar={{ open: sidebar, toggle: () => setSidebar(!sidebar) }} session={session.s} recorder={session.rec} />
           <SessionOverlays editor={editor} session={session.s} recorder={session.rec} />
@@ -335,6 +361,18 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           {defaultStyles && <DefaultStylesDialog editor={editor} onClose={() => setDefaultStyles(false)} />}
           <IntroDialog />
         </>
+      )}
+      {editor && versions && naming && !historyOpen && (
+        <NameVersionDialog
+          title="Name current version"
+          onClose={() => setNaming(false)}
+          onSave={(name) => {
+            const r = versions.save(name);
+            if (!r.ok) return versionErrorText(r.reason);
+            editor.toast(`Saved version “${r.header.name ?? name}”`);
+            return null;
+          }}
+        />
       )}
       <input
         ref={fileRef}

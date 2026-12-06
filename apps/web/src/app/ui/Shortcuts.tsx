@@ -16,7 +16,7 @@ const GROUPS: Array<[string, Array<[string, string]>]> = [
   ]],
   ["View", [
     ["Space + drag", "Pan"], [`${mod} + / -`, "Zoom in / out"], [`${mod} 0`, "Zoom to 100%"],
-    ["Shift 1", "Zoom to fit"], [`${mod} S`, "Save as file"], ["?", "This list"],
+    ["Shift 1", "Zoom to fit"], [`${mod} S`, "Save as file"], [isMac ? "⌘ ⌥ S" : "Ctrl Alt S", "Name current version"], ["?", "This list"],
   ]],
 ];
 

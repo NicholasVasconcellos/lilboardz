@@ -6,7 +6,7 @@ import { getTheme } from "@open-board/schema";
 import { ARROW_GAP, midpointAnchorNear, sidePoint, snapPoints } from "./arrows";
 import { dist, distToPolyline } from "./geom";
 import { surfaceOutline } from "./render";
-import { setActiveTheme } from "./theme";
+import { ACTIVE_THEME, setActiveTheme } from "./theme";
 import type { Vec } from "./camera";
 import { ArrowCreateInteraction, ArrowHandleInteraction, CreateBoxInteraction, ElbowSegmentInteraction, TranslateInteraction } from "./tools";
 
@@ -479,6 +479,74 @@ describe("arrows touch the drawn edge in every theme", () => {
       });
     }
   }
+});
+
+describe("read-only and suspended editors", () => {
+  const key = (k: string, over: KeyboardEventInit = {}) =>
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...over }));
+
+  function mkReadOnly() {
+    const store = new BoardStore("preview", { persist: false });
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const ed = new Editor(store, el, { readOnly: true });
+    editors.push(ed);
+    return ed;
+  }
+
+  it("read-only: hand tool only, ignores keys, never writes", () => {
+    const ed = mkReadOnly();
+    ed.store.put([sticky("shape:aaaaaa01", "a0")]);
+    const stack = ed.store.undoManager.undoStack.length;
+    const updates: number[] = [];
+    ed.store.doc.on("update", () => updates.push(1));
+    expect(ed.tool).toBe("hand");
+    ed.setTool("sticky");
+    expect(ed.tool).toBe("hand");
+    expect(ed.overlayCanvas.getAttribute("aria-label")).toBe("Version preview (read-only)");
+    ed.setSelection(["shape:aaaaaa01"]);
+    key("Delete");
+    key("n");
+    key("z", { ctrlKey: true });
+    key("d", { ctrlKey: true });
+    expect(ed.store.has("shape:aaaaaa01")).toBe(true);
+    expect(ed.tool).toBe("hand");
+    expect(updates).toHaveLength(0);
+    expect(ed.store.undoManager.undoStack.length).toBe(stack);
+    const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    ed.overlayCanvas.dispatchEvent(menu);
+    expect(menu.defaultPrevented).toBe(true);
+  });
+
+  it("suspended: ignores Delete and Ctrl+Z, works again once resumed", () => {
+    const ed = mk();
+    ed.store.put([sticky("shape:aaaaaa01", "a0"), sticky("shape:aaaaaa02", "a1")]);
+    ed.setSelection(["shape:aaaaaa01"]);
+    ed.setSuspended(true);
+    key("Delete");
+    key("z", { ctrlKey: true });
+    expect(ed.store.has("shape:aaaaaa01")).toBe(true);
+    expect(ed.store.has("shape:aaaaaa02")).toBe(true);
+    ed.setSuspended(false);
+    key("Delete");
+    expect(ed.store.has("shape:aaaaaa01")).toBe(false);
+  });
+
+  it("resuming restores the live board's theme after a preview changed it", () => {
+    const ed = mk();
+    ed.store.initThemeId("dark");
+    setActiveTheme(getTheme("dark"));
+    ed.setSuspended(true);
+    const preview = mkReadOnly();
+    preview.store.restore({ puts: [], deletes: [], meta: { name: "", icon: "", theme: "classic" }, added: 0, updated: 0, removed: 0 });
+    expect(ACTIVE_THEME.id).toBe("classic");
+    // The suspended editor ignores theme changes while the preview is up.
+    ed.store.setThemeId("dark");
+    expect(ACTIVE_THEME.id).toBe("classic");
+    preview.destroy();
+    ed.setSuspended(false);
+    expect(ACTIVE_THEME.id).toBe("dark");
+  });
 });
 
 describe("pack shape placement", () => {

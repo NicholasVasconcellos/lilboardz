@@ -136,6 +136,7 @@ const P: Record<string, ReactNode> = {
   left: <path d="M15 5l-7 7 7 7" />,
   right: <path d="M9 5l7 7-7 7" />,
   poll: <path d="M4.5 19.5h15M7.5 16v-5M12 16V6.5M16.5 16V9" />,
+  history: <path d="M4.5 12a7.5 7.5 0 102.2-5.3L4.5 9M4.5 4.5V9H9M12 8v4.2l2.8 1.8" />,
   expand: <path d="M13.5 4.5h6v6M19.5 4.5l-6.5 6.5M10.5 19.5h-6v-6M4.5 19.5l6.5-6.5" />,
 };
 

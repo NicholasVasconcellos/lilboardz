@@ -23,6 +23,8 @@ export interface MenuActions {
   exportPng(): void;
   exportSvg(): void;
   showShortcuts(): void;
+  showHistory(): void;
+  nameVersion(): void;
   showDefaultStyles(): void;
 }
 
@@ -254,6 +256,8 @@ export function mainMenuItems(o: {
         { kind: "action", label: "Duplicate board", icon: "duplicate", onSelect: actions.duplicateBoard },
         { kind: "action", label: "Open file…", icon: "file", onSelect: actions.openFile },
         { kind: "action", label: "Save as file", icon: "file", kbd: `${mod}S`, onSelect: actions.saveFile },
+        { kind: "action", label: "Name current version…", icon: "pencil", kbd: isMac ? "⌘⌥S" : "Ctrl+Alt+S", onSelect: actions.nameVersion },
+        { kind: "action", label: "Version history", icon: "history", onSelect: actions.showHistory },
         { kind: "sep" },
         { kind: "action", label: `Export PNG${scope}`, icon: "export", onSelect: actions.exportPng },
         { kind: "action", label: `Export SVG${scope}`, icon: "export", onSelect: actions.exportSvg },

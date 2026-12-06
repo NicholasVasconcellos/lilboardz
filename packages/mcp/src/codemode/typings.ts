@@ -28,10 +28,12 @@ type Input={type:Type,x?:number,y?:number,parentId?:string/*frame id*/,rotation?
 //  emoji  {emoji:'🎉' (one emoji, skin tones/ZWJ ok),sticker:boolean=false /*white die-cut look*/,w=96,h=96}
 //  gif    {gifId:'<GIPHY media id>',alt,w=240,h=180,provider:'giphy'} // id only, never a URL
 //  icon   {svg:'<svg viewBox=...>…</svg>' (cleaned; currentColor follows color),name,color,fill?:'none'|'semi'|'solid'|'white'(background box, default none),fillColor?:Color(default white),strokeColor?:Color(box outline),w=64,h=64} — for pack shapes use the add_pack_shapes tool
+type Version={id:string,at:string/*ISO*/,kind:'auto'|'manual'|'before-restore'|'restore',name?:string,by:{name:string,isAgent?:true,you?:true},editors?:object[],records:number,bytes:number,restoredFrom?:{id,at,name?}};
+type FindQuery={type?:Type|Type[],parentId?:string,text?:string,within?:Box,ids?:string[],limit?:number/*<=500*/,offset?:number};
 type Side = 'top'|'right'|'bottom'|'left'|'auto'|{x:number,y:number}; // {x,y}: 0..1 of the shape box, projected onto its outline
 declare const board: {
   summary(): {name:string,icon:string,shapeCount:number,counts:Record<Type,number>,bounds:Box|null,frames:{id,name,x,y,w,h,children}[]};
-  find(q?:{type?:Type|Type[],parentId?:string,text?:string,within?:Box,ids?:string[],limit?:number/*<=500*/,offset?:number}):{shapes:Shape[],total:number,nextOffset:number|null};
+  find(q?:FindQuery):{shapes:Shape[],total:number,nextOffset:number|null};
   get(id:string): object;                 // full record
   connections(shapeId?:string): {id,from?,to?,fromAnchor?,toAnchor?,label?}[]; // anchor: {x,y} 0..1 of the shape box, or 'auto' (legacy, re-clips)
   create(s:Input|Input[]): string[];      // new ids
@@ -66,6 +68,9 @@ declare const board: {
   moveComment(threadId:string,to:{shapeId?:string,x?:number,y?:number}): string; // only your own threads
   deleteComment(id:string): string[];     // thread (with replies) or one reply
   info(): {name:string,icon:string};
+  // Version history (read-only here; use the save_version / restore_version tools to change it). Authors are as claimed.
+  versions(q?:{namedOnly?:boolean,limit?:number/*<=100, default 50*/}): {versions:Version[],total:number,limits:{named,unnamed}};
+  version(id:string,find?:FindQuery): {version:Version,summary:object/*like summary()*/,diff:{added,updated,removed,boardInfo:boolean}/*if restored*/,shapes?:{shapes:Shape[],total,nextOffset}};
   setInfo(p:{name?:string,icon?:string/*icon id from update_board's list, '' removes*/}): {name:string,icon:string};
   // Themes restyle the whole board (colors, fonts, effects). New shapes get the theme's defaults.
   themes(): {id,name,description,mode,current:boolean,defaults,fonts,typography/*per sticky|geo|text|label: {font,weight,boldWeight,letterSpacing,lineHeight}*/}[];

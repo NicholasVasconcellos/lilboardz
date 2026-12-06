@@ -27,6 +27,9 @@ export function hostMethods(api: BoardApi): HostMethods {
     moveComment: (id, to) => api.moveComment(String(id), (to ?? {}) as Parameters<BoardApi['moveComment']>[1]),
     deleteComment: (id) => api.deleteComment(String(id)),
     info: () => api.info(),
+    // Version history: read-only in scripts (save, rename and restore are separate tools).
+    versions: (q) => api.versions((q ?? {}) as Parameters<BoardApi['versions']>[0]),
+    version: (id, find) => api.version(String(id), find === undefined || find === null ? undefined : (find as Parameters<BoardApi['version']>[1])),
     themes: () => api.themes(),
     theme: () => api.theme(),
     setTheme: (id, o) => api.setTheme(String(id), (o ?? {}) as Parameters<BoardApi['setTheme']>[1]),

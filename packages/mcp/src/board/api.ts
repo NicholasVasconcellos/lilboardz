@@ -30,6 +30,60 @@ function withDefaults(i: ShapeInput, d: StyleDefaults): ShapeInput {
   return { ...i, props: applyStyleDefaults(i.type, (i.props ?? {}) as Record<string, unknown>, d) };
 }
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
+import type { Author } from '@open-board/schema/collab';
+import {
+  MAX_NAMED_VERSIONS, MAX_UNNAMED_VERSIONS, MAX_VERSIONS_LISTED, applyRestore, contentToDoc, createVersion, docContent, listVersions, readVersion, restorePlan,
+  type SaveResult, type VersionHeader,
+} from '@open-board/schema/versions';
+
+/** How a version shows up to the model. Authors are as their peers claimed them. */
+export interface VersionView {
+  id: string; at: string; kind: VersionHeader['kind']; name?: string;
+  by: AuthorView; editors?: AuthorView[];
+  /** Records in the version (shapes and connections). */
+  records: number;
+  /** Compressed size in bytes. */
+  bytes: number;
+  restoredFrom?: { id: string; at: string; name?: string };
+}
+export interface AuthorView { name: string; isAgent?: true; you?: true }
+
+const authorView = (a: Author, meKey?: string): AuthorView => ({ name: a.name, ...(a.isAgent ? { isAgent: true as const } : {}), ...(a.key === meKey ? { you: true as const } : {}) });
+
+export function versionView(h: VersionHeader, meKey?: string): VersionView {
+  return {
+    id: h.id, at: new Date(h.at).toISOString(), kind: h.kind, ...(h.name ? { name: h.name } : {}),
+    by: authorView(h.by, meKey),
+    ...(h.editors?.length ? { editors: h.editors.map((e) => authorView(e, meKey)) } : {}),
+    records: h.counts.records, bytes: h.bytes,
+    ...(h.from ? { restoredFrom: { id: h.from.id, at: new Date(h.from.at).toISOString(), ...(h.from.name ? { name: h.from.name } : {}) } } : {}),
+  };
+}
+
+export interface RestoreResult {
+  /** True when the board was changed (false on a dry run or when it already matched). */
+  restored: boolean;
+  dryRun: boolean;
+  added: number; updated: number; removed: number;
+  /** Version holding the board as it was just before (the newest version when that already matched; missing when it didn't fit). */
+  beforeVersionId?: string;
+  /** Version holding the board as restored (missing when it didn't fit). */
+  newVersionId?: string;
+  /** Set when a version could not be saved (too big, history full). */
+  warning?: string;
+}
+
+const SAVE_FAILURE: Record<Exclude<SaveResult, { ok: true }>['reason'], string> = {
+  empty: 'the board is empty',
+  duplicate: 'it matches the newest version',
+  too_big: 'the board is too big to keep a version',
+  too_many_named: `${MAX_NAMED_VERSIONS} named versions is the limit`,
+  full: 'version history is full',
+};
+/** Versions one call or script may open (each inflates up to 16 MB). */
+export const MAX_VERSION_READS_PER_CALL = 3;
+
+export const saveFailure = (r: Exclude<SaveResult, { ok: true }>) => SAVE_FAILURE[r.reason];
 
 export interface Limits {
   /** Max created + updated shapes per call or script. */
@@ -85,6 +139,8 @@ export class BoardApi {
   deletes = 0;
   /** Set once a limit is hit. A poisoned run must never be committed, even if the caller caught the error. */
   poisoned = false;
+  /** Versions opened by this call or script (see MAX_VERSION_READS_PER_CALL). */
+  private versionReads = 0;
   readonly changed = new Set<string>();
   readonly commentStore: CommentsStore;
   constructor(
@@ -196,6 +252,85 @@ export class BoardApi {
   /** Board name and icon. */
   info(): BoardInfo {
     return this.store.info();
+  }
+
+  // ---------------- version history ----------------
+
+  /** Saved versions, newest first. */
+  versions(q: { namedOnly?: boolean; limit?: number } = {}) {
+    const all = listVersions(this.store.doc, { namedOnly: q.namedOnly === true });
+    const limit = Math.min(Math.max(1, Math.floor(Number(q.limit ?? 50)) || 50), MAX_VERSIONS_LISTED);
+    return {
+      versions: all.slice(0, limit).map((h) => versionView(h, this.author.id)),
+      total: all.length,
+      limits: { named: MAX_NAMED_VERSIONS, unnamed: MAX_UNNAMED_VERSIONS },
+    };
+  }
+
+  /**
+   * One version: its summary (as get_board_summary), what restoring it would change, and optionally
+   * its shapes (find query). Reads a throwaway copy; the board is untouched.
+   */
+  version(id: string, find?: FindQuery) {
+    if (++this.versionReads > MAX_VERSION_READS_PER_CALL) {
+      throw new BoardError('limit_exceeded', `at most ${MAX_VERSION_READS_PER_CALL} versions can be opened per call or script`);
+    }
+    const v = readVersion(this.store.doc, String(id));
+    const cur = docContent(this.store.doc);
+    const plan = restorePlan(cur.records, cur.meta, v);
+    const doc = contentToDoc(v);
+    try {
+      const view = new BoardApi(new BoardStore(doc), true, this.limits, this.author);
+      return {
+        version: versionView(v.header, this.author.id),
+        summary: { ...view.summary(), ...(v.meta.theme ? { theme: v.meta.theme } : {}) },
+        diff: { added: plan.added, updated: plan.updated, removed: plan.removed, boardInfo: plan.meta !== null },
+        ...(v.skipped || v.overLimit ? { skipped: v.skipped + v.overLimit } : {}),
+        ...(find ? { shapes: view.find(find) } : {}),
+      };
+    } finally { doc.destroy(); }
+  }
+
+  /**
+   * Put the board back as it was in a version, non-destructively: save the current board as a
+   * "before-restore" version, apply the changes, then save a "restore" version. Comments and
+   * session state are untouched. Runs on the staged doc, so everything commits as one change
+   * (undo_last_change reverts the board; the versions stay). Not limited by maxWrites/maxDeletes:
+   * the service caps its budget cost and rate instead.
+   */
+  restoreVersion(id: string, by: Author, opts: { dryRun?: boolean } = {}): RestoreResult {
+    this.assertWritable();
+    const doc = this.store.doc;
+    const now = Date.now();
+    const v = readVersion(doc, String(id), now);
+    const cur = docContent(doc);
+    const plan = restorePlan(cur.records, cur.meta, v);
+    const dryRun = opts.dryRun === true;
+    const counts = { added: plan.added, updated: plan.updated, removed: plan.removed };
+    if (dryRun || (!plan.puts.length && !plan.deletes.length && !plan.meta)) return { restored: false, dryRun, ...counts };
+
+    const out: RestoreResult = { restored: true, dryRun, ...counts };
+    const warn: string[] = [];
+    const origin = this.store.origin;
+    const before = createVersion(doc, { by, kind: 'before-restore', content: cur, now }, origin);
+    if (before.ok) out.beforeVersionId = before.header.id;
+    else if (before.reason === 'duplicate') out.beforeVersionId = listVersions(doc, { now })[0]?.id;
+    else warn.push(`the board before the restore was not saved as a version: ${saveFailure(before)}`);
+
+    this.store.transact(() => applyRestore(doc, plan));
+    this.store.invalidate();
+    for (const r of plan.puts) this.changed.add(r.id);
+    for (const rid of plan.deletes) this.changed.add(rid);
+    if (plan.meta) this.changed.add(BOARD_META_ID);
+    this.writes += plan.puts.length;
+    this.deletes += plan.deletes.length;
+
+    const h = v.header;
+    const after = createVersion(doc, { by, kind: 'restore', content: docContent(doc), from: { id: h.id, at: h.at, name: h.name }, now }, origin);
+    if (after.ok) out.newVersionId = after.header.id;
+    else warn.push(`the restored board was not saved as a version: ${saveFailure(after)}`);
+    if (warn.length) out.warning = warn.join('; ');
+    return out;
   }
 
   // ---------------- writes ----------------
