@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PointsDef, type PointsDef as Def } from "@open-board/schema/engage";
 import { byText, click, render, type } from "../../../test/render";
 import { editorKinds } from "../editor";
-import { POINTS_EDITOR_COPY, PointsEditor, pointsEditor } from "./Editor";
+import { POINTS_EDITOR_COPY, PointsEditor, pointsEditor, rebaseRows } from "./Editor";
 
 const base = (): Def =>
   PointsDef.parse({ kind: "points", title: "Q", items: [{ id: "a", text: "A" }, { id: "b", text: "B" }, { id: "c", text: "C" }] });
@@ -23,7 +23,12 @@ function mount(start = base(), locked = false) {
   const r = render(<PointsEditor def={def} onChange={onChange} locked={locked} />);
   un = r.unmount;
   const btn = (label: string) => r.host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
-  return { host: r.host, onChange, def: () => def, btn };
+  /** A def change from elsewhere (another user). */
+  const rerender = (d: Def) => {
+    def = d;
+    r.rerender(<PointsEditor def={def} onChange={onChange} locked={locked} />);
+  };
+  return { host: r.host, onChange, def: () => def, btn, rerender };
 }
 
 describe("PointsEditor", () => {
@@ -59,6 +64,49 @@ describe("PointsEditor", () => {
     type(m.host.querySelector("#ob-points-total"), "5");
     expect(m.host.textContent).toContain(POINTS_EDITOR_COPY.total);
     expect(m.def().total).toBe(100);
+  });
+
+  it("error messages are tied to the inputs with aria-describedby", () => {
+    const m = mount();
+    const item = (n: number) => m.host.querySelector<HTMLInputElement>(`input[aria-label="Item ${n}"]`)!;
+    expect(item(2).getAttribute("aria-describedby")).toBeNull();
+    type(item(2), "a");
+    const msg = document.getElementById(item(2).getAttribute("aria-describedby")!);
+    expect(msg?.textContent).toBe(POINTS_EDITOR_COPY.dup);
+    expect(item(1).getAttribute("aria-invalid")).toBe("true");
+    expect(item(2).getAttribute("aria-invalid")).toBe("true");
+    expect(item(3).getAttribute("aria-invalid")).toBe("false");
+    const total = m.host.querySelector<HTMLInputElement>("#ob-points-total")!;
+    expect(total.getAttribute("aria-describedby")).toBeNull();
+    type(total, "5");
+    expect(document.getElementById(total.getAttribute("aria-describedby")!)?.textContent).toBe(POINTS_EDITOR_COPY.total);
+  });
+
+  it("a remote edit while a row has an error is merged into the local rows", () => {
+    const m = mount();
+    const item = (n: number) => m.host.querySelector<HTMLInputElement>(`input[aria-label="Item ${n}"]`)!;
+    type(item(2), "");
+    expect(m.host.textContent).toContain(POINTS_EDITOR_COPY.empty);
+    // Another user renames C and removes nothing; the board def changes under the open editor.
+    const remote = PointsDef.parse({ ...m.def(), items: [{ id: "a", text: "A" }, { id: "b", text: "B" }, { id: "c", text: "Sea" }] });
+    m.rerender(remote);
+    expect([item(1).value, item(2).value, item(3).value]).toEqual(["A", "", "Sea"]);
+    type(item(2), "Bee");
+    expect(m.def().items.map((i) => i.text)).toEqual(["A", "Bee", "Sea"]);
+  });
+
+  it("rebaseRows: local changes win, remote changes and removals apply, local additions stay", () => {
+    const base = [{ id: "a", text: "A" }, { id: "b", text: "B" }, { id: "c", text: "C" }];
+    const local = [{ id: "a", text: "A2" }, { id: "b", text: "B" }, { id: "n", text: "" }];
+    const next = [{ id: "a", text: "A" }, { id: "b", text: "B3", color: "red" as const }, { id: "d", text: "D" }];
+    expect(rebaseRows(base, local, next)).toEqual([
+      { id: "a", text: "A2" },
+      { id: "b", text: "B3", color: "red" },
+      { id: "d", text: "D" },
+      { id: "n", text: "" },
+    ]);
+    // Removed locally (c) stays removed even if the remote kept it.
+    expect(rebaseRows(base, local, base).map((r) => r.id)).toEqual(["a", "b", "n"]);
   });
 
   it("lowering the total below the step lowers the step", () => {

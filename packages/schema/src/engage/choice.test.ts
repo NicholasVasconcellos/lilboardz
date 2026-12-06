@@ -127,12 +127,12 @@ describe("choice aggregate", () => {
     const r = agg(def(), [e("a", { picks: [0] }, { rev: 1 }), e("b", { picks: [1] }, { rev: 3 })], { revision: 1 });
     expect(r.counts).toEqual([1, 0, 0]);
   });
-  it("late answer after close ignored; within skew counted", () => {
+  it("answer times are not trusted: a fast participant clock does not drop an answer at Stop", () => {
     const closedAt = 10_000;
     const r = agg(def(), [e("a", { picks: [0] }, { at: closedAt + 1000 }), e("b", { picks: [1] }, { at: closedAt + 6 * 60_000 })], {
       state: "closed", closedAt,
     });
-    expect(r.counts).toEqual([1, 0, 0]);
+    expect(r.counts).toEqual([1, 1, 0]);
   });
   it("malformed data ignored; same key twice, later wins", () => {
     const r = agg(def(), [e("a", { picks: [0] }), e("x", "junk"), e("y", { picks: [1.5] }), e("a", { picks: [1] })]);

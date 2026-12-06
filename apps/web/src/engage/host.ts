@@ -15,6 +15,7 @@ import {
   boardMedia, cleanupBoardMedia, engageMedia, mustResetFirst, nextSnapshot, openActivity, parseDef, peersOf, publishedFor, stampActivity, stampAuth, startBlocker, syncDefs, syncMedia, type ActivitySnapshot, type BoardView,
   type BridgeOpts, type EngageLink, type Reaction, type StampAuth, type StoredDef,
 } from "@open-board/schema/engage";
+import { kindLabel } from "@open-board/schema/engage";
 import type { Editor } from "../app/engine/editor";
 import type { StoreChange } from "../app/store";
 import type { BoardSession } from "../sync/session";
@@ -200,7 +201,7 @@ export class EngageHost implements EngageHostApi {
       return {
         id: s.id,
         kind: typeof raw.kind === "string" ? raw.kind : "",
-        label: kind && def ? kind.label : "Update needed",
+        label: kind && def ? kindLabel(kind, def) : "Update needed",
         title: typeof raw.title === "string" ? raw.title : "",
         state: cardState(results, live),
         hidden: results?.hidden ?? false,

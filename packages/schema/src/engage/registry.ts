@@ -116,6 +116,8 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   kind: string;
   /** "Multiple choice" (UI and MCP descriptions). */
   label: string;
+  /** Card and Engage panel label for one def ("250 points"); default `label`. */
+  cardLabel?(def: D): string;
   /** CommonDef.extend({ kind: z.literal(...), ... }). */
   def: z.ZodType<D>;
   response: z.ZodType<R>;
@@ -259,6 +261,11 @@ export function suspendKinds(): () => void {
 
 export function getKind(kind: unknown): ActivityKind | undefined {
   return typeof kind === "string" ? registry.get(kind) : undefined;
+}
+
+/** Card label for a parsed def: the kind's `cardLabel`, else its `label`. */
+export function kindLabel(kind: ActivityKind, def: AnyDef): string {
+  return kind.cardLabel?.(def) || kind.label;
 }
 
 /** Registration order. */
