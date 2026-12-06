@@ -6,7 +6,7 @@
  */
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
-import { shareEngageDoc } from "./localDocs";
+import { localParticipants, shareEngageDoc, subscribeLocalParticipants } from "./localDocs";
 import { WebrtcProvider } from "y-webrtc";
 import { Awareness } from "y-protocols/awareness";
 import { randomId, type ShapeOf, type ShapeRecord } from "@open-board/schema";
@@ -15,6 +15,7 @@ import {
   boardMedia, cleanupBoardMedia, engageMedia, mustResetFirst, nextSnapshot, openActivity, parseDef, peersOf, publishedFor, stampActivity, stampAuth, startBlocker, syncDefs, syncMedia, type ActivitySnapshot, type BoardView,
   type BridgeOpts, type EngageLink, type Reaction, type StampAuth, type StoredDef,
 } from "@open-board/schema/engage";
+import { kindLabel } from "@open-board/schema/engage";
 import type { Editor } from "../app/engine/editor";
 import type { StoreChange } from "../app/store";
 import type { BoardSession } from "../sync/session";
@@ -24,7 +25,7 @@ import type { EngageActivityView, EngageHostApi, EngageView } from "./hostTypes"
 import { countParticipants } from "./awareness";
 import { exportCsv, exportStickies } from "./export";
 import { joinUrl } from "./qr";
-import { cleanupSeen, engageDbName, noteSeen, readAutostart, writeAutostart } from "./storage";
+import { cleanupSeen, deleteEngageDb, engageDbName, noteSeen, readAutostart, writeAutostart } from "./storage";
 import { watchPendingCaptures } from "./kinds/pin/pending";
 
 export interface EngageHostOptions {
@@ -66,6 +67,10 @@ interface OpenClock {
   arrivals: Map<string, number>;
   timer: ReturnType<typeof setTimeout> | undefined;
 }
+
+export const SESSION_WAITING = "Connecting to the session…";
+export const SESSION_UNREACHABLE = "Couldn't reach the session.";
+const capitalize = (m: string) => m.charAt(0).toUpperCase() + m.slice(1);
 
 export const CAP_NOTICE = `This activity reached ${MAX_RESPONDENTS} participants. More answers are not counted.`;
 
@@ -200,7 +205,7 @@ export class EngageHost implements EngageHostApi {
       return {
         id: s.id,
         kind: typeof raw.kind === "string" ? raw.kind : "",
-        label: kind && def ? kind.label : "Update needed",
+        label: kind && def ? kindLabel(kind, def) : "Update needed",
         title: typeof raw.title === "string" ? raw.title : "",
         state: cardState(results, live),
         hidden: results?.hidden ?? false,
@@ -272,7 +277,7 @@ export class EngageHost implements EngageHostApi {
     awareness.setLocalState({ r: "h", k: this.session.key });
     const persist = this.opts.persist ?? typeof indexedDB !== "undefined";
     const persistence = persist ? new IndexeddbPersistence(engageDbName(engageId), doc) : null;
-    noteSeen(engageId);
+    for (const id of noteSeen(engageId)) deleteEngageDb(engageDbName(id));
     const conn: Conn = {
       engageId, doc, engage, awareness, persistence, provider: null, isReady: false, offs: [],
       ready: Promise.resolve(),
@@ -280,6 +285,7 @@ export class EngageHost implements EngageHostApi {
     this.conn = conn;
     // "Answer here" in this tab reuses this doc (one provider per room per tab).
     conn.offs.push(shareEngageDoc(engageId, doc));
+    conn.offs.push(subscribeLocalParticipants(engageId, () => this.onAwareness(conn)));
     {
       // One call per transaction. Only session or activity changes need the full pass
       // (one open, media, clocks for every activity); answers just feed their own bridge.
@@ -368,6 +374,7 @@ export class EngageHost implements EngageHostApi {
   private waitForSession(c: Conn, sessionId: string): Promise<void> {
     const has = () => this.conn !== c || c.engage.session()?.id === sessionId;
     if (has()) return Promise.resolve();
+    this.editor.toast(SESSION_WAITING);
     return new Promise((resolve) => {
       let off = () => {};
       let finished = false;
@@ -386,14 +393,30 @@ export class EngageHost implements EngageHostApi {
     });
   }
 
-  /** Run `fn` on the engage doc now when ready, else once this tab hosts. */
+  /**
+   * Run `fn` on the engage doc now when it holds the linked session, else once this tab hosts
+   * and the session synced. Errors thrown later (no caller left to catch them) become a toast.
+   */
   private withEngage(fn: (e: EngageDoc) => void) {
     const c = this.conn;
-    if (c && c.isReady && this.hosting && c.engageId === this.link?.engageId) {
+    const link = this.link;
+    if (c && c.isReady && this.hosting && link && c.engageId === link.engageId && c.engage.session()?.id === link.sessionId) {
       fn(c.engage);
       return;
     }
-    void this.ensureHost().then((e) => e && fn(e));
+    void this.ensureHost()
+      .then((e) => {
+        if (!e || this.destroyed) return;
+        // The wait timed out: acting on an empty engage doc would do nothing, silently.
+        if (e.session()?.id !== this.link?.sessionId) {
+          this.editor.toast(SESSION_UNREACHABLE);
+          return;
+        }
+        fn(e);
+      })
+      .catch((err: unknown) => {
+        if (!this.destroyed) this.editor.toast(err instanceof Error && err.message ? capitalize(err.message) : "That didn't work.");
+      });
   }
 
   // ---------------------------------------------------------------------
@@ -927,7 +950,7 @@ export class EngageHost implements EngageHostApi {
       this.countTimer = undefined;
       if (this.conn !== c || !this.countDirty) return;
       this.countDirty = false;
-      const n = countParticipants(c.awareness.getStates());
+      const n = countParticipants(c.awareness.getStates(), localParticipants(c.engageId));
       if (n !== this.participants) {
         this.participants = n;
         this.changed();

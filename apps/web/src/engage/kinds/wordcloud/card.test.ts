@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { classic, getTheme } from "@open-board/schema";
+import { classic, getTheme, THEMES, type BoardTheme } from "@open-board/schema";
 import { aggregateWords, layoutCloud, wordcloudKind, type WordCloudDef, type WordCloudResults } from "@open-board/schema/engage";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { setActiveTheme, PALETTE } from "../../../app/engine/theme";
 import type { CardEnv } from "../types";
 import { onCardFrame } from "../frame";
-import { DRAFT_HINT, EMPTY_HINT, cloudColors, cloudLayoutFor, wordcloudCard } from "./card";
+import { luminance } from "../../../app/engine/effects";
+import { DRAFT_HINT, EMPTY_HINT, cardSurfaceColors, cloudColors, cloudLayoutFor, wordcloudCard } from "./card";
 import { fontPx, paintCloud } from "./paint";
 import { resetTweens, tweenPoses, TWEEN_MS } from "./tween";
 
@@ -99,6 +100,28 @@ describe("word cloud card", () => {
     const darkColors = cloudColors("#ffffff");
     expect(darkColors).not.toEqual(light);
     for (const c of darkColors) expect(Object.values(PALETTE).some((s) => s.solid === c) || c === "#ffffff").toBe(true);
+  });
+
+  it("word colors keep 3:1 against the surface as drawn in every theme (glass tint, gradient ends)", () => {
+    const ratio = (a: string, b: string) => {
+      const [x, y] = [luminance(a), luminance(b)];
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    };
+    const smoky: BoardTheme = {
+      ...classic, id: "smoky",
+      canvas: { ...classic.canvas, background: { kind: "solid", color: "#202020" } },
+      geo: { ...classic.geo, glass: { alpha: 0.3, highlight: "#ffffff" } },
+    };
+    for (const t of [...THEMES, smoky]) {
+      setActiveTheme(t);
+      const ink = t.ink.text;
+      const bgs = cardSurfaceColors();
+      if (t.geo.glass) expect(bgs[0]).not.toBe(PALETTE.white.semi);
+      for (const c of cloudColors(ink)) {
+        if (c === ink) continue;
+        for (const bg of bgs) expect(ratio(c, bg), `${t.id} ${c} on ${bg}`).toBeGreaterThanOrEqual(3);
+      }
+    }
   });
 
   it("SVG: one escaped <text> per word", () => {

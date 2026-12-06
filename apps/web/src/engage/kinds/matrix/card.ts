@@ -9,7 +9,9 @@ import {
 import { esc } from "../../../app/engine/export";
 import { PALETTE } from "../../../app/engine/theme";
 import type { CardEnv, KindCanvasUI } from "../types";
-import { fanOut, readableOn, toPx, type Plot } from "./plot";
+import { prefersReducedMotion, requestCardFrame } from "../frame";
+import { fanOut, itemColor, readableOn, toPx, type Plot } from "./plot";
+import { tweenMarkers } from "./tween";
 
 export const MARKER_R = 13;
 const DOT_R = 4;
@@ -49,8 +51,8 @@ export interface MatrixCardLayout {
   markers: Marker[];
 }
 
-/** Item color from the board theme (phones use the classic palette; the number keeps them matched). */
-const swatch = (c: MatrixItem["color"]) => PALETTE[c]?.solid ?? PALETTE.grey.solid;
+/** Item color: the same fixed palette as the phones (plot.ts), not the board theme. */
+const swatch = itemColor;
 
 /** Pure layout for a body box. */
 export function matrixCardLayout(def: MatrixDef, results: MatrixResults | null, env: Pick<CardEnv, "x" | "y" | "w" | "h">): MatrixCardLayout {
@@ -211,7 +213,11 @@ export const matrixCard: KindCanvasUI<MatrixDef, MatrixResults> = {
   drawCard(ctx, def, results, env) {
     const L = layoutOf(def, results, env);
     drawFrame(ctx, def, env, L);
-    for (const m of L.markers) marker(ctx, env, m);
+    // Markers glide to new averages (live canvas only; no tween with reduced motion).
+    const animate = env.animate === true && !prefersReducedMotion();
+    const t = tweenMarkers(env.id, L.markers, L.plot, typeof performance !== "undefined" ? performance.now() : 0, animate);
+    for (const m of t.markers) marker(ctx, env, m);
+    if (t.active) requestCardFrame();
     drawLegend(ctx, env, L);
   },
   drawHover(ctx, def, results, env, point) {
@@ -283,6 +289,7 @@ export const matrixCard: KindCanvasUI<MatrixDef, MatrixResults> = {
     if (L.moreAt) out += t(`+${L.more} more`, L.moreAt.x + 4, L.moreAt.y + ROW_H / 2, 12, env.muted, "start");
     return out;
   },
+  describe: (def, results, hidden) => matrixSummary(def, results, hidden),
   summary(def, results) {
     if (!results || results.respondents === 0) return "No answers yet";
     return matrixRows(def, results)
@@ -294,6 +301,3 @@ export const matrixCard: KindCanvasUI<MatrixDef, MatrixResults> = {
       .join("; ");
   },
 };
-
-/** Screen reader text for the card (re-exported for the app's hidden description). */
-export const matrixCardLabel = matrixSummary;

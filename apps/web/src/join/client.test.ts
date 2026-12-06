@@ -7,7 +7,8 @@ import { CommonDef, EngageDoc, registerKind } from "@open-board/schema/engage";
 import { testKind } from "@open-board/schema/engage/testkind";
 import { engageRoomOptions } from "../sync/room";
 import { ParticipantClient, type ProviderInit, type ProviderLike } from "./client";
-import { cleanupOld, MAX_SEEN, noteSeen, participantKey, participantKeyKey, readSeen, SEEN_KEY } from "./identity";
+import { cleanupOld, loadOfflineSent, MAX_SEEN, noteSeen, offlineKey, participantKey, participantKeyKey, readSeen, saveOfflineSent, SEEN_KEY } from "./identity";
+import * as hostStorage from "../engage/storage";
 import { HOST, memoryStorage, TEST_ENGAGE_ID } from "./testing";
 
 const bgDef = CommonDef.extend({ kind: z.literal("testbg") });
@@ -109,6 +110,31 @@ describe("participant identity", () => {
     expect(readSeen(s).map((e) => e.id)).toEqual([TEST_ENGAGE_ID]);
   });
 
+  it("shares one seen list with the board's host (#92)", () => {
+    expect(noteSeen).toBe(hostStorage.noteSeen);
+    expect(readSeen).toBe(hostStorage.readSeen);
+    expect(SEEN_KEY).toBe(hostStorage.SEEN_KEY);
+  });
+
+  it("offline answers: validated, capped, removed with the session's local data", () => {
+    const s = memoryStorage();
+    expect(loadOfflineSent(TEST_ENGAGE_ID, s)).toEqual(new Set());
+    saveOfflineSent(TEST_ENGAGE_ID, new Set(["shape:abcdef1"]), s);
+    expect(loadOfflineSent(TEST_ENGAGE_ID, s)).toEqual(new Set(["shape:abcdef1"]));
+    s.setItem(offlineKey(TEST_ENGAGE_ID), JSON.stringify(["<img>", 3, "shape:ok12345", "x".repeat(200)]));
+    expect(loadOfflineSent(TEST_ENGAGE_ID, s)).toEqual(new Set(["shape:ok12345"]));
+    s.setItem(offlineKey(TEST_ENGAGE_ID), "{bad");
+    expect(loadOfflineSent(TEST_ENGAGE_ID, s)).toEqual(new Set());
+    saveOfflineSent(TEST_ENGAGE_ID, new Set(), s);
+    expect(s.getItem(offlineKey(TEST_ENGAGE_ID))).toBeNull();
+    // Old session: its marker goes with its key.
+    const old = "Session000000000000001";
+    noteSeen(old, 0, s);
+    saveOfflineSent(old, new Set(["shape:abcdef1"]), s);
+    cleanupOld(TEST_ENGAGE_ID, { now: 8 * DAY, storage: s, deleteDb: () => {} });
+    expect(s.getItem(offlineKey(old))).toBeNull();
+  });
+
   it("ignores a malformed seen list", () => {
     const s = memoryStorage();
     s.setItem(SEEN_KEY, '{"not":"a list"}');
@@ -201,6 +227,28 @@ describe("ParticipantClient", () => {
     expect(c.getView().online).toBe(true);
     window.dispatchEvent(new Event("online"));
     expect(p.disconnects).toBe(1); // not alone: no reconnect
+  });
+
+  it("late: a start and an open in the same frame are seen live; a join into an open activity is late (#174)", () => {
+    const doc = new Y.Doc();
+    const c = new ParticipantClient(TEST_ENGAGE_ID, { connect: false, persist: false, doc, storage: memoryStorage() });
+    clients.push(c);
+    const host = new EngageDoc(doc, "host");
+    // Two transactions, no frame in between (no flush).
+    host.startSession("s1", "Talk", HOST);
+    host.open(createShapeId(), testKind.examples.def);
+    expect(c.getView().current!.late).toBe(false);
+
+    const doc2 = new Y.Doc();
+    Y.applyUpdate(doc2, Y.encodeStateAsUpdate(doc)); // state arrives in one update
+    const c2 = new ParticipantClient(TEST_ENGAGE_ID, { connect: false, persist: false, doc: doc2, storage: memoryStorage() });
+    clients.push(c2);
+    expect(c2.getView().current!.late).toBe(true);
+    const doc3 = new Y.Doc();
+    const c3 = new ParticipantClient(TEST_ENGAGE_ID, { connect: false, persist: false, doc: doc3, storage: memoryStorage() });
+    clients.push(c3);
+    Y.applyUpdate(doc3, Y.encodeStateAsUpdate(doc)); // joins first, then the open state syncs in
+    expect(c3.getView().current!.late).toBe(true);
   });
 
   it("reactions: at most 6 per 3 s", () => {

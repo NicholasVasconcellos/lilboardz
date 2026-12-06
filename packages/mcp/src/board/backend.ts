@@ -16,13 +16,17 @@ export interface EngageHandle {
   doc: Y.Doc;
   /** Participants connected right now (awareness, plan 01 5.7), or null when the backend cannot count. */
   participants(): number | null;
+  /** Another client in the room announces itself as a host ({ r: "h" }). Missing: the backend cannot tell. */
+  hostPresent?(): boolean;
   release(): void;
 }
 export interface OpenEngageOptions {
   /** true: a new session this agent starts (don't wait for peers; keep it up). false: join an existing one. */
   create: boolean;
-  /** The agent's participant key, announced as a host in awareness ({ r: "h", k }). */
+  /** The agent's participant key, announced as a host in awareness ({ r: "h", k }) when `host` is set. */
   key?: string;
+  /** Announce the agent as a host (write calls only: a read must not hide "host away" from participants). */
+  host?: boolean;
 }
 
 export interface BoardBackend {

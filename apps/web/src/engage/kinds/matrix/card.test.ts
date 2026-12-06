@@ -5,7 +5,7 @@ import { INK, PALETTE, setActiveTheme } from "../../../app/engine/theme";
 import { drawActivity, drawActivityHover } from "../../../app/engine/activityCard";
 import type { CardEnv } from "../types";
 import { matrixCard, matrixCardHit, matrixCardLayout, matrixTooltip, MARKER_R } from "./card";
-import { toPx } from "./plot";
+import { itemColor, toPx } from "./plot";
 
 afterEach(() => setActiveTheme(classic));
 
@@ -100,6 +100,23 @@ describe("matrix card drawing", () => {
       expect(c.texts.find((x) => x.t === "Effort")!.fill).toBe(INK);
       expect(matrixCard.cardSvg(d, null, env())).toContain("Effort");
     }
+  });
+  it("item colors are the phones' fixed palette under every theme", () => {
+    const d = def();
+    const color = d.items[0]!.color;
+    for (const th of THEMES) {
+      setActiveTheme(th);
+      const svg = matrixCard.cardSvg(d, res(d, [["a", [["dark01", 10, 20]]]]), env());
+      expect(svg).toContain(`fill="${itemColor(color)}"`);
+      expect(itemColor(color)).toBe(classic.palette[color].solid);
+    }
+  });
+  it("describe: matrixSummary for the card's hidden description", () => {
+    const d = def();
+    const r = res(d, [["a", [["dark01", 62, 80]]]]);
+    expect(matrixCard.describe!(d, r, false)).toContain("1, Dark mode: Effort 62 of 100, Impact 80 of 100");
+    expect(matrixCard.describe!(d, r, true)).toContain("Results hidden. 1 answer.");
+    expect(matrixCard.describe!(d, r, true)).not.toContain("Dark mode");
   });
   it("svg escapes text", () => {
     const d = def({ items: [{ id: "evil01", text: "<b>&", color: "red" }] });

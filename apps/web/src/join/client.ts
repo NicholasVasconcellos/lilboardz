@@ -31,15 +31,17 @@ import { randomId } from "@open-board/schema";
 import { engageRoomOptions } from "../sync/room";
 import type { EngageMediaSource } from "../engage/kinds/types";
 import { PRESENCE_COLORS } from "../sync/presence";
-import { localEngageDoc } from "../engage/localDocs";
+import { joinLocally, localEngageDoc } from "../engage/localDocs";
 import {
   cleanName,
   cleanupOld,
   engageDbName,
   loadName,
+  loadOfflineSent,
   participantKey,
   safeStorage,
   saveName,
+  saveOfflineSent,
   type KeyStorage,
 } from "./identity";
 
@@ -147,6 +149,8 @@ export function colorForKey(key: string): string {
   return PRESENCE_COLORS[h % PRESENCE_COLORS.length]!;
 }
 
+/** One "late" decision per activity, revision and open. */
+const lateTag = (id: string, pub: { revision: number; openedAt: number }) => `${id}|${pub.revision}|${pub.openedAt}`;
 const navOnline = () => typeof navigator === "undefined" || navigator.onLine !== false;
 
 export class ParticipantClient {
@@ -230,6 +234,7 @@ export class ParticipantClient {
       },
     };
     this.key = participantKey(engageId, this.storage);
+    this.offlineSent = loadOfflineSent(engageId, this.storage);
     this.color = colorForKey(this.key);
     this.persistName = opts.name === undefined;
     this.name = opts.name === undefined ? loadName(this.storage) : cleanName(opts.name) || null;
@@ -241,9 +246,16 @@ export class ParticipantClient {
 
     const unsubEngage = this.engage.subscribe(this.schedule);
     this.engage.responses.observe(this.onResponses);
+    this.engage.session_.observe(this.noteLate);
+    this.engage.activitiesMap.observe(this.noteLate);
+    // Answering on the host tab's doc: this awareness isn't broadcast, so count us there (#91).
+    const offLocal = inTab ? joinLocally(engageId, this.key) : () => {};
     this.unsubDoc = () => {
       unsubEngage();
       this.engage.responses.unobserve(this.onResponses);
+      this.engage.session_.unobserve(this.noteLate);
+      this.engage.activitiesMap.unobserve(this.noteLate);
+      offLocal();
     };
     this.doc.on("update", this.onUpdate);
     if (typeof window !== "undefined") {
@@ -302,7 +314,8 @@ export class ParticipantClient {
     };
   };
 
-  private connected(): boolean {
+  /** Whether a write reaches a peer now (no grace period, unlike `view.online`). */
+  connected(): boolean {
     if (!navOnline()) return false;
     return this.connectMode ? this.peers > 0 : true;
   }
@@ -342,6 +355,25 @@ export class ParticipantClient {
     this.answered.set(id, { tag, has });
     return has;
   }
+
+  /**
+   * Decide "late" for the current activity the first time its state is seen. Runs per transaction
+   * on session and activity changes (not per frame): a session start and an open that land in
+   * the same frame are two transactions, so the open is seen live, not as a late join.
+   */
+  private noteLate = () => {
+    const session = this.engage.session();
+    if (!session || session.endedAt !== null) return;
+    const pub = session.current ? this.engage.activity(session.current) : null;
+    if (session.current && pub) {
+      const tag = lateTag(session.current, pub);
+      if (!this.late.has(tag)) {
+        if (this.late.size > 200) this.late.clear();
+        this.late.set(tag, pub.state === "open" && !this.observed);
+      }
+    }
+    this.observed = true;
+  };
 
   private onResponses = (e: Y.YMapEvent<unknown>) => {
     if (!this.answered.size) return;
@@ -384,12 +416,8 @@ export class ParticipantClient {
           revealed: pub.revealed,
           late: false,
         };
-        const tag = `${current.id}|${current.revision}|${current.openedAt}`;
-        if (!this.late.has(tag)) {
-          if (this.late.size > 200) this.late.clear();
-          this.late.set(tag, pub.state === "open" && !this.observed);
-        }
-        current.late = this.late.get(tag)!;
+        this.noteLate();
+        current.late = this.late.get(lateTag(current.id, pub)) ?? false;
         phase = pub.state === "open" ? "activity" : "closed";
       }
       this.observed = true;
@@ -510,9 +538,11 @@ export class ParticipantClient {
   private onUpdate = (_u: Uint8Array, origin: unknown) => {
     if (origin === this || !this.offlineSent.size || !this.connected()) return;
     // A remote update after reconnecting shows the activity still open: our answer made it.
+    const before = this.offlineSent.size;
     for (const id of [...this.offlineSent]) {
       if (this.engage.activity(id)?.state === "open") this.offlineSent.delete(id);
     }
+    if (this.offlineSent.size !== before) saveOfflineSent(this.engageId, this.offlineSent, this.storage);
   };
 
   private onPeers = (e: { webrtcPeers: string[]; bcPeers: string[] }) => {
@@ -607,6 +637,7 @@ export class ParticipantClient {
     if (!this.connected()) {
       this.pending = true;
       this.offlineSent.add(cur.id);
+      saveOfflineSent(this.engageId, this.offlineSent, this.storage);
     }
     this.update();
   }

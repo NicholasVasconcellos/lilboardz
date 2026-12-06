@@ -874,8 +874,9 @@ describe("web embeds", () => {
     const ed = big();
     ed.setCamera({ x: 0, y: 0, z: 2 });
     const s = ed.insertEmbed(parseEmbedUrl(`https://www.youtube.com/shorts/${YT}`)!, { x: 50, y: 60 }) as ShapeOf<"embed">;
-    expect(s.props.w).toBe(240);
-    expect(s.props.h).toBe(Math.round((240 * 480) / 270));
+    // Tall (9:16 Shorts): the long side gets the 480 screen px, so the card fits the viewport.
+    expect(s.props.h).toBe(240);
+    expect(s.props.w).toBe(Math.round((240 * 270) / 480));
     expect(s.x + s.props.w / 2).toBeCloseTo(50);
     expect(s.y + s.props.h / 2).toBeCloseTo(60);
   });
@@ -1104,12 +1105,104 @@ describe("theme hover", () => {
   it("hover never reaches exports", () => {
     const ed = mk();
     ed.applyTheme("glass");
+    ed.setTool("select");
     ed.store.put([sticky("shape:aaaaaa01", "a0")]);
     ed.hoverId = null;
     const plain = exportSvg(ed);
     ed.hoverId = "shape:aaaaaa01";
-    expect(exportSvg(ed)).toBe(plain);
-    expect(plain).toBeTruthy();
+    // The hover is live on the canvas (so the export check below is meaningful)...
+    const draw = vi.mocked(hover.drawHover);
+    draw.mockClear();
+    (ed as unknown as { renderOverlay(): void }).renderOverlay();
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(draw.mock.calls[0]![3].glow).toEqual(getTheme("glass").hover!.glow);
+    // ...but the export neither paints it nor changes.
+    draw.mockClear();
+    const hovered = exportSvg(ed);
+    expect(draw).not.toHaveBeenCalled();
+    expect(hovered).toBe(plain);
+    expect(plain).toContain("<svg");
+  });
+
+  it("hover fade restarts only when the pointer moves to another shape, not after a select or drag hid it", () => {
+    const ed = mk();
+    ed.applyTheme("glass"); // fadeMs 120
+    ed.setTool("select");
+    const a = "shape:aaaaaa01";
+    const b = "shape:aaaaaa02";
+    ed.store.put([sticky(a, "a0"), sticky(b, "a1", 400)]);
+    let now = 1000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const draw = vi.mocked(hover.drawHover);
+    const alphaAt = (t: number) => {
+      now = t;
+      draw.mockClear();
+      (ed as unknown as { renderOverlay(): void }).renderOverlay();
+      return draw.mock.calls.length ? draw.mock.calls[0]![4].alpha : null;
+    };
+    try {
+      ed.hoverId = a;
+      expect(alphaAt(1000)).toBe(0);
+      expect(alphaAt(1060)).toBeCloseTo(0.5);
+      ed.setSelection([a]);
+      expect(alphaAt(2000)).toBeNull();
+      ed.setSelection([]);
+      expect(alphaAt(2001)).toBe(1); // same shape: no new fade
+      ed.interaction = new TranslateInteraction(ed, ptr(10, 10));
+      expect(alphaAt(3000)).toBeNull();
+      ed.interaction = null;
+      expect(alphaAt(3001)).toBe(1);
+      ed.hoverId = b;
+      expect(alphaAt(4000)).toBe(0); // another shape fades in
+      ed.hoverId = null;
+      expect(alphaAt(5000)).toBeNull();
+      ed.hoverId = b;
+      expect(alphaAt(5000)).toBe(0); // left and came back: fades again
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("frames that only step the hover fade skip frame listeners", () => {
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    let now = 1000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const run = () => {
+      const cb = frames.shift();
+      cb?.(now);
+      return !!cb;
+    };
+    try {
+      const ed = mk();
+      ed.applyTheme("dark"); // fadeMs 120
+      ed.setTool("select");
+      ed.store.put([sticky("shape:aaaaaa01", "a0")]);
+      while (run()); // settle startup frames
+      const seen = vi.fn();
+      ed.subscribeFrame(seen);
+      ed.hoverId = "shape:aaaaaa01";
+      ed.requestRender(false);
+      expect(run()).toBe(true); // first hover frame: a real request
+      expect(seen).toHaveBeenCalledTimes(1);
+      now += 30;
+      expect(run()).toBe(true); // fade step
+      now += 30;
+      expect(run()).toBe(true); // fade step
+      expect(seen).toHaveBeenCalledTimes(1);
+      ed.requestRender(false); // any other request still reaches listeners
+      expect(run()).toBe(true);
+      expect(seen).toHaveBeenCalledTimes(2);
+      now += 200;
+      while (run());
+      expect(seen).toHaveBeenCalledTimes(2);
+    } finally {
+      raf.mockRestore();
+      clock.mockRestore();
+    }
   });
 });
 
@@ -1275,6 +1368,12 @@ describe("nested frames (swimlanes)", () => {
     expect(ed.frameAt({ x: 500, y: 20 }, new Set())?.id).toBe(POOL);
   });
 
+  it("frameAt skips frames hidden by private mode", () => {
+    const ed = pool();
+    ed.setHidden((s) => s.id === LANE_B);
+    expect(ed.frameAt({ x: 500, y: 400 }, new Set())?.id).toBe(POOL);
+  });
+
   it("re-sorts when a frame's parent changes", () => {
     const ed = pool();
     ed.zOrder();
@@ -1389,7 +1488,7 @@ describe("fast build", () => {
     expect(bs.find((b) => b.terminal === "start")).toMatchObject({ toId: A, normalizedAnchor: { x: 1, y: 0.5 } });
     expect(bs.find((b) => b.terminal === "end")).toMatchObject({ toId: id, normalizedAnchor: { x: 0, y: 0.5 } });
     await tick();
-    expect(ed.getUi().flow).toBe("chain");
+    expect(ed.getUi().build).toBe("chain");
   });
 
   it("board full mid-write leaves no half-made shape or arrow and keeps the selection", () => {
@@ -1409,7 +1508,7 @@ describe("fast build", () => {
     expect(ed.store.undoManager.redoStack.length).toBe(0);
     expect(ed.textEditor.editingId).toBeNull();
     expect([...ed.selection]).toEqual([A]);
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
   });
 
   it("board full while connecting to a neighbour leaves no half-made arrow and still moves into it", () => {
@@ -1426,7 +1525,7 @@ describe("fast build", () => {
     expect(ed.store.undoManager.undoStack.length).toBe(steps);
     expect(ed.store.undoManager.redoStack.length).toBe(0);
     expect(ed.textEditor.editingId).toBe(B);
-    expect(ed.flow).toMatchObject({ current: B, step: null });
+    expect(ed.build).toMatchObject({ current: B, step: null });
   });
 
   it("Tab during an IME composition does not add a shape", () => {
@@ -1440,6 +1539,22 @@ describe("fast build", () => {
     expect(ed.textEditor.editingId).toBe(b);
     expect(arrows(ed)).toHaveLength(1);
     ed.textEditor.el.dispatchEvent(new CompositionEvent("compositionend"));
+  });
+
+  it("Esc during an IME composition does not stop editing", () => {
+    const ed = mk();
+    ready(ed);
+    alt(ed, "right", false, "canvas");
+    const b = ed.textEditor.editingId!;
+    ed.textEditor.el.dispatchEvent(new CompositionEvent("compositionstart"));
+    editKey(ed, "Escape");
+    expect(ed.textEditor.editingId).toBe(b);
+    ed.textEditor.el.dispatchEvent(new CompositionEvent("compositionend"));
+    // Some browsers send the closing keydown with isComposing after compositionend.
+    editKey(ed, "Escape", { isComposing: true });
+    expect(ed.textEditor.editingId).toBe(b);
+    editKey(ed, "Escape");
+    expect(ed.textEditor.editingId).toBeNull();
   });
 
   it("repeated Alt+Arrow in the textarea chains A→B→C", () => {
@@ -1467,7 +1582,7 @@ describe("fast build", () => {
       expect(p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h).toBe(false);
     }
     await tick();
-    expect(ed.getUi().flow).toBe("fork");
+    expect(ed.getUi().build).toBe("fork");
   });
 
   it("Tab repeats the last direction and Shift+Tab goes the opposite way during a session", () => {
@@ -1485,6 +1600,19 @@ describe("fast build", () => {
     expect(nonArrows(ed)).toHaveLength(3);
   });
 
+  it("Tab falls through and ends the session when the anchor can no longer build", () => {
+    const ed = mk();
+    ready(ed);
+    alt(ed, "bottom", true, "canvas"); // fork at A
+    const b = ed.textEditor.editingId!;
+    ed.store.put([{ ...ed.store.getShape(A)!, isLocked: true }]); // locked by a peer mid-session
+    const t = editKey(ed, "Tab");
+    expect(t.defaultPrevented).toBe(false);
+    expect(ed.build).toBeNull();
+    expect(nonArrows(ed)).toHaveLength(2);
+    expect(ed.textEditor.editingId).toBe(b);
+  });
+
   it("Tab on a sticky outside a session still adds a plain note with no arrow", () => {
     const ed = mk();
     ed.setTool("select");
@@ -1493,7 +1621,7 @@ describe("fast build", () => {
     editKey(ed, "Tab");
     expect(ed.store.shapes().filter((s) => s.type === "sticky")).toHaveLength(2);
     expect(arrows(ed)).toHaveLength(0);
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
   });
 
   it("Option+Arrow in the textarea outside a session is left alone", () => {
@@ -1515,7 +1643,7 @@ describe("fast build", () => {
     expect(ed.store.bindings()).toHaveLength(0);
     expect(ed.store.undoManager.undoStack.length).toBe(before);
     expect([...ed.selection]).toEqual([A]);
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
     expect(ed.textEditor.editingId).toBeNull();
   });
 
@@ -1546,7 +1674,7 @@ describe("fast build", () => {
     type(ed, "Step 2");
     editKey(ed, "Escape");
     expect(ed.store.getShape(b)).toBeTruthy();
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
     expect([...ed.selection]).toEqual([b]);
   });
 
@@ -1566,7 +1694,7 @@ describe("fast build", () => {
     ready(ed, geo(A), geo("shape:aaaaaa02", 0, 400));
     alt(ed, "bottom", true, "canvas"); // fork at A
     ed.textEditor.stop(); // what pointer down does first
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
     ed.setSelection(["shape:aaaaaa02"]);
     alt(ed, "right", false, "canvas");
     expect(ends(ed).at(-1)![0]).toBe("shape:aaaaaa02");
@@ -1612,6 +1740,25 @@ describe("fast build", () => {
     ed.setSelection([A, "shape:aaaaaa02"]);
     expect(alt(ed, "right", false, "canvas").defaultPrevented).toBe(true);
     expect(ed.store.shapes()).toHaveLength(2);
+  });
+
+  it("Alt+Arrow on an ineligible selection says why instead of doing nothing silently", async () => {
+    const ed = mk();
+    ready(ed, geo(A), geo("shape:aaaaaa02", 0, 400));
+    ed.setSelection([A, "shape:aaaaaa02"]);
+    alt(ed, "right", false, "canvas");
+    await tick();
+    expect(ed.getUi().toast).toBe("Select one shape or sticky to build from");
+    // A single arrow: same hint.
+    const ed2 = mk();
+    ready(ed2, geo(A), geo("shape:aaaaaa02", 300, 0));
+    alt(ed2, "right", false, "canvas");
+    ed2.textEditor.stop();
+    ed2.setSelection([arrows(ed2)[0]!.id]);
+    expect(alt(ed2, "right", false, "canvas").defaultPrevented).toBe(true);
+    expect(arrows(ed2)).toHaveLength(1);
+    await tick();
+    expect(ed2.getUi().toast).toBe("Select one shape or sticky to build from");
   });
 
   it("Alt+Arrow connects to the single eligible shape already in the slot instead of creating", () => {
@@ -1664,8 +1811,8 @@ describe("fast build", () => {
     const ed = mk();
     ready(ed);
     ed.quickCreate(A, "right", { mode: "fork" });
-    expect(ed.flow?.fork).toBe(A);
-    ed.flowNext("right");
+    expect(ed.build?.fork).toBe(A);
+    ed.buildNext("right");
     expect(ends(ed).map(([f]) => f)).toEqual([A, A]);
   });
 
@@ -1676,14 +1823,14 @@ describe("fast build", () => {
     expect(ed.quickMode(A, true)).toBe("fork");
     ed.quickCreate(A, "right", { mode: "fork" });
     expect(ed.quickMode(A, false)).toBe("fork");
-    expect(ed.quickMode(ed.flow!.current, false)).toBe("chain");
+    expect(ed.quickMode(ed.build!.current, false)).toBe("chain");
   });
 
   it("a plain hover dot click starts a chain session", () => {
     const ed = mk();
     ready(ed);
     const b = ed.quickCreate(A, "right")!;
-    expect(ed.flow).toMatchObject({ fork: null, current: b, prev: A });
+    expect(ed.build).toMatchObject({ fork: null, current: b, prev: A });
   });
 
   it("remote deletion of the fork shape ends the session", () => {
@@ -1691,7 +1838,7 @@ describe("fast build", () => {
     ready(ed);
     alt(ed, "bottom", true, "canvas");
     ed.store.delete([A]);
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
   });
 
   it("ensureVisible pans only when the box is off screen", () => {
@@ -1721,7 +1868,7 @@ describe("fast build", () => {
     alt(ed, "right", false, "canvas");
     const b = ed.textEditor.editingId!;
     editKey(ed, "Enter", { ctrlKey: true });
-    expect(ed.flow).toBeNull();
+    expect(ed.build).toBeNull();
     expect(ed.store.getShape(b)).toBeTruthy();
   });
 });

@@ -1,11 +1,10 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { classic, getTheme, type ShapeOf } from "@open-board/schema";
-import { clearRoughCache, decimate, opsToD, ROUGH_CACHE_MAX, ROUGH_MIN_ZOOM, roughActive, roughBuilds, roughD, roughSeed, roundedRectD } from "./rough";
+import { clearRoughCache, decimate, opsToD, ROUGH_CACHE_MAX, ROUGH_MIN_ZOOM, roughActive, roughBuilds, roughCacheSize, roughD, roughSeed, roundedRectD } from "./rough";
 import { arrowRough, dashAlpha, dashArray, drawShape, geoRough, rectRough } from "./render";
 import { drawGrid } from "./effects";
 import { shapeToSvg } from "./export";
-import { ensureThemeFonts, themeFontSpecs } from "./fonts";
-import { invalidateTextMetrics, measure } from "./text";
+import { ensureThemeFonts, onFontsChanged, themeFontSpecs, themeUsesFamily } from "./fonts";
 import type { ShapeGeom } from "./shapes";
 import { setActiveTheme } from "./theme";
 
@@ -59,6 +58,41 @@ describe("rough strokes (Paper theme)", () => {
     const b = arrowRough(arrow, route.map((p) => ({ x: p.x + 300, y: p.y + 70 })));
     expect(b.key).toBe(a.key);
     expect(decimate(route).length).toBe(12);
+  });
+
+  it("arrow specs are memoized on the route array (no key rebuild per frame)", () => {
+    const arrow = { id: "shape:ar", props: { kind: "curved" } } as unknown as ShapeOf<"arrow">;
+    const route = Array.from({ length: 40 }, (_, i) => ({ x: i * 10, y: i * 3 }));
+    const a = arrowRough(arrow, route);
+    expect(arrowRough(arrow, route)).toBe(a);
+    // Another shape or kind on the same array is not served the memo.
+    const other = arrowRough({ id: "shape:b", props: { kind: "curved" } } as unknown as ShapeOf<"arrow">, route);
+    expect(other).not.toBe(a);
+    expect(other.key).toContain("shape:b");
+    const straight = arrowRough({ id: "shape:b", props: { kind: "straight" } } as unknown as ShapeOf<"arrow">, route);
+    expect(straight.key).toContain("|l|");
+  });
+
+  it("curved arrow ends sit exactly on the route ends", () => {
+    const pts = [{ x: 0, y: 0 }, { x: 50, y: 30 }, { x: 100, y: 0 }, { x: 150, y: 40 }];
+    const d = roughD("arrow|shape:c|c", "shape:c", () => ({ points: pts, curve: true }));
+    expect(d).toMatch(/^M0 0 /);
+    expect(d).toMatch(/ 150 40$/);
+  });
+
+  it("resizing replaces a shape's sketch instead of adding cache entries", () => {
+    for (let w = 100; w < 160; w++) {
+      const spec = rectRough("geo", "shape:r", w, 100, 0);
+      roughD(spec.key, "shape:r", spec.src);
+    }
+    const s2 = rectRough("sticky", "shape:s", 200, 200, 0);
+    roughD(s2.key, "shape:s", s2.src);
+    expect(roughCacheSize()).toBe(2);
+    // The latest size is still cached.
+    const n = roughBuilds();
+    const last = rectRough("geo", "shape:r", 159, 100, 0);
+    roughD(last.key, "shape:r", last.src);
+    expect(roughBuilds()).toBe(n);
   });
 
   it("cache stays capped", () => {
@@ -210,9 +244,63 @@ describe("theme webfonts", () => {
   it("never rejects (no Font Loading API in tests)", async () => {
     await expect(ensureThemeFonts(paper, 10)).resolves.toBeUndefined();
   });
-  it("invalidateTextMetrics forces a re-measure", () => {
-    const w1 = measure("hello", 10);
-    invalidateTextMetrics();
-    expect(measure("hello", 10)).toBe(w1);
+  it("invalidateTextMetrics forces a re-measure", async () => {
+    // A real measuring context (jsdom has none): widths change once a webfont "loads".
+    let width = 40;
+    const measureText = vi.fn(() => ({ width }));
+    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("test-browser");
+    const gc = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ font: "", measureText } as never);
+    vi.resetModules();
+    try {
+      const text = await import("./text");
+      const w1 = text.measure("hello", 10);
+      width = 60;
+      expect(text.measure("hello", 10)).toBe(w1); // cached
+      text.invalidateTextMetrics();
+      expect(text.measure("hello", 10)).toBeCloseTo((w1 * 60) / 40);
+      expect(measureText).toHaveBeenCalledTimes(2);
+    } finally {
+      ua.mockRestore();
+      gc.mockRestore();
+      vi.resetModules();
+    }
+  });
+
+  it("matches font families against the theme's stacks", () => {
+    expect(themeUsesFamily(paper, "Patrick Hand")).toBe(true);
+    expect(themeUsesFamily(paper, '"Caveat"')).toBe(true);
+    expect(themeUsesFamily(paper, "Some Icon Font")).toBe(false);
+    expect(themeUsesFamily(classic, "Patrick Hand")).toBe(false);
+  });
+
+  it("only theme font loads trigger a redraw, and the listener goes away with the last subscriber", async () => {
+    const fonts = Object.assign(new EventTarget(), { load: () => Promise.resolve([]) });
+    const add = vi.spyOn(fonts, "addEventListener");
+    const remove = vi.spyOn(fonts, "removeEventListener");
+    const desc = Object.getOwnPropertyDescriptor(document, "fonts");
+    Object.defineProperty(document, "fonts", { value: fonts, configurable: true });
+    const loaded = (family: string) => fonts.dispatchEvent(Object.assign(new Event("loadingdone"), { fontfaces: [{ family }] }));
+    const tick = () => new Promise((r) => setTimeout(r, 40));
+    try {
+      setActiveTheme(paper);
+      const fn = vi.fn();
+      const off = onFontsChanged(fn);
+      const off2 = onFontsChanged(() => {});
+      expect(add).toHaveBeenCalledTimes(1);
+      loaded("Some Icon Font");
+      await tick();
+      expect(fn).not.toHaveBeenCalled();
+      loaded("Patrick Hand");
+      await tick();
+      expect(fn).toHaveBeenCalledTimes(1);
+      off();
+      expect(remove).not.toHaveBeenCalled();
+      off2();
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(remove.mock.calls[0]![1]).toBe(add.mock.calls[0]![1]);
+    } finally {
+      if (desc) Object.defineProperty(document, "fonts", desc);
+      else delete (document as { fonts?: unknown }).fonts;
+    }
   });
 });

@@ -92,15 +92,24 @@ export type PointsCheck =
   | { ok: false; reason: "empty" | "over" | "incomplete" | "unknown"; spent: number; unknown?: string };
 
 /**
- * Def-aware check used by the join page, MCP and the response reader (through `check`).
- * Zero entries are dropped. An id that is not an item of the def refuses the whole answer.
+ * Def-aware check used by the join page and new answers (`checkSubmit`, MCP), and leniently by
+ * the response reader (`check`, `aggregatePoints`). Zero entries are dropped. An id that is not an
+ * item of the def refuses the whole answer, unless `lenient`: then it is ignored, so answers given
+ * before an item was removed still count for the other items.
  */
-export function checkPointsResponse(def: Pick<PointsDef, "items" | "total" | "mustSpendAll">, data: PointsResponse): PointsCheck {
+export function checkPointsResponse(
+  def: Pick<PointsDef, "items" | "total" | "mustSpendAll">,
+  data: PointsResponse,
+  opts?: { lenient?: boolean },
+): PointsCheck {
   const known = new Set(def.items.map((i) => i.id));
   const out: Record<string, number> = {};
   let spent = 0;
   for (const [id, n] of Object.entries(data.points)) {
-    if (!known.has(id)) return { ok: false, reason: "unknown", spent, unknown: id };
+    if (!known.has(id)) {
+      if (opts?.lenient) continue;
+      return { ok: false, reason: "unknown", spent, unknown: id };
+    }
     if (n === 0) continue;
     out[id] = n;
     spent += n;
@@ -133,7 +142,7 @@ export function aggregatePoints(def: PointsDef, entries: ResponseEntry<PointsRes
   const sorted = [...entries].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const valid: Array<{ points: Record<string, number>; spent: number }> = [];
   for (const e of sorted) {
-    const c = checkPointsResponse(def, e.env.data);
+    const c = checkPointsResponse(def, e.env.data, { lenient: true });
     if (c.ok) valid.push(c);
     if (valid.length === MAX_RESPONDENTS) break;
   }
@@ -263,12 +272,16 @@ export function pointsExportRows(def: PointsDef, results: PointsResults): Export
 export const pointsKind: ActivityKind<PointsDef, PointsResponse, PointsResults> = {
   kind: "points",
   label: "100 points",
+  cardLabel: (def) => pointsLabel(def.total),
   def: PointsDef,
   response: PointsResponse,
   results: PointsResults,
   keys: "single",
   canChange: true,
   liveFields: ["title", "anonymous", "hideResults", "presenterCanAnswer"],
+  // Item text, colour and order may change while answered; the set of item ids may not (#115).
+  liveChange: (f, a, b) =>
+    f === "items" ? a.items.map((i) => i.id).sort().join("|") === b.items.map((i) => i.id).sort().join("|") : undefined,
   defaults: () =>
     PointsDef.parse({
       kind: "points",
@@ -283,7 +296,14 @@ export const pointsKind: ActivityKind<PointsDef, PointsResponse, PointsResults> 
   ],
   input: PointsInput,
   fromInput: (input: PointsInput) => pointsFromInput(input),
+  // Reading ignores unknown item ids (an item removed while open); new answers must use known ids.
   check: (def, data) => {
+    if (checkPointsResponse(def, data, { lenient: true }).ok) return true;
+    // Refused either way: the strict message names an unknown item first (MCP error text).
+    const c = checkPointsResponse(def, data);
+    return c.ok ? true : pointsCheckMessage(def, c);
+  },
+  checkSubmit: (def, data) => {
     const c = checkPointsResponse(def, data);
     return c.ok ? true : pointsCheckMessage(def, c);
   },

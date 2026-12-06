@@ -9,7 +9,7 @@ import { ACTIVITIES_MAP, MAX_RESPONDENTS } from "./constants";
 import { stampAuth } from "./stampAuth";
 import { RESPONSES_MAP } from "./constants";
 import { engagePeers } from "./doc";
-import { LeaderboardResults, QuizResults, quizKind, standings } from "./quiz";
+import { LeaderboardResults, QUIZ_CLOSE_SKEW_MS, QuizResults, quizKind, standings } from "./quiz";
 import "./kinds";
 
 const quiz = { ...quizKind.examples.def, correct: [1], timeLimitSec: 20 };
@@ -253,14 +253,20 @@ describe("quiz: integrity against participants (review fixes)", () => {
     closeActivity(rig.hostA, rig.cardId, rig.def(), { now: 10, auth });
     // A lagging bridge that hadn't seen the close stamps a late answer with a later clock.
     const seal = auth.seal("sess1", rig.cardId);
-    const late = { rev: 0, at: 11, name: "P1", data: { option: 1, ms: 500 } as { option: number; ms: number; sig?: string } };
-    late.data.sig = seal.sign([0, rig.keys[1]!, 11, 1, 500, "P1", ""]);
+    // Past the co-host clock skew allowance.
+    const at = 10 + QUIZ_CLOSE_SKEW_MS + 1;
+    const late = { rev: 0, at, name: "P1", data: { option: 1, ms: 500 } as { option: number; ms: number; sig?: string } };
+    late.data.sig = seal.sign([0, rig.keys[1]!, at, 1, 500, "P1", ""]);
     rig.hostB.responses.set(`${rig.cardId}|stamp|${rig.keys[1]}`, late);
     revealActivity(rig.board, rig.hostA, rig.cardId, { auth });
     expect(data(rig)).toMatchObject({ answered: 1, correctCount: 1 });
     expect(data(rig).scores.map((x: any) => x.key)).toEqual([rig.keys[0]]);
-    // The same stamp in time would count (the signature itself is valid).
+    // The same stamp in time would count (the signature itself is valid)...
     rig.hostB.responses.set(`${rig.cardId}|stamp|${rig.keys[1]}`, { ...late, at: 9, data: { ...late.data, sig: seal.sign([0, rig.keys[1]!, 9, 1, 500, "P1", ""]) } });
+    expect((rig.hostA.snapshot(rig.cardId, { def: rig.def(), auth, revealed: true })!.data as any).answered).toBe(2);
+    // ...and so does one from a co-host whose clock runs a few seconds ahead (#174).
+    const skewed = 10 + QUIZ_CLOSE_SKEW_MS;
+    rig.hostB.responses.set(`${rig.cardId}|stamp|${rig.keys[1]}`, { ...late, at: skewed, data: { ...late.data, sig: seal.sign([0, rig.keys[1]!, skewed, 1, 500, "P1", ""]) } });
     expect((rig.hostA.snapshot(rig.cardId, { def: rig.def(), auth, revealed: true })!.data as any).answered).toBe(2);
   });
 

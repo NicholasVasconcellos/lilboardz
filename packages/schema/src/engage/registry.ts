@@ -116,6 +116,8 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   kind: string;
   /** "Multiple choice" (UI and MCP descriptions). */
   label: string;
+  /** Card and Engage panel label for one def ("250 points"); default `label`. */
+  cardLabel?(def: D): string;
   /** CommonDef.extend({ kind: z.literal(...), ... }). */
   def: z.ZodType<D>;
   response: z.ZodType<R>;
@@ -128,6 +130,12 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   canChange: boolean;
   /** Def fields that may be edited while open (republished at once). Any other edit needs Stop + Reset. */
   liveFields: readonly string[];
+  /**
+   * A change to one def field while the activity is open or has answers (`lockedChanges`): true
+   * allows it, false locks it, undefined leaves it to `liveFields`. For partial edits, such as
+   * option text with the same option count.
+   */
+  liveChange?(field: string, prev: D, next: D, ctx: DefLockCtx): boolean | undefined;
   defaults(): D;
   aggregate(def: D, responses: ResponseEntry<R>[], ctx: AggregateCtx): S; // pure
   exportRows(def: D, results: S): ExportRow[]; // pure
@@ -219,6 +227,13 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   fullResults?(engage: EngageDoc, activityId: string, boardDef?: unknown): S | null;
 }
 
+/** What `lockedChanges` needs to know about an activity. */
+export interface DefLockCtx {
+  open: boolean;
+  /** Respondents of the current revision. */
+  respondents: number;
+}
+
 const registry = new Map<string, ActivityKind>();
 
 /** Register a kind. Returns unregister. Throws on a duplicate or a bad kind name. */
@@ -246,6 +261,11 @@ export function suspendKinds(): () => void {
 
 export function getKind(kind: unknown): ActivityKind | undefined {
   return typeof kind === "string" ? registry.get(kind) : undefined;
+}
+
+/** Card label for a parsed def: the kind's `cardLabel`, else its `label`. */
+export function kindLabel(kind: ActivityKind, def: AnyDef): string {
+  return kind.cardLabel?.(def) || kind.label;
 }
 
 /** Registration order. */
@@ -320,4 +340,53 @@ export function isBackground(def: unknown): boolean {
   const d = parseDef(def);
   const k = d && getKind(d.kind);
   return !!(k && d && k.background?.(d));
+}
+
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Def fields an edit from `prev` to `next` may not change now (the `liveFields` rule: any other
+ * edit needs Stop + Reset). Nothing is locked while the activity is stopped without answers.
+ * `anonymous` is locked once answers exist, except a switch to anonymous (bridges then strip
+ * the stored names). Empty when either def doesn't parse (an unknown kind can't be judged).
+ * Used by the bridges (`syncDefs`) and the MCP def-write path.
+ */
+export function lockedChanges(prev: unknown, next: unknown, ctx: DefLockCtx): string[] {
+  if (!ctx.open && ctx.respondents === 0) return [];
+  const a = parseDef(prev);
+  const b = parseDef(next);
+  if (!a || !b) return [];
+  if (a.kind !== b.kind) return ["kind"];
+  const kind = getKind(a.kind)!;
+  const out: string[] = [];
+  for (const f of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (sameJson(a[f], b[f])) continue;
+    if (f === "anonymous") {
+      if (ctx.respondents > 0 && b.anonymous === false) out.push(f);
+      continue;
+    }
+    if (!(kind.liveChange?.(f, a, b, ctx) ?? kind.liveFields.includes(f))) out.push(f);
+  }
+  return out;
+}
+
+/**
+ * `next` with the fields `lockedChanges` refuses put back to `prev` (bridges: hold structural
+ * edits a peer or an old client made while answers exist). All of `prev` when the mix doesn't parse.
+ * Compared with redaction (`toPublic`), so a reveal publishing secret fields is not held.
+ */
+export function holdLocked(prev: StoredDef, next: StoredDef, ctx: DefLockCtx): StoredDef {
+  const red = (d: StoredDef) => {
+    const p = parseDef(d);
+    return p ? publicDef(p, false) : d;
+  };
+  const locked = lockedChanges(red(prev), red(next), ctx);
+  if (!locked.length) return next;
+  if (locked.includes("kind")) return prev;
+  const out: Record<string, unknown> = { ...next };
+  for (const f of locked) {
+    if (Object.prototype.hasOwnProperty.call(prev, f)) out[f] = prev[f];
+    else delete out[f];
+  }
+  return parseDef(out) ? (out as StoredDef) : prev;
 }

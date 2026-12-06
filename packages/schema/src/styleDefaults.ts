@@ -130,7 +130,10 @@ export function StyleDefaultsInput(): z.ZodType {
   return inputCache;
 }
 
-/** Later layers win, per type and per key. Missing layers and undefined values are skipped. Returns a new object. */
+/**
+ * Later layers win, per type and per key. Missing layers and undefined values are skipped. Returns a new object.
+ * A geo size belongs to its layer's kind: a layer that sets another kind drops the size from layers below.
+ */
 export function mergeStyleDefaults(...layers: Array<StyleDefaults | null | undefined>): StyleDefaults {
   const out: Record<string, Record<string, unknown>> = {};
   for (const layer of layers) {
@@ -138,6 +141,11 @@ export function mergeStyleDefaults(...layers: Array<StyleDefaults | null | undef
     for (const type of STYLE_TYPES) {
       const src = layer[type] as Record<string, unknown> | undefined;
       if (!src) continue;
+      const below = out[type];
+      if (type === "geo" && below && src.geo !== undefined && src.geo !== (below.geo ?? "rectangle")) {
+        delete below.w;
+        delete below.h;
+      }
       for (const [k, val] of Object.entries(src)) {
         if (val === undefined) continue;
         (out[type] ??= {})[k] = val;

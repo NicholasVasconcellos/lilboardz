@@ -83,7 +83,7 @@ describe("pin editor", () => {
     m.unmount();
   });
   it("the board budget error shows", async () => {
-    vi.mocked(storePicture).mockResolvedValueOnce("This board has too many pictures in pin activities. Delete an old pin activity first.");
+    vi.mocked(storePicture).mockResolvedValueOnce("This board has too many pictures in pin activities. Delete an old pin activity; its picture is removed a day later, which frees up space.");
     const m = mount(base);
     await upload(m.host);
     expect(m.host.querySelector('[role="alert"]')!.textContent).toMatch(/too many pictures/);

@@ -127,6 +127,8 @@ export interface UiToken {
   muted: string;       // --ob-muted (secondary text)
   accent: string;      // --ob-accent (active tool, focus, selection)
   accentSoft: string;  // --ob-accent-soft (active button bg)
+  error: string;       // --ob-error (error text on panels)
+  warn: string;        // --ob-warn (warning text on panels)
   radius: number;      // --ob-radius in CSS px
   shadow: string;      // --ob-shadow (CSS box-shadow value)
   /** Backdrop blur behind panels in CSS px (0 = none). --ob-blur */
@@ -277,7 +279,7 @@ export const BoardThemeSchema = z.object({
     fadeMs: z.number().min(0).max(200).optional(),
   }).optional(),
   ui: z.object({
-    bg: color, panel: color, line: color, ink: color, muted: color, accent: color, accentSoft: color,
+    bg: color, panel: color, line: color, ink: color, muted: color, accent: color, accentSoft: color, error: color, warn: color,
     radius: z.number().min(0), shadow: z.string().max(300), blur: z.number().min(0), font: z.enum(["sans", "serif", "mono", "hand"]),
   }),
   defaults: z.object({

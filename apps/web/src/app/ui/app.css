@@ -6,6 +6,8 @@
   --ob-muted: #6b6e75;
   --ob-accent: #3b5bdb;
   --ob-accent-soft: #e7ecfc;
+  --ob-error: #c92a2a;
+  --ob-warn: #8a5a00;
   --ob-radius: 12px;
   --ob-shadow: 0 1px 2px rgba(29, 31, 35, 0.06), 0 6px 20px rgba(29, 31, 35, 0.08);
   --ob-font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -144,9 +146,15 @@ body {
 .ob-toolbar.is-editing .ob-tb-item:nth-child(2n) > .ob-btn { animation-duration: 0.34s; animation-delay: -0.17s; }
 .ob-tb-item.is-dragging { z-index: var(--ob-z-raised); cursor: grabbing; transition: opacity 0.18s; scale: 1.12; }
 .ob-tb-item.is-dragging > .ob-btn {
-  animation: none !important; background: var(--ob-panel); box-shadow: 0 10px 24px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.12);
+  /* Panel tint over an opaque base: translucent themes (glass, amorphous) must not show through. */
+  animation: none !important; background: linear-gradient(var(--ob-panel), var(--ob-panel)), var(--ob-bg); box-shadow: 0 10px 24px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.12);
 }
 .ob-tb-item.is-leaving { opacity: 0.55; }
+/* Narrow screens: the bar scrolls, so a sideways swipe on an item scrolls it; lift an item up to drag it.
+   The lifted item is a copy drawn on the wrap (the scrolling bar would clip it). */
+@media (max-width: 679.98px) { .ob-toolbar.is-editing .ob-tb-item { touch-action: pan-x; } }
+.ob-tb-ghost { position: absolute; margin: 0; pointer-events: none; }
+.ob-tb-item.is-ghosted { opacity: 0; }
 .ob-tb-x {
   position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
@@ -219,8 +227,8 @@ body {
   position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); pointer-events: none;
   display: flex; flex-direction: column; align-items: center; gap: 8px;
 }
-.ob-flow-hint { white-space: nowrap; opacity: 0.92; }
-@media (pointer: coarse) { .ob-flow-hint { display: none; } }
+.ob-build-hint { white-space: nowrap; opacity: 0.92; }
+@media (pointer: coarse) { .ob-build-hint { display: none; } }
 .ob-toast {
   padding: 10px 16px; border-radius: 999px;
   background: var(--ob-ink); color: var(--ob-on-ink); font-size: 13px; box-shadow: var(--ob-shadow);
@@ -1463,8 +1471,8 @@ html .ob-root :is(.ob-menu, .ob-pop, .ob-cm, .ob-picker, .ob-dialog, .ob-welcome
 .ob-cmd-opt-hint { grid-column: 1 / -1; font: 11px/1.3 ui-monospace, monospace; color: var(--ob-muted); }
 .ob-cmd-help { font-size: 12px; padding: 0 4px; color: var(--ob-muted); }
 .ob-cmd-help:empty { display: none; }
-.ob-cmd-err { color: #c92a2a; }
-.ob-cmd-warn { color: #8a5a00; }
+.ob-cmd-err { color: var(--ob-error); }
+.ob-cmd-warn { color: var(--ob-warn); }
 .ob-high-contrast .ob-cmd-opt[aria-selected="true"] { outline: 2px solid var(--ob-accent); }
 
 /* Guided tutorial (plan 11): practice board top bar, coach card, ring, lesson picker. */

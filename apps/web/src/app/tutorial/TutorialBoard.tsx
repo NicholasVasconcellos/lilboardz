@@ -22,6 +22,7 @@ import { Toast } from "../ui/Toast";
 import { usePrefs, ZoomBar } from "../ui/TopBar";
 import { useAction } from "../ui/useEditor";
 import { useCoachFocusKey } from "../ui/tutorialKeys";
+import { markIntroSeen } from "../ui/IntroDialog";
 import { Coach, type CoachHandle } from "./Coach";
 import { LessonPicker } from "./LessonPicker";
 import { readEnv, visibleLessons } from "./features";
@@ -65,7 +66,11 @@ export default function TutorialBoard({ tour }: { tour: string }) {
   const setShortcutsRef = useRef(setShortcuts);
   setShortcutsRef.current = setShortcuts;
 
-  useEffect(() => tutorialProgress.markSeen(), []);
+  // A first visit straight to ?tour= found the tutorial already: no welcome intro after it.
+  useEffect(() => {
+    tutorialProgress.markSeen();
+    markIntroSeen();
+  }, []);
 
   useEffect(() => {
     let disposed = false;

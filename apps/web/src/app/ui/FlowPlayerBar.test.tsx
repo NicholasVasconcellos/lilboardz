@@ -32,7 +32,7 @@ afterEach(() => {
 const btn = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!;
 
 describe("FlowPlayerBar", () => {
-  it("renders nothing when ui.flow is null", () => {
+  it("renders nothing when ui.playback is null", () => {
     act(() => root.render(<FlowPlayerBar editor={fakeEditor(null)} />));
     expect(host.innerHTML).toBe("");
   });

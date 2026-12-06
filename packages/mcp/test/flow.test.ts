@@ -5,6 +5,7 @@ import { placeNext } from '@open-board/schema';
 import { BoardStore, bounds } from '../src/board/store.js';
 import { BoardApi, MAX_FLOW_STEPS } from '../src/board/api.js';
 import { buildServer } from '../src/tools.js';
+import { CollabDoc } from '@open-board/schema/collab';
 import { setup, principal } from './helpers.js';
 
 const fresh = () => { const doc = new Y.Doc(); return { doc, api: new BoardApi(new BoardStore(doc), false) }; };
@@ -54,6 +55,19 @@ describe('next() modes and flow()', () => {
     expect(api.get(api.next(a!, 'bottom').id).parentId).toBe('page:main'); // y 140..200: centre outside
   });
 
+  it("next() skips a frame private mode hides from this agent (#148)", () => {
+    for (const [agent, want] of [['agent-x', 'page:main'], ['person-1', 'frame']] as const) {
+      const { doc, api } = fresh();
+      const mode = new CollabDoc(doc).startPrivateMode({ key: 'person-1', name: 'P', color: '#123456' });
+      const st = store(api);
+      st.privateTag = { session: mode.id, key: 'person-1' };
+      const [f] = api.create({ type: 'frame', x: -50, y: -50, props: { w: 400, h: 200, name: 'T' } });
+      st.privateTag = { session: mode.id, key: agent };
+      const [a] = api.create({ type: 'geo', x: 0, y: 0, props: { w: 100, h: 60 } });
+      expect(api.get(api.next(a!, 'right').id).parentId).toBe(want === 'frame' ? f : want);
+    }
+  });
+
   it('flow() builds a chain, a branch and a jump back in one call', () => {
     const { api } = fresh();
     const [s] = api.create({ type: 'sticky', x: 0, y: 0 });
@@ -83,6 +97,32 @@ describe('next() modes and flow()', () => {
     expect(() => api.flow(s!, [{ dir: 'right', from: 0 }])).toThrow(/earlier step/);
     expect(() => api.flow(s!, [{ dir: 'right' }, { dir: 'right', from: 1 }])).toThrow(/earlier step/);
     expect(() => api.flow(s!, [{ dir: 'right', from: -1 }])).toThrow(/earlier step/);
+  });
+
+  it('flow() failing partway names the steps already made and attaches their ids', () => {
+    const { api } = fresh();
+    const [s] = api.create({ type: 'geo', x: 0, y: 0 });
+    const before = store(api).shapes().length;
+    let err: unknown;
+    try {
+      api.flow(s!, [{ dir: 'right' }, { dir: 'right' }, { dir: 'right', from: 5 }]);
+    } catch (e) {
+      err = e;
+    }
+    const partial = (err as { partial?: { nodes: string[]; arrows: string[] } }).partial!;
+    expect(partial.nodes).toHaveLength(2);
+    expect(partial.arrows).toHaveLength(2);
+    expect((err as Error).message).toMatch(/earlier step/);
+    expect((err as Error).message).toContain(`steps 0-1 were made first; last node ${partial.nodes[1]}`);
+    // Called directly, the earlier steps stay on the board.
+    expect(store(api).shapes().length).toBe(before + 4);
+    for (const id of [...partial.nodes, ...partial.arrows]) expect(api.get(id).id).toBe(id);
+    // A first step that fails made nothing: plain error, no partial.
+    try {
+      api.flow(s!, [{ dir: 'right', from: 0 }]);
+    } catch (e) {
+      expect((e as { partial?: unknown }).partial).toBeUndefined();
+    }
   });
 });
 

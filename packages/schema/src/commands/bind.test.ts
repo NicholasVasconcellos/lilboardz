@@ -95,6 +95,23 @@ describe("bind", () => {
     expect(r2.values.rows).toBe(4);
   });
 
+  it("reports only the first failed token; later tokens still bind", () => {
+    const g: CommandSpec = {
+      ...spec,
+      params: [
+        { name: "rows", type: { kind: "int", min: 1, max: 20 }, doc: "", positional: true },
+        { name: "cols", type: { kind: "int", min: 1, max: 20 }, doc: "", positional: true },
+        { name: "kind", type: { kind: "enum", values: ["sticky", "rect"] }, doc: "", positional: true },
+      ],
+    };
+    // "4" would also fail kind; only the first failure is shown.
+    const r = bind(g, scan("#g 3, foo, 4").args);
+    expect(r.errors.map((e) => e.param)).toEqual(["cols"]);
+    expect(r.values.rows).toBe(3);
+    expect(r.next).toBeNull();
+    expect(bind(g, scan("#g 3, 4, rect").args).errors).toEqual([]);
+  });
+
   it("a token the rest param can't take names the first param tried", () => {
     const c: CommandSpec = {
       ...spec,

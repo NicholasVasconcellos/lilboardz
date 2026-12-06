@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { Editor } from "../engine/editor";
 import { setKeyOverrides } from "../engine/keymap";
 import { TOOLBAR_KEY } from "../prefs/toolbarLayout";
+import { INTRO_KEY } from "../ui/IntroDialog";
 import * as lib from "../store/library";
 import TutorialBoard from "./TutorialBoard";
 import { TOUR_ANCHORS } from "./anchors";
@@ -63,6 +64,12 @@ describe("TutorialBoard", () => {
     // The comment tool is hidden and Customize is off.
     expect(host.querySelector('.ob-toolbar [data-tb-id="comment"]')).toBeNull();
     expect(host.querySelector('[aria-label="Customize toolbar"]')).toBeNull();
+  });
+
+  it("a direct ?tour= visit marks the welcome intro seen", async () => {
+    expect(localStorage.getItem(INTRO_KEY)).toBeNull();
+    await render("move-around");
+    expect(localStorage.getItem(INTRO_KEY)).toBe("1");
   });
 
   it("card is a non-modal dialog with labelled title and body", async () => {
@@ -177,6 +184,10 @@ describe("TutorialBoard", () => {
   });
 
   it("every TOUR_ANCHORS id is found in rendered chrome", async () => {
+    const found = new Set<string | null>();
+    const collect = () => {
+      for (const e of host.querySelectorAll("[data-tour]")) found.add(e.getAttribute("data-tour"));
+    };
     await render("connect-selected");
     const ed = w.__editor!;
     // Shape tool open (subbar) and two shapes selected (context bar with Group).
@@ -184,34 +195,23 @@ describe("TutorialBoard", () => {
       ed.setTool("geo");
       await flush();
     });
-    const found = new Set([...host.querySelectorAll("[data-tour]")].map((e) => e.getAttribute("data-tour")));
+    collect();
     await act(async () => {
       ed.setTool("select");
       ed.setSelection(ed.store.shapes().map((s) => s.id));
       await flush();
     });
-    for (const e of host.querySelectorAll("[data-tour]")) found.add(e.getAttribute("data-tour"));
-    const missing = TOUR_ANCHORS.filter((id) => !found.has(id) && id !== "arrow-add" && id !== "flow-play");
+    collect();
+    // The arrow + button and Play flow need their lesson's seed selected.
+    for (const [lesson, ref] of [["arrow-add-shape", "r"], ["flow-play", "a"]] as const) {
+      await render(lesson);
+      await act(async () => {
+        w.__editor!.setSelection([w.__tour!.ctx().ref(ref)!]);
+        await flush();
+      });
+      collect();
+    }
+    const missing = TOUR_ANCHORS.filter((id) => !found.has(id));
     expect(missing).toEqual([]);
-  });
-
-  it("the arrow + button carries its anchor", async () => {
-    await render("arrow-add-shape");
-    const ed = w.__editor!;
-    await act(async () => {
-      ed.setSelection([w.__tour!.ctx().ref("r")!]);
-      await flush();
-    });
-    expect(host.querySelector('[data-tour="arrow-add"]')).not.toBeNull();
-  });
-
-  it("the Play flow button carries its anchor", async () => {
-    await render("flow-play");
-    const ed = w.__editor!;
-    await act(async () => {
-      ed.setSelection([w.__tour!.ctx().ref("a")!]);
-      await flush();
-    });
-    expect(host.querySelector('[data-tour="flow-play"]')).not.toBeNull();
   });
 });

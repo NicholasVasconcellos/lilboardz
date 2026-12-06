@@ -27,6 +27,7 @@
 }
 .ob-points-item-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .ob-points-item-value { font-variant-numeric: tabular-nums; font-weight: 700; }
+.ob-points-you { margin: 2px 0 4px; color: var(--ob-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .ob-points-controls { display: flex; align-items: center; gap: 8px; }
 .ob-points-step {
   flex: none; width: 44px; height: 44px;

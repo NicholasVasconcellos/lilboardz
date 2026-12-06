@@ -195,9 +195,13 @@ export const RankingIcon = () => (
   </svg>
 );
 
+/** Card height for `n` items (plan 06, 3.1 sizing rule: 96 + 44 per item). */
+export const rankingCardHeight = (n: number) => 96 + 44 * n;
+
 export const rankingEditor: KindEditorUI<RankingDef> = {
   kind: "ranking",
   icon: <RankingIcon />,
   description: "People put items in order; the board shows the group ranking.",
   Editor: RankingEditor,
+  minHeight: (def) => rankingCardHeight(Array.isArray(def.items) ? def.items.length : 0),
 };

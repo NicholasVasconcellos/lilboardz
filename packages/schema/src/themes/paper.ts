@@ -67,6 +67,8 @@ export const paper: BoardTheme = {
     muted: "#5c5a55",
     accent: INK,
     accentSoft: "#ffe45c",
+    error: "#c92a2a",
+    warn: "#8a5a00",
     radius: 10,
     shadow: `3px 3px 0 ${INK}`,
     blur: 0,

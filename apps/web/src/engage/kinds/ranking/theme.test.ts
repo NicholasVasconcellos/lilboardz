@@ -20,4 +20,12 @@ describe("ranking.css theming", () => {
       expect(value, `${m[1]}: ${m[2]}`).toBe("");
     }
   });
+
+  it("touch targets: answer and editor buttons are at least 44 px", () => {
+    for (const sel of [".ob-rank-btn", ".ob-rank-edit-btn"]) {
+      const rule = new RegExp(`\\${sel} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+      expect(rule, sel).toMatch(/min-width: 44px/);
+      expect(rule, sel).toMatch(/min-height: 44px/);
+    }
+  });
 });

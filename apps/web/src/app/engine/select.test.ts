@@ -4,6 +4,7 @@ import { BoardStore } from "../store";
 import { Editor, type PointerInfo } from "./editor";
 import { setPlatformForTests } from "./platform";
 import * as tools from "./tools";
+import * as cmd from "./commands";
 
 // Multi-select: click matrix, marquee modes, click order, Mac Ctrl-click.
 
@@ -467,5 +468,81 @@ describe("pointer events", () => {
     fire(ed, "pointerdown", { ...at(2), metaKey: true, button: 0 });
     fire(ed, "pointerup", { ...at(2), metaKey: true, button: 0 });
     expect(sel(ed)).toEqual([id(1), id(2)]);
+  });
+});
+
+describe("locked group members (#99)", () => {
+  // Group g: 1 and 2 unlocked, 3 locked.
+  const setup = () => {
+    const ed = mk();
+    ed.store.put([grouped(1, "g"), grouped(2, "g"), sticky(3, { isLocked: true, meta: { groupId: "g" } }), sticky(4)]);
+    return ed;
+  };
+
+  it("a marquee over one member selects the unlocked members only", () => {
+    const ed = setup();
+    marquee(ed, { x: 190, y: -10 }, { x: 310, y: 110 }).up(ptr({ x: 0, y: 0 }));
+    expect(sel(ed).sort()).toEqual([id(1), id(2)]);
+  });
+
+  it("a click on a member selects the unlocked members only", () => {
+    const ed = setup();
+    click(ed, 1);
+    expect(sel(ed).sort()).toEqual([id(1), id(2)]);
+    click(ed, 4);
+    click(ed, 2, { shift: true });
+    expect(sel(ed).sort()).toEqual([id(1), id(2), id(4)]);
+  });
+
+  it("a click on the locked member still selects just that shape", () => {
+    const ed = setup();
+    click(ed, 3);
+    expect(sel(ed)).toEqual([id(3)]);
+  });
+
+  it("agrees with Select same type and Frame contents", () => {
+    const ed = setup();
+    click(ed, 4);
+    cmd.selectSameType(ed);
+    const sameType = sel(ed).sort();
+    expect(sameType).toEqual([id(1), id(2), id(4)]);
+    click(ed, 1);
+    expect(sel(ed).every((x) => sameType.includes(x))).toBe(true);
+  });
+
+  it("context menu on a member and focusItem leave locked members out", () => {
+    const ed = setup();
+    const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: center(2).x, clientY: center(2).y });
+    ed.overlayCanvas.dispatchEvent(ev);
+    expect(sel(ed).sort()).toEqual([id(1), id(2)]);
+    ed.setSelection([]);
+    cmd.focusItem(ed, id(1));
+    expect(sel(ed).sort()).toEqual([id(1), id(2)]);
+    // A linked locked shape is still selected itself, with its group.
+    ed.setSelection([]);
+    cmd.focusItem(ed, id(3));
+    expect(sel(ed).sort()).toEqual([id(1), id(2), id(3)]);
+  });
+});
+
+describe("canSelect (#188)", () => {
+  it("one rule: hidden never, locked only with includeLocked", () => {
+    const ed = mk();
+    ed.store.put([sticky(1), sticky(2, { isLocked: true }), sticky(3)]);
+    ed.setHidden((s) => s.id === id(3));
+    const shapes = [1, 2, 3].map((n) => ed.store.getShape(id(n))!);
+    expect(shapes.map((s) => ed.canSelect(s))).toEqual([true, true, false]);
+    expect(shapes.map((s) => ed.canSelect(s, { includeLocked: false }))).toEqual([true, false, false]);
+  });
+
+  it("Select all and Invert share it: no locked, no hidden", () => {
+    const ed = mk();
+    ed.store.put([sticky(1), sticky(2, { isLocked: true }), sticky(3), sticky(4)]);
+    ed.setHidden((s) => s.id === id(3));
+    ed.selectAll();
+    expect(sel(ed).sort()).toEqual([id(1), id(4)]);
+    ed.setSelection([id(1)]);
+    cmd.invertSelection(ed);
+    expect(sel(ed)).toEqual([id(4)]);
   });
 });

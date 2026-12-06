@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrowEndAim, arrowEndBox, arrowEndReach, arrowEndSide, boxAtArrowEnd, sideMidpoint, sourceBoxFor } from "./arrowEnd";
+import { arrowEndAim, arrowEndBox, arrowEndReach, arrowEndSide, boxAtArrowEnd, routeAim, sideMidpoint, sourceBoxFor } from "./arrowEnd";
 import { elbowLayout } from "./elbow";
 import { OPPOSITE_SIDE } from "./connect";
 import { PLACE_GAP, placeNext } from "./placement";
@@ -17,6 +17,13 @@ describe("arrowEndAim", () => {
     const route = elbowLayout(a, b, 0).route;
     expect(arrowEndAim("elbow", a, b, 0, "end")).toEqual(route[route.length - 2]);
     expect(arrowEndAim("elbow", a, b, 0, "start")).toEqual(route[1]);
+  });
+
+  it("routeAim: nearest route point apart from the tip; repeated tip points are skipped", () => {
+    const route = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 100 }];
+    expect(routeAim(route, "end")).toEqual({ x: 0, y: 100 });
+    expect(routeAim(route, "start")).toEqual({ x: 0, y: 100 });
+    expect(routeAim([{ x: 5, y: 5 }, { x: 5, y: 5 }], "end")).toEqual({ x: 5, y: 5 });
   });
 
   it("curved aims from the control point (default and explicit bend)", () => {

@@ -3,7 +3,15 @@
  * mapping (y grows upward), clamping, and fan-out of markers at the same spot.
  * No engine or DOM imports.
  */
-import { MATRIX_SCALE } from "@open-board/schema/engage";
+// Leaf module: the theme library (index) would add every theme to the join page.
+import { classic } from "@open-board/schema/themes/classic";
+import { MATRIX_SCALE, type MatrixItem } from "@open-board/schema/engage";
+
+/**
+ * Item color, one fixed palette (classic) for the board card and the phones, so an item
+ * has the same color everywhere whatever the board theme. The number still marks it too.
+ */
+export const itemColor = (c: MatrixItem["color"]) => classic.palette[c]?.solid ?? classic.palette.grey.solid;
 
 export interface Plot {
   x: number;

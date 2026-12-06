@@ -11,11 +11,14 @@ import {
   canRebind,
   getBinding,
   overrideConflicts,
+  sameChord,
   sanitizeOverrides,
   withChordRemoved,
   type ActionId,
   type ChordClash,
+  type KeyBinding,
   type KeyOverrideMap,
+  type KeyPlatform,
 } from "@open-board/schema/keymap";
 import { setKeyOverrides } from "../engine/keymap";
 import { platform } from "../engine/platform";
@@ -44,7 +47,9 @@ export function parseKeyOverrides(raw: string | null | undefined): KeyOverrideMa
   }
 }
 
-const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+/** Same presses in the same order, compared normalized ("ctrl+z" is "mod+z" on Mac). */
+const sameList = (b: KeyBinding, a: readonly string[], c: readonly string[], p: KeyPlatform) =>
+  a.length === c.length && a.every((x, i) => sameChord(b, x, c[i]!, p));
 
 export class KeyOverridesStore {
   private map: KeyOverrideMap = {};
@@ -79,8 +84,9 @@ export class KeyOverridesStore {
     // An override equal to the entry's shown defaults is not stored.
     for (const [id, chords] of Object.entries(next)) {
       const b = getBinding(id as ActionId);
-      const defaults = (platform() === "mac" && b.mac) || b.keys || [];
-      if (sameList(chords, defaults) && !b.aliases?.length) delete next[id];
+      const p = platform();
+      const defaults = (p === "mac" && b.mac) || b.keys || [];
+      if (sameList(b, chords, defaults, p) && !b.aliases?.length) delete next[id];
     }
     this.map = sanitizeOverrides(next).overrides;
     try {

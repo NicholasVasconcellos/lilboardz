@@ -32,6 +32,11 @@ export function choiceDuplicate(rows: string[]): boolean {
   return false;
 }
 
+export const CHOICE_EDITOR_COPY = {
+  tooFew: "Not saved: add at least 2 options. The card keeps its last saved options until then.",
+  lockedCount: (n: number) => `Not saved: this activity has answers, so it needs all ${n} options filled.`,
+} as const;
+
 export function ChoiceEditor({ def: raw, onChange, locked = false }: KindEditorProps<ChoiceDef>) {
   // Stored defs may predate a default; fill them so every control has a value.
   const def: ChoiceDef = { ...raw, maxVotes: raw.maxVotes ?? 1, showAs: raw.showAs ?? "count", chart: raw.chart ?? "bars", options: raw.options ?? [] };
@@ -52,6 +57,14 @@ export function ChoiceEditor({ def: raw, onChange, locked = false }: KindEditorP
   }, [focusRow]);
 
   const filled = rows.map(clean).filter(Boolean);
+  // Rows that can't be written (too few options, or a changed count while locked): say so plainly.
+  const notSaved =
+    filled.length < MIN_CHOICE_OPTIONS
+      ? CHOICE_EDITOR_COPY.tooFew
+      : locked && !sameText(rows, def)
+        ? CHOICE_EDITOR_COPY.lockedCount(def.options.length)
+        : null;
+  const notSavedId = `${uid}-unsaved`;
   const limit = Math.max(1, Math.min(def.maxVotes, def.options.length));
   const multi = def.maxVotes > 1;
 
@@ -101,6 +114,8 @@ export function ChoiceEditor({ def: raw, onChange, locked = false }: KindEditorP
               maxLength={MAX_CHOICE_OPTION_TEXT * 2}
               placeholder={`Option ${i + 1}`}
               value={r}
+              aria-invalid={notSaved && !clean(r) ? true : undefined}
+              aria-describedby={notSaved ? notSavedId : undefined}
               onChange={(e) => setRow(i, e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && i === rows.length - 1 && !locked) {
@@ -128,8 +143,10 @@ export function ChoiceEditor({ def: raw, onChange, locked = false }: KindEditorP
           + Add option
         </button>
       )}
-      {filled.length < MIN_CHOICE_OPTIONS && (
-        <p className="ob-engage-error" role="alert">Add at least 2 options</p>
+      {notSaved && (
+        <p id={notSavedId} className="ob-engage-error" role="alert">
+          {notSaved}
+        </p>
       )}
       {choiceDuplicate(rows) && <p className="ob-pop-help" role="note">Two options are the same.</p>}
       {locked && (

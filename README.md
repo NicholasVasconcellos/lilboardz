@@ -115,6 +115,8 @@ npm run build
 # serve apps/web/dist with any web server
 ```
 
+The board app (`/app/`) won't start inside a frame from its own origin, so a page on the same site can't frame it. This stops web embeds that redirect back to the app from running it with same-origin access. To frame it, serve the app from a different origin than the page around it.
+
 More in the [self-hosting page](https://lilboardz.com/self-hosted-whiteboard/).
 
 ## Develop

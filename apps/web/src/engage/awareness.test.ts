@@ -24,4 +24,8 @@ describe("engage awareness", () => {
     for (let i = 0; i < MAX_AWARENESS_READ + 100; i++) states.set(i, { r: "p", k: `p${String(i).padStart(6, "0")}` });
     expect(countParticipants(states)).toBe(MAX_AWARENESS_READ);
   });
+  it("countParticipants adds local keys once", () => {
+    const states = new Map<number, unknown>([[1, { r: "p", k: "partkey01" }]]);
+    expect(countParticipants(states, ["partkey01", "partkey02"])).toBe(2);
+  });
 });

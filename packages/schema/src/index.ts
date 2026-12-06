@@ -23,6 +23,7 @@ export * from "./meta";
 export * from "./elbow";
 export * from "./graph";
 export * from "./layout";
+export * from "./layoutArrows";
 export * from "./keymap";
 export * from "./connect";
 export * from "./select";

@@ -1,6 +1,6 @@
 import { ThemePicker } from "./ThemePicker";
 import { keepCanvasFocus } from "./canvasFocus";
-import { isDefault, setToolbarEditing, toolbarLayout } from "../prefs/toolbarLayout";
+import { isDefault, setToolbarEditing, toolbarLayout, useToolbarLayout } from "../prefs/toolbarLayout";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BOARD_ICONS, type BoardIcon } from "@open-board/schema";
 import { APP_NAME, LICENSE, REPO_URL } from "../../config";
@@ -358,7 +358,7 @@ export function mainMenuItems(o: {
   ];
 }
 
-function MainMenu({ editor, actions }: { editor: Editor; actions: MenuActions }) {
+export function MainMenu({ editor, actions }: { editor: Editor; actions: MenuActions }) {
   useKeymapVersion(); // labels follow custom shortcuts
   const { open, setOpen, ref, close } = usePopover();
   const ui = useUi(editor);
@@ -366,6 +366,7 @@ function MainMenu({ editor, actions }: { editor: Editor; actions: MenuActions })
   const detected = useSyncExternalStore(prefs.subscribe, prefs.getDetected);
   const [fullscreen, toggleFullscreen] = useFullscreen();
   const [kbOpen, setKbOpen] = useState(false);
+  useToolbarLayout(); // "Reset toolbar" enables and disables while the menu is open
   return (
     <div className="ob-menu-wrap" ref={ref}>
       <button

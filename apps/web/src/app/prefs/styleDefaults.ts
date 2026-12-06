@@ -20,15 +20,31 @@ export class StyleDefaultsStore {
   private value: StyleDefaults;
   private listeners = new Set<() => void>();
 
-  constructor(private readonly storage: Storage | null = defaultStorage()) {
+  /** `events` gets `storage` events, so another tab's changes show here (default: window, with real storage). */
+  constructor(
+    private readonly storage: Storage | null = defaultStorage(),
+    events: Pick<EventTarget, "addEventListener"> | null = storage && typeof window !== "undefined" ? window : null,
+  ) {
+    this.value = this.load();
+    events?.addEventListener("storage", (e) => {
+      const key = (e as StorageEvent).key;
+      if (key !== STYLE_DEFAULTS_KEY && key !== null) return;
+      const next = this.load();
+      if (JSON.stringify(next) === JSON.stringify(this.value)) return;
+      this.value = next;
+      for (const l of this.listeners) l();
+    });
+  }
+
+  private load(): StyleDefaults {
     let v: unknown = null;
     try {
-      const raw = storage?.getItem(STYLE_DEFAULTS_KEY);
+      const raw = this.storage?.getItem(STYLE_DEFAULTS_KEY);
       if (raw) v = JSON.parse(raw);
     } catch {
       /* blocked storage or bad JSON */
     }
-    this.value = parseStyleDefaults(v);
+    return parseStyleDefaults(v);
   }
 
   /** Current defaults; the same object until they change. */

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   parseEmbedUrl, parseWebEmbedUrl, embedSrc, embedOpenUrl, embedSiteName, embedFrameAttrs, embedKeepsAspect,
   EMBED_PROVIDERS, type EmbedSource,
@@ -85,6 +85,22 @@ describe("generic links", () => {
       source: { provider: "web", url: "https://www.example.com/a/b?c=1#frag" }, title: "example.com", w: 640, h: 480,
     });
     expect(embedSiteName({ provider: "web", url: "https://www.example.com/x" })).toBe("www.example.com");
+  });
+  it("embedSiteName parses each web URL once (cached per source string)", () => {
+    const Real = URL;
+    let made = 0;
+    vi.stubGlobal("URL", class extends Real {
+      constructor(u: string | URL, base?: string | URL) { made++; super(u, base); }
+    });
+    try {
+      const a = { provider: "web" as const, url: "https://cache-a.example.com/p" };
+      for (let i = 0; i < 5; i++) expect(embedSiteName(a)).toBe("cache-a.example.com");
+      expect(made).toBe(1);
+      expect(embedSiteName({ provider: "web", url: "https://cache-b.example.com/" })).toBe("cache-b.example.com");
+      expect(made).toBe(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it("provider host with an unknown path becomes a web source", () => {
     expect(src("https://www.youtube.com/@somechannel")).toEqual({ provider: "web", url: "https://www.youtube.com/@somechannel" });

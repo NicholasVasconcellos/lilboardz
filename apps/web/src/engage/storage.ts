@@ -1,7 +1,8 @@
 /**
  * Per-browser engage storage (plan 01, 4.7). `open-board:engage:seen` lists the engage
  * docs this browser keeps in IndexedDB (`engage-<id>`); docs older than 7 days are
- * deleted on load. No app imports: the join page may use this too.
+ * deleted on load. The only implementation of that list: the board's host and the join
+ * page (`join/identity.ts`) both use it. No app imports.
  */
 import { BOARD_ID_RE } from "@open-board/schema";
 
@@ -31,6 +32,7 @@ export function readSeen(storage: Store | null = safeStorage()): Seen[] {
     if (!Array.isArray(v)) return [];
     return v
       .filter((e): e is Seen => !!e && typeof e === "object" && typeof e.id === "string" && BOARD_ID_RE.test(e.id) && Number.isFinite(e.at))
+      .filter((e, i, all) => all.findIndex((o) => o.id === e.id) === i)
       .slice(0, SEEN_MAX);
   } catch {
     return [];
@@ -45,9 +47,24 @@ function writeSeen(list: Seen[], storage: Store | null) {
   }
 }
 
-/** Remember (or refresh) an engage doc this browser stores. */
-export function noteSeen(engageId: string, now = Date.now(), storage: Store | null = safeStorage()) {
-  writeSeen([{ id: engageId, at: now }, ...readSeen(storage).filter((e) => e.id !== engageId)], storage);
+/**
+ * Remember (or refresh) an engage doc this browser stores. Returns the ids whose local data
+ * should be deleted: not seen for 7 days, or pushed off the end of the list (last 20 kept).
+ */
+export function noteSeen(engageId: string, now = Date.now(), storage: Store | null = safeStorage()): string[] {
+  const all = [{ id: engageId, at: now }, ...readSeen(storage).filter((e) => e.id !== engageId)];
+  const keep = all.filter((e) => e.id === engageId || now - e.at <= SEEN_TTL_MS).slice(0, SEEN_MAX);
+  writeSeen(keep, storage);
+  return all.filter((e) => !keep.includes(e)).map((e) => e.id);
+}
+
+/** Delete an engage doc's IndexedDB copy. Best effort. */
+export function deleteEngageDb(name: string) {
+  try {
+    if (typeof indexedDB !== "undefined") indexedDB.deleteDatabase(name);
+  } catch {
+    /* ignore */
+  }
 }
 
 /**
@@ -59,13 +76,7 @@ export function cleanupSeen(
 ): string[] {
   const storage = opts.storage === undefined ? safeStorage() : opts.storage;
   const now = opts.now ?? Date.now();
-  const del = opts.deleteDb ?? ((name: string) => {
-    try {
-      if (typeof indexedDB !== "undefined") indexedDB.deleteDatabase(name);
-    } catch {
-      /* ignore */
-    }
-  });
+  const del = opts.deleteDb ?? deleteEngageDb;
   let raw: unknown;
   try {
     raw = JSON.parse(storage?.getItem(SEEN_KEY) ?? "[]");

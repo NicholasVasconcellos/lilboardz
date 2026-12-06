@@ -3,7 +3,7 @@
  * step, "Must use all points". While answers exist (`locked`), only item text, colour and
  * order can change: ids stay stable, so answers still match.
  */
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { cleanText } from "@open-board/schema/collab";
 import { COLORS } from "@open-board/schema";
 type ColorName = (typeof COLORS)[number];
@@ -47,6 +47,31 @@ export function itemsError(rows: Row[]): string | null {
   return null;
 }
 
+/**
+ * Local rows (with an unsaved error) rebased onto a def that changed under them (a remote edit):
+ * fields the user changed keep the local value, the rest follow the new def; items removed on
+ * either side drop out, remote additions appear, rows added locally stay at the end.
+ */
+export function rebaseRows(base: readonly Row[], rows: readonly Row[], next: readonly Row[]): Row[] {
+  const baseById = new Map(base.map((r) => [r.id, r]));
+  const localById = new Map(rows.map((r) => [r.id, r]));
+  const nextIds = new Set(next.map((r) => r.id));
+  const out: Row[] = [];
+  for (const n of next) {
+    const local = localById.get(n.id);
+    const was = baseById.get(n.id);
+    if (!local) {
+      if (!was) out.push(n);
+      continue;
+    }
+    const text = was && local.text === was.text ? n.text : local.text;
+    const color = was && local.color === was.color ? n.color : local.color;
+    out.push(color ? { id: n.id, text, color } : { id: n.id, text });
+  }
+  for (const r of rows) if (!baseById.has(r.id) && !nextIds.has(r.id)) out.push(r);
+  return out;
+}
+
 const totalOk = (v: number) => Number.isInteger(v) && v >= MIN_POINTS_TOTAL && v <= MAX_POINTS_TOTAL;
 
 type EditorProps = { def: PointsDef; onChange(def: PointsDef): void; locked?: boolean };
@@ -59,11 +84,20 @@ export function PointsEditor({ def: raw, ...rest }: EditorProps) {
 }
 
 function PointsFields({ def, onChange, locked = false }: EditorProps) {
-  // Local rows keep what the user is typing (an empty or duplicate name is not saved until fixed).
-  const [rows, setRows] = useState<Row[] | null>(null);
+  // Local rows keep what the user is typing (an empty or duplicate name is not saved until fixed),
+  // with the def items they started from, so a remote edit meanwhile is merged in, not lost.
+  const [local, setLocal] = useState<{ base: readonly Row[]; rows: Row[] } | null>(null);
   const [totalDraft, setTotalDraft] = useState<string | null>(null);
+  const ids = useId();
+  const itemsErrId = `${ids}-items-err`;
+  const totalErrId = `${ids}-total-err`;
+  const rows = local && (local.base === def.items ? local.rows : rebaseRows(local.base, local.rows, def.items));
+  const setRows = (next: Row[] | null) => setLocal(next && { base: def.items, rows: next });
   const shown: Row[] = rows ?? def.items;
   const err = itemsError(shown);
+  const names = shown.map((r) => cleanText(r.text, MAX_POINTS_ITEM_TEXT).toLowerCase());
+  /** The row's own name is missing or repeated. */
+  const rowBad = (i: number) => !names[i] || names.indexOf(names[i]!) !== names.lastIndexOf(names[i]!);
   const totalNum = Number(totalDraft ?? def.total);
   const totalErr = totalOk(totalNum) ? null : POINTS_EDITOR_COPY.total;
 
@@ -111,6 +145,8 @@ function PointsFields({ def, onChange, locked = false }: EditorProps) {
               aria-label={`Item ${i + 1}`}
               maxLength={MAX_POINTS_ITEM_TEXT}
               value={r.text}
+              aria-invalid={err ? rowBad(i) : undefined}
+              aria-describedby={err ? itemsErrId : undefined}
               onChange={(e) => update(i, { text: e.target.value })}
             />
             <button type="button" className="ob-pill" aria-label={`Move item ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
@@ -140,7 +176,7 @@ function PointsFields({ def, onChange, locked = false }: EditorProps) {
       >
         Add item
       </button>
-      {err && <p className="ob-engage-error" role="alert">{err}</p>}
+      {err && <p id={itemsErrId} className="ob-engage-error" role="alert">{err}</p>}
 
       <label className="ob-pop-label" htmlFor="ob-points-total">Total points</label>
       <input
@@ -153,6 +189,7 @@ function PointsFields({ def, onChange, locked = false }: EditorProps) {
         disabled={locked}
         value={totalDraft ?? String(def.total)}
         aria-invalid={!!totalErr}
+        aria-describedby={totalErr ? totalErrId : undefined}
         onChange={(e) => {
           setTotalDraft(e.target.value);
           const v = Number(e.target.value);
@@ -163,7 +200,7 @@ function PointsFields({ def, onChange, locked = false }: EditorProps) {
           if (!totalErr) setTotalDraft(null);
         }}
       />
-      {totalErr && <p className="ob-engage-error" role="alert">{totalErr}</p>}
+      {totalErr && <p id={totalErrId} className="ob-engage-error" role="alert">{totalErr}</p>}
 
       <label className="ob-pop-label" htmlFor="ob-points-step">Step</label>
       <select

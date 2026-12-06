@@ -13,6 +13,7 @@ import {
   type ActivityKind, type ActivitySnapshot, type EngageDoc,
 } from '@open-board/schema/engage';
 import { resultsOf, shapeOut, type ActivityView } from './board/api.js';
+import { kindView } from './kindViews.js';
 import type { Principal } from './auth/principal.js';
 import { SCOPES } from './auth/principal.js';
 import { BoardError } from './errors.js';
@@ -237,16 +238,19 @@ const kindLine = (k: ActivityKind) => `${k.kind} (${k.label}), e.g. ${JSON.strin
 const QA_RESPONSE_HELP = `qa: {"action":"ask","text":"...","anonymous"?:true} (returns questionId and status live or pending; up to maxPerPerson open questions, ${QA_MAX_QUESTIONS} per Q&A) or {"action":"upvote","questionId":"...","on"?:false} (one vote per person, not on your own) or {"action":"withdraw","questionId":"..."}`;
 const responseLine = (k: ActivityKind) => k.kind === 'qa' ? QA_RESPONSE_HELP : !k.examples.responses.length
   ? `${k.kind}: nothing to answer`
-  : `${k.kind}: ${k.examples.responses.slice(0, 3).map((r) => JSON.stringify(r)).join(' or ')}${k.keys === 'multi' ? ' (one per itemId)' : ''}${k.fillResponse ? ' (time fields are optional: measured from the start)' : ''}${!k.canChange ? ' (final: cannot be changed)' : ''}`;
+  : `${k.kind}: ${k.examples.responses.slice(0, 3).map((r) => JSON.stringify(r)).join(' or ')}${k.keys === 'multi' ? ' (one per itemId)' : ''}${k.fillResponse ? ' (time fields are optional: measured from the start)' : ''}${!k.canChange ? ' (final: cannot be changed)' : ''}${kindView(k.kind)?.hint ?? ''}`;
 const QA_OP_HELP = `For qa cards: payload { op: ${QA_OPS.join(' | ')}, questionId } (approve, hide, answer, restore, highlight need questionId; next shows the top live question; answer_next marks the shown one answered and shows the next; stamp_live before turning moderation on keeps live questions live). Works after stop too; returns the questions.`;
 
 /** A model's answer in the kind's friendlier MCP shape (`responseInput`), converted to the stored response. */
 function kindResponse(publishedDef: unknown, response: unknown): unknown {
   const def = parseDef(publishedDef);
   const kind = def && getKind(def.kind);
-  if (!def || !kind?.responseInput) return response;
+  const view = def ? kindView(def.kind) : undefined;
+  if (!def || (!kind?.responseInput && !view?.input)) return response;
   try {
-    return kind.responseInput(def, response);
+    const viewed = view?.input?.(def, response);
+    if (viewed !== undefined) return viewed;
+    return kind?.responseInput ? kind.responseInput(def, response) : response;
   } catch (e) {
     throw new BoardError('invalid_input', e instanceof Error ? e.message : 'bad response');
   }
@@ -1511,7 +1515,6 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
     else {
       if (response === undefined) throw new BoardError('invalid_input', 'response is required');
       const d = parseDef((card.props as { def: unknown }).def);
-      if (kind && !kind.canChange && !kind.respondOp && engage.myResponses(id, ctx.me.key).length) throw new BoardError('invalid_input', 'already answered');
       if (kind?.respondOp) extra = kind.respondOp(engage, id, ctx.me.key, response, who, Date.now(), itemId);
       else {
         const input = kindResponse(pub.def, response);
@@ -1562,6 +1565,12 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
         : full;
       // Rows from the same live results (the board snapshot may be capped or masked).
       out.rows = resultsOf(raw, { data: full } as ActivitySnapshot).rows;
+    }
+    // Kind-specific view (plans 04, 06, 07 section 6): extra top-level fields from the same results.
+    const view = def && kindView(def.kind);
+    if (view?.results) {
+      const mine = ctx.engage?.activity(id) ? ctx.engage.myResponses(id, ctx.me.key)[0]?.env.data : undefined;
+      Object.assign(out, view.results(def, out.results, mine));
     }
     if (includeResponses) {
       const engage = ctx.engage;

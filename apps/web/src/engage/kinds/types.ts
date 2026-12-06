@@ -27,7 +27,7 @@ export interface ParticipantProps<D = any, R = any> {
   seed?: string;
 }
 
-/** What a kind's whole-screen participant UI gets (quiz, leaderboard). */
+/** What a kind's whole-screen participant UI gets (quiz, leaderboard, open-ended). */
 export interface KindScreenProps<D = any, S = any> {
   def: D;
   activityId: string;
@@ -44,9 +44,12 @@ export interface KindScreenProps<D = any, S = any> {
   results: S | null;
   name: string | null;
   participantKey: string;
+  color: string;
   online: boolean;
+  /** Whether a write reaches a peer now: unlike `online`, no grace period after peers drop. */
+  connected(): boolean;
   hostSeen: boolean;
-  /** Read-only access to the engage doc (stamps, other activities). Never write to it. */
+  /** The engage doc. Write only this participant's own entries, through the schema helpers (open-ended); else use `send`. */
   engage: EngageDoc;
   /** Write this participant's answer. Throws when it can't. */
   send(data: unknown): void;
@@ -71,30 +74,13 @@ export interface JoinScreenProps<D = any> {
   onChangeName?(): void;
 }
 
-/**
- * Props of a kind that runs its own participant screen (several answers, remove, likes):
- * it writes to the engage doc itself, through the schema helpers.
- */
-export interface SessionProps<D = any> {
-  def: D;
-  activityId: string;
-  engage: EngageDoc;
-  me: { key: string; name: string | null; color: string };
-  state: "open" | "closed";
-  /** Results hidden from the audience. */
-  hidden: boolean;
-  online: boolean;
-  /** Renders the screen heading (an `<h1>` on the join page). */
-  heading(text: string): React.ReactNode;
-}
-
 export interface KindJoinUI<D = any, R = any, S = any> {
   kind: string;
   Participant: React.FC<ParticipantProps<D, R>>;
-  /** Optional: replaces the generic answer / Send / results flow with the kind's own screens (quiz, leaderboard). */
+  /** Optional: replaces the generic answer / Send / results flow with the kind's own screens (quiz, leaderboard, open-ended). */
   LiveScreen?: React.FC<KindScreenProps<D, S>>;
-  /** Optional: replaces the send / sent / closed screens with the kind's own (open-ended). */
-  Session?: React.FC<SessionProps<D>>;
+  /** A question to confirm before Send ("20 points are left. Send anyway?"), or null to send at once. */
+  confirmSend?(def: D, value: R): string | null;
   /** `mine`: this participant's latest sent answer (raw; parse before use), or null. */
   ParticipantResults?: React.FC<{ def: D; results: S; media?: EngageMediaSource; mine?: unknown }>;
   /** Full screen instead of Participant + Send (the kind writes through `engage`). Used for background activities. */
@@ -102,6 +88,18 @@ export interface KindJoinUI<D = any, R = any, S = any> {
   /** Button text and badge for a background activity on the join page. */
   backgroundLabel?: string;
   badge?(engage: EngageDoc, activityId: string): { count: number; dot: boolean } | null;
+  /** Optional: this participant's own sent answer on the sent (J6) and closed (J7) screens (ranking: their order). */
+  ParticipantSent?: React.FC<ParticipantSentProps<D>>;
+}
+
+/** Props of a kind's own-answer view on the sent and closed screens. */
+export interface ParticipantSentProps<D = any> {
+  def: D;
+  /** This participant's latest sent answer (raw; parse before use). */
+  mine: unknown;
+  state: "open" | "closed";
+  /** The core shows "Change answer" while open. */
+  canChange: boolean;
 }
 
 export interface CardEnv {
@@ -133,6 +131,11 @@ export interface KindCanvasUI<D = any, S = any> {
   cardSvg(def: D, results: S | null, env: CardEnv): string;
   /** One line, for the Engage panel list. */
   summary(def: D, results: S | null): string;
+  /**
+   * Optional screen reader description of the card (the hidden description slot). Without it the
+   * app uses label, title and `summary`. `hidden`: results hidden from the audience.
+   */
+  describe?(def: D, results: S | null, hidden: boolean): string;
   /** Draw the body also while results are hidden (`env.hidden`); otherwise the card says "Results hidden". */
   drawsHidden?: boolean;
   /** Footer line instead of the answer count (results present). */
@@ -218,6 +221,11 @@ export interface KindEditorUI<D = any> {
   Review?: React.FC<ReviewProps>;
   /** Menu label that opens Review ("Review answers"). */
   reviewLabel?: string;
+  /**
+   * Card height the def needs (ranking: grows with the item count). When an edit changes it, a
+   * shorter card grows to it in the same undo step; a card is never shrunk.
+   */
+  minHeight?(def: D): number;
 }
 
 /** A tiny keyed registry. register() returns unregister. */

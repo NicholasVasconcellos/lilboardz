@@ -10,7 +10,7 @@ import * as Y from 'yjs';
 import { createHash } from 'node:crypto';
 import { CollabDoc, type Author } from '@open-board/schema/collab';
 import { VersionError, markEditor } from '@open-board/schema/versions';
-import { BoardApi, DEFAULT_LIMITS, type Limits } from './board/api.js';
+import { BoardApi, DEFAULT_LIMITS, MAX_VERSION_READS_PER_CALL, type Limits } from './board/api.js';
 import { BoardStore } from './board/store.js';
 import type { BoardBackend, EngageHandle } from './board/backend.js';
 import {
@@ -309,18 +309,22 @@ export class BoardService {
     let handle: EngageHandle | null = null;
     let engage: EngageDoc | null = null;
     let clearLink = false;
+    /** The link points at a session that is verifiably ended or missing (not just an empty room). */
+    let staleLink = false;
     try {
       if (link && this.backend.openEngage) {
         try {
-          handle = await this.backend.openEngage(p, link.engageId, { create: false, key: me.key });
+          handle = await this.backend.openEngage(p, link.engageId, { create: false, key: me.key, host: need === 'write' });
         } catch (e) {
           // A link whose session is gone (memory backend, another process) reads as no session. So does
           // an unreachable room for reads (results fall back to the board snapshot); writes still fail,
           // so `activity start` never replaces a live session's link just because no peer answered.
           if (!(e instanceof BoardError && (e.code === 'not_found' || (need === 'read' && e.code === 'unavailable')))) throw e;
+          staleLink = e.code === 'not_found';
         }
         const s = handle ? new EngageDoc(handle.doc).session() : null;
         if (handle && s && s.id === link.sessionId && s.endedAt === null) engage = new EngageDoc(handle.doc, canWrite ? origin : null);
+        else if (s) staleLink = true;
       }
       // Stamp key from the board id, which participants never get: they can't sign stamps.
       const auth = stampAuth(boardId);
@@ -339,7 +343,9 @@ export class BoardService {
         // The open time is the first one this server saw (a rewritten `openedAt` is ignored).
         for (const { id } of engage.activities()) openedAt(id);
         closeOverdue(engage, view, Date.now(), { auth, onReveal, openedAt: (id, pub) => this.openTimes.of(timeKey(id), pub) });
-        for (const { id, pub } of engage.activities()) if (pub.state === 'open') stampActivity(engage, id, view.activity(id)?.def, { auth });
+        // While a host is present it stamps open answers with its latency check; a cold stamp from here
+        // could land first (first stamp is final), so leave open ones to it and only sweep at close.
+        if (!handle?.hostPresent?.()) for (const { id, pub } of engage.activities()) if (pub.state === 'open') stampActivity(engage, id, view.activity(id)?.def, { auth });
         syncMedia(h.doc, engage, (id) => view.activity(id)?.def);
         const changed: string[] = [];
         for (const { id, pub } of engage.activities()) {
@@ -363,7 +369,7 @@ export class BoardService {
           if (!canWrite) throw new BoardError('forbidden', 'starting a session needs editor access');
           if (!svc.backend.openEngage) throw new BoardError('unavailable', 'this server cannot host audience sessions');
           const engageId = createEngageId();
-          const next = await svc.backend.openEngage(p, engageId, { create: true, key: me.key });
+          const next = await svc.backend.openEngage(p, engageId, { create: true, key: me.key, host: true });
           handle?.release();
           handle = next;
           engage = new EngageDoc(next.doc, origin);
@@ -372,8 +378,10 @@ export class BoardService {
           return engage;
         },
         end() {
-          if (!engage) return;
+          if (!engage && !staleLink) return;
           if (!canWrite) throw new BoardError('forbidden', 'ending a session needs editor access');
+          // Already ended or gone: only clear the board's link (browsers would show "host away").
+          if (!engage) { clearLink = true; return; }
           closeAll(engage, boardViewOf(h.doc), { auth, onReveal });
           engage.endSession();
           clearLink = true;
@@ -488,7 +496,11 @@ export class BoardService {
     try {
       const state = Y.encodeStateAsUpdate(h.doc);
       if (state.byteLength > MAX_DOC_BYTES) throw new BoardError('limit_exceeded', 'board is too large for scripts');
-      const r = await this.pool.run(p.userId, { state, code, sandbox: this.sandbox, limits: this.limits, privateTag: this.privateTag(p, h.doc), author: this.commentAuthor(p) });
+      // Reserve version opens from the board's per-minute limit (as get_version); unused ones go back.
+      const versionReads = this.versionReads.takeUpTo(boardId, MAX_VERSION_READS_PER_CALL);
+      const r = await this.pool.run(p.userId, { state, code, sandbox: this.sandbox, limits: this.limits, privateTag: this.privateTag(p, h.doc), author: this.commentAuthor(p), versionReads });
+      // A killed or crashed worker reports no count: keep the reservation spent.
+      if (r.versionReads !== undefined) this.versionReads.refund(boardId, versionReads - r.versionReads);
       if (!r.ok || dryRun || !r.diff) return { ...r, diff: undefined, saved: false };
       if (r.deletes > 0) this.requireScope(p, SCOPES.delete);
       this.commit(p, boardId, h.doc, r.diff, r.changedIds ?? []);

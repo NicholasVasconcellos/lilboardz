@@ -94,6 +94,8 @@ export const rendered3d: BoardTheme = {
     muted: "#5f6678",
     accent: "#4257e0",
     accentSoft: "#e3e7fd",
+    error: "#c92a2a",
+    warn: "#8a5a00",
     radius: 16,
     // Raised panel: top rim light, bottom rim shade, contact + ambient shadow.
     shadow:

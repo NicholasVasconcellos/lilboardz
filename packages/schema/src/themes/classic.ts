@@ -46,7 +46,7 @@ export const classic: BoardTheme = {
   canvasUi: { selection: "#3b5bdb", handleFill: "#ffffff", snapGuide: "#e8590c" },
   ui: {
     bg: "#f6f5f1", panel: "#ffffff", line: "#e3e0d8", ink: "#1d1f23", muted: "#6b6e75",
-    accent: "#3b5bdb", accentSoft: "#e7ecfc", radius: 12,
+    accent: "#3b5bdb", accentSoft: "#e7ecfc", error: "#c92a2a", warn: "#8a5a00", radius: 12,
     shadow: "0 1px 2px rgba(29, 31, 35, 0.06), 0 6px 20px rgba(29, 31, 35, 0.08)", blur: 0, font: "sans",
   },
   defaults: {

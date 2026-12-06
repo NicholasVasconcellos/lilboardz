@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { setPlatformForTests } from "../engine/platform";
-import { FlowHint } from "./FlowHint";
+import { BuildHint } from "./BuildHint";
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -12,13 +12,13 @@ afterEach(() => setPlatformForTests(null));
 function render(mode: "chain" | "fork" | null): string {
   const el = document.createElement("div");
   const root = createRoot(el);
-  act(() => root.render(<FlowHint mode={mode} />));
+  act(() => root.render(<BuildHint mode={mode} />));
   const text = el.textContent ?? "";
   act(() => root.unmount());
   return text;
 }
 
-describe("FlowHint", () => {
+describe("BuildHint", () => {
   it("renders nothing outside a session", () => {
     expect(render(null)).toBe("");
   });

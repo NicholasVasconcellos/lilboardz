@@ -33,7 +33,8 @@ function mount(def: RankingDef, opts: { value?: RankingResponse | null; seed?: s
     last: () => onChange.mock.calls.at(-1)?.[0] as RankingResponse | null,
     rerenderDef: (d: RankingDef) => r.rerender(<RankingParticipant {...props(d)} />),
     pool: () => [...r.host.querySelectorAll('[aria-label="Not ranked yet"] button')].map((b) => b.textContent),
-    ranked: () => [...r.host.querySelectorAll("[data-rank-id]")].map((li) => li.getAttribute("aria-label")),
+    // Rows have no aria-label (it would hide their buttons from some screen readers): read the visible number and text.
+    ranked: () => [...r.host.querySelectorAll("[data-rank-id]")].map((li) => `${li.querySelector(".ob-rank-num")!.textContent}. ${li.querySelector(".ob-rank-text")!.textContent}`),
     btn: (label: string) => q(`[aria-label="${label}"]`),
     live: () => q('[aria-live="polite"]')!.textContent,
     tap: (text: string) => click(byText(r.host, text)),
@@ -61,6 +62,7 @@ describe("RankingParticipant", () => {
     m.tap("Team size");
     m.tap("Budget");
     expect(m.ranked()).toEqual(["1. Team size", "2. Budget"]);
+    for (const li of m.host.querySelectorAll("[data-rank-id]")) expect(li.hasAttribute("aria-label")).toBe(false);
     expect(m.last()).toBeNull();
     expect(m.live()).toBe("Budget added at position 2 of 3");
     m.tap("Scope");
@@ -313,5 +315,24 @@ describe("ranking on the join page", () => {
     click(j.host.querySelector('[aria-label="Move Budget up"]'));
     click(byText(j.host, "Send"));
     expect(mine().map((e) => e.data)).toEqual([{ order: ["A", "C", "B"] }]);
+  });
+
+  it("sent and closed screens show my own ranking; a new item asks to change the answer", () => {
+    const def = mkDef();
+    const j = mountJoin({ activity: { def } });
+    mounted.push(j);
+    for (const t of ["Scope", "Budget", "Team size"]) click(byText(j.host, t));
+    click(byText(j.host, "Send"));
+    expect(j.h1()).toBe("Sent");
+    const sentRows = () => [...j.host.querySelectorAll("[data-sent-id]")].map((li) => li.textContent);
+    expect(sentRows()).toEqual(["1Scope", "2Budget", "3Team size"]);
+    expect(j.text()).not.toContain(RANK_COPY.newItem);
+    j.act(() => j.engage.republish(j.activityId, mkDef({ items: [...def.items, { id: "D", text: "Tools" }] })));
+    expect(j.text()).toContain(RANK_COPY.newItem);
+    expect(sentRows()).toEqual(["1Scope", "2Budget", "3Team size"]);
+    j.act(() => j.engage.close(j.activityId));
+    expect(j.text()).toContain("This activity is closed.");
+    expect(sentRows()).toEqual(["1Scope", "2Budget", "3Team size"]);
+    expect(j.text()).not.toContain(RANK_COPY.newItem);
   });
 });

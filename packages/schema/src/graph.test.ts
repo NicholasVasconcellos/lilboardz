@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  FLOW_MAX_ITEMS, buildGraph, connected, downstream, edgeDirection, edgeOf, flowOrder, graphEdges, incoming, outgoing, sources,
+  FLOW_MAX_ITEMS, arrowEndsMap, buildGraph, connected, downstream, edgeDirection, edgeOf, flowOrder, graphEdges, incoming, outgoing, sources,
   type GraphSource,
 } from "./graph";
 import { MAX_RECORDS, type Arrowhead } from "./index";
@@ -68,6 +68,24 @@ describe("graphEdges", () => {
     const src = board([["a1", "A", "B", REV], ["a2", "B", "C"]]);
     expect(edgeOf("a1", src.bindings, src)).toEqual(graphEdges(src)[0]);
     expect(edgeOf("nope", src.bindings, src)).toBeNull();
+  });
+});
+
+describe("arrowEndsMap", () => {
+  it("maps each arrow to its start/end binding; duplicates keep the lowest id whatever the order", () => {
+    const bs = [
+      { id: "b:9", fromId: "a1", toId: "B", terminal: "end" as const },
+      { id: "b:1", fromId: "a1", toId: "A", terminal: "start" as const },
+      { id: "b:3", fromId: "a1", toId: "C", terminal: "end" as const },
+      { id: "b:5", fromId: "a2", toId: "D", terminal: "end" as const },
+      { id: "b:7", fromId: "a1", toId: "Z", terminal: "end" as const },
+    ];
+    for (const list of [bs, [...bs].reverse()]) {
+      const m = arrowEndsMap(list);
+      expect(m.get("a1")!.start!.toId).toBe("A");
+      expect(m.get("a1")!.end!.id).toBe("b:3");
+      expect(m.get("a2")).toEqual({ end: bs[3] });
+    }
   });
 });
 
@@ -169,6 +187,14 @@ describe("flowOrder", () => {
     expect(i.truncated).toBe(true);
     const visited = i.steps.reduce((n, st) => n + st.nodes.length + st.arrows.length, 0);
     expect(visited).toBeLessThanOrEqual(4);
+  });
+  it("a step the item cap cuts partway is kept, not dropped", () => {
+    const fork = graph([["a1", "A", "B"], ["a2", "A", "C"], ["a3", "A", "D"]]);
+    const o = flowOrder(fork, ["A"], { maxItems: 3 });
+    expect(o.truncated).toBe(true);
+    expect(o.steps).toHaveLength(2);
+    expect(o.steps[1]!.nodes).toEqual(["B"]);
+    expect(o.steps[1]!.arrows.map((h) => h.arrow)).toEqual(["a1"]);
   });
   it("FLOW_MAX_ITEMS equals MAX_RECORDS", () => {
     expect(FLOW_MAX_ITEMS).toBe(MAX_RECORDS);

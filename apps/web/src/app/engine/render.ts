@@ -60,8 +60,17 @@ export function geoRough(s: ShapeOf<"geo">): RoughSpec | null {
   return { key: `geo|${s.id}|${geo}|${w}|${h}|${s.props.flipX ? 1 : 0}${s.props.flipY ? 1 : 0}`, src: () => ({ d: opsToD(geoParts(s).body) }) };
 }
 
-/** Rough shaft for an arrow route (local coords: relative to route[0]). */
+const arrowRoughMemo = new WeakMap<Vec[], { id: string; kind: string | undefined; spec: RoughSpec }>();
+/** Rough shaft for an arrow route (local coords: relative to route[0]). Memoized on the route array (cached geometry). */
 export function arrowRough(s: ShapeOf<"arrow">, route: Vec[]): RoughSpec {
+  const m = arrowRoughMemo.get(route);
+  if (m && m.id === s.id && m.kind === s.props.kind) return m.spec;
+  const spec = buildArrowRough(s, route);
+  arrowRoughMemo.set(route, { id: s.id, kind: s.props.kind, spec });
+  return spec;
+}
+
+function buildArrowRough(s: ShapeOf<"arrow">, route: Vec[]): RoughSpec {
   const o = route[0]!;
   const curve = s.props.kind === "curved";
   const pts = (curve ? decimate(route) : route).map((p) => ({ x: Math.round((p.x - o.x) * 2) / 2, y: Math.round((p.y - o.y) * 2) / 2 }));

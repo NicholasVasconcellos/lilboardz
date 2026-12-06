@@ -5,7 +5,7 @@
  * and remote changes never complete a step. undone()/redone() are the only ones that look
  * at undo-manager changes. Checks read binding records, never arrow geometry.
  */
-import type { ShapeRecord } from "@open-board/schema";
+import { arrowEndsMap, type ShapeRecord } from "@open-board/schema";
 import type { Camera } from "../engine/camera";
 import type { Editor, ToolId } from "../engine/editor";
 import { groupIdOf } from "../engine/commands";
@@ -61,11 +61,7 @@ const sameSet = (a: Iterable<string>, b: Iterable<string>) => {
 /** Shape ids joined by an arrow: arrow id -> { start, end } bound shape ids. */
 function arrowEnds(editor: Editor): Map<string, { start?: string; end?: string }> {
   const out = new Map<string, { start?: string; end?: string }>();
-  for (const b of editor.store.bindings()) {
-    const e = out.get(b.fromId) ?? {};
-    e[b.terminal] = b.toId;
-    out.set(b.fromId, e);
-  }
+  for (const [id, e] of arrowEndsMap(editor.store.bindings())) out.set(id, { start: e.start?.toId, end: e.end?.toId });
   return out;
 }
 function joined(editor: Editor, a: string, b: string): boolean {
@@ -331,16 +327,16 @@ export const showsAll = (): Predicate => (ev, ctx) => {
 export const signal = (name: TourSignal): Predicate => (ev) => ev.kind === "signal" && ev.name === name;
 
 /** Fast build mode is in `mode` ("fork" after a branch). */
-export const flowMode = (mode: "chain" | "fork"): Predicate => state((ev, ctx) => {
+export const buildMode = (mode: "chain" | "fork"): Predicate => state((ev, ctx) => {
   if (ev.kind !== "ui" && ev.kind !== "enter") return false;
-  const f = ctx.editor.flow;
+  const f = ctx.editor.build;
   return !!f && (mode === "fork" ? !!f.fork : !f.fork);
 });
 
 /** Fast build ended and no text is being edited. Needs to have seen it running first. */
-export const flowEnded = (): Predicate => (ev, ctx) => {
+export const buildEnded = (): Predicate => (ev, ctx) => {
   if (ev.kind !== "ui" && ev.kind !== "enter" && ev.kind !== "store") return false;
-  if (ctx.editor.flow || ctx.editor.textEditor.editingId) {
+  if (ctx.editor.build || ctx.editor.textEditor.editingId) {
     ctx.memo.running = true;
     return false;
   }

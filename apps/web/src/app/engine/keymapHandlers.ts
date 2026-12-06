@@ -39,7 +39,7 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
   };
   // One handler for both scopes: in the textarea only during a session.
   const flow = (dir: QuickDir, branch: boolean): KeyHandler => ({ event }) =>
-    editor.flowKey(event, dir, branch, editor.textEditor.editingId ? "edit" : "canvas");
+    editor.buildKey(event, dir, branch, editor.textEditor.editingId ? "edit" : "canvas");
   const editingShape = () => {
     const id = editor.textEditor.editingId;
     return id ? editor.store.getShape(id) : null;
@@ -129,7 +129,7 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     // ---- Text (scope "text": the board text editor has focus; never during IME composition) ----
     "text.finish": ({ event }) => {
       // Fast build: Esc on an empty new shape removes it (and its arrow).
-      if (event?.key === "Escape" && editor.flowEscape()) return;
+      if (event?.key === "Escape" && editor.buildEscape()) return;
       editor.textEditor.finish();
     },
     "text.finishFrameName": () => {
@@ -137,12 +137,12 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
       editor.textEditor.finish();
     },
     "text.nextSticky": () => {
-      if (editor.flowRepeat(false)) return;
+      if (editor.buildRepeat(false)) return;
       if (editingShape()?.type !== "sticky") return false;
       editor.textEditor.nextSticky(1);
     },
     "text.prevSticky": () => {
-      if (editor.flowRepeat(true)) return;
+      if (editor.buildRepeat(true)) return;
       if (editingShape()?.type !== "sticky") return false;
       editor.textEditor.nextSticky(-1);
     },

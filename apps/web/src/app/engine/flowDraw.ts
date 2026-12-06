@@ -18,6 +18,8 @@ export interface FlowDrawDeps {
   zoom: number;
   /** Page-space viewport. */
   viewport: Box;
+  /** Ids of shapes whose bounds meet the viewport (spatial index). */
+  inView(): Iterable<string>;
 }
 
 /** Most hops / nodes drawn per frame (current step first). */
@@ -86,9 +88,22 @@ export function drawFlowOverlay(ctx: CanvasRenderingContext2D, p: FlowPlayer, d:
   }
 
   // Nodes: current step (once its arrows arrive) first, then everything reached before.
+  // A big flow walks only the lit shapes on screen, not every lit shape.
   const curNodes = new Set(cur.nodes);
-  const order: string[] = curStarted ? [...cur.nodes] : [];
-  for (const id of p.lit().nodes) if (!curNodes.has(id)) order.push(id);
+  const lit = p.lit().nodes;
+  const order: string[] = [];
+  if (lit.size <= FLOW_DRAW_CAP) {
+    if (curStarted) order.push(...cur.nodes);
+    for (const id of lit) if (!curNodes.has(id)) order.push(id);
+  } else {
+    const rest: string[] = [];
+    for (const id of d.inView()) {
+      if (!lit.has(id)) continue;
+      if (!curNodes.has(id)) rest.push(id);
+      else if (curStarted) order.push(id);
+    }
+    order.push(...rest);
+  }
   let nodes = 0;
   for (const id of order) {
     if (nodes >= FLOW_DRAW_CAP) break;

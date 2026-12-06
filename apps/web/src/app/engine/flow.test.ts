@@ -217,7 +217,7 @@ describe("flow play-through", () => {
     expect(ed.getUi().toast).toBe("Nothing flows out of this shape.");
   });
 
-  it("ui.flow reports step/total and a label with the node text", async () => {
+  it("ui.playback reports step/total and a label with the node text", async () => {
     const ed = mk();
     chain(ed);
     ed.setSelection([id("1")]);
@@ -368,9 +368,58 @@ describe("flow play-through", () => {
     ed.playFlow();
     ed.flowCommand("next");
     ed.flowCommand("next");
-    ed.store.delete([id("2"), aid("1")]);
+    // Deleting a shape (not its arrows) leaves the order as it was.
+    ed.store.delete([id("2")]);
     ed.requestRender();
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+    expect(ed.playback).not.toBeNull();
+  });
+
+  it("arrows bound or unbound mid-play (draw, undo, remote) recompute the order from the same start", () => {
+    const ed = mk();
+    chain(ed);
+    ed.setSelection([id("1")]);
+    ed.playFlow();
+    ed.flowCommand("next");
+    ed.flowCommand("next");
+    expect(ed.playback!.total).toBe(3);
+    // A new arrow C -> D is picked up.
+    ed.store.put([arrow("3"), bind("3", "start", "3"), bind("3", "end", "4")] as never);
+    expect(ed.playback!.total).toBe(4);
+    expect(ed.playback!.order.steps[3]!.nodes).toEqual([id("4")]);
+    expect(ed.playback!.step).toBe(2);
+    // Removing B -> C shortens it; the step clamps.
+    ed.store.delete([aid("2"), "binding:2start000", "binding:2end000"]);
+    expect(ed.playback!.total).toBe(2);
+    expect(ed.playback!.step).toBe(1);
+    expect(ed.playback!.lit().nodes.has(id("3"))).toBe(false);
+    // Nothing flows any more: the play-through stops.
+    ed.store.delete([aid("1"), "binding:1start000", "binding:1end000"]);
+    expect(ed.playback).toBeNull();
+    expect(ed.keymap.hasScope("flow")).toBe(false);
+  });
+
+  it("a tap on a selection handle outside the shape does not stop the flow", () => {
+    const ed = mk();
+    chain(ed);
+    ed.setSelection([id("1")]);
+    ed.playFlow();
+    ed.setTool("select");
+    ed.setCamera({ x: 200, y: 200, z: 1 });
+    // A point in a handle's hit circle but off the shape.
+    let at: { x: number; y: number } | undefined;
+    for (const h of ed.handles()) {
+      for (const [dx, dy] of [[-7, -7], [7, -7], [-7, 7], [7, 7], [0, -9], [0, 9], [-9, 0], [9, 0]] as const) {
+        const p = ed.pageToScreen(h.p);
+        const q = { x: p.x + dx, y: p.y + dy };
+        if (!at && ed.handleAt(q) && !ed.getShapeAt(ed.screenToPage(q))) at = q;
+      }
+    }
+    expect(at).toBeDefined();
+    const now = performance.now();
+    vi.spyOn(performance, "now").mockReturnValue(now + 1000);
+    fire(ed, "pointerdown", at!.x, at!.y);
+    fire(ed, "pointerup", at!.x, at!.y);
     expect(ed.playback).not.toBeNull();
   });
 
@@ -393,6 +442,7 @@ describe("flow play-through", () => {
     ed.setSelection([id("1")]);
     ed.playFlow();
     ed.destroy();
+    expect(ed.keymap.hasScope("flow")).toBe(false);
     const raf = vi.spyOn(globalThis, "requestAnimationFrame");
     await new Promise((r) => setTimeout(r, 50));
     expect(raf).not.toHaveBeenCalled();

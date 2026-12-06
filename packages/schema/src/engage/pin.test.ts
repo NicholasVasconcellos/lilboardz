@@ -7,7 +7,7 @@ import {
 import { refFor } from "./media";
 import type { StoredDef } from "./types";
 import {
-  ENGAGE_MEDIA_MAP, MAX_BOARD_MEDIA_BYTES, MEDIA_MAP, MEDIA_ORPHANS_MAP, MEDIA_ORPHAN_GRACE_MS,
+  ENGAGE_MEDIA_MAP, MAX_BOARD_MEDIA_BYTES, MAX_ENGAGE_MEDIA_BYTES, MEDIA_MAP, MEDIA_ORPHANS_MAP, MEDIA_ORPHAN_GRACE_MS,
 } from "./media";
 import { boardMedia, cleanupBoardMedia, engageMedia, putBoardMedia, startBlocker, syncMedia } from "./mediaSync";
 import { createRig, fakePng, kindContract, recordIsValid } from "./testing";
@@ -239,7 +239,7 @@ describe("pin two-doc sync", () => {
     expect(res().respondents).toBe(0);
     expect(recordIsValid(rig.record())).toBe(true);
   });
-  it("a second pin activity replaces the engage picture (one entry)", () => {
+  it("small pictures: the last one stays in the engage doc, so switching back sends nothing", () => {
     const { rig, ref } = pinRig();
     rig.startSession();
     rig.open();
@@ -251,13 +251,46 @@ describe("pin two-doc sync", () => {
     rig.open(id2);
     bridge(rig);
     const em = engageMedia(rig.parts[0]!.doc);
+    expect(new Set(em.keys())).toEqual(new Set([ref.id, ref2.id]));
+    // Back to the first one: no media write.
+    rig.hostA.close(id2);
+    rig.open(rig.cardId);
+    let writes = 0;
+    const count = () => writes++;
+    engageMedia(rig.hostA.doc).observe(count);
+    bridge(rig);
+    engageMedia(rig.hostA.doc).unobserve(count);
+    expect(writes).toBe(0);
+    expect(new Set(em.keys())).toEqual(new Set([ref.id, ref2.id]));
+    // A third picture pushes out the oldest one.
+    const b3 = fakePng(320, 240, 3000, 11);
+    const ref3 = putBoardMedia(rig.board, b3);
+    if (typeof ref3 === "string") throw new Error(ref3);
+    const id3 = rig.addCard({ ...base, image: { ...ref3, alt: "" } });
+    rig.hostA.close(rig.cardId);
+    rig.open(id3);
+    bridge(rig);
+    expect(new Set(em.keys())).toEqual(new Set([ref.id, ref3.id]));
+  });
+  it("big pictures: one picture in the engage doc (late joiner's first sync stays small)", () => {
+    const { rig, ref } = pinRig({}, 100_000, 1);
+    rig.startSession();
+    rig.open();
+    bridge(rig);
+    const ref2 = putBoardMedia(rig.board, fakePng(320, 240, 100_000, 9));
+    if (typeof ref2 === "string") throw new Error(ref2);
+    const id2 = rig.addCard({ ...base, image: { ...ref2, alt: "" } });
+    rig.open(id2);
+    bridge(rig);
+    const em = engageMedia(rig.parts[0]!.doc);
     expect([...em.keys()]).toEqual([ref2.id]);
-    expect(ref.id).not.toBe(ref2.id);
-    // Back to the first one.
     rig.hostA.close(id2);
     rig.open(rig.cardId);
     bridge(rig);
     expect([...em.keys()]).toEqual([ref.id]);
+    let total = 0;
+    for (const v of em.values()) total += (v as Uint8Array).length;
+    expect(total).toBeLessThanOrEqual(MAX_ENGAGE_MEDIA_BYTES);
   });
   it("a peer overwriting the bytes is repaired by the bridge; junk entries are removed", () => {
     const { rig, ref, bytes } = pinRig();
@@ -292,6 +325,8 @@ describe("pin two-doc sync", () => {
       if (typeof r === "string") err = r;
     }
     expect(err).toMatch(/too many pictures/);
+    // Deleted cards keep their pictures for MEDIA_ORPHAN_GRACE_MS: the message says space frees up later.
+    expect(err).toMatch(/a day later/);
     expect(i * 150_000).toBeLessThanOrEqual(MAX_BOARD_MEDIA_BYTES + 150_000);
     rig.board.getMap(MEDIA_MAP).set("junk", 5);
     const t0 = 1_000_000;

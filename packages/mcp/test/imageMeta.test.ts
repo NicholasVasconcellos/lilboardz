@@ -47,6 +47,40 @@ describe('stripImageMetadata', () => {
     expect(out).toEqual(png(false));
     expect(has(out, 'trailing')).toBe(false);
   });
+  it('JPEG: keeps only the EXIF orientation and the ICC profile (#173)', () => {
+    const le16 = (v: number) => [v & 255, v >> 8];
+    const le32 = (v: number) => [...le16(v & 0xffff), ...le16(v >>> 16)];
+    // Little-endian TIFF, IFD0 with a camera serial (ASCII, 0xa431) before the orientation tag.
+    const exif = (o: number) => seg(0xe1, [
+      ...ascii('Exif'), 0, 0, 0x49, 0x49, ...le16(42), ...le32(8), ...le16(2),
+      ...le16(0xa431), ...le16(2), ...le32(6), ...le32(38), ...le16(0x0112), ...le16(3), ...le32(1), ...le16(o), 0, 0,
+      ...le32(0), ...ascii('SN123'), 0,
+    ]);
+    const icc = seg(0xe2, [...ascii('ICC_PROFILE'), 0, 1, 1, ...ascii('sRGB')]);
+    const pic = (...mid: number[][]) => new Uint8Array([0xff, 0xd8, ...APP0, ...mid.flat(), ...SOF, ...SCAN]);
+    const orient6 = [0xff, 0xe1, 0, 34, ...ascii('Exif'), 0, 0, ...ascii('MM'), 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0];
+    expect(stripImageMetadata(pic(exif(6), icc, seg(0xfe, ascii('c'))))).toEqual(pic(orient6, icc));
+    expect(has(stripImageMetadata(pic(exif(6))), 'SN123')).toBe(false);
+    // Normal orientation needs no EXIF at all.
+    expect(stripImageMetadata(pic(exif(1), icc))).toEqual(pic(icc));
+  });
+  it('WebP: drops EXIF and XMP chunks, clears their VP8X flags and fixes the RIFF size (#173)', () => {
+    const le32 = (v: number) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, v >>> 24];
+    const ck = (type: string, body: number[]) => [...ascii(type), ...le32(body.length), ...body, ...(body.length & 1 ? [0] : [])];
+    const webp = (flags: number, ...chunks: number[][]) => {
+      const body = [...ascii('WEBP'), ...chunks.flat()];
+      return new Uint8Array([...ascii('RIFF'), ...le32(body.length), ...body]);
+    };
+    const vp8x = (flags: number) => ck('VP8X', [flags, 0, 0, 0, 63, 0, 0, 47, 0, 0]);
+    const iccp = ck('ICCP', ascii('sRGB'));
+    const img = ck('VP8L', Array.from({ length: 301 }, (_, i) => i & 255));
+    const dirty = webp(0x2c, vp8x(0x2c), iccp, img, ck('EXIF', ascii('MM GPS SN123')), ck('XMP ', ascii('<x:xmpmeta>')));
+    const out = stripImageMetadata(new Uint8Array([...dirty, ...ascii('trailing')]));
+    expect(out).toEqual(webp(0x20, vp8x(0x20), iccp, img));
+    for (const t of ['SN123', 'xmpmeta', 'trailing']) expect(has(out, t)).toBe(false);
+    const clean = webp(0, img);
+    expect(stripImageMetadata(clean)).toEqual(clean);
+  });
   it('clean pictures, other types and malformed bytes pass through', () => {
     expect(stripImageMetadata(jpeg(false))).toEqual(jpeg(false));
     expect(stripImageMetadata(png(false))).toEqual(png(false));

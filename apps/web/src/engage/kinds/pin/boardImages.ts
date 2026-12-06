@@ -10,16 +10,25 @@ import type * as Y from "yjs";
 import type { Editor } from "../../../app/engine/editor";
 import { boardMedia, mediaBytes, type PinImageRef } from "@open-board/schema/engage";
 
-/** Decoded pictures kept (each at most 1280 x 1280). */
-const MAX_CACHED = 12;
+/**
+ * Decoded size (RGBA) of the pictures kept. A picture used in the last KEEP_RECENT_MS (drawn this
+ * frame, on screen) is never evicted, so a board with many pictures in view goes over the budget
+ * instead of decoding them again every frame; the rest are evicted, least recently used first.
+ */
+export const MAX_DECODED_BYTES = 25_000_000;
+const KEEP_RECENT_MS = 2000;
 
 interface Entry {
   img: HTMLImageElement;
   url: string;
+  /** Decoded size estimate (w x h x 4). */
+  size: number;
+  used: number;
   /** The browser couldn't decode the bytes (corrupt body behind a valid header). */
   failed?: boolean;
 }
 const cache = new Map<string, Entry>();
+let decoded = 0;
 const listeners = new Set<() => void>();
 let doc: Y.Doc | null = null;
 
@@ -67,6 +76,7 @@ export function onPinImageLoaded(l: () => void): () => void {
 }
 
 function drop(id: string, e: Entry) {
+  if (cache.get(id) === e) decoded -= e.size;
   cache.delete(id);
   if (typeof URL !== "undefined" && URL.revokeObjectURL) URL.revokeObjectURL(e.url);
 }
@@ -76,9 +86,26 @@ export function pinBytes(ref: PinImageRef | null | undefined): Uint8Array | null
   return doc ? mediaBytes(boardMedia(doc), ref) : null;
 }
 
-/** "ready" with the image, "loading", or "missing" (no valid bytes on the board). */
-export function pinImage(ref: PinImageRef | null | undefined): { state: "ready"; img: HTMLImageElement } | { state: "loading" | "missing" } {
+/** Decoded bytes held by the cache (tests). */
+export function pinCacheBytes(): number {
+  return decoded;
+}
+
+/** Evict least recently used pictures not used lately until the cache fits MAX_DECODED_BYTES. */
+function evict(now: number) {
+  for (const [k, v] of cache) {
+    if (decoded <= MAX_DECODED_BYTES || now - v.used < KEEP_RECENT_MS) break;
+    drop(k, v);
+  }
+}
+
+/**
+ * "ready" with the image, "loading", "missing" (no valid bytes on the board), or "bad" (valid
+ * bytes the browser can't decode).
+ */
+export function pinImage(ref: PinImageRef | null | undefined): { state: "ready"; img: HTMLImageElement } | { state: "loading" | "missing" | "bad" } {
   if (!ref) return { state: "missing" };
+  const now = Date.now();
   let e = cache.get(ref.id);
   if (!e) {
     const bytes = pinBytes(ref);
@@ -86,7 +113,7 @@ export function pinImage(ref: PinImageRef | null | undefined): { state: "ready";
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: ref.mime }));
     const img = new Image();
     img.decoding = "async";
-    const entry: Entry = { img, url };
+    const entry: Entry = { img, url, size: ref.w * ref.h * 4, used: now };
     img.onload = () => listeners.forEach((l) => l());
     img.onerror = () => {
       entry.failed = true;
@@ -95,15 +122,14 @@ export function pinImage(ref: PinImageRef | null | undefined): { state: "ready";
     img.src = url;
     e = entry;
     cache.set(ref.id, e);
-    while (cache.size > MAX_CACHED) {
-      const [k, v] = cache.entries().next().value!;
-      drop(k, v);
-    }
+    decoded += e.size;
   } else {
+    e.used = now;
     cache.delete(ref.id);
     cache.set(ref.id, e);
   }
-  if (e.failed) return { state: "missing" };
+  evict(now);
+  if (e.failed) return { state: "bad" };
   return e.img.complete && e.img.naturalWidth > 0 ? { state: "ready", img: e.img } : { state: "loading" };
 }
 

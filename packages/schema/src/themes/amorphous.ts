@@ -82,6 +82,8 @@ export const amorphous: BoardTheme = {
     muted: "#8a7468",
     accent: "#b0467a",
     accentSoft: "#f8dce9",
+    error: "#b42318",
+    warn: "#85540a",
     radius: 22,
     shadow: "0 2px 6px rgba(150, 80, 60, 0.08), 0 12px 32px rgba(150, 80, 60, 0.14)",
     blur: 12,

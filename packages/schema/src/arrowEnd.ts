@@ -18,18 +18,8 @@ export function arrowEndAim(
   kind: "straight" | "elbow" | "curved" | undefined, a: Pt, b: Pt, bend: number,
   terminal: ArrowTerminal, da?: Pt, db?: Pt, boxes?: ElbowBoxes,
 ): Pt {
-  const tip = terminal === "end" ? b : a;
   const other = terminal === "end" ? a : b;
-  if (kind === "elbow") {
-    const route = elbowLayout(a, b, bend, da, db, boxes).route;
-    const n = route.length;
-    // Same rule as the app's headFrom (apps/web/src/app/engine/arrows.ts).
-    for (let k = 1; k < n; k++) {
-      const p = route[terminal === "end" ? n - 1 - k : k]!;
-      if (Math.hypot(p.x - tip.x, p.y - tip.y) > 1e-6) return p;
-    }
-    return other;
-  }
+  if (kind === "elbow") return routeAim(elbowLayout(a, b, bend, da, db, boxes).route, terminal);
   if (kind === "curved") {
     // Keep in sync with arrowRoute (apps/web/src/app/engine/arrows.ts): same control point.
     const dx = b.x - a.x, dy = b.y - a.y;
@@ -39,6 +29,21 @@ export function arrowEndAim(
     return { x: (a.x + b.x) / 2 + (-dy / len) * off * 2, y: (a.y + b.y) / 2 + (dx / len) * off * 2 };
   }
   return other;
+}
+
+/**
+ * Point a drawn route (page points, start to end) reaches `terminal`'s tip from: the
+ * nearest route point apart from the tip. Same rule as the app's headFrom
+ * (apps/web/src/app/engine/arrows.ts). Use it for a hand-edited elbow route.
+ */
+export function routeAim(route: readonly Pt[], terminal: ArrowTerminal): Pt {
+  const n = route.length;
+  const tip = terminal === "end" ? route[n - 1]! : route[0]!;
+  for (let k = 1; k < n; k++) {
+    const p = route[terminal === "end" ? n - 1 - k : k]!;
+    if (Math.hypot(p.x - tip.x, p.y - tip.y) > 1e-6) return p;
+  }
+  return terminal === "end" ? route[0]! : route[n - 1]!;
 }
 
 /** Side the arrow travels toward at its tip. Degenerate (aim == tip): "right" for end, "left" for start. */

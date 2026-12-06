@@ -61,16 +61,22 @@ export function roundedRectD(w: number, h: number, radius: number): string {
 /** What to roughen: SVG path data, or a polyline (optionally smoothed into a curve). */
 export type RoughSource = { d: string } | { points: Vec[]; curve: boolean };
 
-const cache = new Map<string, { d: string; path?: Path2D }>();
+const cache = new Map<string, { d: string; path?: Path2D; slot: string }>();
+/** Latest cache key per shape outline (`kind|id`): a resize or reshape replaces the old sketch instead of piling up entries. */
+const slots = new Map<string, string>();
+const slotOf = (key: string) => key.split("|", 2).join("|");
 let builds = 0;
 /** Number of rough generations so far (tests). */
 export const roughBuilds = () => builds;
+/** Number of cached rough outlines (tests). */
+export const roughCacheSize = () => cache.size;
 export function clearRoughCache() {
   cache.clear();
+  slots.clear();
 }
-onThemeChange(() => cache.clear());
+onThemeChange(clearRoughCache);
 // A (re)registered shape pack can change a geo kind's outline under the same id.
-onShapesChanged(() => cache.clear());
+onShapesChanged(clearRoughCache);
 
 function entry(key: string, seed: number, build: () => RoughSource) {
   const t = ACTIVE_THEME.rough ?? { roughness: 0.45, bowing: 0.25 };
@@ -82,10 +88,14 @@ function entry(key: string, seed: number, build: () => RoughSource) {
     cache.set(k, e);
     return e;
   }
+  const slot = slotOf(key);
+  const prev = slots.get(slot);
+  if (prev !== undefined) cache.delete(prev);
   if (cache.size >= ROUGH_CACHE_MAX) {
     let n = Math.ceil(ROUGH_CACHE_MAX / 10);
-    for (const old of cache.keys()) {
+    for (const [old, v] of cache) {
       cache.delete(old);
+      if (slots.get(v.slot) === old) slots.delete(v.slot);
       if (--n <= 0) break;
     }
   }
@@ -97,12 +107,27 @@ function entry(key: string, seed: number, build: () => RoughSource) {
   if ("d" in src) drawable = g.path(src.d, opts);
   else {
     const pts = src.points.map((p) => [p.x, p.y] as [number, number]);
-    drawable = src.curve && pts.length > 2 ? g.curve(pts, opts) : g.linearPath(pts, opts);
+    if (src.curve && pts.length > 2) {
+      drawable = g.curve(pts, opts);
+      pinCurveEnds(drawable.sets, pts[0]!, pts[pts.length - 1]!);
+    } else drawable = g.linearPath(pts, opts);
   }
   const d = drawable.sets.filter((s) => s.type === "path").map((s) => g.opsToPath(s, 2)).join("");
-  e = { d };
+  e = { d, slot };
   cache.set(k, e);
+  slots.set(slot, k);
   return e;
+}
+
+/** rough's curve() ignores preserveVertices: pin its ends to the route ends so they meet the arrowheads. */
+function pinCurveEnds(sets: Array<{ type: string; ops: Array<{ op: string; data: number[] }> }>, a: [number, number], b: [number, number]) {
+  for (const set of sets) {
+    if (set.type !== "path" || set.ops.length < 2) continue;
+    const first = set.ops[0]!;
+    const last = set.ops[set.ops.length - 1]!;
+    if (first.op === "move") first.data = [a[0], a[1]];
+    if (last.op !== "move" && last.data.length >= 2) last.data = [...last.data.slice(0, -2), b[0], b[1]];
+  }
 }
 
 /** Rough SVG path data (local coords) for a cache key; `build` runs only on a miss. */

@@ -9,6 +9,7 @@ import { editorKinds } from "../../../engage/kinds/editor";
 import { testEditor } from "../../../engage/kinds/test/Editor";
 import { byText, click, render, type } from "../../../test/render";
 import { ActivityEditor } from "./ActivityEditor";
+import { isEmptyTitle } from "./emptyTitle";
 import { activityView, fakeHost, liveView } from "./fakeHost";
 
 const un: Array<() => void> = [];
@@ -77,6 +78,69 @@ describe("ActivityEditor", () => {
     expect(def().hideResults).toBe(true);
   });
 
+  it("kind form: each button click is its own undo step; text after a click starts a new step", () => {
+    const Buttons = ({ def, onChange }: { def: { title: string }; onChange(d: unknown): void }) => (
+      <div>
+        <button type="button" onClick={() => onChange({ ...def, title: "A" })}>A</button>
+        <button type="button" onClick={() => onChange({ ...def, title: "B" })}>B</button>
+        <input className="kind-text" value={def.title} onChange={(e) => onChange({ ...def, title: e.target.value })} />
+      </div>
+    );
+    const undo = editorKinds.register({ ...testEditor, Editor: Buttons as never });
+    try {
+      const { el, def, store } = setup();
+      const btn = (t: string) => byText(el.querySelector(".ob-engage-kind-fields")!, t)!;
+      // No focus at all (Safari): two clicks, two steps.
+      click(btn("A"));
+      click(btn("B"));
+      expect(def().title).toBe("B");
+      act(() => store.undo());
+      expect(def().title).toBe("A");
+      act(() => store.undo());
+      expect(def().title).toBe("Pick one");
+      // Focused button, then the text field inside the same form (Chrome): typing is a new step.
+      act(() => btn("A").focus());
+      click(btn("A"));
+      const input = el.querySelector<HTMLInputElement>(".kind-text")!;
+      act(() => input.focus());
+      type(input, "Typed one");
+      type(input, "Typed two");
+      act(() => input.blur());
+      expect(def().title).toBe("Typed two");
+      act(() => store.undo());
+      expect(def().title).toBe("A");
+    } finally {
+      undo();
+      editorKinds.register(testEditor);
+    }
+  });
+
+  it("kind minHeight: an edit that raises it grows a shorter card in the same step; never shrinks", () => {
+    const Buttons = ({ def, onChange }: { def: { title: string }; onChange(d: unknown): void }) => (
+      <div>
+        <button type="button" onClick={() => onChange({ ...def, title: "Big" })}>Big</button>
+        <button type="button" onClick={() => onChange({ ...def, title: "Small" })}>Small</button>
+      </div>
+    );
+    const undo = editorKinds.register({ ...testEditor, Editor: Buttons as never, minHeight: (d: { title?: string }) => (d.title === "Big" ? 500 : 100) });
+    try {
+      const { el, id, def, store } = setup();
+      const h = () => (store.getShape(id) as ShapeOf<"activity">).props.h;
+      const btn = (t: string) => byText(el.querySelector(".ob-engage-kind-fields")!, t)!;
+      click(btn("Big"));
+      expect(h()).toBe(500);
+      click(btn("Small"));
+      expect(h()).toBe(500);
+      act(() => store.undo());
+      act(() => store.undo());
+      expect(def().title).toBe("Pick one");
+      expect(h()).toBe(360);
+    } finally {
+      undo();
+      editorKinds.register(testEditor);
+    }
+  });
+
   it("renders the kind's Editor; no warning on a draft", () => {
     const { el } = setup();
     expect(el.querySelector(".ob-engage-test-note")).not.toBeNull();
@@ -100,5 +164,21 @@ describe("ActivityEditor", () => {
     expect(at("Test activity: people pick")).toBeLessThan(at("Anonymous answers"));
     expect(at("Anonymous answers")).toBeLessThan(at("Hide results until I show them"));
     expect(at("Hide results until I show them")).toBeLessThan(at("I can answer too"));
+  });
+
+  it("an emptied question marks the card so Start stays disabled until fixed or closed (#88)", () => {
+    const { el, id } = setup();
+    const q = el.querySelector("textarea")!;
+    act(() => q.focus());
+    type(q, "   ");
+    expect(isEmptyTitle(id)).toBe(true);
+    type(q, "Back");
+    expect(isEmptyTitle(id)).toBe(false);
+    type(q, "");
+    expect(isEmptyTitle(id)).toBe(true);
+    // Closing the editor drops the empty draft: the card keeps its saved question.
+    act(() => out!.unmount());
+    out = null;
+    expect(isEmptyTitle(id)).toBe(false);
   });
 });

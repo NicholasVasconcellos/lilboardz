@@ -15,7 +15,7 @@ vi.mock("./effects", async (orig) => {
   };
 });
 
-import { activitySvg, drawActivity, drawJoinCard, joinCardSvg, NO_ENGAGE, QR_DARK, QR_LIGHT, type EngageCardContext } from "./activityCard";
+import { activityDescription, activityModel, activitySvg, drawActivity, drawJoinCard, joinCardSvg, NO_ENGAGE, QR_DARK, QR_LIGHT, type EngageCardContext } from "./activityCard";
 import { canvasKinds } from "../../engage/kinds/canvas";
 import { testCard } from "../../engage/kinds/test/card";
 import { qrMatrix } from "../../engage/qr";
@@ -182,6 +182,34 @@ describe("activity card", () => {
         for (const st of c.styles) expect(allowed.has(st), `${t.id}: ${String(st)}`).toBe(true);
       }
     }
+  });
+});
+
+describe("activity description (screen reader slot)", () => {
+  beforeAll(() => {
+    offs.push(canvasKinds.register(testCard));
+  });
+  const desc = (s: ShapeOf<"activity">, engage = live) => activityDescription(activityModel(s, engage));
+
+  it("every kind: label, title, summary, answers and status from the generic fallback", () => {
+    expect(desc(card(), NO_ENGAGE)).toBe("Test activity: Which option? No answers yet. Not started. Draft.");
+    expect(desc(card({ results: snap() }))).toBe("Test activity: Which option? Option 1: 1, Option 2: 2, Option 3: 0. 3 answers. Live.");
+  });
+
+  it("hidden results stay out of the text", () => {
+    const t = desc(card({ results: snap({ hidden: true }) }));
+    expect(t).toContain("Results hidden");
+    expect(t).not.toContain("Option 2: 2");
+  });
+
+  it("a kind's describe wins; unknown kinds say they need an update", () => {
+    (testCard as { describe?: unknown }).describe = () => "Custom text";
+    try {
+      expect(desc(card({ results: snap() }))).toBe("Custom text. Live.");
+    } finally {
+      delete (testCard as { describe?: unknown }).describe;
+    }
+    expect(desc(card({ kind: "future" }))).toContain("needs a newer version");
   });
 });
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { META_MAP, getTheme, type ShapeOf, type ShapeRecord } from "@open-board/schema";
+import { registerPack, unregisterPack } from "@open-board/shapes";
 import { BoardStore } from "../store";
 import { StyleDefaultsStore } from "../prefs/styleDefaults";
 import { Editor, type PointerInfo } from "./editor";
@@ -220,6 +221,43 @@ describe("default styles: creation paths", () => {
     user.set({ geo: { geo: "nopack/nothing" } });
     expect(ed.styles.geo).toBe("rectangle");
   });
+
+  it("a board size for one kind does not apply to the device's kind", () => {
+    const user = new StyleDefaultsStore(null);
+    user.set({ geo: { geo: "triangle" } });
+    const ed = mk(user);
+    ed.store.setStyleDefaults({ geo: { geo: "ellipse", w: 300, h: 200 } });
+    expect(ed.styles.geo).toBe("triangle");
+    expect(ed.geoSize("triangle")).not.toEqual([300, 200]);
+    expect(ed.geoSize("ellipse")).not.toEqual([300, 200]);
+  });
+
+  it("the Shape tool takes a default pack kind once the pack loads", () => {
+    const user = new StyleDefaultsStore(null);
+    user.set({ geo: { geo: "latepack/blob" } });
+    const ed = mk(user);
+    expect(ed.styles.geo).toBe("rectangle");
+    try {
+      registerPack({ id: "latepack", label: "Late", shapes: [{ id: "blob", label: "Blob", viewBox: [10, 10], path: "M0 0 L10 0 L10 10 Z" }] });
+      expect(ed.styles.geo).toBe("latepack/blob");
+      expect(ed.stylesChanged("geo")).toBe(false);
+    } finally {
+      unregisterPack("latepack");
+    }
+  });
+
+  it("a late pack does not replace a kind the user picked on the armed Shape tool", () => {
+    const user = new StyleDefaultsStore(null);
+    user.set({ geo: { geo: "latepack/blob" } });
+    const ed = mk(user);
+    ed.setTool("geo", "rectangle");
+    try {
+      registerPack({ id: "latepack", label: "Late", shapes: [{ id: "blob", label: "Blob", viewBox: [10, 10], path: "M0 0 L10 0 L10 10 Z" }] });
+      expect(ed.styles.geo).toBe("rectangle");
+    } finally {
+      unregisterPack("latepack");
+    }
+  });
 });
 
 describe("default styles: set from selection", () => {
@@ -313,6 +351,11 @@ describe("default styles: set from selection", () => {
     expect(user.get().sticky).toMatchObject({ color: "pink", w: 200, h: 200 });
     expect(ed.setSelectionAsDefault("board")).toBe(true);
     expect(ed.store.getStyleDefaults()).toMatchObject({ arrow: { kind: "curved" }, sticky: { color: "pink" } });
+    await new Promise((r) => setTimeout(r, 0));
+    // The device value equals the board value: nothing is shadowed.
+    expect(ed.getUi().toast).toMatch(/on this board will look like this/);
+    user.set({ sticky: { color: "green" } });
+    expect(ed.setSelectionAsDefault("board")).toBe(true);
     await new Promise((r) => setTimeout(r, 0));
     expect(ed.getUi().toast).toMatch(/still applies on this device/);
   });
