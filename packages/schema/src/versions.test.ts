@@ -4,7 +4,7 @@ import { deflateSync } from "fflate";
 import type { Author } from "./collab";
 import { META_MAP, ROOT_MAP, SCHEMA_VERSION, randomId, type AnyRecord } from "./index";
 import {
-  MAX_NAMED_VERSIONS, MAX_UNNAMED_VERSIONS, MAX_VERSION_EDITORS, MAX_VERSIONS_LISTED, VERSION_PRUNE_FUTURE_MS, VERSION_SKEW_MS, VERSIONS_MAP,
+  MAX_NAMED_VERSIONS, MAX_UNNAMED_VERSIONS, MAX_VERSION_BYTES, MAX_VERSION_EDITORS, MAX_VERSIONS_LISTED, VERSION_PRUNE_FUTURE_MS, VERSION_SKEW_MS, VERSIONS_MAP,
   VersionError, applyRestore, contentToDoc, createVersion, decodeContent, docContent, encodeContent, listVersions,
   markEditor, pruneVersions, readVersion, renameVersion, restorePlan, sameJson, type VersionContent, type VersionHeader,
 } from "./versions";
@@ -388,5 +388,46 @@ describe("restore", () => {
     rec.observe((e) => (keys = [...e.keysChanged].sort()));
     applyRestore(live, restorePlan(docContent(live).records, docContent(live).meta, content([target])));
     expect(keys).toEqual(["x"]);
+  });
+});
+
+// In-process two-peer check (#95): updates are applied both ways between two Y.Docs.
+// Real y-webrtc between two browsers is not exercised here.
+describe("two peers, a version near MAX_VERSION_BYTES", () => {
+  it("syncs incrementally to the other peer, which lists and opens it", () => {
+    // Random text barely compresses: estimate how many 20k-char stickies fit, then trim to fit.
+    const mk = (n: number) => Array.from({ length: n }, (_, i) => sticky(`big${String(i).padStart(4, "0")}`, randomId(20_000)));
+    const per = encodeContent(content(mk(4))).data.byteLength / 4;
+    let recs = mk(Math.floor(MAX_VERSION_BYTES / per));
+    let bytes = encodeContent(content(recs)).data.byteLength;
+    while (bytes > MAX_VERSION_BYTES) {
+      recs = recs.slice(0, -1);
+      bytes = encodeContent(content(recs)).data.byteLength;
+    }
+    expect(bytes).toBeGreaterThan(MAX_VERSION_BYTES * 0.97);
+
+    const a = new Y.Doc();
+    const b = new Y.Doc();
+    sync(a, b);
+    const sent: Uint8Array[] = [];
+    const fromB: Uint8Array[] = [];
+    a.on("update", (u: Uint8Array) => sent.push(u));
+    b.on("update", (u: Uint8Array, origin: unknown) => origin !== "a" && fromB.push(u));
+    const r = save(a, content(recs), "manual", T, "Big one");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.header.bytes).toBe(bytes);
+    for (const u of sent) Y.applyUpdate(b, u, "a");
+    // b's own state goes back to a (nothing new from b's side, and a stays unchanged).
+    Y.applyUpdate(a, Y.encodeStateAsUpdate(b, Y.encodeStateVector(a)));
+    expect(fromB).toEqual([]);
+
+    const [h] = listVersions(b, { now: T });
+    expect(h).toMatchObject({ id: r.header.id, name: "Big one", bytes, counts: { records: recs.length } });
+    const got = readVersion(b, h!.id, T);
+    expect(got.records).toHaveLength(recs.length);
+    expect(sameJson(got.records, recs)).toBe(true);
+    // Both peers see the same versions map.
+    expect(Y.encodeStateVector(a)).toEqual(Y.encodeStateVector(b));
   });
 });
