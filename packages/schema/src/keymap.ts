@@ -518,11 +518,24 @@ export interface MatchOptions {
   cmdOnly?: boolean;
 }
 
+/**
+ * The character was typed with AltGr (German "[" is AltGr+8, French "#" AltGr+3) or, on Mac,
+ * with Option (UK "#" is Option+3). Those modifiers are how the symbol is typed, not a chord.
+ */
+function typedWithAltGr(e: KeyEventLike, p: KeyPlatform): boolean {
+  if (e.metaKey) return false;
+  return p === "mac" ? e.altKey && !e.ctrlKey : !!e.getModifierState?.("AltGraph");
+}
+
 /** True when the event is exactly this chord on this platform. */
 export function matchChord(e: KeyEventLike, chord: string, p: KeyPlatform, match?: "key" | "code", opts: MatchOptions = {}): boolean {
-  if (e.getModifierState?.("AltGraph")) return false;
   const c = parseChord(chord);
   let mode = modeOf(c, match);
+  // A plain symbol chord ("[", "#", "/") matches the typed character, however it was typed.
+  if (mode === "key" && isSymbol(c.key) && !c.mod && !c.ctrl && !c.meta && !c.alt && typedWithAltGr(e, p)) {
+    return e.key === SYMBOLS[c.key]![0];
+  }
+  if (e.getModifierState?.("AltGraph")) return false;
   // Non-Latin layouts (Cyrillic, Greek...): fall back to the physical key.
   if (mode === "key" && e.key.length === 1 && e.key.codePointAt(0)! > 127) mode = "code";
   // Modifiers: exact set.
@@ -578,6 +591,8 @@ export function eventChord(e: KeyEventLike, p: KeyPlatform): string | null {
     else key = CODE_TO_TOKEN[e.code] ?? null;
   }
   if (!key) return null;
+  // A symbol typed with AltGr or Mac Option is the symbol alone (see typedWithAltGr).
+  if (typed && isSymbol(key) && typedWithAltGr(e, p)) return key;
   const mods: string[] = [];
   if (p === "mac") {
     if (e.metaKey || e.ctrlKey) mods.push("mod");

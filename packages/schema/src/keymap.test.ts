@@ -180,6 +180,26 @@ describe("matchChord", () => {
     expect(matchChord(ev(altGr), "mod+alt+e", "other")).toBe(false);
     expect(matchChord(ev({ ...altGr, getModifierState: () => false }), "mod+alt+e", "other")).toBe(true);
   });
+  it("plain symbol chords match a symbol typed with AltGr or Mac Option (#193)", () => {
+    const altGr = (key: string, code: string) => ev({ key, code, ctrlKey: true, altKey: true, getModifierState: (k: string) => k === "AltGraph" });
+    expect(matchChord(altGr("[", "Digit8"), "[", "other")).toBe(true); // German
+    expect(matchChord(altGr("]", "Digit9"), "]", "other")).toBe(true);
+    expect(matchChord(altGr("#", "Digit3"), "#", "other")).toBe(true); // French
+    expect(matchChord(altGr("{", "Digit7"), "[", "other")).toBe(false);
+    expect(matchChord(altGr("[", "Digit8"), "mod+alt+8", "other")).toBe(false);
+    expect(matchChord(altGr("[", "Digit8"), "mod+[", "other")).toBe(false);
+    // Mac Option: UK "#" is Option+3, German Mac "[" is Option+5.
+    expect(matchChord(ev({ key: "#", code: "Digit3", altKey: true }), "#", "mac")).toBe(true);
+    expect(matchChord(ev({ key: "[", code: "Digit5", altKey: true }), "[", "mac")).toBe(true);
+    expect(matchChord(ev({ key: "“", code: "BracketLeft", altKey: true }), "[", "mac")).toBe(false);
+    expect(matchChord(ev({ key: "#", code: "Digit3", altKey: true, metaKey: true }), "#", "mac")).toBe(false);
+    // Plain Alt outside Mac is still a modifier.
+    expect(matchChord(ev({ key: "[", code: "BracketLeft", altKey: true }), "[", "other")).toBe(false);
+    // Press-a-key records the symbol alone.
+    expect(eventChord(altGr("[", "Digit8"), "other")).toBe("[");
+    expect(eventChord(ev({ key: "#", code: "Digit3", altKey: true }), "mac")).toBe("#");
+    expect(eventChord(ev({ key: "[", code: "BracketLeft", altKey: true }), "other")).toBe("alt+[");
+  });
   it("cmdOnly: on Mac, mod is Cmd alone (Ctrl keeps its text meaning)", () => {
     const cmdB = ev({ key: "b", code: "KeyB", metaKey: true });
     const ctrlB = ev({ key: "b", code: "KeyB", ctrlKey: true });
@@ -275,6 +295,8 @@ describe("create.command (text commands, plan 09)", () => {
     expect(hit({ key: "/", code: "Slash", metaKey: true }, "mac")).toBe(false);
     expect(hit({ key: "#", code: "Digit3", altKey: true, shiftKey: true })).toBe(false);
     expect(hit({ key: "?", code: "Slash", shiftKey: true })).toBe(false);
+    // Mac UK: "#" is Option+3 (#155).
+    expect(hit({ key: "#", code: "Digit3", altKey: true }, "mac")).toBe(true);
   });
 });
 
