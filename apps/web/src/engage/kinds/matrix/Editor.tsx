@@ -55,17 +55,27 @@ export function defFromForm(base: MatrixDef, f: Form): { def: MatrixDef } | { er
   return r.success ? { def: r.data } : { error: "Check the fields" };
 }
 
+/** The def fields this form owns (the shell owns title and the common switches). */
+const owned = (d: MatrixDef) => JSON.stringify([d.preset, d.x, d.y, d.quadrants, d.items, d.showSpread, d.requireAll]);
+
+/** The preset whose labels a form shows exactly: its own preset first, else any other; else custom. */
+function presetOf(f: Pick<Form, "preset" | "x" | "y" | "quadrants">): MatrixPresetId {
+  if (matchesPreset(f)) return f.preset;
+  return MATRIX_PRESETS.find((p) => p !== "custom" && matchesPreset({ ...f, preset: p })) ?? "custom";
+}
+
 const COLOR_LABEL = (c: string) => c.replace("-", " ");
 
 export function MatrixEditor({ def, onChange }: { def: MatrixDef; onChange(def: MatrixDef): void }) {
   const [form, setForm] = useState<Form>(() => formOf(def));
   const [ask, setAsk] = useState<MatrixPresetId | null>(null);
-  const written = useRef(JSON.stringify(def));
+  const written = useRef(owned(def));
   // Axes as last set outside this form (open, undo, another person): answers given before used them.
   const baseAxes = useRef(JSON.stringify([def.x, def.y, def.quadrants]));
-  // A def changed elsewhere (undo, another person) replaces the form.
+  // A def changed elsewhere (undo, another person) replaces the form. Changes to fields the form
+  // doesn't own (the shell's Question and switches) keep it, with any empty rows just added.
   useEffect(() => {
-    const s = JSON.stringify(def);
+    const s = owned(def);
     if (s !== written.current) {
       written.current = s;
       baseAxes.current = JSON.stringify([def.x, def.y, def.quadrants]);
@@ -78,7 +88,7 @@ export function MatrixEditor({ def, onChange }: { def: MatrixDef; onChange(def: 
     setForm(f);
     const r = defFromForm(def, f);
     if ("def" in r) {
-      const s = JSON.stringify(r.def);
+      const s = owned(r.def);
       if (s !== written.current) {
         written.current = s;
         onChange(r.def);
@@ -86,10 +96,12 @@ export function MatrixEditor({ def, onChange }: { def: MatrixDef; onChange(def: 
     }
   };
   const edit = (patch: Partial<Form>) => update({ ...form, ...patch });
-  // Editing any axis or quadrant text marks the form custom (the texts stay).
+  // Editing any axis or quadrant text marks the form custom (the texts stay), unless the
+  // labels are a preset's again (typed back).
   const editLabels = (patch: Partial<Form>) => {
     setAsk(null); // a pending "replace?" would overwrite this edit
-    update({ ...form, ...patch, preset: "custom" });
+    const next = { ...form, ...patch };
+    update({ ...next, preset: presetOf(next) });
   };
   // Axes as first shown: answers given before a change used them.
   const axesChanged = JSON.stringify([form.x, form.y, form.quadrants]) !== baseAxes.current;

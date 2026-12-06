@@ -98,6 +98,30 @@ describe("MatrixEditor", () => {
     expect(m.last()!.requireAll).toBe(true);
   });
 
+  it("typing a label back to the preset's text returns to that preset", () => {
+    const m = mount();
+    const tl = m.input("Top left quadrant label").value;
+    type(m.input("Top left quadrant label"), "Do now");
+    expect(m.last()!.preset).toBe("custom");
+    type(m.input("Top left quadrant label"), tl);
+    expect(m.last()!.preset).toBe(def().preset);
+    expect(m.el.querySelector<HTMLSelectElement>("#ob-mx-preset")!.value).toBe(def().preset);
+  });
+
+  it("empty item rows survive a def change to fields the form doesn't own", () => {
+    const onChange = vi.fn();
+    const r = render(<MatrixEditor def={def()} onChange={onChange} />);
+    mounted.push(r);
+    click(byText(r.host, "+ Add item"));
+    const rows = () => r.host.querySelectorAll(".ob-mx-ed-items li").length;
+    const n = rows();
+    r.rerender(<MatrixEditor def={def({ title: "New question", anonymous: false })} onChange={onChange} />);
+    expect(rows()).toBe(n);
+    // Owned fields changed elsewhere still replace the form.
+    r.rerender(<MatrixEditor def={def({ title: "New question", requireAll: true })} onChange={onChange} />);
+    expect(rows()).toBe(def().items.length);
+  });
+
   it("a def changed elsewhere replaces the form", () => {
     const onChange = vi.fn();
     const r = render(<MatrixEditor def={def()} onChange={onChange} />);
