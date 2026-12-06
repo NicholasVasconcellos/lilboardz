@@ -4,10 +4,11 @@
  * React render per frame). At most 12 bars, the selected card first; hidden under
  * 220 screen px wide and during a drag.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { getKind, type StoredDef } from "@open-board/schema/engage";
 import { editorKinds } from "../../../engage/kinds/editor";
 import type { Editor } from "../../engine/editor";
+import { activityDescription, activityModel, NO_ENGAGE } from "../../engine/activityCard";
 import { downloadBlob, safeFileName } from "../../engine/file";
 import type { EngageActivityView, EngageHostApi } from "../../../engage/hostTypes";
 import { MenuList, type MenuItem } from "../MenuList";
@@ -152,7 +153,19 @@ function ReviewDialog({ id, kind, editor, host, onClose }: { id: string; kind: s
   return <ui.Review editor={editor} host={host} shapeId={id} onClose={onClose} />;
 }
 
+/** The card's hidden description (what the canvas shows, as text), or "". */
+function description(editor: Editor, id: string): string {
+  const s = editor.store.getShape(id);
+  if (s?.type !== "activity") return "";
+  try {
+    return activityDescription(activityModel(s, editor.engageCard ?? NO_ENGAGE));
+  } catch {
+    return "";
+  }
+}
+
 function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted, canAnswer, hasSession, ask, otherOpen, hosting, openReview }: CardBarProps) {
+  const descId = useId();
   const title = a.title;
   const toast = (m: string) => editor.toast(m);
   const doStart = () => {
@@ -259,7 +272,8 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted
     badge = 0;
   }
   return (
-    <div className="ob-engage-bar" role="group" aria-label={`Activity: ${title}`} onPointerDown={(e) => e.stopPropagation()}>
+    <div className="ob-engage-bar" role="group" aria-label={`Activity: ${title}`} aria-describedby={descId} onPointerDown={(e) => e.stopPropagation()}>
+      <span id={descId} className="ob-engage-sr">{description(editor, a.id)}</span>
       {a.state === "draft" && (
         <>
           <button

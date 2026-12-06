@@ -133,6 +133,11 @@ export interface KindCanvasUI<D = any, S = any> {
   cardSvg(def: D, results: S | null, env: CardEnv): string;
   /** One line, for the Engage panel list. */
   summary(def: D, results: S | null): string;
+  /**
+   * Optional screen reader description of the card (the hidden description slot). Without it the
+   * app uses label, title and `summary`. `hidden`: results hidden from the audience.
+   */
+  describe?(def: D, results: S | null, hidden: boolean): string;
   /** Draw the body also while results are hidden (`env.hidden`); otherwise the card says "Results hidden". */
   drawsHidden?: boolean;
   /** Footer line instead of the answer count (results present). */

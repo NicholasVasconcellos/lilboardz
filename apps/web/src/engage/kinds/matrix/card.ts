@@ -283,6 +283,7 @@ export const matrixCard: KindCanvasUI<MatrixDef, MatrixResults> = {
     if (L.moreAt) out += t(`+${L.more} more`, L.moreAt.x + 4, L.moreAt.y + ROW_H / 2, 12, env.muted, "start");
     return out;
   },
+  describe: (def, results, hidden) => matrixSummary(def, results, hidden),
   summary(def, results) {
     if (!results || results.respondents === 0) return "No answers yet";
     return matrixRows(def, results)
@@ -294,6 +295,3 @@ export const matrixCard: KindCanvasUI<MatrixDef, MatrixResults> = {
       .join("; ");
   },
 };
-
-/** Screen reader text for the card (re-exported for the app's hidden description). */
-export const matrixCardLabel = matrixSummary;

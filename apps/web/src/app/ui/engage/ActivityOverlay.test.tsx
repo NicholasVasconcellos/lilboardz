@@ -75,6 +75,18 @@ describe("ActivityOverlay", () => {
     expect(editor.setSelection).toHaveBeenCalledWith(["shape:frame1"]);
   });
 
+  it("the bar is described by the card's hidden description", () => {
+    un.push(registerKind(testKind));
+    const { el } = mount({ state: "draft" });
+    const bar = el.querySelector<HTMLElement>(".ob-engage-bar")!;
+    const id = bar.getAttribute("aria-describedby")!;
+    expect(id).toBeTruthy();
+    const d = el.querySelector(`[id="${id}"]`)!;
+    expect(d.className).toBe("ob-engage-sr");
+    expect(d.textContent).toContain("Q");
+    expect(d.textContent).toContain("Draft.");
+  });
+
   it("Start with an empty title is disabled", () => {
     const { el } = mount({ state: "draft", title: "" });
     expect((byText(el, "Start") as HTMLButtonElement).disabled).toBe(true);

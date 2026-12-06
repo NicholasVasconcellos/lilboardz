@@ -111,6 +111,13 @@ describe("matrix card drawing", () => {
       expect(itemColor(color)).toBe(classic.palette[color].solid);
     }
   });
+  it("describe: matrixSummary for the card's hidden description", () => {
+    const d = def();
+    const r = res(d, [["a", [["dark01", 62, 80]]]]);
+    expect(matrixCard.describe!(d, r, false)).toContain("1, Dark mode: Effort 62 of 100, Impact 80 of 100");
+    expect(matrixCard.describe!(d, r, true)).toContain("Results hidden. 1 answer.");
+    expect(matrixCard.describe!(d, r, true)).not.toContain("Dark mode");
+  });
   it("svg escapes text", () => {
     const d = def({ items: [{ id: "evil01", text: "<b>&", color: "red" }] });
     const svg = matrixCard.cardSvg(d, null, env());
