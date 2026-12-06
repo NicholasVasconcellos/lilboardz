@@ -251,6 +251,21 @@ describe("layoutMoves", () => {
     expect(ranks.get("d")).toBe(2);
     expect(overlapping(Object.values(apply(units, moves)))).toBe(false);
   });
+  it("diamond: D is centered between its two parents", () => {
+    const units = [u("a", 0, 0), u("b", 200, 0), u("c", 200, 300), u("d", 400, 0)];
+    const edges = [{ from: "a", to: "b" }, { from: "a", to: "c" }, { from: "b", to: "d" }, { from: "c", to: "d" }];
+    const after = apply(units, layoutMoves(units, edges, { direction: "right" }).moves);
+    const c = (b: LayoutBox) => b.y + b.h / 2;
+    expect(c(after.d!)).toBeCloseTo((c(after.b!) + c(after.c!)) / 2);
+    expect(c(after.a!)).toBeCloseTo(c(after.d!));
+  });
+  it("a chain below a diamond follows its centered node", () => {
+    const units = [u("a", 0, 0), u("b", 200, 0), u("c", 200, 300), u("d", 400, 0), u("e", 600, 0)];
+    const edges = [{ from: "a", to: "b" }, { from: "a", to: "c" }, { from: "b", to: "d" }, { from: "c", to: "d" }, { from: "d", to: "e" }];
+    const after = apply(units, layoutMoves(units, edges, { direction: "down" }).moves);
+    expect(after.e!.x).toBe(after.d!.x);
+    expect(after.d!.x).toBe((after.b!.x + after.c!.x) / 2);
+  });
   it("cycle A>B>A terminates, is deterministic and gives two ranks", () => {
     const units = [u("a", 0, 0), u("b", 300, 0)];
     const edges = [{ from: "a", to: "b" }, { from: "b", to: "a" }];

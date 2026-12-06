@@ -446,6 +446,20 @@ export function layoutMoves(
         place(layers[r]!, (v) => want.get(v)!);
       }
     }
+    // Then center nodes with several parents between them (a diamond's bottom), and
+    // let a lone child follow its parent down the chain.
+    for (let r = 1; r < layerCount; r++) {
+      const want = new Map<number, number>();
+      for (const v of layers[r]!) {
+        const ps = preds[v]!;
+        if (ps.length > 1) {
+          const pc = ps.map(ccenter);
+          want.set(v, (minOf(pc) + maxOf(pc)) / 2);
+        } else if (ps.length === 1 && dag[ps[0]!]!.length === 1) want.set(v, ccenter(ps[0]!));
+        else want.set(v, ccenter(v));
+      }
+      place(layers[r]!, (v) => want.get(v)!);
+    }
 
     // 9. Stack components across the flow.
     let lo = Infinity, hi = -Infinity;
