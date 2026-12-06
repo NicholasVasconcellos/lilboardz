@@ -37,9 +37,11 @@ import {
   cleanupOld,
   engageDbName,
   loadName,
+  loadOfflineSent,
   participantKey,
   safeStorage,
   saveName,
+  saveOfflineSent,
   type KeyStorage,
 } from "./identity";
 
@@ -230,6 +232,7 @@ export class ParticipantClient {
       },
     };
     this.key = participantKey(engageId, this.storage);
+    this.offlineSent = loadOfflineSent(engageId, this.storage);
     this.color = colorForKey(this.key);
     this.persistName = opts.name === undefined;
     this.name = opts.name === undefined ? loadName(this.storage) : cleanName(opts.name) || null;
@@ -510,9 +513,11 @@ export class ParticipantClient {
   private onUpdate = (_u: Uint8Array, origin: unknown) => {
     if (origin === this || !this.offlineSent.size || !this.connected()) return;
     // A remote update after reconnecting shows the activity still open: our answer made it.
+    const before = this.offlineSent.size;
     for (const id of [...this.offlineSent]) {
       if (this.engage.activity(id)?.state === "open") this.offlineSent.delete(id);
     }
+    if (this.offlineSent.size !== before) saveOfflineSent(this.engageId, this.offlineSent, this.storage);
   };
 
   private onPeers = (e: { webrtcPeers: string[]; bcPeers: string[] }) => {
@@ -607,6 +612,7 @@ export class ParticipantClient {
     if (!this.connected()) {
       this.pending = true;
       this.offlineSent.add(cur.id);
+      saveOfflineSent(this.engageId, this.offlineSent, this.storage);
     }
     this.update();
   }

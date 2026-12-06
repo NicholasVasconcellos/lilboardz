@@ -23,6 +23,18 @@ describe("engage storage", () => {
     expect(readSeen(s)).toHaveLength(SEEN_MAX);
   });
 
+  it("noteSeen returns the ids pushed off the list or expired, never the one noted", () => {
+    const s = mem();
+    const ids = Array.from({ length: SEEN_MAX + 2 }, () => createBoardId());
+    const dropped = ids.flatMap((id, i) => noteSeen(id, i, s));
+    expect(dropped).toEqual(ids.slice(0, 2));
+    expect(noteSeen(ids[2]!, SEEN_TTL_MS + 100, s).sort()).toEqual(ids.slice(3).sort());
+    expect(readSeen(s).map((e) => e.id)).toEqual([ids[2]]);
+    // Duplicates in a stored list count once.
+    s.setItem(SEEN_KEY, JSON.stringify([{ id: ids[0], at: 1 }, { id: ids[0], at: 2 }]));
+    expect(readSeen(s)).toEqual([{ id: ids[0], at: 1 }]);
+  });
+
   it("ignores malformed lists", () => {
     const s = mem();
     s.setItem(SEEN_KEY, '[{"id":"../x","at":1},{"id":5},"nope"]');

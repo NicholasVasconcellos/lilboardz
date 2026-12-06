@@ -229,6 +229,9 @@ describe("join page screens", () => {
     expect(j.client.getView().pendingOffline).toBe(true);
     j.act(() => j.engage.close(j.activityId));
     expect(j.text()).toContain("This activity closed while you were offline. Your answer may not be counted.");
+    // The warning survives a reload (#92).
+    j.reload();
+    expect(j.text()).toContain("This activity closed while you were offline. Your answer may not be counted.");
   });
 
   it("focus moves to the single h1 on each screen change", () => {

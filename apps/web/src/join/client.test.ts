@@ -7,7 +7,8 @@ import { CommonDef, EngageDoc, registerKind } from "@open-board/schema/engage";
 import { testKind } from "@open-board/schema/engage/testkind";
 import { engageRoomOptions } from "../sync/room";
 import { ParticipantClient, type ProviderInit, type ProviderLike } from "./client";
-import { cleanupOld, MAX_SEEN, noteSeen, participantKey, participantKeyKey, readSeen, SEEN_KEY } from "./identity";
+import { cleanupOld, loadOfflineSent, MAX_SEEN, noteSeen, offlineKey, participantKey, participantKeyKey, readSeen, saveOfflineSent, SEEN_KEY } from "./identity";
+import * as hostStorage from "../engage/storage";
 import { HOST, memoryStorage, TEST_ENGAGE_ID } from "./testing";
 
 const bgDef = CommonDef.extend({ kind: z.literal("testbg") });
@@ -107,6 +108,31 @@ describe("participant identity", () => {
     expect(deleted).toContain(`engage-${ids[10]}`);
     expect(s.getItem(participantKeyKey(ids[10]!))).toBeNull();
     expect(readSeen(s).map((e) => e.id)).toEqual([TEST_ENGAGE_ID]);
+  });
+
+  it("shares one seen list with the board's host (#92)", () => {
+    expect(noteSeen).toBe(hostStorage.noteSeen);
+    expect(readSeen).toBe(hostStorage.readSeen);
+    expect(SEEN_KEY).toBe(hostStorage.SEEN_KEY);
+  });
+
+  it("offline answers: validated, capped, removed with the session's local data", () => {
+    const s = memoryStorage();
+    expect(loadOfflineSent(TEST_ENGAGE_ID, s)).toEqual(new Set());
+    saveOfflineSent(TEST_ENGAGE_ID, new Set(["shape:abcdef1"]), s);
+    expect(loadOfflineSent(TEST_ENGAGE_ID, s)).toEqual(new Set(["shape:abcdef1"]));
+    s.setItem(offlineKey(TEST_ENGAGE_ID), JSON.stringify(["<img>", 3, "shape:ok12345", "x".repeat(200)]));
+    expect(loadOfflineSent(TEST_ENGAGE_ID, s)).toEqual(new Set(["shape:ok12345"]));
+    s.setItem(offlineKey(TEST_ENGAGE_ID), "{bad");
+    expect(loadOfflineSent(TEST_ENGAGE_ID, s)).toEqual(new Set());
+    saveOfflineSent(TEST_ENGAGE_ID, new Set(), s);
+    expect(s.getItem(offlineKey(TEST_ENGAGE_ID))).toBeNull();
+    // Old session: its marker goes with its key.
+    const old = "Session000000000000001";
+    noteSeen(old, 0, s);
+    saveOfflineSent(old, new Set(["shape:abcdef1"]), s);
+    cleanupOld(TEST_ENGAGE_ID, { now: 8 * DAY, storage: s, deleteDb: () => {} });
+    expect(s.getItem(offlineKey(old))).toBeNull();
   });
 
   it("ignores a malformed seen list", () => {

@@ -24,7 +24,7 @@ import type { EngageActivityView, EngageHostApi, EngageView } from "./hostTypes"
 import { countParticipants } from "./awareness";
 import { exportCsv, exportStickies } from "./export";
 import { joinUrl } from "./qr";
-import { cleanupSeen, engageDbName, noteSeen, readAutostart, writeAutostart } from "./storage";
+import { cleanupSeen, deleteEngageDb, engageDbName, noteSeen, readAutostart, writeAutostart } from "./storage";
 import { watchPendingCaptures } from "./kinds/pin/pending";
 
 export interface EngageHostOptions {
@@ -276,7 +276,7 @@ export class EngageHost implements EngageHostApi {
     awareness.setLocalState({ r: "h", k: this.session.key });
     const persist = this.opts.persist ?? typeof indexedDB !== "undefined";
     const persistence = persist ? new IndexeddbPersistence(engageDbName(engageId), doc) : null;
-    noteSeen(engageId);
+    for (const id of noteSeen(engageId)) deleteEngageDb(engageDbName(id));
     const conn: Conn = {
       engageId, doc, engage, awareness, persistence, provider: null, isReady: false, offs: [],
       ready: Promise.resolve(),
