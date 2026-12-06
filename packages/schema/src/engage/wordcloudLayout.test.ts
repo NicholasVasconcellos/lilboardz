@@ -62,6 +62,19 @@ describe("layoutCloud", () => {
     checkSane(l, 100);
   });
 
+  it("narrow box, every word wider than the box: words are cut with an ellipsis instead of all skipped", () => {
+    const wide = Array.from({ length: 5 }, (_, i) => ({ key: `w${i}`, text: `${i}${"W".repeat(29)}`, count: 1 }));
+    const l = layoutCloud(wide, 300, 600, 50);
+    expect(l.vw).toBe(300);
+    expect(l.items.length).toBeGreaterThan(0);
+    for (const it of l.items) {
+      expect(it.text.endsWith("\u2026")).toBe(true);
+      expect(it.text.length).toBeLessThan(31);
+      expect(it.w).toBeLessThanOrEqual(l.vw);
+    }
+    checkSane(l, 5);
+  });
+
   it("font is monotonic in count; equal counts give equal fonts", () => {
     const l = layoutCloud(rank(40), 600, 600, 100);
     const sorted = [...l.items].sort((a, b) => b.count - a.count);
@@ -78,7 +91,7 @@ describe("layoutCloud", () => {
   });
 
   it("snapshot of one fixture (update with WORDCLOUD_LAYOUT_VERSION)", () => {
-    expect(WORDCLOUD_LAYOUT_VERSION).toBe(2);
+    expect(WORDCLOUD_LAYOUT_VERSION).toBe(3);
     const l = layoutCloud(linear(6), 480, 360, 50);
     expect(l.items.map((i) => [i.key, i.x, i.y, i.w, i.h, i.font, i.color])).toMatchSnapshot();
   });

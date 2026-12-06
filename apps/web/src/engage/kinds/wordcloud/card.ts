@@ -7,8 +7,8 @@ import {
   CLOUD_COLORS, CLOUD_VH, cloudWidth, layoutCloud, WORDCLOUD_LAYOUT_VERSION,
   type CloudLayout, type WordCloudDef, type WordCloudResults,
 } from "@open-board/schema/engage";
-import { luminance } from "../../../app/engine/effects";
-import { FONT_FAMILY, PALETTE } from "../../../app/engine/theme";
+import { glassOver, luminance, shade } from "../../../app/engine/effects";
+import { ACTIVE_THEME, CANVAS_BG, FONT_FAMILY, PALETTE } from "../../../app/engine/theme";
 import { prefersReducedMotion, requestCardFrame } from "../frame";
 import type { CardEnv, KindCanvasUI } from "../types";
 import { cloudSvg, escXml as esc, paintCloud, type PaintOpts } from "./paint";
@@ -26,12 +26,24 @@ const contrast = (a: string, b: string) => {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 };
 
-/** Word colors for the active theme; colors under 3:1 against the card become the ink. */
+/**
+ * The colors the card surface reads as (activityCard drawSurface: PALETTE.white.semi with the
+ * theme's geo effects): glass is the tint over the board, a gradient spans its two ends.
+ */
+export function cardSurfaceColors(): string[] {
+  const tok = ACTIVE_THEME.geo;
+  const fill = PALETTE.white.semi;
+  if (tok.glass) return [glassOver(fill, tok.glass.alpha, CANVAS_BG)];
+  if (tok.gradient) return [shade(fill, tok.gradient.lighten), shade(fill, -tok.gradient.darken)];
+  return [fill];
+}
+
+/** Word colors for the active theme; colors under 3:1 against any part of the card become the ink. */
 export function cloudColors(ink: string): string[] {
-  const bg = PALETTE.white.semi;
+  const bgs = cardSurfaceColors();
   return CLOUD_COLORS.map((c) => {
     const v = PALETTE[c].solid;
-    return contrast(v, bg) < 3 ? ink : v;
+    return bgs.some((bg) => contrast(v, bg) < 3) ? ink : v;
   });
 }
 

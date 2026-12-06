@@ -123,11 +123,13 @@ describe("scaleCardLayout", () => {
 function stubCtx() {
   const styles: unknown[] = [];
   const texts: string[] = [];
+  const radii: unknown[] = [];
   const state: Record<string, unknown> = { fillStyle: "", strokeStyle: "" };
   const methods: Record<string, (...a: unknown[]) => unknown> = {
     fillText: (t) => texts.push(String(t)),
     fill: () => styles.push(state.fillStyle),
     fillRect: () => styles.push(state.fillStyle),
+    roundRect: (...a) => radii.push(a[4]),
     stroke: () => styles.push(state.strokeStyle),
     measureText: () => ({ width: 10 }),
   };
@@ -135,7 +137,7 @@ function stubCtx() {
     get: (t, k: string) => (k in methods ? methods[k] : k in t ? t[k] : () => {}),
     set: (t, k: string, v) => ((t[k] = v), true),
   });
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, styles, texts };
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, styles, texts, radii };
 }
 
 const env = (): CardEnv => ({ ...box, zoom: 1, ink: "INK", accent: "ACCENT", muted: "MUTED", font: (px) => `${px}px sans` });
@@ -154,6 +156,17 @@ describe("scaleCard", () => {
         }
       }
     }
+  });
+
+  it("bars are rounded on canvas like the SVG export (rx 2)", () => {
+    const d = def();
+    const r = results(d, [{ a: 1, b: 2 }, { a: 3 }]);
+    const c = stubCtx();
+    scaleCard.drawCard(c.ctx, d, r, env());
+    const bars = (scaleCard.cardSvg(d, r, env()).match(/rx="2"/g) ?? []).length;
+    expect(bars).toBeGreaterThan(0);
+    expect(c.radii).toHaveLength(bars);
+    for (const rad of c.radii) expect(rad).toBeGreaterThan(0);
   });
 
   it("SVG escapes statement text", () => {
@@ -241,6 +254,8 @@ describe("ScaleParticipant", () => {
     m.rerender(<Controlled d={def({ statements: [{ id: "a", text: "Pace" }] })} initial={{ ratings: { a: 2, b: 4 } }} onValue={(v) => seen.push(v)} />);
     expect(seen.at(-1)).toEqual({ ratings: { a: 2 } });
     expect(m.host.textContent).toContain(SCALE_COPY.updated);
+    choose(radios(m.host)[0]!);
+    expect(m.host.textContent).not.toContain(SCALE_COPY.updated);
   });
 
   it("single rating: legend visually hidden, tap-to-rate help", () => {

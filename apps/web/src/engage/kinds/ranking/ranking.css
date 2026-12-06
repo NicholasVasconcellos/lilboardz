@@ -46,7 +46,7 @@
 .ob-rank-edit-line { display: flex; align-items: center; gap: 2px; }
 .ob-rank-edit-line .ob-input { flex: 1; min-width: 0; }
 .ob-rank-edit-btn {
-  min-width: 28px; min-height: 28px; border: 0; border-radius: 6px; background: none;
+  min-width: 44px; min-height: 44px; border: 0; border-radius: 6px; background: none;
   color: var(--ob-ink); font: inherit; cursor: pointer;
 }
 .ob-rank-edit-btn:disabled { opacity: 0.35; cursor: default; }

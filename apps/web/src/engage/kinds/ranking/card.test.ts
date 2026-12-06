@@ -151,6 +151,19 @@ describe("ranking card inside the activity card", () => {
     expect(bad.texts.map((t) => t.t)).not.toContain("avg 1.3");
     expect(activitySvg(card(snap()), engage)).toContain("avg 1.3");
   });
+  it("hidden: items in definition order with bullets and Results hidden; no ranks, avg or bars", () => {
+    const c = stubCtx();
+    drawActivity(c.ctx, card(snap({ hidden: true })), { zoom: 1, engage });
+    expect(rowTexts(c)).toEqual(["Budget", "Team size", "Scope"]);
+    const w = words(c);
+    expect(w).toContain(RANK_CARD_COPY.hidden);
+    expect(w.some((t) => t.startsWith("avg") || t === "1")).toBe(false);
+    expect(c.rects.some((r) => r.fill === ACCENT)).toBe(false);
+    const svg = activitySvg(card(snap({ hidden: true })), engage);
+    expect(svg).toContain("Results hidden");
+    expect(svg).toContain("Scope");
+    expect(svg).not.toContain("avg 1.3");
+  });
   it("colors follow the theme", () => {
     for (const th of Object.values(THEMES).slice(0, 4)) {
       setActiveTheme(th);

@@ -68,7 +68,10 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
   const write = (next: StoredDef, merge: boolean) => {
     if (shape.isLocked) return;
     if (merge && !step.current) step.current = editor.store.beginStep();
-    editor.store.update(id, { props: { def: next } }, merge && step.current ? { merge: step.current } : undefined);
+    // The kind's needed height changed (ranking item count): grow a shorter card, never shrink it.
+    const minH = ui?.minHeight?.(next) ?? 0;
+    const grow = minH > shape.props.h && minH !== ui?.minHeight?.(def) ? { h: minH } : {};
+    editor.store.update(id, { props: { def: next, ...grow } }, merge && step.current ? { merge: step.current } : undefined);
   };
   const fieldFocus = () => {
     step.current = editor.store.beginStep();
@@ -173,16 +176,31 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
   );
 }
 
-/** The kind's own form: its writes from focus-in to focus-out are one undo step. */
+/**
+ * The kind's own form. Text fields: writes from focus-in to focus-out are one undo step. Each
+ * button / checkbox / radio click is its own step (Safari does not focus buttons on click, and a
+ * focused button that becomes disabled loses focus without a blur), and the next focus-in after
+ * a click starts a new step too.
+ */
 function KindFields({ children, onFocus, onBlur }: { children: ReactNode; onFocus(): void; onBlur(): void }) {
+  const clicked = useRef(false);
   return (
     <div
       className="ob-col ob-engage-kind-fields"
       onFocus={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onFocus();
+        if (clicked.current || !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          clicked.current = false;
+          onFocus();
+        }
       }}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onBlur();
+      }}
+      onClickCapture={(e) => {
+        if ((e.target as Element).closest?.("button, input[type=checkbox], input[type=radio]")) {
+          clicked.current = true;
+          onFocus();
+        }
       }}
     >
       {children}

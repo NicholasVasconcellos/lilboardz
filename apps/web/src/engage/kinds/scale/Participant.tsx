@@ -57,6 +57,7 @@ export function ScaleParticipant({ def, value, onChange, disabled }: Participant
   }, [def, value, onChange]);
 
   const set = (id: string, v: number | null) => {
+    setNotice(false); // the participant has seen it and moved on
     const next: Record<string, number> = {};
     for (const s of def.statements) {
       const cur = s.id === id ? v : ratings[s.id];

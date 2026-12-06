@@ -138,7 +138,10 @@ export const scaleCard: KindCanvasUI<ScaleDef, ScaleResults> = {
     for (const b of l.bars) {
       if (b.h <= 0) continue;
       ctx.fillStyle = b.color;
-      ctx.fillRect(b.x, b.y, b.w, b.h);
+      // Rounded like the SVG export (rx=2).
+      ctx.beginPath();
+      ctx.roundRect(b.x, b.y, b.w, b.h, Math.min(2, b.w / 2, b.h / 2));
+      ctx.fill();
     }
     for (const m of l.markers) {
       ctx.beginPath();

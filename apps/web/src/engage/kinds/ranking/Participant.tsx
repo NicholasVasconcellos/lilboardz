@@ -6,9 +6,9 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
-  reconcileOrder, shuffledItems, MAX_RANK_ITEMS, RANK_ITEM_ID, type RankingDef, type RankingResponse, type RankingResults,
+  reconcileOrder, shuffledItems, MAX_RANK_ITEMS, RANK_ITEM_ID, RankingResponse, type RankingDef, type RankingResults,
 } from "@open-board/schema/engage";
-import type { KindJoinUI, ParticipantProps } from "../types";
+import type { KindJoinUI, ParticipantProps, ParticipantSentProps } from "../types";
 import { RankingResultsList } from "./Results";
 import { addToOrder, move, removeFromOrder } from "./reorder";
 import { useReorder } from "./useReorder";
@@ -22,6 +22,7 @@ export const RANK_COPY = {
   rankAll: (n: number) => `Rank all ${n} items to send`,
   rankOne: "Rank at least one item",
   changed: "The host changed the items. Check your ranking.",
+  newItem: "A new item was added. Change your answer to rank it.",
   moveUp: (t: string) => `Move ${t} up`,
   moveDown: (t: string) => `Move ${t} down`,
   remove: (t: string) => `Remove ${t} from your ranking`,
@@ -202,7 +203,6 @@ export function RankingParticipant({ def, value, onChange, disabled, seed }: Par
               key={id}
               data-rank-id={id}
               className={`ob-rank-row${dragging === id || isPicked ? " ob-rank-lifted" : ""}`}
-              aria-label={`${i + 1}. ${t}`}
             >
               <span className="ob-rank-num" aria-hidden="true">{i + 1}</span>
               <button
@@ -289,8 +289,37 @@ export function RankingParticipant({ def, value, onChange, disabled, seed }: Par
   );
 }
 
+/** Sent / closed screens (plan 3.2 steps 5 and 6): the participant's own order, read-only. */
+export function RankingSent({ def, mine, state, canChange }: ParticipantSentProps<RankingDef>) {
+  const parsed = RankingResponse.safeParse(mine);
+  if (!parsed.success) return null;
+  const order = reconcileOrder(parsed.data.order, def);
+  const text = new Map(def.items.map((i) => [i.id, i.text]));
+  // A republished def added an item this full ranking doesn't hold yet.
+  const missing = !def.allowPartial && def.items.some((i) => !order.includes(i.id));
+  return (
+    <div className="ob-rank ob-rank-sent">
+      {state === "open" && canChange && missing && (
+        <p className="ob-join-line ob-join-warn" role="status">
+          {RANK_COPY.newItem}
+        </p>
+      )}
+      <h3 className="ob-rank-head">{RANK_COPY.yours}</h3>
+      <ol className="ob-rank-list" aria-label={RANK_COPY.yours}>
+        {order.map((id, i) => (
+          <li key={id} className="ob-rank-row" data-sent-id={id}>
+            <span className="ob-rank-num" aria-hidden="true">{i + 1}</span>
+            <span className="ob-rank-text">{text.get(id) ?? ""}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 export const rankingJoin: KindJoinUI<RankingDef, RankingResponse, RankingResults> = {
   kind: "ranking",
   Participant: RankingParticipant,
   ParticipantResults: RankingResultsList,
+  ParticipantSent: RankingSent,
 };
