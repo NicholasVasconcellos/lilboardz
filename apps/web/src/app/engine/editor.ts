@@ -2229,7 +2229,10 @@ export class Editor {
   // ===================================================================
   // Rendering
   // ===================================================================
+  /** The next frame was requested by the hover fade alone (cleared by any other render request). */
+  private fadeTick = false;
   requestRender(scene = true) {
+    this.fadeTick = false;
     if (scene) this.dirtyScene = true;
     this.dirtyOverlay = true;
     this.schedule();
@@ -2239,16 +2242,23 @@ export class Editor {
     if (this.frame || this.destroyed || this.suspended) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
+      // A frame that only steps the hover fade changes nothing frame listeners place things by.
+      const fadeOnly = this.fadeTick && !this.dirtyScene && !this.playback;
+      this.fadeTick = false;
       this.tickFlow();
       if (this.dirtyScene) this.renderScene();
       if (this.dirtyOverlay) this.renderOverlay();
       this.dirtyScene = false;
       this.dirtyOverlay = false;
       // After the flags reset: a request from inside renderOverlay would be wiped.
-      if (this.hoverFading) this.requestRender(false);
+      if (this.hoverFading) {
+        this.dirtyOverlay = true;
+        this.fadeTick = true;
+        this.schedule();
+      }
       // Keep the play-through clock running (paused players stop the loop).
       if (this.playback?.playing) this.scheduleFlow();
-      for (const l of this.frameListeners) l();
+      if (!fadeOnly) for (const l of this.frameListeners) l();
     });
   }
 
@@ -2422,8 +2432,9 @@ export class Editor {
     this.renderPlacePreview(ctx);
     // Hover: the theme's ring/glow/shadow along the drawn outline, fading in.
     const hs = this.hoverTarget();
-    if ((hs?.id ?? null) !== this.hoverShown) {
-      this.hoverShown = hs?.id ?? null;
+    // Fade restarts only when the pointer moves to another shape, not when a drag or selection hid it.
+    if (this.hoverId !== this.hoverShown) {
+      this.hoverShown = this.hoverId;
       this.hoverT0 = performance.now();
     }
     this.hoverFading = false;

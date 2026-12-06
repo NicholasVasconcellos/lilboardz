@@ -1104,12 +1104,104 @@ describe("theme hover", () => {
   it("hover never reaches exports", () => {
     const ed = mk();
     ed.applyTheme("glass");
+    ed.setTool("select");
     ed.store.put([sticky("shape:aaaaaa01", "a0")]);
     ed.hoverId = null;
     const plain = exportSvg(ed);
     ed.hoverId = "shape:aaaaaa01";
-    expect(exportSvg(ed)).toBe(plain);
-    expect(plain).toBeTruthy();
+    // The hover is live on the canvas (so the export check below is meaningful)...
+    const draw = vi.mocked(hover.drawHover);
+    draw.mockClear();
+    (ed as unknown as { renderOverlay(): void }).renderOverlay();
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(draw.mock.calls[0]![3].glow).toEqual(getTheme("glass").hover!.glow);
+    // ...but the export neither paints it nor changes.
+    draw.mockClear();
+    const hovered = exportSvg(ed);
+    expect(draw).not.toHaveBeenCalled();
+    expect(hovered).toBe(plain);
+    expect(plain).toContain("<svg");
+  });
+
+  it("hover fade restarts only when the pointer moves to another shape, not after a select or drag hid it", () => {
+    const ed = mk();
+    ed.applyTheme("glass"); // fadeMs 120
+    ed.setTool("select");
+    const a = "shape:aaaaaa01";
+    const b = "shape:aaaaaa02";
+    ed.store.put([sticky(a, "a0"), sticky(b, "a1", 400)]);
+    let now = 1000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const draw = vi.mocked(hover.drawHover);
+    const alphaAt = (t: number) => {
+      now = t;
+      draw.mockClear();
+      (ed as unknown as { renderOverlay(): void }).renderOverlay();
+      return draw.mock.calls.length ? draw.mock.calls[0]![4].alpha : null;
+    };
+    try {
+      ed.hoverId = a;
+      expect(alphaAt(1000)).toBe(0);
+      expect(alphaAt(1060)).toBeCloseTo(0.5);
+      ed.setSelection([a]);
+      expect(alphaAt(2000)).toBeNull();
+      ed.setSelection([]);
+      expect(alphaAt(2001)).toBe(1); // same shape: no new fade
+      ed.interaction = new TranslateInteraction(ed, ptr(10, 10));
+      expect(alphaAt(3000)).toBeNull();
+      ed.interaction = null;
+      expect(alphaAt(3001)).toBe(1);
+      ed.hoverId = b;
+      expect(alphaAt(4000)).toBe(0); // another shape fades in
+      ed.hoverId = null;
+      expect(alphaAt(5000)).toBeNull();
+      ed.hoverId = b;
+      expect(alphaAt(5000)).toBe(0); // left and came back: fades again
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("frames that only step the hover fade skip frame listeners", () => {
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    let now = 1000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const run = () => {
+      const cb = frames.shift();
+      cb?.(now);
+      return !!cb;
+    };
+    try {
+      const ed = mk();
+      ed.applyTheme("dark"); // fadeMs 120
+      ed.setTool("select");
+      ed.store.put([sticky("shape:aaaaaa01", "a0")]);
+      while (run()); // settle startup frames
+      const seen = vi.fn();
+      ed.subscribeFrame(seen);
+      ed.hoverId = "shape:aaaaaa01";
+      ed.requestRender(false);
+      expect(run()).toBe(true); // first hover frame: a real request
+      expect(seen).toHaveBeenCalledTimes(1);
+      now += 30;
+      expect(run()).toBe(true); // fade step
+      now += 30;
+      expect(run()).toBe(true); // fade step
+      expect(seen).toHaveBeenCalledTimes(1);
+      ed.requestRender(false); // any other request still reaches listeners
+      expect(run()).toBe(true);
+      expect(seen).toHaveBeenCalledTimes(2);
+      now += 200;
+      while (run());
+      expect(seen).toHaveBeenCalledTimes(2);
+    } finally {
+      raf.mockRestore();
+      clock.mockRestore();
+    }
   });
 });
 

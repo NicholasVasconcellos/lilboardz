@@ -76,6 +76,15 @@ export function drawHover(
       ctx.fillStyle = "#000";
       ctx.fill();
     }
+    // A self-crossing outline leaves its overlap regions inside the evenodd clip: erase the
+    // shape's nonzero interior so no glow/shadow shows there (a no-op for simple outlines).
+    // Callers draw hover first among overlay content under the shape.
+    ctx.beginPath();
+    trace(ctx, pts, true);
+    ctx.shadowColor = "transparent";
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.globalAlpha = 1;
+    ctx.fill("nonzero");
     ctx.restore();
   }
   if (paint.ring) {

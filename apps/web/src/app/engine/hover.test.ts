@@ -97,8 +97,24 @@ describe("drawHover", () => {
     expect(iClip).toBeLessThan(iFill);
     expect(iFill).toBeLessThan(iStroke);
     expect(r.log[iClip]![1]).toEqual(["evenodd"]);
-    expect(n.filter((x) => x === "fill")).toHaveLength(2); // shadow, then glow
+    expect(n.filter((x) => x === "fill")).toHaveLength(3); // shadow, glow, then the interior cut
     expect(n.filter((x) => x === "save").length).toBe(n.filter((x) => x === "restore").length);
+  });
+
+  it("erases the nonzero interior inside the clip, so self-crossing outlines get no inner glow", () => {
+    const r = recorder();
+    const bowtie = [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 10, y: 0 }, { x: 0, y: 10 }];
+    drawHover(r.ctx, bowtie, true, full, opts);
+    const n = r.names();
+    const fills = n.flatMap((x, i) => (x === "fill" ? [i] : []));
+    const cut = fills[fills.length - 1]!;
+    expect(r.log[cut]![1]).toEqual(["nonzero"]);
+    const iMode = r.log.findIndex(([k, v]) => k === "=globalCompositeOperation" && v === "destination-out");
+    expect(iMode).toBeGreaterThan(fills[fills.length - 2]!);
+    expect(iMode).toBeLessThan(cut);
+    // The cut sits inside the clip's save/restore: the ring stroke is unaffected.
+    const iRestore = n.indexOf("restore", cut);
+    expect(iRestore).toBeLessThan(n.indexOf("stroke"));
   });
 
   it("scales blur and offsets by zoom and dpr", () => {
