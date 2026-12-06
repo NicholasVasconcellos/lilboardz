@@ -60,7 +60,7 @@ interface Provider {
   roomName: string;
   maxConns: number;
 }
-interface Entry { doc: Y.Doc; provider?: Provider; refs: number; timer?: NodeJS.Timeout; ready: Promise<void>; keepUntil?: number }
+interface Entry { doc: Y.Doc; provider?: Provider; refs: number; timer?: NodeJS.Timeout; ready: Promise<void>; keepUntil?: number; /** Announced as a host in awareness. */ hosting?: boolean }
 
 /** Awareness states read when counting participants (plan 01, 5.7). */
 const MAX_AWARENESS_READ = 500;
@@ -134,6 +134,7 @@ export class WebrtcBackend implements BoardBackend {
       entry.ready.catch(() => { if (this.engage_.get(engageId) === entry) this.dropEngage(engageId); });
     }
     await e.ready;
+    if (opts.host && opts.key && !e.hosting && e.provider) { e.provider.awareness.setLocalState({ r: 'h', k: opts.key }); e.hosting = true; }
     if (opts.create) e.keepUntil ??= Date.now() + (this.o.engageKeepMs ?? ENGAGE_KEEP_MS);
     if (e.timer) { clearTimeout(e.timer); e.timer = undefined; }
     e.refs++;
@@ -141,6 +142,7 @@ export class WebrtcBackend implements BoardBackend {
     return {
       doc: e.doc,
       participants: () => (entry.provider ? countParticipants(entry.provider, entry.doc.clientID) : null),
+      hostPresent: () => !!entry.provider && hostPresent(entry.provider, entry.doc.clientID),
       release: () => {
         entry.refs--;
         if (entry.refs > 0) return;
@@ -155,9 +157,9 @@ export class WebrtcBackend implements BoardBackend {
   }
 
   /** Room name and connection cap of an open engage room (for tests and diagnostics). */
-  engageConnection(engageId: string): { roomName: string; maxConns: number } | undefined {
-    const p = this.engage_.get(engageId)?.provider;
-    return p ? { roomName: p.roomName, maxConns: p.maxConns } : undefined;
+  engageConnection(engageId: string): { roomName: string; maxConns: number; hosting: boolean } | undefined {
+    const e = this.engage_.get(engageId), p = e?.provider;
+    return p ? { roomName: p.roomName, maxConns: p.maxConns, hosting: !!e.hosting } : undefined;
   }
 
   private async connectEngage(engageId: string, entry: Entry, opts: OpenEngageOptions): Promise<void> {
@@ -172,7 +174,7 @@ export class WebrtcBackend implements BoardBackend {
       maxConns: room.maxConns.agent,
     } as never) as unknown as Provider;
     entry.provider = provider;
-    if (opts.key) provider.awareness.setLocalState({ r: 'h', k: opts.key });
+    if (opts.host && opts.key) { provider.awareness.setLocalState({ r: 'h', k: opts.key }); entry.hosting = true; }
     if (opts.create) return;
     await new Promise<void>((resolve, reject) => {
       const t = setTimeout(() => reject(new BoardError('unavailable', 'no one is connected to this board\'s audience session right now. Open the board in your browser, then try again.')), this.o.peerWaitMs ?? 8000);
@@ -220,6 +222,16 @@ export class WebrtcBackend implements BoardBackend {
     for (const id of [...this.open_.keys()]) this.drop(id);
     for (const id of [...this.engage_.keys()]) this.dropEngage(id);
   }
+}
+
+/** Some other client says it hosts (a web host tab, or another agent). */
+function hostPresent(p: Provider, self: number): boolean {
+  let n = 0;
+  for (const [client, st] of p.awareness.getStates()) {
+    if (n++ >= MAX_AWARENESS_READ) break;
+    if (client !== self && S.EngageAwareness.safeParse(st).data?.r === 'h') return true;
+  }
+  return false;
 }
 
 /** Distinct participant keys among valid awareness states with r: "p" (not ourselves). */
