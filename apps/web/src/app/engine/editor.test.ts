@@ -1485,6 +1485,19 @@ describe("fast build", () => {
     expect(nonArrows(ed)).toHaveLength(3);
   });
 
+  it("Tab falls through and ends the session when the anchor can no longer build", () => {
+    const ed = mk();
+    ready(ed);
+    alt(ed, "bottom", true, "canvas"); // fork at A
+    const b = ed.textEditor.editingId!;
+    ed.store.put([{ ...ed.store.getShape(A)!, isLocked: true }]); // locked by a peer mid-session
+    const t = editKey(ed, "Tab");
+    expect(t.defaultPrevented).toBe(false);
+    expect(ed.flow).toBeNull();
+    expect(nonArrows(ed)).toHaveLength(2);
+    expect(ed.textEditor.editingId).toBe(b);
+  });
+
   it("Tab on a sticky outside a session still adds a plain note with no arrow", () => {
     const ed = mk();
     ed.setTool("select");
@@ -1612,6 +1625,25 @@ describe("fast build", () => {
     ed.setSelection([A, "shape:aaaaaa02"]);
     expect(alt(ed, "right", false, "canvas").defaultPrevented).toBe(true);
     expect(ed.store.shapes()).toHaveLength(2);
+  });
+
+  it("Alt+Arrow on an ineligible selection says why instead of doing nothing silently", async () => {
+    const ed = mk();
+    ready(ed, geo(A), geo("shape:aaaaaa02", 0, 400));
+    ed.setSelection([A, "shape:aaaaaa02"]);
+    alt(ed, "right", false, "canvas");
+    await tick();
+    expect(ed.getUi().toast).toBe("Select one shape or sticky to build from");
+    // A single arrow: same hint.
+    const ed2 = mk();
+    ready(ed2, geo(A), geo("shape:aaaaaa02", 300, 0));
+    alt(ed2, "right", false, "canvas");
+    ed2.textEditor.stop();
+    ed2.setSelection([arrows(ed2)[0]!.id]);
+    expect(alt(ed2, "right", false, "canvas").defaultPrevented).toBe(true);
+    expect(arrows(ed2)).toHaveLength(1);
+    await tick();
+    expect(ed2.getUi().toast).toBe("Select one shape or sticky to build from");
   });
 
   it("Alt+Arrow connects to the single eligible shape already in the slot instead of creating", () => {
