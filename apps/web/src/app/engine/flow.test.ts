@@ -368,10 +368,35 @@ describe("flow play-through", () => {
     ed.playFlow();
     ed.flowCommand("next");
     ed.flowCommand("next");
-    ed.store.delete([id("2"), aid("1")]);
+    // Deleting a shape (not its arrows) leaves the order as it was.
+    ed.store.delete([id("2")]);
     ed.requestRender();
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
     expect(ed.playback).not.toBeNull();
+  });
+
+  it("arrows bound or unbound mid-play (draw, undo, remote) recompute the order from the same start", () => {
+    const ed = mk();
+    chain(ed);
+    ed.setSelection([id("1")]);
+    ed.playFlow();
+    ed.flowCommand("next");
+    ed.flowCommand("next");
+    expect(ed.playback!.total).toBe(3);
+    // A new arrow C -> D is picked up.
+    ed.store.put([arrow("3"), bind("3", "start", "3"), bind("3", "end", "4")] as never);
+    expect(ed.playback!.total).toBe(4);
+    expect(ed.playback!.order.steps[3]!.nodes).toEqual([id("4")]);
+    expect(ed.playback!.step).toBe(2);
+    // Removing B -> C shortens it; the step clamps.
+    ed.store.delete([aid("2"), "binding:2start000", "binding:2end000"]);
+    expect(ed.playback!.total).toBe(2);
+    expect(ed.playback!.step).toBe(1);
+    expect(ed.playback!.lit().nodes.has(id("3"))).toBe(false);
+    // Nothing flows any more: the play-through stops.
+    ed.store.delete([aid("1"), "binding:1start000", "binding:1end000"]);
+    expect(ed.playback).toBeNull();
+    expect(ed.keymap.hasScope("flow")).toBe(false);
   });
 
   it("hidden (private) shapes are not traversed", () => {
