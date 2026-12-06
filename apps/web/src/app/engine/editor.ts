@@ -3760,7 +3760,12 @@ export class Editor {
       return;
     }
     // A tap on empty canvas stops a play-through (checked on release: drags don't).
-    if (this.playback && this.tool === "select" && !this.getShapeAt(info.page)) this.flowTap = info.screen;
+    // Handles and hover dots can lie outside the shape: a tap there is not on empty canvas.
+    const touch = e.pointerType === "touch";
+    if (
+      this.playback && this.tool === "select" && !this.getShapeAt(info.page) &&
+      !this.handleAt(info.screen, touch) && !this.quickDotAt(info.screen, touch) && !this.arrowAddAt(info.screen, touch)
+    ) this.flowTap = info.screen;
     this.interaction = tools.startInteraction(this, info);
     this.requestRender(false);
   };
@@ -4032,6 +4037,8 @@ export class Editor {
     this.interaction = null;
     this.flow = null;
     this.playback = null;
+    this.flowScopeOff?.();
+    this.flowScopeOff = null;
     cancelAnimationFrame(this.frame);
     clearTimeout(this.toastTimer);
     if (this.gifTimer) clearTimeout(this.gifTimer);

@@ -157,7 +157,7 @@ export interface FlowHopView { id: string; from: string; to?: string; label?: st
 export interface FlowView {
   start: string[];
   steps: Array<{ step: number; nodes: Array<{ id: string; type: string; text?: string }>; arrows: FlowHopView[]; loopBacks: FlowHopView[]; deadEnds: FlowHopView[] }>;
-  /** Shapes the walk reached (start included). */
+  /** Shapes listed in steps (start included); shapes the output cap cut are not counted. */
   reached: number;
   /** Shapes with at least one arrow attached that the walk never reached. */
   unreached: number;
@@ -452,24 +452,27 @@ export class BoardApi {
       const st = order.steps[i]!;
       if (chars + STEP_SHELL > FLOW_MAX_CHARS) break;
       chars += STEP_SHELL;
-      for (const n of st.nodes) reached.add(n);
+      const nodes = take(st.nodes, (id) => {
+        const s = this.store.get(id);
+        const o: { id: string; type: string; text?: string } = { id, type: s?.type ?? 'unknown' };
+        const text = cut(s ? searchText(s) : '');
+        if (text) o.text = text;
+        return o;
+      });
+      for (const n of nodes) reached.add(n.id);
       steps.push({
         step: i,
-        nodes: take(st.nodes, (id) => {
-          const s = this.store.get(id);
-          const o: { id: string; type: string; text?: string } = { id, type: s?.type ?? 'unknown' };
-          const text = cut(s ? searchText(s) : '');
-          if (text) o.text = text;
-          return o;
-        }),
+        nodes,
         arrows: take(st.arrows, hopView),
         loopBacks: take(st.backArrows, hopView),
         deadEnds: take(st.deadEnds, hopView),
       });
     }
     if (steps.length < order.steps.length) truncated = true;
+    const walked = new Set<string>();
+    for (const st of order.steps) for (const n of st.nodes) walked.add(n);
     let unreached = 0;
-    for (const id of g.byNode.keys()) if (!reached.has(id)) unreached++;
+    for (const id of g.byNode.keys()) if (!walked.has(id)) unreached++;
     return { start, steps, reached: reached.size, unreached, truncated };
   }
 

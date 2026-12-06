@@ -170,6 +170,14 @@ describe("flowOrder", () => {
     const visited = i.steps.reduce((n, st) => n + st.nodes.length + st.arrows.length, 0);
     expect(visited).toBeLessThanOrEqual(4);
   });
+  it("a step the item cap cuts partway is kept, not dropped", () => {
+    const fork = graph([["a1", "A", "B"], ["a2", "A", "C"], ["a3", "A", "D"]]);
+    const o = flowOrder(fork, ["A"], { maxItems: 3 });
+    expect(o.truncated).toBe(true);
+    expect(o.steps).toHaveLength(2);
+    expect(o.steps[1]!.nodes).toEqual(["B"]);
+    expect(o.steps[1]!.arrows.map((h) => h.arrow)).toEqual(["a1"]);
+  });
   it("FLOW_MAX_ITEMS equals MAX_RECORDS", () => {
     expect(FLOW_MAX_ITEMS).toBe(MAX_RECORDS);
   });

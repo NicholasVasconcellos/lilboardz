@@ -399,6 +399,30 @@ describe("flow play-through", () => {
     expect(ed.keymap.hasScope("flow")).toBe(false);
   });
 
+  it("a tap on a selection handle outside the shape does not stop the flow", () => {
+    const ed = mk();
+    chain(ed);
+    ed.setSelection([id("1")]);
+    ed.playFlow();
+    ed.setTool("select");
+    ed.setCamera({ x: 200, y: 200, z: 1 });
+    // A point in a handle's hit circle but off the shape.
+    let at: { x: number; y: number } | undefined;
+    for (const h of ed.handles()) {
+      for (const [dx, dy] of [[-7, -7], [7, -7], [-7, 7], [7, 7], [0, -9], [0, 9], [-9, 0], [9, 0]] as const) {
+        const p = ed.pageToScreen(h.p);
+        const q = { x: p.x + dx, y: p.y + dy };
+        if (!at && ed.handleAt(q) && !ed.getShapeAt(ed.screenToPage(q))) at = q;
+      }
+    }
+    expect(at).toBeDefined();
+    const now = performance.now();
+    vi.spyOn(performance, "now").mockReturnValue(now + 1000);
+    fire(ed, "pointerdown", at!.x, at!.y);
+    fire(ed, "pointerup", at!.x, at!.y);
+    expect(ed.playback).not.toBeNull();
+  });
+
   it("hidden (private) shapes are not traversed", () => {
     const ed = mk();
     chain(ed);
@@ -418,6 +442,7 @@ describe("flow play-through", () => {
     ed.setSelection([id("1")]);
     ed.playFlow();
     ed.destroy();
+    expect(ed.keymap.hasScope("flow")).toBe(false);
     const raf = vi.spyOn(globalThis, "requestAnimationFrame");
     await new Promise((r) => setTimeout(r, 50));
     expect(raf).not.toHaveBeenCalled();

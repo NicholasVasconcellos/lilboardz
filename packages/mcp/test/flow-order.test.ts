@@ -99,6 +99,11 @@ describe('BoardApi.flowSteps', () => {
     expect(f.start.length).toBeGreaterThan(0);
     expect(f.steps[0]!.nodes.length).toBeGreaterThan(0);
     expect(f.truncated).toBe(true);
+    // reached counts only the shapes listed; the cut ones are still not "unreached".
+    const listed = new Set(f.steps.flatMap((st) => st.nodes.map((n) => n.id)));
+    expect(listed.size).toBeLessThan(many);
+    expect(f.reached).toBe(listed.size);
+    expect(f.unreached).toBe(0);
   });
 
   it('unreached counts connected shapes the walk never got to', () => {
