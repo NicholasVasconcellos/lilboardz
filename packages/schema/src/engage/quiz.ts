@@ -35,6 +35,11 @@ export const QUIZ_INSTANT_MS = 500;
 export const QUIZ_GRACE_MS = 1500;
 /** How much faster than the host's own measurement a player's claimed time may be. */
 export const QUIZ_LATENCY_ALLOWANCE_MS = 2000;
+/**
+ * Co-host bridges stamp with their own clock, `closedAt` comes from the closing host's clock:
+ * a stamp counts up to this long after the close, so a skewed co-host's legit stamp isn't lost.
+ */
+export const QUIZ_CLOSE_SKEW_MS = 10_000;
 /** Longest elapsed time stored for a quiz without a limit. */
 export const MAX_QUIZ_ELAPSED_MS = 24 * 60 * 60 * 1000;
 export const MAX_QUIZ_NAME = 24;
@@ -195,7 +200,7 @@ const stampFields = (pk: string, env: { rev: number; at: number; name?: string; 
   [env.rev, pk, env.at, data.option, data.ms, env.name ?? "", env.color ?? ""];
 
 export interface StampCheck {
-  /** Stamps written after this host-clock time (late, or forged) are dropped. */
+  /** Stamps written more than QUIZ_CLOSE_SKEW_MS after this host-clock time (late, or forged) are dropped. */
   closedAt?: number | null;
   /** Bridges: only stamps with a valid signature count. Phones (no key) read every well-formed stamp. */
   seal?: StampSeal;
@@ -212,7 +217,7 @@ function validStamp(
   if (!m) return null;
   const env = ResponseEnvelope.safeParse(e.value);
   if (!env.success || env.data.rev !== revision) return null;
-  if (check.closedAt !== undefined && check.closedAt !== null && env.data.at > check.closedAt) return null;
+  if (check.closedAt !== undefined && check.closedAt !== null && env.data.at > check.closedAt + QUIZ_CLOSE_SKEW_MS) return null;
   const data = QuizStamp.safeParse(env.data.data);
   if (!data.success || data.data.option >= def.options.length) return null;
   const name = cleanText(env.data.name, MAX_QUIZ_NAME);
@@ -225,7 +230,7 @@ function validStamp(
 
 /**
  * Valid stamps of the current revision from reserved entries, sorted by participant key, capped.
- * Junk, stale, late (after `closedAt`) and, with a seal, unsigned or forged stamps are skipped,
+ * Junk, stale, late (after `closedAt` plus skew) and, with a seal, unsigned or forged stamps are skipped,
  * so they never take a place under the cap.
  */
 export function readStamps(
