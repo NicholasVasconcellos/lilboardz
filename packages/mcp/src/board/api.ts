@@ -16,7 +16,7 @@ import * as Shapes from '@open-board/shapes';
 import { resetAspectBox } from '@open-board/shapes';
 import { z } from 'zod';
 import { CONNECTION_SIDES, OPPOSITE_SIDE, placeNext, type PlaceMode } from '@open-board/schema';
-import { arrowEndAim, arrowEndBox, arrowEndSide, sideMidpoint, type ElbowBoxes } from '@open-board/schema';
+import { arrowEndAim, arrowEndBox, arrowEndSide, routeAim, sideMidpoint, type ElbowBoxes } from '@open-board/schema';
 import {
   ALIGN_KINDS, alignMoves, collectUnits, distributeMoves, layoutArrowPlan, layoutArrows, layoutMoves, rotatedAabb, SIDE_ANCHORS, tidyMoves,
   type AlignKind, type LayoutDirection, type LayoutItem, type LayoutMove, type UnitSet,
@@ -1193,7 +1193,8 @@ export class BoardApi {
     const size = { w: Number(full.w), h: Number(full.h) };
     const tip = terminal === 'end' ? ends.b : ends.a;
     const p = arrow.props;
-    const aim = arrowEndAim(p.kind, ends.a, ends.b, p.bend, terminal, ends.da, ends.db, ends.boxes);
+    // Elbow: the drawn route (a hand-edited one included), as the app does.
+    const aim = p.kind === 'elbow' ? routeAim(this.connectorRoute(arrow.id), terminal) : arrowEndAim(p.kind, ends.a, ends.b, p.bend, terminal, ends.da, ends.db, ends.boxes);
     const side = arrowEndSide(aim, tip, terminal);
     const box = arrowEndBox(tip, side, size, this.store.shapes().filter((s) => s.type !== 'arrow' && s.type !== 'frame').map(bounds));
     const parentId = this.frameAtPoint({ x: box.x + box.w / 2, y: box.y + box.h / 2 });

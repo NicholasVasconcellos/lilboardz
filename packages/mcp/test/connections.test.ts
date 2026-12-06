@@ -301,6 +301,21 @@ describe('addShapeAtArrowEnd', () => {
     expect(api.get(r.id).props).toMatchObject({ w: 100, h: 60 });
   });
 
+  it('a hand-edited elbow route: the side follows the drawn last segment (like the app)', () => {
+    const got: unknown[] = [];
+    for (const axis of ['x', 'y'] as const) {
+      const { api } = fresh();
+      const a = looseArrow(api, { x: 200, y: 200 }, { kind: 'elbow', route: { axis, lanes: [100] } });
+      const route = api.connectorRoute(a);
+      const vertical = Math.abs(route[route.length - 2]!.x - 200) < 1e-6;
+      api.addShapeAtArrowEnd(a);
+      const anchor = binding(api, a, 'end').normalizedAnchor;
+      expect(anchor).toEqual(vertical ? { x: 0.5, y: 0 } : { x: 0, y: 0.5 });
+      got.push(anchor);
+    }
+    expect(got[0]).not.toEqual(got[1]);
+  });
+
   it('skips occupied spots and moves the stored end to the shape', () => {
     const { api } = fresh();
     const a = looseArrow(api);

@@ -185,6 +185,21 @@ describe("arrow end add", () => {
     expect(bindingOf(cu, "end")!.normalizedAnchor).toEqual({ x: 0.5, y: 1 });
   });
 
+  it("a hand-edited elbow route: the side follows the drawn last segment", () => {
+    const got: unknown[] = [];
+    for (const axis of ["x", "y"] as const) {
+      const ed = setup(arrow({ x: 0, y: 0 }, { x: 200, y: 200 }, { kind: "elbow", route: { axis, lanes: [100] } }));
+      const path = ed.geom(ed.store.getShape(ARROW)!).path!;
+      const vertical = Math.abs(path[path.length - 2]!.x - 200) < 1e-6;
+      ed.arrowAddShape(ARROW, "end");
+      const anchor = bindingOf(ed, "end")!.normalizedAnchor;
+      expect(anchor).toEqual(vertical ? { x: 0.5, y: 0 } : { x: 0, y: 0.5 });
+      got.push(anchor);
+    }
+    // The two routes enter the tip from different sides (so one differs from the automatic route).
+    expect(got[0]).not.toEqual(got[1]);
+  });
+
   it("copies the other end's sticky/geo type and props with text cleared", () => {
     const ed = setup();
     ed.store.put([geo("shape:src00001", -100, -30)]);
