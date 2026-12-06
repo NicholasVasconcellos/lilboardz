@@ -220,6 +220,17 @@ describe("default styles: creation paths", () => {
     user.set({ geo: { geo: "nopack/nothing" } });
     expect(ed.styles.geo).toBe("rectangle");
   });
+
+  it("a board size for one kind does not apply to the device's kind", () => {
+    const user = new StyleDefaultsStore(null);
+    user.set({ geo: { geo: "triangle" } });
+    const ed = mk(user);
+    ed.store.setStyleDefaults({ geo: { geo: "ellipse", w: 300, h: 200 } });
+    expect(ed.styles.geo).toBe("triangle");
+    expect(ed.geoSize("triangle")).not.toEqual([300, 200]);
+    expect(ed.geoSize("ellipse")).not.toEqual([300, 200]);
+  });
+
 });
 
 describe("default styles: set from selection", () => {
