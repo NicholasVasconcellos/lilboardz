@@ -107,6 +107,8 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
   const known = !!def && !!ui;
   const answered = view.mine.length > 0;
   const [editing, setEditing] = useState(false);
+  /** Multi-answer kinds: the item "Change answer" replaces (a new id would add an answer). */
+  const [editItem, setEditItem] = useState<string | undefined>(undefined);
   const [draft, setDraft] = useState<unknown>(null);
   const [error, setError] = useState(false);
   const screen = screenOf(cur, known, answered, editing);
@@ -202,8 +204,10 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
             className="ob-join-btn"
             onClick={() => {
               const kind = getKind(cur.kind);
-              const old = view.mine[view.mine.length - 1]?.env.data;
+              const last = view.mine[view.mine.length - 1];
+              const old = last?.env.data;
               const parsed = kind?.response.safeParse(old);
+              setEditItem(cur.multi && last?.key.startsWith(`${client.key}|`) ? last.key.slice(client.key.length + 1) : undefined);
               setDraft(parsed?.success ? parsed.data : null);
               setError(false);
               setEditing(true);
@@ -221,8 +225,9 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
   const send = () => {
     if (draft === null) return;
     try {
-      client.send(draft, cur.multi ? randomId(12) : undefined);
+      client.send(draft, cur.multi ? (editing && editItem) || randomId(12) : undefined);
       setEditing(false);
+      setEditItem(undefined);
       setError(false);
     } catch {
       setError(true);

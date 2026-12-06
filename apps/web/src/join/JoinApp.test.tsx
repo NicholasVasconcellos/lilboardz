@@ -13,6 +13,9 @@ import { mountJoin } from "./testing";
 const fixedDef = CommonDef.extend({ kind: z.literal("testfixed") });
 const fixedKind = { ...testKind, kind: "testfixed", def: fixedDef, canChange: false, defaults: () => fixedDef.parse({ kind: "testfixed", title: "Fixed" }) };
 
+const multiDef = CommonDef.extend({ kind: z.literal("testmulti") });
+const multiKind = { ...testKind, kind: "testmulti", def: multiDef, keys: "multi" as const, maxItems: () => 3, defaults: () => multiDef.parse({ kind: "testmulti", title: "Many" }) };
+
 const anon = { kind: "test", title: "Pick one", anonymous: true, hideResults: false, presenterCanAnswer: false };
 const named = { ...anon, title: "Who are you", anonymous: false };
 
@@ -25,7 +28,7 @@ const mount = (...a: Parameters<typeof mountJoin>) => {
 };
 
 beforeAll(() => {
-  off = [registerKind(testKind), registerKind(fixedKind), joinKinds.register(testJoin), joinKinds.register({ ...testJoin, kind: "testfixed" })];
+  off = [registerKind(testKind), registerKind(fixedKind), joinKinds.register(testJoin), joinKinds.register({ ...testJoin, kind: "testfixed" }), registerKind(multiKind), joinKinds.register({ ...testJoin, kind: "testmulti" })];
 });
 afterAll(() => off.forEach((f) => f()));
 beforeEach(() => {
@@ -159,6 +162,20 @@ describe("join page screens", () => {
     click(byText(k.host, "Send"));
     expect(k.h1s()).toContain("Sent");
     expect(byText(k.host, "Change answer")).toBeNull();
+  });
+
+  it("Change answer on a multi-answer kind replaces that answer instead of adding one (#90)", () => {
+    const j = mount({ activity: { def: { ...anon, kind: "testmulti" } } });
+    click(option(j.host, 3));
+    click(byText(j.host, "Send"));
+    expect(responses(j)).toHaveLength(1);
+    const key = responses(j)[0]![0];
+    click(byText(j.host, "Change answer"));
+    click(option(j.host, 1));
+    click(byText(j.host, "Send"));
+    expect(responses(j)).toHaveLength(1);
+    expect(responses(j)[0]![0]).toBe(key);
+    expect(responses(j)[0]![1].data).toEqual({ pick: 0 });
   });
 
   it("results on J6 when not hidden; the hidden line when hidden; toggling switches live", () => {
