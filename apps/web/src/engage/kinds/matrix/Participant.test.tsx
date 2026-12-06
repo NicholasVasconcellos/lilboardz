@@ -4,7 +4,7 @@ import { getKind, MatrixDef, matrixKind, RESPONSES_MAP, type ResponseEnvelope } 
 import { byText, click, render, type } from "../../../test/render";
 import { mountJoin } from "../../../join/testing";
 import { joinKinds } from "../join";
-import { MatrixParticipant, MatrixParticipantResults, MX } from "./Participant";
+import { DRAFT_PREFIX, loadDraft, MatrixParticipant, MatrixParticipantResults, MX } from "./Participant";
 
 const def = (over: Partial<MatrixDef> = {}): MatrixDef => ({ ...MatrixDef.parse(matrixKind.examples.def), ...over });
 
@@ -141,6 +141,78 @@ describe("MatrixParticipant", () => {
   });
 });
 
+describe("matrix draft (localStorage, per revision)", () => {
+  afterEach(() => localStorage.clear());
+  const mountSeed = (seed: string, d = def(), value: unknown = null) => {
+    const onChange = vi.fn();
+    const r = render(<MatrixParticipant def={d} value={value as never} onChange={onChange} disabled={false} seed={seed} />);
+    mounted.push(r);
+    return { el: r.host, onChange, r };
+  };
+
+  it("placements survive a reload and come back at the review", () => {
+    const a = mountSeed("k|act|0");
+    type(a.el.querySelectorAll<HTMLInputElement>('input[type="range"]')[0], "70");
+    a.r.unmount();
+    mounted = mounted.filter((m) => m !== a.r);
+    expect(JSON.parse(localStorage.getItem(`${DRAFT_PREFIX}k|act|0`)!)).toMatchObject({ places: [["dark01", 70, 50]] });
+    const b = mountSeed("k|act|0");
+    expect(b.el.querySelector("h2")!.textContent).toBe(MX.check);
+    expect(b.onChange.mock.calls.at(-1)?.[0]).toEqual({ places: [["dark01", 70, 50]] });
+  });
+
+  it("a new revision (host reset) starts fresh and drops the old draft; bad drafts are ignored", () => {
+    localStorage.setItem(`${DRAFT_PREFIX}k|act|0`, JSON.stringify({ places: [["dark01", 70, 50]] }));
+    const a = mountSeed("k|act|1");
+    expect(a.el.textContent).toContain("Item 1 of 3");
+    type(a.el.querySelectorAll<HTMLInputElement>('input[type="range"]')[0], "10");
+    expect(localStorage.getItem(`${DRAFT_PREFIX}k|act|0`)).toBeNull();
+    localStorage.setItem(`${DRAFT_PREFIX}k|other|0`, JSON.stringify({ places: [["dark01", 999, 50]] }));
+    const b = mountSeed("k|other|0");
+    expect(b.el.textContent).toContain("Item 1 of 3");
+    expect(loadDraft("k|other|0", def())).toBeNull();
+  });
+
+  it("a sent answer (Change answer) wins over the draft", () => {
+    localStorage.setItem(`${DRAFT_PREFIX}k|act|0`, JSON.stringify({ places: [["dark01", 70, 50]] }));
+    const a = mountSeed("k|act|0", def(), { places: [["tmpl01", 5, 5]] });
+    expect(a.onChange.mock.calls.at(-1)?.[0]).toEqual({ places: [["tmpl01", 5, 5]] });
+  });
+});
+
+describe("matrix new items banner", () => {
+  afterEach(() => localStorage.clear());
+  const render2 = (d: MatrixDef, value: unknown = null) => {
+    const r = render(<MatrixParticipant def={d} value={value as never} onChange={vi.fn()} disabled={false} seed="k|act|0" />);
+    mounted.push(r);
+    return r;
+  };
+
+  it("items added after this person answered get a banner that goes to the first one", () => {
+    localStorage.setItem(`${DRAFT_PREFIX}k|act|0`, JSON.stringify({ places: [["dark01", 70, 50]], seen: ["dark01", "offl01"] }));
+    const r = render2(def(), { places: [["dark01", 70, 50]] });
+    expect(r.host.querySelector("h2")!.textContent).toBe(MX.check);
+    expect(r.host.querySelector(".ob-mx-banner")!.textContent).toContain("1 new item to place");
+    click(byText(r.host, "Place it"));
+    expect(r.host.querySelector("h2")!.textContent).toContain("Templates");
+    expect(r.host.querySelector(".ob-mx-banner")).toBeNull();
+    expect(JSON.parse(localStorage.getItem(`${DRAFT_PREFIX}k|act|0`)!).seen).toContain("tmpl01");
+  });
+
+  it("an item added while answering shows the banner; nothing placed yet or no draft: none", () => {
+    const two = def({ items: def().items.slice(0, 2) });
+    const r = render2(two);
+    expect(r.host.querySelector(".ob-mx-banner")).toBeNull();
+    type(r.host.querySelectorAll<HTMLInputElement>('input[type="range"]')[0], "30");
+    r.rerender(<MatrixParticipant def={def()} value={null} onChange={vi.fn()} disabled={false} seed="k|act|0" />);
+    expect(r.host.querySelector(".ob-mx-banner")!.textContent).toContain("1 new item to place");
+    localStorage.clear();
+    const fresh = render(<MatrixParticipant def={def()} value={{ places: [["dark01", 1, 1]] } as never} onChange={vi.fn()} disabled={false} seed="k|act|9" />);
+    mounted.push(fresh);
+    expect(fresh.host.querySelector(".ob-mx-banner")).toBeNull();
+  });
+});
+
 describe("MatrixParticipantResults", () => {
   const results = {
     kind: "matrix" as const, respondents: 2,
@@ -157,6 +229,19 @@ describe("MatrixParticipantResults", () => {
     expect(r.host.textContent).toContain("Effort 25 · Impact 85 · 2 answers");
     const cells = [...r.host.querySelectorAll("table tbody tr")].map((tr) => tr.textContent);
     expect(cells[0]).toBe("Dark mode25852");
+  });
+  it("own placements show as You rings and in the legend; bad mine is ignored", () => {
+    const r = render(<MatrixParticipantResults def={def()} results={results} mine={{ places: [["dark01", 20, 90], ["gone01", 1, 1]] }} />);
+    mounted.push(r);
+    const rings = r.host.querySelectorAll<HTMLElement>(".ob-mx-ring");
+    expect(rings).toHaveLength(1);
+    expect(rings[0]!.style.left).toBe("20%");
+    expect(rings[0]!.textContent).toBe("");
+    expect(r.host.textContent).toContain("You: Effort 20 · Impact 90");
+    const bad = render(<MatrixParticipantResults def={def()} results={results} mine={{ places: [["dark01", 500, 1]] }} />);
+    mounted.push(bad);
+    expect(bad.host.querySelectorAll(".ob-mx-ring")).toHaveLength(0);
+    expect(bad.host.textContent).not.toContain("You:");
   });
   it("0 answers", () => {
     const r = render(<MatrixParticipantResults def={def()} results={{ ...results, respondents: 0 }} />);

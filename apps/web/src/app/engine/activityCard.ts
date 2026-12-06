@@ -140,6 +140,29 @@ export function activityModel(s: ShapeOf<"activity">, ctx: EngageCardContext): A
   return { label, title, pill, body, footer };
 }
 
+const sentence = (t: string) => (!t ? "" : /[.!?]$/.test(t) ? t : `${t}.`);
+
+/**
+ * Screen reader description of a card (the hidden description slot, every kind): the kind's
+ * `describe` when it has one, else label, title and its one-line `summary`; then the status.
+ * Built on demand (not per frame).
+ */
+export function activityDescription(m: ActivityModel): string {
+  const status = sentence(m.pill.text);
+  const head = sentence(m.title ? `${m.label}: ${m.title}` : m.label);
+  const b = m.body;
+  if (b.kind === "text") return [head, status, sentence(b.text), sentence(m.footer)].filter(Boolean).join(" ");
+  let core = "";
+  try {
+    if (b.ui?.describe) core = b.ui.describe(b.def, b.data, !!b.hidden);
+    // Hidden results never reach the generic text (kinds that draw while hidden decide in `describe`).
+    else core = [head, b.hidden ? "Results hidden." : b.ui ? sentence(b.ui.summary(b.def, b.data)) : "", sentence(m.footer)].filter(Boolean).join(" ");
+  } catch {
+    core = head;
+  }
+  return [sentence(core), status].filter(Boolean).join(" ");
+}
+
 /** Title: bold, auto-fit 14..28 px, at most 3 lines, ellipsis after that. */
 export function titleLayout(title: string, w: number): TextLayout {
   const st = bold();

@@ -5,11 +5,9 @@
  * Must not import app or engine code (join chunk rule).
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-// Leaf module: the theme library (index) would add every theme to the join page.
-import { classic } from "@open-board/schema/themes/classic";
-import { MATRIX_MID, matrixRows, type MatrixDef, type MatrixItem, type MatrixResponse, type MatrixResults } from "@open-board/schema/engage";
+import { MATRIX_ITEM_ID, MATRIX_MID, MatrixResponse as MatrixResponseSchema, matrixRows, type MatrixDef, type MatrixItem, type MatrixResponse, type MatrixResults } from "@open-board/schema/engage";
 import type { KindJoinUI, ParticipantProps } from "../types";
-import { clampValue, readableOn } from "./plot";
+import { clampValue, itemColor, readableOn } from "./plot";
 import "./matrix.css";
 
 export const MX = {
@@ -28,12 +26,14 @@ export const MX = {
   left: (n: number) => (n === 1 ? "1 item left to place." : `${n} items left to place.`),
   noAnswers: "No answers yet",
   answers: (n: number) => (n === 1 ? "1 answer" : `${n} answers`),
+  you: "You",
+  newItems: (n: number) => (n === 1 ? "1 new item to place" : `${n} new items to place`),
+  placeIt: (n: number) => (n === 1 ? "Place it" : "Place them"),
 } as const;
 
 type Places = Map<string, [number, number]>;
 
-/** Phones use the classic palette (the board may be themed); the item number keeps them matched. */
-export const itemColor = (c: MatrixItem["color"]) => classic.palette[c]?.solid ?? classic.palette.grey.solid;
+export { itemColor };
 
 function placesFrom(def: MatrixDef, v: MatrixResponse | null): Places {
   const ids = new Set(def.items.map((i) => i.id));
@@ -50,6 +50,48 @@ export function responseOf(def: MatrixDef, places: Places): MatrixResponse | nul
   return { places: list };
 }
 
+/**
+ * Draft per participant, activity and revision (the shell's seed), in localStorage:
+ * `{ places, seen }`; `seen` = item ids this person was shown (items the host adds later are new).
+ */
+export const DRAFT_PREFIX = "lb-engage-mx:";
+const MAX_SEEN = 50;
+
+interface Draft {
+  places: Places;
+  seen?: string[] | null;
+}
+
+export function loadDraft(seed: string | undefined, def: MatrixDef): Draft | null {
+  if (!seed) return null;
+  try {
+    const raw = JSON.parse(localStorage.getItem(DRAFT_PREFIX + seed) ?? "null") as { places?: unknown; seen?: unknown } | null;
+    if (!raw || typeof raw !== "object") return null;
+    const places = Array.isArray(raw.places) && raw.places.length ? MatrixResponseSchema.safeParse({ places: raw.places }) : null;
+    if (places && !places.success) return null;
+    const seen = Array.isArray(raw.seen) && raw.seen.length <= MAX_SEEN && raw.seen.every((x) => typeof x === "string" && MATRIX_ITEM_ID.test(x)) ? (raw.seen as string[]) : null;
+    return { places: placesFrom(def, places?.data ?? null), seen };
+  } catch {
+    return null;
+  }
+}
+
+export function saveDraft(seed: string | undefined, d: Draft): void {
+  if (!seed) return;
+  try {
+    // Drafts of older revisions of this activity (host reset) go.
+    const base = DRAFT_PREFIX + seed.slice(0, seed.lastIndexOf("|") + 1);
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k !== DRAFT_PREFIX + seed && k.startsWith(base)) localStorage.removeItem(k);
+    }
+    if (d.places.size === 0) localStorage.removeItem(DRAFT_PREFIX + seed);
+    else localStorage.setItem(DRAFT_PREFIX + seed, JSON.stringify({ places: [...d.places].map(([id, [x, y]]) => [id, x, y]), seen: (d.seen ?? []).slice(-MAX_SEEN) }));
+  } catch {
+    /* storage full or blocked */
+  }
+}
+
 const pct = (v: number) => `${v}%`;
 
 /** The square grid: interactive (one dot) or read-only (numbered dots). Hidden from screen readers. */
@@ -57,7 +99,7 @@ export function MiniGrid({
   def, dots, onPlace, disabled,
 }: {
   def: MatrixDef;
-  dots: Array<{ item: MatrixItem; index: number; x: number; y: number; hollow?: boolean; small?: boolean }>;
+  dots: Array<{ item: MatrixItem; index: number; x: number; y: number; hollow?: boolean; small?: boolean; ring?: boolean }>;
   onPlace?(x: number, y: number): void;
   disabled?: boolean;
 }) {
@@ -102,13 +144,14 @@ export function MiniGrid({
           <span className="ob-mx-q ob-mx-br">{def.quadrants.br}</span>
           {dots.map((d) => {
             const bg = itemColor(d.item.color);
+            const empty = d.hollow || d.ring;
             return (
               <span
-                key={d.item.id}
-                className={"ob-mx-dot" + (d.hollow ? " ob-mx-hollow" : "") + (d.small ? " ob-mx-small" : "")}
-                style={{ left: pct(d.x), top: pct(100 - d.y), background: d.hollow ? "transparent" : bg, color: readableOn(bg), borderColor: bg }}
+                key={(d.ring ? "you:" : "") + d.item.id}
+                className={"ob-mx-dot" + (d.hollow ? " ob-mx-hollow" : "") + (d.small ? " ob-mx-small" : "") + (d.ring ? " ob-mx-ring" : "")}
+                style={{ left: pct(d.x), top: pct(100 - d.y), background: empty ? "transparent" : bg, color: readableOn(bg), borderColor: bg }}
               >
-                {d.hollow ? "" : d.index + 1}
+                {empty ? "" : d.index + 1}
               </span>
             );
           })}
@@ -147,15 +190,19 @@ function Slider({ axis, item, value, onChange, disabled }: { axis: MatrixDef["x"
   );
 }
 
-export function MatrixParticipant({ def, value, onChange, disabled }: ParticipantProps<MatrixDef, MatrixResponse>) {
-  const [places, setPlaces] = useState<Places>(() => placesFrom(def, value));
-  // Coming back to change a sent answer starts at the review.
-  const [step, setStep] = useState(() => (value && placesFrom(def, value).size ? def.items.length : 0));
+export function MatrixParticipant({ def, value, onChange, disabled, seed }: ParticipantProps<MatrixDef, MatrixResponse>) {
+  const [draft] = useState(() => loadDraft(seed, def));
+  const [places, setPlaces] = useState<Places>(() => (value ? placesFrom(def, value) : draft?.places ?? new Map()));
+  // Coming back to change a sent answer (or to a saved draft) starts at the review.
+  const [step, setStep] = useState(() => ((value ? placesFrom(def, value) : draft?.places)?.size ? def.items.length : 0));
+  // Items this person was shown; ones the host adds later get the "new items" banner.
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set(draft?.seen ?? def.items.map((i) => i.id)));
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
   const items = def.items;
   const n = items.length;
   const at = Math.min(step, n);
+  const fresh = places.size > 0 ? items.filter((i) => !seen.has(i.id) && !places.has(i.id)) : [];
 
   // Items removed by the host: drop their places; the step stays in range.
   const ids = items.map((i) => i.id).join(",");
@@ -170,6 +217,24 @@ export function MatrixParticipant({ def, value, onChange, disabled }: Participan
   useEffect(() => {
     onChange(responseOf(def, places));
   }, [places, def]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The item on screen counts as seen.
+  const shownId = at < n ? items[at]!.id : null;
+  useEffect(() => {
+    if (shownId) setSeen((s) => (s.has(shownId) ? s : new Set(s).add(shownId)));
+  }, [shownId]);
+
+  useEffect(() => saveDraft(seed, { places, seen: [...seen] }), [places, seen, seed]);
+
+  const banner =
+    fresh.length > 0 ? (
+      <div className="ob-mx-banner" role="status">
+        <span>{MX.newItems(fresh.length)}</span>
+        <button type="button" className="ob-join-btn" disabled={disabled} onClick={() => setStep(items.indexOf(fresh[0]!))}>
+          {MX.placeIt(fresh.length)}
+        </button>
+      </div>
+    ) : null;
 
   // Screen readers announce the new item: focus its heading on every step (not on mount).
   useEffect(() => {
@@ -188,6 +253,7 @@ export function MatrixParticipant({ def, value, onChange, disabled }: Participan
     const label = placed.map(({ item, index, p }) => `${index + 1}, ${item.text}: ${def.x.name} ${p![0]}, ${def.y.name} ${p![1]}`).join(". ");
     return (
       <div className="ob-mx">
+        {banner}
         <h2 ref={heading} tabIndex={-1} className="ob-mx-h2">{MX.check}</h2>
         <div role="img" aria-label={label || MX.nothing}>
           <MiniGrid def={def} dots={placed.map(({ item, index, p }) => ({ item, index, x: p![0], y: p![1] }))} />
@@ -221,6 +287,7 @@ export function MatrixParticipant({ def, value, onChange, disabled }: Participan
   const last = at === n - 1;
   return (
     <div className="ob-mx">
+      {banner}
       <p className="ob-mx-progress">{MX.progress(at + 1, n)}</p>
       <div className="ob-mx-bar" role="progressbar" aria-valuemin={0} aria-valuemax={n} aria-valuenow={at + 1} aria-label={MX.progress(at + 1, n)}>
         <span style={{ width: pct(((at + 1) / n) * 100) }} />
@@ -258,14 +325,17 @@ export function MatrixParticipant({ def, value, onChange, disabled }: Participan
   );
 }
 
-/** Group averages on the phone (no individual dots of other people). */
-export function MatrixParticipantResults({ def, results }: { def: MatrixDef; results: MatrixResults }) {
+/** Group averages on the phone (no individual dots of other people); `mine`: own placements as "You" rings. */
+export function MatrixParticipantResults({ def, results, mine }: { def: MatrixDef; results: MatrixResults; mine?: unknown }) {
   const rows = matrixRows(def, results);
   if (results.respondents === 0) return <p className="ob-join-line">{MX.noAnswers}</p>;
   const placed = rows.filter((r) => r.r);
+  const parsed = MatrixResponseSchema.safeParse(mine);
+  const you = parsed.success ? placesFrom(def, parsed.data) : new Map<string, [number, number]>();
+  const rings = rows.filter(({ item }) => you.has(item.id)).map(({ item, index }) => ({ item, index, x: you.get(item.id)![0], y: you.get(item.id)![1], ring: true }));
   return (
     <div className="ob-mx" aria-label="Results">
-      <MiniGrid def={def} dots={placed.map(({ item, index, r }) => ({ item, index, x: r!.x!, y: r!.y! }))} />
+      <MiniGrid def={def} dots={[...rings, ...placed.map(({ item, index, r }) => ({ item, index, x: r!.x!, y: r!.y! }))]} />
       <ul className="ob-join-results ob-mx-legend">
         {rows.map(({ item, index, r }) => (
           <li key={item.id}>
@@ -273,7 +343,12 @@ export function MatrixParticipantResults({ def, results }: { def: MatrixDef; res
               <span className="ob-mx-num" style={{ background: itemColor(item.color), color: readableOn(itemColor(item.color)) }} aria-hidden="true">{index + 1}</span>{" "}
               {item.text}
             </span>
-            <span className="ob-join-count">{r ? `${def.x.name} ${r.x} · ${def.y.name} ${r.y} · ${MX.answers(r.n)}` : MX.noAnswers}</span>
+            <span className="ob-join-count">
+              {r ? `${def.x.name} ${r.x} · ${def.y.name} ${r.y} · ${MX.answers(r.n)}` : MX.noAnswers}
+              {you.has(item.id) && (
+                <span className="ob-mx-you">{`${MX.you}: ${def.x.name} ${you.get(item.id)![0]} · ${def.y.name} ${you.get(item.id)![1]}`}</span>
+              )}
+            </span>
           </li>
         ))}
       </ul>
