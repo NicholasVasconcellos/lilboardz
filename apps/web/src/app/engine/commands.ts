@@ -4,7 +4,7 @@
  * frames, templates, CSV, links and clipboard helpers.
  */
 import {
-  connected, downstream,
+  arrowEndsMap, connected, downstream,
   alignMoves, collectUnits, createShapeId, DEFAULT_PAGE_ID, distributeMoves, facingSides, flowSides, invertIds, isShape,
   layoutMoves, MAX_CONNECT_NODES, MAX_RECORDS, orderNodes, planConnections, rotatedAabb, sameKindIds, ShapeId, SIDE_ANCHORS, tidyMoves,
   type AlignKind, type AnyRecord, type BindingRecord, type ConnectNode, type ExistingLink, type LayoutDirection, type LayoutEdge,
@@ -155,15 +155,9 @@ export function connectShapes(editor: Editor): string[] {
   const nodeOf = new Map<string, string>();
   for (const n of nodes) for (const m of n.members) nodeOf.set(m.id, n.id);
   // Arrows already joining two of these nodes, either way.
-  const ends = new Map<string, { start?: string; end?: string }>();
-  for (const b of editor.store.bindings()) {
-    const e = ends.get(b.fromId) ?? {};
-    e[b.terminal] = b.toId;
-    ends.set(b.fromId, e);
-  }
   const existing: ExistingLink[] = [];
-  for (const [arrowId, e] of ends) {
-    const from = e.start && nodeOf.get(e.start), to = e.end && nodeOf.get(e.end);
+  for (const [arrowId, e] of arrowEndsMap(editor.store.bindings())) {
+    const from = e.start && nodeOf.get(e.start.toId), to = e.end && nodeOf.get(e.end.toId);
     if (from && to && from !== to) existing.push({ arrowId, from, to });
   }
   const plan = planConnections(ordered, existing);
