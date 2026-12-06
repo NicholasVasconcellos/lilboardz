@@ -1,4 +1,4 @@
-import { getShapeDef, hasShape } from "@open-board/shapes";
+import { getShapeDef, hasShape, onShapesChanged } from "@open-board/shapes";
 /**
  * Editor: framework-free canvas engine. Owns the camera, selection, tools,
  * spatial index and rendering. React chrome talks to it through
@@ -428,6 +428,13 @@ export class Editor {
     }));
     this.disposers.push(this.styleDefaults.subscribe(() => {
       this.seedStyles();
+      this.emitUi();
+    }));
+    // A default kind from a pack that loads late: the Shape tool takes it once it is there.
+    this.disposers.push(onShapesChanged(() => {
+      const kind = this.seeded.geo.geo;
+      if (this.geoKind !== "rectangle" || kind === "rectangle" || !hasShape(kind) || (this.tool === "geo" && !this.toolPristine)) return;
+      this.geoKind = kind;
       this.emitUi();
     }));
     this.disposers.push(onMediaReady(() => this.requestRender()));
@@ -1069,7 +1076,10 @@ export class Editor {
       }
       this.store.setStyleDefaults(merged);
       const user = this.styleDefaults.get();
-      const shadowed = types.some((t) => Object.keys(captured[t]!).some((k) => (user[t] as Record<string, unknown> | undefined)?.[k] !== undefined));
+      const shadowed = types.some((t) => Object.entries(captured[t]!).some(([k, v]) => {
+        const u = (user[t] as Record<string, unknown> | undefined)?.[k];
+        return u !== undefined && u !== v;
+      }));
       this.toast(shadowed
         ? "Saved for this board. Your own default style still applies on this device."
         : `New ${list} on this board will look like this, for everyone.`);
