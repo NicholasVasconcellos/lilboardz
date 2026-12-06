@@ -7,7 +7,7 @@
  * Date, Unicode property regex classes, DOM, text measuring.
  */
 
-export const WORDCLOUD_LAYOUT_VERSION = 2; // bump when any constant or the width table changes
+export const WORDCLOUD_LAYOUT_VERSION = 3; // bump when any constant or the width table changes
 
 export interface CloudWord {
   key: string;
@@ -80,6 +80,16 @@ export function estimateWidth(text: string, font: number): number {
   return Math.ceil((sum * font) / 1000);
 }
 
+/** `text` cut with an ellipsis so its box (with PAD) fits `maxW` at `font`. */
+function ellipsize(text: string, font: number, maxW: number): string {
+  const chars = [...text];
+  for (let n = chars.length - 1; n > 0; n--) {
+    const t = chars.slice(0, n).join("").trimEnd() + "\u2026";
+    if (estimateWidth(t, font) + 2 * CLOUD_PAD <= maxW) return t;
+  }
+  return "\u2026";
+}
+
 /** Virtual box width for a body of w x h. */
 export function cloudWidth(w: number, h: number): number {
   if (!(w > 0) || !(h > 0)) return CLOUD_VH;
@@ -107,7 +117,8 @@ const byCountThenKey = (a: CloudWord, b: CloudWord) => b.count - a.count || (a.k
 
 /**
  * Lay out the top `maxWords` words in a virtual box with the aspect of w x h. The first scale
- * that places every word wins; otherwise the last attempt is returned with `skipped > 0`.
+ * that places every word wins; otherwise the last attempt is returned with `skipped > 0`. On that
+ * last attempt, words wider than the box are cut with an ellipsis (`text` then differs from the word's).
  */
 export function layoutCloud(words: readonly CloudWord[], w: number, h: number, maxWords: number): CloudLayout {
   const vh = CLOUD_VH;
@@ -135,8 +146,15 @@ export function layoutCloud(words: readonly CloudWord[], w: number, h: number, m
       const word = list[i]!;
       const t = maxC === minC ? (list.length <= 12 ? 0.5 : 0.2) : (word.count - minC) / (maxC - minC);
       const font = Math.round(minF + (maxF - minF) * t);
-      const bw = estimateWidth(word.text, font) + 2 * CLOUD_PAD;
+      let text = word.text;
+      let bw = estimateWidth(text, font) + 2 * CLOUD_PAD;
       const bh = Math.round(font * 1.15) + 2;
+      // Last resort: a word wider than the whole box at the smallest scale is cut with an ellipsis,
+      // so a narrow card never ends up blank (only "+N more words").
+      if (final && bw > vw) {
+        text = ellipsize(text, font, vw);
+        bw = estimateWidth(text, font) + 2 * CLOUD_PAD;
+      }
       if (bw > vw || bh > vh) {
         skipped++;
         if (!final) break; // this scale already failed; only the last one reports a partial layout
@@ -162,7 +180,7 @@ export function layoutCloud(words: readonly CloudWord[], w: number, h: number, m
           }
         }
         if (blocker) continue;
-        items.push({ key: word.key, text: word.text, count: word.count, x, y, w: bw, h: bh, font, color: hsh % COLORS });
+        items.push({ key: word.key, text, count: word.count, x, y, w: bw, h: bh, font, color: hsh % COLORS });
         placed = true;
         break;
       }
