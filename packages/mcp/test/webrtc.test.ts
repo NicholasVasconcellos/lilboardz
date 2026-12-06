@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { WebrtcBackend, boardIdFromLink, defaultRoomOptions, parseSignalingUrls, DEFAULT_SIGNALING } from '../src/board/webrtc.js';
 import { BoardService } from '../src/session.js';
 import { principal } from './helpers.js';
+import { ENGAGE_AGENT_MAX_CONNS, engageRoomOptions } from '@open-board/schema';
+import { EngageDoc } from '@open-board/schema/engage';
 
 const require = createRequire(import.meta.url);
 const PORT = 4400 + Math.floor(Math.random() * 400);
@@ -92,4 +94,26 @@ describe('link mode (peer-to-peer, hosted MVP)', () => {
     expect(parseSignalingUrls('ws://evil.example,javascript:x')).toEqual(DEFAULT_SIGNALING);
     expect(parseSignalingUrls('wss://a.example')).toEqual(['wss://a.example']);
   });
+
+  it('openEngage joins the engage room (obe1- prefix, agent max conns); create resolves without a peer', async () => {
+    const backend = new WebrtcBackend({ signaling: [SIGNAL], peerWaitMs: 20_000, idleMs: 1000 });
+    const id = 'EnGaGeIdEnGaGeIdEnGaGe';
+    try {
+      const t0 = Date.now();
+      const h = await backend.openEngage(principal('local'), id, { create: true, key: 'agent-0123456789abcdef' });
+      expect(Date.now() - t0).toBeLessThan(5000);
+      const conn = backend.engageConnection(id)!;
+      expect(conn.roomName).toMatch(/^obe1-[0-9a-f]{64}$/);
+      expect(conn.roomName).toBe((await engageRoomOptions(id)).roomName);
+      expect(conn.roomName).not.toBe((await defaultRoomOptions(id)).roomName);
+      expect(conn.maxConns).toBe(ENGAGE_AGENT_MAX_CONNS);
+      expect(h.participants()).toBe(0);
+      new EngageDoc(h.doc).startSession('sess1', 'S', { key: 'agent-0123456789abcdef', name: 'AI', color: '#7c3aed' });
+      h.release();
+      // A live session it started stays connected past the idle timeout.
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(backend.engageConnection(id)).toBeDefined();
+    } finally { await backend.close(); }
+    expect(backend.engageConnection(id)).toBeUndefined();
+  }, 30_000);
 });

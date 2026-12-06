@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 // Relative source import (not "@open-board/schema"): Vite bundles local files
 // into the config, while a workspace package would be loaded by bare Node.
 import { parseSignalingUrls } from "../../packages/schema/src/room";
+import { EMBED_FRAME_HOSTS } from "../../packages/schema/src/embedHosts";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**
@@ -24,7 +25,9 @@ function csp(): string {
     "font-src 'self'",
     `connect-src 'self' https://api.giphy.com ${signaling.join(" ")}`,
     "worker-src 'self' blob:",
-    "frame-src 'none'",
+    // Web embeds (src/app/engine/embedLayer.ts). Any https site may be framed, because users can embed any URL;
+    // the gates are parseRecord (EmbedSource) and the iframe sandbox. VITE_EMBED_ANY_URL=false allows only built-in providers.
+    `frame-src ${process.env.VITE_EMBED_ANY_URL === "false" ? EMBED_FRAME_HOSTS.map((h) => `https://${h}`).join(" ") : "https:"}`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
@@ -40,15 +43,36 @@ const securityMeta = {
   ],
 };
 
+/**
+ * Writes dist/.vite/chunk-modules.json (chunk file -> source modules), next to the manifest.
+ * scripts/check-join-bundle.mjs uses it to prove the join page never ships the canvas engine.
+ */
+const chunkModules = {
+  name: "chunk-modules",
+  apply: "build" as const,
+  generateBundle(this: { emitFile(f: { type: "asset"; fileName: string; source: string }): void }, _o: unknown, bundle: Record<string, { type: string; moduleIds?: string[] }>) {
+    const out: Record<string, string[]> = {};
+    for (const [file, chunk] of Object.entries(bundle)) {
+      if (chunk.type !== "chunk") continue;
+      out[file] = (chunk.moduleIds ?? []).map((id) => id.replace(/\\/g, "/").replace(__dirname.replace(/\\/g, "/") + "/", ""));
+    }
+    this.emitFile({ type: "asset", fileName: ".vite/chunk-modules.json", source: JSON.stringify(out, null, 1) });
+  },
+};
+
 // BASE_PATH defaults to "/" (lilboardz.com custom domain and self-host).
 export default defineConfig({
   base: process.env.BASE_PATH ?? "/",
-  plugins: [react(), securityMeta],
+  plugins: [react(), securityMeta, chunkModules],
   build: {
+    // dist/.vite/manifest.json: read by scripts/check-join-bundle.mjs.
+    manifest: true,
     rollupOptions: {
       input: {
         index: resolve(__dirname, "index.html"),
         app: resolve(__dirname, "app/index.html"),
+        // Audience join page: must not load the canvas bundle (scripts/check-join-bundle.mjs).
+        join: resolve(__dirname, "join/index.html"),
         // Static marketing pages: plain HTML + shared CSS, no JS.
         faq: resolve(__dirname, "faq/index.html"),
         vsExcalidraw: resolve(__dirname, "vs/excalidraw/index.html"),
@@ -58,6 +82,7 @@ export default defineConfig({
         selfHosted: resolve(__dirname, "self-hosted-whiteboard/index.html"),
         brainstorming: resolve(__dirname, "brainstorming/index.html"),
         retrospective: resolve(__dirname, "retrospective/index.html"),
+        shortcuts: resolve(__dirname, "shortcuts/index.html"),
       },
     },
   },

@@ -4,12 +4,14 @@
  * Y.Doc layout (SCHEMA_VERSION 1):
  *   doc.getMap(ROOT_MAP)        -> Y.Map<id, Y.Map<field, value>>   (one Y.Map per record)
  *   doc.getMap(META_MAP)        -> { schemaVersion: number, name: string, icon?: BoardIcon, theme?: string, styleDefaults?: StyleDefaults }
+ *   doc.getMap("versions")      -> saved versions of the board (see ./versions, outside the undo scope)
  * Record fields are stored flat on the record Y.Map. `props` and `meta` are
  * stored as plain JSON values (replaced as a whole on change).
  */
 import { z } from "zod";
 import { randomId } from "./ids";
 import { isSafeSvg } from "./svg";
+import { EmbedSource } from "./embed";
 
 export { randomId } from "./ids";
 export * from "./room";
@@ -19,6 +21,24 @@ export * from "./library";
 export * from "./comments";
 export * from "./meta";
 export * from "./elbow";
+export * from "./graph";
+export * from "./layout";
+export * from "./keymap";
+export * from "./connect";
+export * from "./select";
+export * from "./placement";
+export * from "./arrowEnd";
+export * from "./tutorial";
+export * from "./text";
+export * from "./engage/constants";
+export * from "./engage/types";
+export * from "./engage/registry";
+export * from "./engage/csv";
+export * from "./engage/choice";
+export * from "./tally";
+import "./engage/kinds";
+import { isStorableDef, isStorableResults } from "./engage/registry";
+import { StoredSnapshot, type StoredDef } from "./engage/types";
 
 // No runtime code generation: the app's CSP forbids eval/new Function, and
 // zod's JIT probe would otherwise log a CSP violation on every page load.
@@ -32,18 +52,8 @@ export const ShapeId = z.string().regex(/^shape:[A-Za-z0-9_-]{6,}$/);
 export const BindingId = z.string().regex(/^binding:[A-Za-z0-9_-]{6,}$/);
 export const PageId = z.string().regex(/^page:[A-Za-z0-9_-]{1,}$/);
 
-export const COLORS = [
-  "yellow", "orange", "red", "pink", "violet", "blue", "light-blue",
-  "green", "light-green", "grey", "black", "white",
-] as const;
-export type NamedColor = (typeof COLORS)[number];
-/** Custom color: lowercase or uppercase `#rrggbb`. */
-export const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
-export type HexColor = `#${string}`;
-/** A palette name (follows the board theme) or a fixed custom `#rrggbb` color. */
-export type ColorValue = NamedColor | HexColor;
-export const isHexColor = (v: unknown): v is HexColor => typeof v === "string" && HEX_COLOR_RE.test(v);
-export const Color = z.union([z.enum(COLORS), z.string().regex(HEX_COLOR_RE, "expected a palette color name or #rrggbb") as unknown as z.ZodType<HexColor>]);
+export { COLORS, ColorValueSchema as Color, HEX_COLOR_RE, isHexColor, type NamedColor, type HexColor, type ColorValue } from "./colors";
+import { ColorValueSchema as Color } from "./colors";
 export const Size = z.enum(["s", "m", "l", "xl"]);
 export const Align = z.enum(["start", "middle", "end"]);
 export const Fill = z.enum(["none", "semi", "solid", "white"]);
@@ -196,6 +206,25 @@ export function gifMediaUrl(gifId: string, format: GifFormat = "mp4"): string {
   return `https://i.giphy.com/media/${gifId}/giphy.${format}`;
 }
 
+export * from "./embed";
+export * from "./embedHosts";
+
+/** Web embed. `source` is validated ids (or a checked https URL for `web`); the app builds the iframe URL itself. */
+export const EmbedProps = z.object({ w: dim, h: dim, title: z.string().max(200), source: EmbedSource });
+
+/**
+ * Audience activity card (engage). `def` is the activity definition: a known kind's
+ * def, or an unknown kind's def kept as is (drawn as "Update needed"). Live results
+ * are a separate top-level record field `results` (snapshot written by the bridge).
+ */
+export const ActivityProps = z.object({
+  w: dim,
+  h: dim,
+  def: z.custom<StoredDef>(isStorableDef, "invalid activity definition"),
+});
+/** "Join instructions" card: QR and link for the board's live engage session. Stores no session data. */
+export const JoinCardProps = z.object({ w: dim, h: dim, hideQr: z.boolean() });
+
 export const ShapeRecord = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("sticky"), props: StickyProps }),
   z.object({ ...base, type: z.literal("text"), props: TextProps }),
@@ -206,6 +235,11 @@ export const ShapeRecord = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("icon"), props: IconProps }),
   z.object({ ...base, type: z.literal("emoji"), props: EmojiProps }),
   z.object({ ...base, type: z.literal("gif"), props: GifProps }),
+  z.object({ ...base, type: z.literal("embed"), props: EmbedProps }),
+  z
+    .object({ ...base, type: z.literal("activity"), props: ActivityProps, results: StoredSnapshot.nullable().optional() })
+    .refine((r) => isStorableResults(r.props.def, r.results?.data), "activity results over the kind's snapshot cap"),
+  z.object({ ...base, type: z.literal("joincard"), props: JoinCardProps }),
 ]);
 export type ShapeRecord = z.infer<typeof ShapeRecord>;
 export type ShapeType = ShapeRecord["type"];
@@ -262,6 +296,47 @@ export const MAX_TOTAL_POINTS = 500_000;
 /** Total icon SVG text (bytes, as string length) a board loads, renders and writes. */
 export const MAX_TOTAL_SVG_BYTES = 8_000_000;
 
+export interface CollectedRecords {
+  records: AnyRecord[];
+  /** Invalid records and repeated ids. */
+  skipped: number;
+  /** Valid records left out for MAX_RECORDS / MAX_TOTAL_POINTS / MAX_TOTAL_SVG_BYTES. */
+  overLimit: number;
+}
+
+/** Parse untrusted records (file import, saved versions): first copy of each id wins, board caps apply. */
+export function collectRecords(raw: readonly unknown[]): CollectedRecords {
+  const records: AnyRecord[] = [];
+  let skipped = 0;
+  let overLimit = 0;
+  let points = 0;
+  let svgBytes = 0;
+  const seen = new Set<string>();
+  for (const r of raw) {
+    if (records.length >= MAX_RECORDS) {
+      overLimit++;
+      continue;
+    }
+    const rec = parseRecord(r);
+    if (!rec || seen.has(rec.id)) {
+      skipped++;
+      continue;
+    }
+    const n = "type" in rec && rec.type === "draw" ? rec.props.points.length : 0;
+    const b = "type" in rec && rec.type === "icon" ? rec.props.svg.length : 0;
+    if (points + n > MAX_TOTAL_POINTS || svgBytes + b > MAX_TOTAL_SVG_BYTES) {
+      overLimit++;
+      continue;
+    }
+    points += n;
+    svgBytes += b;
+    seen.add(rec.id);
+    records.push(rec);
+  }
+  return { records, skipped, overLimit };
+}
+
 export * from "./theme";
 export * from "./styleDefaults";
+export * from "./defaultNode";
 export { THEMES, DEFAULT_THEME_ID, classic, getTheme, isThemeId, themePatch, type ThemePatchOptions } from "./themes";

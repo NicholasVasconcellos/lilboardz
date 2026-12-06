@@ -73,6 +73,7 @@ export const amorphous: BoardTheme = {
   },
   line: { shadow: { color: "rgba(120, 70, 90, 0.14)", x: 0, y: 3, blur: 6 } },
   canvasUi: { selection: "#b0467a", handleFill: "#fffaf3", snapGuide: "#d0612f" },
+  hover: { ring: { color: "rgba(176, 70, 122, 0.5)", width: 1.5 }, shadow: { color: "rgba(176, 70, 122, 0.28)", x: 0, y: 8, blur: 22 }, fadeMs: 140 },
   ui: {
     bg: "#fbf4ea",
     panel: "rgba(255, 250, 243, 0.86)",
@@ -87,6 +88,7 @@ export const amorphous: BoardTheme = {
     font: "serif",
   },
   defaults: {
+    node: "sticky",
     sticky: { color: "orange", font: "hand" },
     geo: { color: "violet", fill: "semi", dash: "solid", font: "serif" },
     text: { color: "black", font: "serif" },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import {
-  CollabDoc, frameOrder, isHiddenPrivate, MAX_CHAT, MAX_POLL_MS, MAX_POLL_OPTION, MAX_POLL_OPTIONS, MAX_POLL_QUESTION, MAX_REACTIONS, MAX_TIMER_MS,
+  cleanText, CollabDoc, frameOrder, isHiddenPrivate, MAX_CHAT, MAX_POLL_MS, MAX_POLL_OPTION, MAX_POLL_OPTIONS, MAX_POLL_QUESTION, MAX_REACTIONS, MAX_TIMER_MS,
   MIN_POLL_MS, pollOpen, tally, timerRemaining, TIMER_SKEW_MS, type Author,
 } from "./collab";
 
@@ -11,6 +11,13 @@ const sync = (a: Y.Doc, b: Y.Doc) => {
   Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
   Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
 };
+
+describe("cleanText", () => {
+  it("strips control chars, bidi overrides/isolates and bidi marks (LRM, RLM, ALM)", () => {
+    expect(cleanText(" \u200eA\u200fn\u061cn\u202e\u2066\u0007 ", 10)).toBe("Ann");
+    expect(cleanText("héllo wörld", 5)).toBe("héllo");
+  });
+});
 
 describe("frameOrder", () => {
   it("reads rows left to right, top to bottom", () => {
@@ -246,5 +253,23 @@ describe("polls", () => {
     expect(() => c.startPoll("Q", ["only", "  "], 60_000, me)).toThrow(/at least 2/);
     expect(() => c.startPoll("  ", ["a", "b"], 60_000, me)).toThrow(/question/);
     expect(c.poll()?.id).toBe(p.id);
+  });
+});
+
+describe("engage link", () => {
+  it("set, read, clear; malformed reads as null; state includes it", async () => {
+    const { CollabDoc } = await import("./collab");
+    const c = new CollabDoc(new Y.Doc());
+    expect(c.engage()).toBeNull();
+    const link = { engageId: "AbCdEfGhIjKlMnOpQrStUv", sessionId: "s1", by: { key: "u1", name: "A", color: "#112233" }, startedAt: 5 };
+    c.setEngage(link);
+    expect(c.engage()).toEqual(link);
+    expect(c.state().engage).toEqual(link);
+    c.map.set("engage", { ...link, engageId: "x" });
+    expect(c.engage()).toBeNull();
+    c.setEngage(link);
+    c.clearEngage();
+    expect(c.engage()).toBeNull();
+    expect(() => c.setEngage({ ...link, sessionId: "a|b" })).toThrow();
   });
 });

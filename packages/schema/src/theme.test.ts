@@ -12,7 +12,7 @@ describe("themes", () => {
   it("ids are unique and defaults use real colors", () => {
     expect(new Set(THEMES.map((t) => t.id)).size).toBe(THEMES.length);
     for (const t of THEMES) {
-      for (const d of Object.values(t.defaults)) expect(COLORS).toContain(d.color);
+      for (const d of Object.values(t.defaults)) if (typeof d === "object") expect(COLORS).toContain(d.color);
       if (t.defaults.geo.fillColor) expect(COLORS).toContain(t.defaults.geo.fillColor);
     }
   });
@@ -50,6 +50,38 @@ describe("themes", () => {
     expect(glass.frame.glass!.alpha).toBeLessThanOrEqual(0.3);
     expect(glass.sticky.glass!.blur).toBeGreaterThan(0);
     expect(BoardThemeSchema.shape.geo.safeParse({ glass: { alpha: 0.3, highlight: "#fff", sheen: 2 } }).success).toBe(false);
+  });
+
+  it("hover ranges are enforced", () => {
+    const base = getTheme("glass");
+    for (const hover of [{ ring: { color: "#fff", width: 7 } }, { glow: { color: "#fff", blur: 41 } }, { fadeMs: 201 }]) {
+      expect(BoardThemeSchema.safeParse({ ...base, hover }).success).toBe(false);
+    }
+    expect(BoardThemeSchema.safeParse({ ...base, hover: { ring: null, fadeMs: 0 } }).success).toBe(true);
+  });
+
+  it("a theme hover always shows something", () => {
+    for (const t of THEMES) {
+      const h = t.hover;
+      if (!h) continue;
+      expect(h.ring !== null || !!h.glow || !!h.shadow, t.id).toBe(true);
+    }
+  });
+
+  it("defaults.node is sticky or geo; defaults.geo.geo has no pack prefix", () => {
+    for (const t of THEMES) {
+      if (t.defaults.node !== undefined) expect(["sticky", "geo"]).toContain(t.defaults.node);
+      if (t.defaults.geo.geo !== undefined) expect(t.defaults.geo.geo).not.toContain("/");
+    }
+    const base = getTheme("3d");
+    expect(BoardThemeSchema.safeParse({ ...base, defaults: { ...base.defaults, node: "frame" } }).success).toBe(false);
+    expect(BoardThemeSchema.safeParse({ ...base, defaults: { ...base.defaults, geo: { ...base.defaults.geo, geo: "pack/x" } } }).success).toBe(false);
+  });
+
+  it("themePatch never writes geo kind", () => {
+    const p = themePatch({ type: "geo", props: { geo: "diamond", color: "red", fill: "none", dash: "solid" } }, getTheme("3d"), { colors: true, sizes: true });
+    expect(p).not.toBeNull();
+    expect(p).not.toHaveProperty("geo");
   });
 });
 

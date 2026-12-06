@@ -15,7 +15,7 @@ import { loadUserKey } from "./presence";
 export const COLLAB_ORIGIN = Symbol("open-board-collab");
 
 /** Side panel open on this device. Local only: never synced to peers. */
-export type Panel = "timer" | "vote" | "poll" | "private" | "note" | "chat" | null;
+export type Panel = "timer" | "vote" | "poll" | "private" | "note" | "chat" | "engage" | null;
 
 /** Longest delay setTimeout takes (2^31-1 ms); longer ones fire at once. */
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;

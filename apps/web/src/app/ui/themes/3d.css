@@ -100,6 +100,6 @@
 /* Nested popups keep the lit gradient over their opaque base (see "Layers" in app.css). */
 [data-theme="3d"] .ob-root .ob-island .ob-island,
 html[data-theme="3d"] .ob-root :is(.ob-menu, .ob-pop, .ob-cm, .ob-picker, .ob-dialog, .ob-welcome, .ob-theme-panel, .ob-panel,
-  .ob-sidebar, .ob-shapes, .ob-cmt-panel, .ob-cmt-card, .ob-cmt-pop, .ob-cmt-menu, .ob-cb-pop) {
+  .ob-sidebar, .ob-shapes, .ob-cmt-panel, .ob-kb-panel, .ob-cmt-card, .ob-cmt-pop, .ob-cmt-menu, .ob-cb-pop, .ob-cmd) {
   background-image: linear-gradient(180deg, #ffffff 0%, #f1f3f8 100%);
 }

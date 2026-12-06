@@ -9,9 +9,15 @@
 import * as Y from 'yjs';
 import { createHash } from 'node:crypto';
 import { CollabDoc, type Author } from '@open-board/schema/collab';
+import { VersionError, markEditor } from '@open-board/schema/versions';
 import { BoardApi, DEFAULT_LIMITS, type Limits } from './board/api.js';
 import { BoardStore } from './board/store.js';
-import type { BoardBackend } from './board/backend.js';
+import type { BoardBackend, EngageHandle } from './board/backend.js';
+import {
+  EngageDoc, OpenTimes, boardViewOf, closeActivity, closeAll, closeOverdue, nextSnapshot, openActivity, peersOf, recordReveal, revealActivity, stampActivity, stampAuth,
+  syncDefs, syncMedia, writeResults, type ActivitySnapshot, type EngageLink, type StoredDef,
+} from '@open-board/schema/engage';
+import { createEngageId, randomId } from '@open-board/schema';
 import { ROLE_RANK, SCOPES, type Principal, type Role } from './auth/principal.js';
 import { BoardError } from './errors.js';
 import { RateLimiter } from './ratelimit.js';
@@ -53,6 +59,63 @@ export interface ServiceOptions {
   agentName?: string;
   /** Directory for per-user board libraries (stars, spaces). In memory when unset. */
   libraryDir?: string;
+  /** Public web app URL, for join links (default https://lilboardz.com). */
+  appUrl?: string;
+  /** Version saves and renames per board per minute, across all users. */
+  versionWritesPerBoardPerMinute?: number;
+  /** Versions opened (get_version) per board per minute, across all users. */
+  versionReadsPerBoardPerMinute?: number;
+  /** Version restores per board per minute, across all users. */
+  restoresPerBoardPerMinute?: number;
+}
+
+/** What an engage tool works with (BoardService.engage). */
+export interface EngageContext {
+  readonly collab: CollabDoc;
+  readonly me: Author;
+  /** The board's live session link, or null. Read from the board, never from tool input. */
+  readonly link: EngageLink | null;
+  /** The live session's engage doc, or null when no session is live. */
+  readonly engage: EngageDoc | null;
+  readonly handle: EngageHandle | null;
+  /** True when this call may write (bridge, session state). */
+  readonly canWrite: boolean;
+  /** A fresh read-only view of the live board. */
+  board(): BoardApi;
+  /** Start a new session (new engage id) and link it from the board. */
+  start(title: string): Promise<EngageDoc>;
+  /** End the live session (open activities stop through closeActivity first). After the final bridge pass the board link is cleared. */
+  end(): void;
+  /** Start or reopen a card (def already redacted); activities it stops go through closeActivity. */
+  open(id: string, def: StoredDef): void;
+  /** Stop a card: stamp sweep, close, auto reveal recorded on the board. */
+  close(id: string): void;
+  /** Reveal a stopped card (kinds with hidden answers): recorded on the board, then published. False when it can't. */
+  reveal(id: string): boolean;
+  /** One bridge pass now (defs to the engage doc, results to the board). Returns changed card ids. */
+  bridge(): string[];
+  /** Set or clear a card's results (outside undo). */
+  setResults(id: string, snap: ActivitySnapshot | null): void;
+  /** Join link for the live session. */
+  joinUrl(): string | null;
+  /**
+   * A card's results as they stand now: the stored board snapshot, or a fresh one from the live
+   * session (what the next bridge pass would write). Never writes.
+   */
+  liveSnapshot(id: string): ActivitySnapshot | null;
+}
+
+/** Options for BoardService.write. */
+export interface WriteOptions {
+  /** false = dry run: compute, then discard. */
+  commit?: boolean;
+  kind?: 'call' | 'script';
+  /** Cap on what this commit charges the per-board change budget (restores touch many records at once). */
+  maxCost?: number;
+  /** Also take a token from the per-board restore limit (only when committing). */
+  restore?: boolean;
+  /** Note the AI as an editor for the next version (default true). */
+  markEditor?: boolean;
 }
 
 /** Color of the AI's presence, chat and reactions (matches the link-mode awareness color). */
@@ -71,9 +134,15 @@ export class BoardService {
   private readonly pool: ScriptPool;
   private readonly boardBudget: RateLimiter;
   private readonly snapshots: SnapshotStore;
+  /** Open time per live activity as this server first saw it (participants can rewrite `openedAt`). */
+  private readonly openTimes = new OpenTimes();
   readonly packs: PackSource;
   readonly agentName: string;
   readonly library: LibraryStore;
+  readonly appUrl: string;
+  private readonly versionWrites: RateLimiter;
+  private readonly restores: RateLimiter;
+  private readonly versionReads: RateLimiter;
 
   constructor(o: ServiceOptions) {
     this.backend = o.backend;
@@ -90,6 +159,14 @@ export class BoardService {
     this.packs = o.packs instanceof PackSource ? o.packs : new PackSource(o.packs);
     this.agentName = o.agentName?.trim().slice(0, 64) || 'AI assistant';
     this.library = new LibraryStore(o.libraryDir);
+    let url = o.appUrl?.trim() || 'https://lilboardz.com';
+    while (url.endsWith('/')) url = url.slice(0, -1);
+    this.appUrl = url;
+    const vpm = o.versionWritesPerBoardPerMinute ?? 10, rpm = o.restoresPerBoardPerMinute ?? 3;
+    this.versionWrites = new RateLimiter(vpm, vpm / 60);
+    this.restores = new RateLimiter(rpm, rpm / 60);
+    const vrm = o.versionReadsPerBoardPerMinute ?? 30;
+    this.versionReads = new RateLimiter(vrm, vrm / 60);
   }
 
   /** How this principal's AI shows up in chat, votes and reactions. The key is stable per user and client, and reveals neither. */
@@ -116,8 +193,22 @@ export class BoardService {
     this.audit({ ts: new Date().toISOString(), user: p.userId, client: p.clientId, board, tool, ok, ...extra });
   }
 
+  /** Principals whose tool call already paid its one rate charge (see chargeOnce). */
+  private readonly prepaid = new WeakSet<Principal>();
+
+  /**
+   * Charge one call now and return a copy of `p` whose read/write/engage/session calls are not charged
+   * again: for a tool call that makes several service calls. Use the copy only within that tool call.
+   */
+  chargeOnce(p: Principal): Principal {
+    this.rate(p);
+    const once = { ...p };
+    this.prepaid.add(once);
+    return once;
+  }
+
   rate(p: Principal, kind: 'call' | 'script' = 'call') {
-    if (!this.calls.take(p.userId)) throw new BoardError('rate_limited', 'too many requests; wait a minute and retry');
+    if (!this.prepaid.has(p) && !this.calls.take(p.userId)) throw new BoardError('rate_limited', 'too many requests; wait a minute and retry');
     if (kind === 'script' && !this.scripts.take(p.userId)) throw new BoardError('rate_limited', 'too many scripts; wait a minute and retry');
   }
 
@@ -143,8 +234,36 @@ export class BoardService {
     await this.authorize(p, boardId, 'read');
     const h = await this.backend.open(p, boardId);
     try {
-      return fn(new BoardApi(new BoardStore(h.doc), true, this.limits));
+      return fn(new BoardApi(new BoardStore(h.doc), true, this.limits, this.commentAuthor(p)));
+    } catch (e) {
+      throw versionError(e);
     } finally { h.release(); }
+  }
+
+  /**
+   * Version history (save, rename). Runs `fn` directly on the live doc, like `session()`: versions live
+   * outside the records map, so they skip the staged diff, the change budget and undo.
+   * Writes are limited per board (across users). Restores go through `write()` instead.
+   */
+  async versions<T>(p: Principal, boardId: string, need: 'read' | 'write', fn: (doc: Y.Doc, me: Author, origin: object) => T): Promise<T> {
+    this.rate(p);
+    await this.authorize(p, boardId, need);
+    if (need === 'write' && !this.versionWrites.take(boardId)) {
+      throw new BoardError('rate_limited', 'too many version saves on this board in the last minute; wait and retry');
+    }
+    const h = await this.backend.open(p, boardId);
+    try {
+      return fn(h.doc, this.agentAuthor(p), { source: 'mcp-versions', userId: p.userId });
+    } catch (e) {
+      throw versionError(e);
+    } finally { h.release(); }
+  }
+
+  /** Take a token from the per-board version-open limit (opening one inflates up to 16 MB). Call after authorizing. */
+  takeVersionRead(boardId: string) {
+    if (!this.versionReads.take(boardId)) {
+      throw new BoardError('rate_limited', 'too many versions opened on this board in the last minute; wait and retry');
+    }
   }
 
   /**
@@ -153,14 +272,14 @@ export class BoardService {
    * `api` is a read-only view of the board's shapes (to resolve frames and vote targets).
    * Plain errors from CollabDoc are board-side validation errors and map to invalid_input.
    */
-  async session<T>(p: Principal, boardId: string, need: 'read' | 'write', fn: (c: CollabDoc, api: BoardApi, me: Author) => T): Promise<T> {
+  async session<T>(p: Principal, boardId: string, need: 'read' | 'write', fn: (c: CollabDoc, api: BoardApi, me: Author, doc: Y.Doc) => T | Promise<T>): Promise<T> {
     this.rate(p);
     await this.authorize(p, boardId, need);
     const h = await this.backend.open(p, boardId);
     try {
       const c = new CollabDoc(h.doc, need === 'write' ? { source: 'mcp-collab', userId: p.userId } : null);
       try {
-        return fn(c, new BoardApi(new BoardStore(h.doc), true, this.limits), this.agentAuthor(p));
+        return await fn(c, new BoardApi(new BoardStore(h.doc), true, this.limits), this.agentAuthor(p), h.doc);
       } catch (e) {
         if (e instanceof BoardError || zodMessage(e) || !(e instanceof Error)) throw e;
         throw new BoardError('invalid_input', e.message);
@@ -168,13 +287,171 @@ export class BoardService {
     } finally { h.release(); }
   }
 
+  /** Join link for an engage id. */
+  joinUrl(engageId: string): string { return `${this.appUrl}/join/#${engageId}`; }
+
+  /**
+   * Audience sessions (plan 01, section 6). Like `session()`, runs on the live board doc, outside the
+   * staged diff, the change budget and undo. Reads the session link from the board (never from tool
+   * input), opens the engage doc, runs `fn`, then one bridge pass: defs to the engage doc and results
+   * onto the board, with origin { source: 'mcp-engage', userId }. So with no browser host, results on
+   * the board refresh on every engage tool call. Read-only callers (viewers, read scope) never write.
+   */
+  async engage<T>(p: Principal, boardId: string, need: 'read' | 'write', fn: (ctx: EngageContext) => T | Promise<T>): Promise<T> {
+    this.rate(p);
+    const role = await this.authorize(p, boardId, need);
+    const canWrite = need === 'write' || (ROLE_RANK[role] >= ROLE_RANK.editor && p.scopes.has(SCOPES.write));
+    const h = await this.backend.open(p, boardId);
+    const origin = { source: 'mcp-engage', userId: p.userId };
+    const me = this.agentAuthor(p);
+    const collab = new CollabDoc(h.doc, canWrite ? { source: 'mcp-collab', userId: p.userId } : null);
+    let link = collab.engage();
+    let handle: EngageHandle | null = null;
+    let engage: EngageDoc | null = null;
+    let clearLink = false;
+    try {
+      if (link && this.backend.openEngage) {
+        try {
+          handle = await this.backend.openEngage(p, link.engageId, { create: false, key: me.key });
+        } catch (e) {
+          // A link whose session is gone (memory backend, another process) reads as no session. So does
+          // an unreachable room for reads (results fall back to the board snapshot); writes still fail,
+          // so `activity start` never replaces a live session's link just because no peer answered.
+          if (!(e instanceof BoardError && (e.code === 'not_found' || (need === 'read' && e.code === 'unavailable')))) throw e;
+        }
+        const s = handle ? new EngageDoc(handle.doc).session() : null;
+        if (handle && s && s.id === link.sessionId && s.endedAt === null) engage = new EngageDoc(handle.doc, canWrite ? origin : null);
+      }
+      // Stamp key from the board id, which participants never get: they can't sign stamps.
+      const auth = stampAuth(boardId);
+      const timeKey = (id: string) => `${link?.engageId ?? ''}|${id}`;
+      const openedAt = (id: string) => {
+        const pub = engage?.activity(id);
+        return pub ? this.openTimes.of(timeKey(id), pub) : undefined;
+      };
+      const onReveal = (id: string) => { if (engage) recordReveal(h.doc, engage, id, { auth, origin, openedAt: openedAt(id) }); };
+      const bridge = (): string[] => {
+        if (!engage || !canWrite) return [];
+        const view = boardViewOf(h.doc);
+        syncDefs(view, engage, { auth, onReveal });
+        // Timed and stamped kinds (quiz): no background timers here, so close what ran out by the
+        // wall clock and stamp new answers with their claimed time (this call did not see the open).
+        // The open time is the first one this server saw (a rewritten `openedAt` is ignored).
+        for (const { id } of engage.activities()) openedAt(id);
+        closeOverdue(engage, view, Date.now(), { auth, onReveal, openedAt: (id, pub) => this.openTimes.of(timeKey(id), pub) });
+        for (const { id, pub } of engage.activities()) if (pub.state === 'open') stampActivity(engage, id, view.activity(id)?.def, { auth });
+        syncMedia(h.doc, engage, (id) => view.activity(id)?.def);
+        const changed: string[] = [];
+        for (const { id, pub } of engage.activities()) {
+          const card = view.activity(id);
+          if (!card) continue;
+          // Reset sets the board results to null: the card stays a draft until it is started again.
+          if (card.results === null && pub.state === 'closed') continue;
+          const next = nextSnapshot(card.results, engage, id, { def: card.def, peers: peersOf(view, id), auth, openedAt: openedAt(id) });
+          if (next !== undefined && writeResults(h.doc, id, next, origin)) changed.push(id);
+        }
+        return changed;
+      };
+      const svc = this;
+      const ctx: EngageContext = {
+        collab, me, canWrite,
+        get link() { return link; },
+        get engage() { return engage; },
+        get handle() { return handle; },
+        board: () => new BoardApi(new BoardStore(h.doc), true, this.limits),
+        async start(title: string) {
+          if (!canWrite) throw new BoardError('forbidden', 'starting a session needs editor access');
+          if (!svc.backend.openEngage) throw new BoardError('unavailable', 'this server cannot host audience sessions');
+          const engageId = createEngageId();
+          const next = await svc.backend.openEngage(p, engageId, { create: true, key: me.key });
+          handle?.release();
+          handle = next;
+          engage = new EngageDoc(next.doc, origin);
+          const sess = engage.startSession(randomId(), title, me);
+          link = collab.setEngage({ engageId, sessionId: sess.id, by: me, startedAt: sess.startedAt });
+          return engage;
+        },
+        end() {
+          if (!engage) return;
+          if (!canWrite) throw new BoardError('forbidden', 'ending a session needs editor access');
+          closeAll(engage, boardViewOf(h.doc), { auth, onReveal });
+          engage.endSession();
+          clearLink = true;
+        },
+        open(id, def) {
+          if (!engage) throw new BoardError('invalid_input', 'no live session');
+          if (!canWrite) throw new BoardError('forbidden', 'needs editor access');
+          openActivity(engage, boardViewOf(h.doc), id, def, { auth, onReveal });
+          const pub = engage.activity(id);
+          if (pub) svc.openTimes.set(timeKey(id), pub.revision, pub.openedAt);
+        },
+        close(id) {
+          if (!engage) return;
+          if (!canWrite) throw new BoardError('forbidden', 'needs editor access');
+          closeActivity(engage, id, boardViewOf(h.doc).activity(id)?.def, { auth, onReveal: () => onReveal(id) });
+        },
+        reveal(id) {
+          if (!engage) return false;
+          if (!canWrite) throw new BoardError('forbidden', 'needs editor access');
+          return revealActivity(h.doc, engage, id, { auth, origin });
+        },
+        bridge,
+        setResults(id, snap) {
+          if (!canWrite) throw new BoardError('forbidden', 'needs editor access');
+          writeResults(h.doc, id, snap, origin);
+        },
+        joinUrl: () => (link && engage ? this.joinUrl(link.engageId) : null),
+        liveSnapshot(id) {
+          const view = boardViewOf(h.doc);
+          const card = view.activity(id);
+          if (!card) return null;
+          const pub = engage?.activity(id);
+          if (!engage || !pub || (card.results === null && pub.state === 'closed')) return card.results;
+          const next = nextSnapshot(card.results, engage, id, { def: card.def, peers: peersOf(view, id), auth, openedAt: openedAt(id) });
+          return next === undefined ? card.results : next;
+        },
+      };
+      let out: T;
+      try {
+        out = await fn(ctx);
+      } catch (e) {
+        if (e instanceof BoardError || zodMessage(e) || !(e instanceof Error)) throw e;
+        throw new BoardError('invalid_input', e.message);
+      }
+      bridge();
+      if (clearLink) { collab.clearEngage(); engage = null; link = null; }
+      return out;
+    } finally {
+      handle?.release();
+      h.release();
+    }
+  }
+
+  /** get_session's engage line: null without a link; active only when the linked session is live. */
+  async engageStatus(p: Principal, doc: Y.Doc): Promise<{ active: boolean; participants: number | null; current: string | null } | null> {
+    const link = new CollabDoc(doc, null).engage();
+    if (!link) return null;
+    const off = { active: false, participants: null, current: null };
+    if (!this.backend.openEngage) return off;
+    let h: EngageHandle;
+    try { h = await this.backend.openEngage(p, link.engageId, { create: false, key: this.agentAuthor(p).key }); } catch { return off; }
+    try {
+      const s = new EngageDoc(h.doc).session();
+      if (!s || s.id !== link.sessionId || s.endedAt !== null) return off;
+      return { active: true, participants: h.participants(), current: s.current };
+    } finally { h.release(); }
+  }
+
   /**
    * Run `fn` against a staged copy. If it throws, nothing is written.
    * If `commit` is false (dry run), the changes are computed and discarded.
    */
-  async write<T>(p: Principal, boardId: string, fn: (api: BoardApi) => T | Promise<T>, opts: { commit?: boolean; kind?: 'call' | 'script' } = {}) {
+  async write<T>(p: Principal, boardId: string, fn: (api: BoardApi) => T | Promise<T>, opts: WriteOptions = {}) {
     this.rate(p, opts.kind);
     await this.authorize(p, boardId, 'write');
+    if (opts.restore && opts.commit !== false && !this.restores.take(boardId)) {
+      throw new BoardError('rate_limited', 'too many restores on this board in the last minute; wait and retry');
+    }
     const h = await this.backend.open(p, boardId);
     try {
       const state = Y.encodeStateAsUpdate(h.doc);
@@ -184,14 +461,15 @@ export class BoardService {
       const store = new BoardStore(stage, 'mcp-stage');
       store.privateTag = this.privateTag(p, h.doc);
       const api = new BoardApi(store, false, this.limits, this.commentAuthor(p));
-      const result = await fn(api);
+      let result: T;
+      try { result = await fn(api); } catch (e) { throw versionError(e); }
       if (api.poisoned) throw new BoardError('limit_exceeded', 'a limit was hit during this call; nothing was saved');
       if (api.deletes > 0) this.requireScope(p, SCOPES.delete);
       const commit = opts.commit ?? true;
       if (commit && api.changed.size > 0) {
         const diff = Y.encodeStateAsUpdate(stage, Y.encodeStateVector(h.doc));
         // h.doc may have received remote edits while fn awaited; the diff still applies cleanly (CRDT merge).
-        this.commit(p, boardId, h.doc, diff, api.changed);
+        this.commit(p, boardId, h.doc, diff, api.changed, { maxCost: opts.maxCost, markEditor: opts.markEditor });
       }
       stage.destroy();
       return { result, api, committed: commit && api.changed.size > 0 };
@@ -315,25 +593,34 @@ export class BoardService {
       if (u && u.doc === h.doc && u.manager.undoStack.length > 0) {
         u.manager.undo();
         this.snapshots.pop(key);
+        this.markEditor(p, h.doc);
         return true;
       }
       // Undo history was lost (restart or reconnect): fall back to the saved before-image.
       const snap = this.snapshots.pop(key);
       if (!snap) return false;
       SnapshotStore.restore(h.doc, snap, { source: 'mcp-undo', userId: p.userId });
+      this.markEditor(p, h.doc);
       return true;
     } finally { h.release(); }
   }
 
   /** Apply a staged diff: budget check, before-image for undo, then one tagged update. */
-  private commit(p: Principal, boardId: string, doc: Y.Doc, diff: Uint8Array, changed: Iterable<string>) {
+  private commit(p: Principal, boardId: string, doc: Y.Doc, diff: Uint8Array, changed: Iterable<string>, opts: { maxCost?: number; markEditor?: boolean } = {}) {
     const ids = [...changed];
-    if (!this.boardBudget.take(boardId, ids.length)) {
+    const cost = Math.min(ids.length, opts.maxCost ?? Infinity);
+    if (!this.boardBudget.take(boardId, cost)) {
       throw new BoardError('rate_limited', 'too many changes to this board in the last minute; wait and retry, or split the work');
     }
     this.snapshots.push(undoKey(p, boardId), SnapshotStore.capture(doc, ids));
     const u = this.undoFor(p, boardId, doc);
     Y.applyUpdate(doc, diff, u.origin);
+    if (opts.markEditor !== false) this.markEditor(p, doc);
+  }
+
+  /** Note the AI as an editor for the next saved version (outside undo; no-op when already noted). */
+  private markEditor(p: Principal, doc: Y.Doc) {
+    markEditor(doc, this.agentAuthor(p), { source: 'mcp-versions', userId: p.userId });
   }
 
   private undoFor(p: Principal, boardId: string, doc: Y.Doc): UndoEntry {
@@ -351,3 +638,13 @@ export class BoardService {
   }
 }
 const undoKey = (p: Principal, boardId: string) => `${p.userId}\u0000${boardId}`;
+
+/** Version errors as errors the model can act on; anything else passes through. */
+function versionError(e: unknown): unknown {
+  if (!(e instanceof VersionError)) return e;
+  switch (e.code) {
+    case 'not_found': return new BoardError('not_found', 'version not found');
+    case 'too_big': return new BoardError('limit_exceeded', e.message);
+    default: return new BoardError('invalid_input', e.message);
+  }
+}

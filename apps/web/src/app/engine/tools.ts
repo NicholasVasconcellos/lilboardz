@@ -1,12 +1,13 @@
 /** Pointer interactions for each tool. Each drag is one undo step. */
 import { getShapeDef } from "@open-board/shapes";
 import { expandGroups } from "./commands";
-import { DEFAULT_PAGE_ID, type ShapeOf, type ShapeRecord } from "@open-board/schema";
+import { ACTIVITY_MIN_H, ACTIVITY_MIN_W, DEFAULT_PAGE_ID, JOINCARD_MIN, type ShapeOf, type ShapeRecord } from "@open-board/schema";
+import { POINTER_MODS } from "@open-board/schema/keymap";
 import type { RecordPatch, UndoStep } from "../store";
 import type { Box, Vec } from "./camera";
-import type { Editor, HandleId, Interaction, PointerInfo } from "./editor";
+import type { Editor, HandleId, Interaction, PointerInfo, SelectionSnapshot } from "./editor";
 import { MAX_ROUTE_LANES, beginSegmentDrag, laneIsX, lanesFromPage, lanesToPage, mapLanes, type ManualRoute } from "@open-board/schema";
-import { bendFromDrag, midpointAnchorNear, segmentOf, slideAnchor } from "./arrows";
+import { bendFromDrag, midpointAnchorNear, newArrowProps, segmentOf, slideAnchor } from "./arrows";
 import { boundsOfPoints, boxCenter, dist, distToPolyline, rotateAround, unionBoxes } from "./geom";
 import { snapBox } from "./snapping";
 import { keepsAspect } from "./shapes";
@@ -135,12 +136,12 @@ export class TranslateInteraction implements Interaction {
     const { editor } = this;
     let dx = e.page.x - this.origin.page.x;
     let dy = e.page.y - this.origin.page.y;
-    if (e.shift) {
+    if (e[POINTER_MODS.axisLock]) {
       if (Math.abs(dx) > Math.abs(dy)) dy = 0;
       else dx = 0;
     }
     editor.guides = [];
-    if (!e.mod && this.initBounds && editor.prefs.get().snapping) {
+    if (!e[POINTER_MODS.noSnap] && this.initBounds && editor.prefs.get().snapping) {
       const b = this.initBounds;
       const snap = snapBox({ x: b.x + dx, y: b.y + dy, w: b.w, h: b.h }, this.targets(), SNAP_PX / editor.camera.z);
       dx += snap.dx;
@@ -169,16 +170,7 @@ export class TranslateInteraction implements Interaction {
       this.apply(this.delta.x, this.delta.y);
     }
     // Reparent moved shapes into (or out of) frames.
-    const patches: Array<[string, RecordPatch]> = [];
-    for (const id of this.topLevel) {
-      const s = editor.store.getShape(id);
-      // Frames stay on the page; children moving with their frame keep their parent.
-      if (!s || s.type === "frame" || this.ids.has(s.parentId)) continue;
-      const g = editor.geom(s);
-      const frame = editor.frameAt(boxCenter(g.box), this.ids);
-      const parentId = frame?.id ?? DEFAULT_PAGE_ID;
-      if (parentId !== s.parentId) patches.push([id, { parentId }]);
-    }
+    const patches = editor.reparentPatches(this.topLevel, this.ids);
     if (patches.length) editor.store.updateMany(patches, { merge: this.step });
     editor.guides = [];
   }
@@ -218,7 +210,7 @@ export class FreeRotateInteraction implements Interaction {
   move(e: PointerInfo) {
     this.pointer = e.page;
     const a = Math.atan2(e.page.y - this.pivot.y, e.page.x - this.pivot.x);
-    const target = snapAngle(this.base + a - this.a0, { fine: e.shift });
+    const target = snapAngle(this.base + a - this.a0, { fine: e[POINTER_MODS.fineRotate] });
     this.angle = normalizeRotation(target);
     this.editor.store.updateMany(rotatePatches(this.items, target - this.base, this.pivot), { merge: this.step });
   }
@@ -256,6 +248,7 @@ function placePatch(snap: Snap, nb: Box, flipX: boolean, flipY: boolean, rotatio
     case "icon":
     case "emoji":
     case "gif":
+    case "embed":
       return { ...extra, x: nb.x, y: nb.y, props: { w, h } };
     case "text":
       return { ...extra, x: nb.x, y: nb.y + (nb.h - box.h) / 2, props: { w, autoSize: false } };
@@ -269,9 +262,21 @@ function placePatch(snap: Snap, nb: Box, flipX: boolean, flipY: boolean, rotatio
       });
       return { ...extra, x: nb.x, y: nb.y, props: { points } };
     }
+    case "activity":
+    case "joincard": {
+      const min = minSize(rec)!;
+      return { ...extra, x: nb.x, y: nb.y, props: { w: Math.max(min.w, w), h: Math.max(min.h, h) } };
+    }
     case "arrow":
       return {};
   }
+}
+
+/** Smallest box a shape may be resized to (cards), or null for no minimum. */
+export function minSize(rec: ShapeRecord): { w: number; h: number } | null {
+  if (rec.type === "activity") return { w: ACTIVITY_MIN_W, h: ACTIVITY_MIN_H };
+  if (rec.type === "joincard") return { w: JOINCARD_MIN, h: JOINCARD_MIN };
+  return null;
 }
 
 export class ResizeInteraction implements Interaction {
@@ -298,7 +303,7 @@ export class ResizeInteraction implements Interaction {
     let sx = hasW || hasE ? (box.w ? (p.x - ax) / (ex - ax) : 1) : 1;
     let sy = hasN || hasS ? (box.h ? (p.y - ay) / (ey - ay) : 1) : 1;
     const corner = (hasW || hasE) && (hasN || hasS);
-    const keepAspect = corner && (e.shift || this.snaps.some((s) => keepsAspect(s.rec)));
+    const keepAspect = corner && (e[POINTER_MODS.keepAspect] || this.snaps.some((s) => keepsAspect(s.rec)));
     if (keepAspect) {
       const s = Math.max(Math.abs(sx), Math.abs(sy));
       sx = Math.sign(sx || 1) * s;
@@ -307,6 +312,12 @@ export class ResizeInteraction implements Interaction {
     const minS = 1 / Math.max(box.w, box.h, 1);
     if (Math.abs(sx) < minS) sx = minS * Math.sign(sx || 1);
     if (Math.abs(sy) < minS) sy = minS * Math.sign(sy || 1);
+    // Cards have a minimum size: clamp the scale so the anchored edge stays put.
+    const min = this.snaps.length === 1 ? minSize(this.snaps[0]!.rec) : null;
+    if (min && box.w && box.h) {
+      if (Math.abs(sx) * box.w < min.w) sx = (min.w / box.w) * Math.sign(sx || 1);
+      if (Math.abs(sy) * box.h < min.h) sy = (min.h / box.h) * Math.sign(sy || 1);
+    }
     const X = (x: number) => ax + (x - ax) * sx;
     const Y = (y: number) => ay + (y - ay) * sy;
     const patches: Array<[string, RecordPatch]> = [];
@@ -395,7 +406,7 @@ export class ArrowHandleInteraction implements Interaction {
     this.boundTo = editor.bindingsOf(arrowId).find((b) => b.terminal === terminal)?.toId ?? null;
   }
   move(e: PointerInfo) {
-    setArrowTerminal(this.editor, this.arrowId, this.terminal, e.page, !e.mod, this.step, this.boundTo);
+    setArrowTerminal(this.editor, this.arrowId, this.terminal, e.page, !e[POINTER_MODS.noBind], this.step, this.boundTo);
   }
   up() {
     this.editor.bindHintId = null;
@@ -476,7 +487,7 @@ export class ArrowCreateInteraction implements Interaction {
         start: { x: 0, y: 0 }, end: { x: endPage.x - p.x, y: endPage.y - p.y }, bend: 0, text: "",
       },
     } as ShapeOf<"arrow">;
-    const target = this.start.mod ? null : editor.bindableAt(p);
+    const target = this.start[POINTER_MODS.noBind] ? null : editor.bindableAt(p);
     editor.store.transact(() => {
       editor.store.put([arrow]);
       if (target) editor.store.put([editor.makeBinding(arrow.id, "start", target.id, midpointAnchorNear(editor.geom(target), p))]);
@@ -489,7 +500,7 @@ export class ArrowCreateInteraction implements Interaction {
       if (dist(e.screen, this.start.screen) < dragThreshold(e)) return;
       this.create(e.page);
     }
-    setArrowTerminal(this.editor, this.arrowId!, "end", e.page, !e.mod, this.step);
+    setArrowTerminal(this.editor, this.arrowId!, "end", e.page, !e[POINTER_MODS.noBind], this.step);
   }
 
   up() {
@@ -532,7 +543,7 @@ export class DrawInteraction implements Interaction {
   move(e: PointerInfo) {
     const pts = e.coalesced.length ? e.coalesced : [e.page];
     const minD = 0.75 / this.editor.camera.z;
-    if (e.shift) {
+    if (e[POINTER_MODS.straightLine]) {
       const first = this.points[0]!;
       this.points = [first, [round2(e.page.x - this.origin.x), round2(e.page.y - this.origin.y), e.pressure]];
     } else {
@@ -602,24 +613,49 @@ export class EraseInteraction implements Interaction {
 }
 
 // ---------------------------------------------------------------------
+export type MarqueeMode = "replace" | "add" | "subtract";
+
+/** Selection a marquee gives: `before` is the selection at pointer down, `hits` the boxed ids. */
+export function marqueeResult(before: readonly string[], hits: readonly string[], mode: MarqueeMode): string[] {
+  if (mode === "replace") return [...hits];
+  if (mode === "add") return [...new Set([...before, ...hits])];
+  const drop = new Set(hits);
+  return before.filter((id) => !drop.has(id));
+}
+
+/** Alt subtracts (and wins); Shift or the platform toggle key adds. */
+export const marqueeMode = (e: PointerInfo): MarqueeMode =>
+  e[POINTER_MODS.marqueeSubtract] ? "subtract" : e[POINTER_MODS.addToSelection] || e[POINTER_MODS.toggleSelect] ? "add" : "replace";
+
 export class MarqueeInteraction implements Interaction {
-  private initial: Set<string>;
-  constructor(private editor: Editor, private start: PointerInfo) {
-    this.initial = start.shift ? new Set(editor.selection) : new Set();
+  /** Selection right after pointer down, restored on cancel. */
+  private atDown: SelectionSnapshot;
+  /**
+   * @param before selection at pointer down, before a plain click cleared it.
+   * The mode follows the keys on every move, so pressing or releasing one mid-drag applies.
+   */
+  constructor(private editor: Editor, private start: PointerInfo, private before: SelectionSnapshot = editor.selectionSnapshot()) {
+    this.atDown = editor.selectionSnapshot();
   }
   move(e: PointerInfo) {
     const a = this.start.page;
     const b = e.page;
     const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
     this.editor.marquee = box;
-    this.editor.setSelection([...this.initial, ...expandGroups(this.editor, this.editor.shapesInBox(box))]);
+    const hits = expandGroups(this.editor, this.editor.shapesInBox(box));
+    const mode = marqueeMode(e);
+    const result = marqueeResult(this.before.ids, hits, mode);
+    // Add/subtract: ids kept from the pointer-down selection keep their click order and "picked"
+    // status, even after a mid-drag mode switch took them out and put them back. Boxed ids and a
+    // replace result are never picked.
+    this.editor.restoreSelection({ ids: result, picked: mode === "replace" ? [] : this.before.picked });
   }
   up() {
     this.editor.marquee = null;
   }
   cancel() {
     this.editor.marquee = null;
-    this.editor.setSelection(this.initial);
+    this.editor.restoreSelection(this.atDown);
   }
 }
 
@@ -692,7 +728,7 @@ export class CreateBoxInteraction implements Interaction {
     const a = this.start.page;
     let w = Math.abs(e.page.x - a.x);
     let h = Math.abs(e.page.y - a.y);
-    if (e.shift) w = h = Math.max(w, h);
+    if (e[POINTER_MODS.square]) w = h = Math.max(w, h);
     const x = e.page.x < a.x ? a.x - w : a.x;
     const y = e.page.y < a.y ? a.y - h : a.y;
     return { x, y, w: Math.max(1, w), h: Math.max(1, h) };
@@ -778,13 +814,25 @@ export function startInteraction(editor: Editor, e: PointerInfo): Interaction | 
 function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
   const dot = editor.quickDotAt(e.screen, e.pointerType === "touch");
   if (dot) {
-    // Click: add a linked copy. Drag: draw a connector from the shape's edge.
+    // Click: add a linked copy (Shift: branch from this shape). Drag: draw a connector from the shape's edge.
     const src = editor.store.getShape(dot.id);
     const edge = src ? editor.quickEdgePoint(src, dot.dir) : e.page;
     return new PointingInteraction(
       editor, e,
       (start) => new ArrowCreateInteraction(editor, { ...start, page: edge, mod: false }),
-      () => editor.quickCreate(dot.id, dot.dir),
+      () => editor.quickCreate(dot.id, dot.dir, { mode: editor.quickMode(dot.id, !!e[POINTER_MODS.branchFromDot]) }),
+    );
+  }
+  const plus = editor.arrowAddAt(e.screen, e.pointerType === "touch");
+  if (plus) {
+    // Click: add a shape at this loose arrow end. Drag: move the end, as with its handle.
+    return new PointingInteraction(
+      editor, e,
+      () => {
+        editor.setSelection([plus.id]);
+        return new ArrowHandleInteraction(editor, plus.id, plus.terminal);
+      },
+      () => { editor.arrowAddShape(plus.id, plus.terminal); },
     );
   }
   const handle = editor.handleAt(e.screen, e.pointerType === "touch");
@@ -792,7 +840,7 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
   const segHandle = handle ? segmentOf(handle) : null;
   const seg = segHandle !== null
     ? { arrowId: [...editor.selection][0]!, seg: segHandle }
-    : !handle && !e.shift ? editor.elbowSegmentAt(e.page, e.pointerType === "touch" ? 14 : 8) : null;
+    : !handle && !e[POINTER_MODS.skipSegment] ? editor.elbowSegmentAt(e.page, e.pointerType === "touch" ? 14 : 8) : null;
   if (seg) return new PointingInteraction(editor, e, () => new ElbowSegmentInteraction(editor, seg.arrowId, seg.seg), () => {});
   if (handle) {
     const make = (): Interaction => {
@@ -802,36 +850,48 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
     };
     return new PointingInteraction(editor, e, make, () => {});
   }
-  const badge = !e.shift ? editor.badgeAt(e.page) : null;
+  // Shift/toggle add or remove; Alt picks one shape inside its group.
+  const add = e[POINTER_MODS.addToSelection] || e[POINTER_MODS.toggleSelect];
+  const deep = e[POINTER_MODS.deepSelect];
+  const before = editor.selectionSnapshot();
+  // A modified click on a link badge is a click on the shape; the link stays closed.
+  const badge = !add && !deep ? editor.badgeAt(e.page) : null;
   if (badge) {
-    editor.setSelection([badge.shape.id]);
+    editor.pick([badge.shape.id], "replace");
     return new PointingInteraction(editor, e, (start) => new TranslateInteraction(editor, start), () => {
       editor.openLink(badge.shape);
     });
   }
   const hit = editor.getShapeAt(e.page);
   if (hit) {
-    // Grouped shapes select together.
-    const unit = expandGroups(editor, [hit.id]);
-    const wasSelected = editor.selection.has(hit.id);
-    if (e.shift) {
-      if (!wasSelected) editor.setSelection([...editor.selection, ...unit]);
-    } else if (!wasSelected) editor.setSelection(unit);
+    // Grouped shapes select together, unless Alt picks one member.
+    const unit = deep ? [hit.id] : expandGroups(editor, [hit.id]);
+    const wasSelected = unit.every((id) => editor.selection.has(id));
+    if (add) {
+      if (!wasSelected) editor.pick(unit, "add");
+    } else if (deep) {
+      // Alt picks the one shape on down, even inside a selected group, so a drag moves only it.
+      if (editor.selection.size !== 1 || !wasSelected) editor.pick(unit, "replace");
+    } else if (!wasSelected) editor.pick(unit, "replace");
     return new PointingInteraction(
       editor, e,
       (start) => new TranslateInteraction(editor, start),
       () => {
-        if (e.shift && wasSelected) editor.setSelection([...editor.selection].filter((id) => !unit.includes(id)));
-        else if (!e.shift) editor.setSelection(unit);
+        if (add && wasSelected) editor.setSelection([...editor.selection].filter((id) => !unit.includes(id)));
+        else if (!add) editor.pick(unit, "replace");
       },
     );
   }
   // Locked shapes: a click selects (to unlock or restyle), but never drags.
   const locked = editor.getShapeAt(e.page, { includeLocked: true });
   if (locked) {
-    editor.setSelection(e.shift ? [...editor.selection, locked.id] : [locked.id]);
-    return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {});
+    const wasSelected = editor.selection.has(locked.id);
+    editor.pick([locked.id], add ? "add" : "replace");
+    // The marquee starts from the selection after this pick, so an added locked shape stays.
+    return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {
+      if (add && wasSelected) editor.setSelection([...editor.selection].filter((id) => id !== locked.id));
+    });
   }
-  if (!e.shift) editor.setSelection([]);
-  return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start), () => {});
+  if (!add && !deep) editor.setSelection([]);
+  return new PointingInteraction(editor, e, (start) => new MarqueeInteraction(editor, start, before), () => {});
 }

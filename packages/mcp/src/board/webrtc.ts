@@ -8,10 +8,11 @@
  */
 import * as Y from 'yjs';
 import { createRequire } from 'node:module';
-import type { BoardBackend, BoardHandle, BoardInfo } from './backend.js';
+import type { BoardBackend, BoardHandle, BoardInfo, EngageHandle, OpenEngageOptions } from './backend.js';
 import type { Principal, Role } from '../auth/principal.js';
 import { BoardError } from '../errors.js';
 import * as S from '@open-board/schema';
+import { EngageDoc } from '@open-board/schema/engage';
 
 const require = createRequire(import.meta.url);
 
@@ -32,6 +33,10 @@ export interface WebrtcBackendOptions {
   idleMs?: number;
   /** Name and color shown to collaborators for the AI's presence. */
   displayName?: string;
+  /** Engage (audience) room for an engage id. Must match the web app; defaults to the app's own engageRoomOptions. */
+  engageRoomOptions?: (engageId: string) => Promise<S.EngageRoomOptions>;
+  /** How long a session this agent started stays connected while it is live (default 4 hours). */
+  engageKeepMs?: number;
 }
 
 /** Accept a board id or a full /app/#<id> link. */
@@ -48,8 +53,18 @@ export const parseSignalingUrls = S.parseSignalingUrls;
 /** The app's own room derivation: hashed room name, board id as the encryption password. */
 export const defaultRoomOptions = (boardId: string): Promise<RoomOptions> => S.roomOptions(boardId);
 
-interface Provider { destroy(): void; on(ev: 'synced', fn: (e: { synced: boolean }) => void): void; awareness: { setLocalStateField(k: string, v: unknown): void } }
-interface Entry { doc: Y.Doc; provider?: Provider; refs: number; timer?: NodeJS.Timeout; ready: Promise<void> }
+interface Provider {
+  destroy(): void;
+  on(ev: 'synced', fn: (e: { synced: boolean }) => void): void;
+  awareness: { setLocalStateField(k: string, v: unknown): void; setLocalState(v: unknown): void; getStates(): Map<number, unknown> };
+  roomName: string;
+  maxConns: number;
+}
+interface Entry { doc: Y.Doc; provider?: Provider; refs: number; timer?: NodeJS.Timeout; ready: Promise<void>; keepUntil?: number }
+
+/** Awareness states read when counting participants (plan 01, 5.7). */
+const MAX_AWARENESS_READ = 500;
+const ENGAGE_KEEP_MS = 4 * 60 * 60_000;
 
 /** The native WebRTC module is an optional dependency, only needed in link mode. */
 function loadWrtc(): unknown {
@@ -60,6 +75,7 @@ function loadWrtc(): unknown {
 
 export class WebrtcBackend implements BoardBackend {
   private open_ = new Map<string, Entry>();
+  private engage_ = new Map<string, Entry>();
   private known = new Map<string, string>();
   constructor(private readonly o: WebrtcBackendOptions = {}) {
     for (const b of o.boards ?? []) {
@@ -102,6 +118,76 @@ export class WebrtcBackend implements BoardBackend {
     };
   }
 
+  /**
+   * Join an audience session's engage room as a host. create: a session this agent is starting, so
+   * no peer needs to be there; it stays connected while the session is live, up to engageKeepMs,
+   * because the agent may hold the only copy. Otherwise wait for a peer like boards do.
+   */
+  async openEngage(_p: Principal, engageId: string, opts: OpenEngageOptions): Promise<EngageHandle> {
+    if (!S.isValidBoardId(engageId)) throw new BoardError('not_found', 'engage session not found');
+    let e = this.engage_.get(engageId);
+    if (!e) {
+      const entry: Entry = { doc: new Y.Doc(), refs: 0, ready: Promise.resolve() };
+      entry.ready = this.connectEngage(engageId, entry, opts);
+      e = entry;
+      this.engage_.set(engageId, entry);
+      entry.ready.catch(() => { if (this.engage_.get(engageId) === entry) this.dropEngage(engageId); });
+    }
+    await e.ready;
+    if (opts.create) e.keepUntil ??= Date.now() + (this.o.engageKeepMs ?? ENGAGE_KEEP_MS);
+    if (e.timer) { clearTimeout(e.timer); e.timer = undefined; }
+    e.refs++;
+    const entry = e;
+    return {
+      doc: e.doc,
+      participants: () => (entry.provider ? countParticipants(entry.provider, entry.doc.clientID) : null),
+      release: () => {
+        entry.refs--;
+        if (entry.refs > 0) return;
+        const s = new EngageDoc(entry.doc).session();
+        const live = !!s && s.endedAt === null;
+        const left = (entry.keepUntil ?? 0) - Date.now();
+        const delay = live && left > 0 ? left : this.o.idleMs ?? 10 * 60_000;
+        entry.timer = setTimeout(() => this.dropEngage(engageId), delay);
+        entry.timer.unref?.();
+      },
+    };
+  }
+
+  /** Room name and connection cap of an open engage room (for tests and diagnostics). */
+  engageConnection(engageId: string): { roomName: string; maxConns: number } | undefined {
+    const p = this.engage_.get(engageId)?.provider;
+    return p ? { roomName: p.roomName, maxConns: p.maxConns } : undefined;
+  }
+
+  private async connectEngage(engageId: string, entry: Entry, opts: OpenEngageOptions): Promise<void> {
+    const { WebrtcProvider } = await import('y-webrtc');
+    const wrtc = loadWrtc();
+    const room = await (this.o.engageRoomOptions ?? ((id: string) => S.engageRoomOptions(id)))(engageId);
+    if (this.engage_.get(engageId) !== entry) throw new BoardError('unavailable', 'session connection closed');
+    const provider = new WebrtcProvider(room.roomName, entry.doc, {
+      signaling: this.o.signaling?.length ? this.o.signaling : room.signaling,
+      password: room.password,
+      peerOpts: { wrtc },
+      maxConns: room.maxConns.agent,
+    } as never) as unknown as Provider;
+    entry.provider = provider;
+    if (opts.key) provider.awareness.setLocalState({ r: 'h', k: opts.key });
+    if (opts.create) return;
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new BoardError('unavailable', 'no one is connected to this board\'s audience session right now. Open the board in your browser, then try again.')), this.o.peerWaitMs ?? 8000);
+      provider.on('synced', (ev: { synced: boolean }) => { if (ev.synced) { clearTimeout(t); resolve(); } });
+    });
+  }
+
+  private dropEngage(id: string) {
+    const e = this.engage_.get(id);
+    if (!e) return;
+    if (e.timer) clearTimeout(e.timer);
+    e.provider?.destroy(); e.doc.destroy();
+    this.engage_.delete(id);
+  }
+
   private async connect(boardId: string, entry: Entry): Promise<void> {
     // ESM import on purpose: require() would load yjs's CJS build, a second Yjs instance.
     const { WebrtcProvider } = await import('y-webrtc');
@@ -130,5 +216,21 @@ export class WebrtcBackend implements BoardBackend {
     e.provider?.destroy(); e.doc.destroy();
     this.open_.delete(id);
   }
-  async close() { for (const id of [...this.open_.keys()]) this.drop(id); }
+  async close() {
+    for (const id of [...this.open_.keys()]) this.drop(id);
+    for (const id of [...this.engage_.keys()]) this.dropEngage(id);
+  }
+}
+
+/** Distinct participant keys among valid awareness states with r: "p" (not ourselves). */
+function countParticipants(p: Provider, self: number): number {
+  const keys = new Set<string>();
+  let n = 0;
+  for (const [client, st] of p.awareness.getStates()) {
+    if (n++ >= MAX_AWARENESS_READ) break;
+    if (client === self) continue;
+    const a = S.EngageAwareness.safeParse(st);
+    if (a.success && a.data.r === 'p') keys.add(a.data.k);
+  }
+  return keys.size;
 }

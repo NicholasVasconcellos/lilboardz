@@ -1,6 +1,7 @@
 /** PNG and SVG export of the selection or the whole board. */
 import { headFrom, polylineMid } from "./arrows";
-import { gifMediaUrl, type ShapeRecord } from "@open-board/schema";
+import { embedOpenUrl, embedSiteName, gifMediaUrl, type ShapeRecord } from "@open-board/schema";
+import { safeLinkHref } from "../../security/links";
 import { EMOJI_FONT } from "./media";
 import { toSvgPath, type Ops } from "@open-board/shapes";
 import type { Box, Vec } from "./camera";
@@ -18,11 +19,13 @@ import { iconColor, preloadIcons } from "./iconImages";
 import { svgDataUrl, tintSvg } from "@open-board/schema";
 import { FRAME_TITLE, frameTitleScale, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import {
-  ACTIVE_THEME, CANVAS_BG, FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, LABEL_BG, OUTLINE, PALETTE, swatch,
+  ACTIVE_THEME, CANVAS_BG, FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, INK, LABEL_BG, OUTLINE, PALETTE, swatch,
   STICKY_PADDING, STROKE_WIDTH,
 } from "./theme";
 import { beginGlassFrame, paintBackground } from "./effects";
 import type { SurfaceToken } from "@open-board/schema";
+import { activitySvg, joinCardSvg, NO_ENGAGE, type EngageCardContext } from "./activityCard";
+import { preloadPinImages } from "../../engage/kinds/pin/boardImages";
 
 const PAD = 32;
 const MAX_SIDE = 8192;
@@ -42,37 +45,61 @@ function exportBounds(editor: Editor, shapes: ShapeRecord[]): Box | null {
 }
 
 export async function exportPng(editor: Editor, ids?: Iterable<string> | null): Promise<Blob | null> {
-  const shapes = exportShapes(editor, ids);
-  const b = exportBounds(editor, shapes);
+  const canvas = await renderShapesToCanvas(editor, exportShapes(editor, ids), { scale: 2 });
+  if (!canvas) return null;
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
+}
+
+/**
+ * Draw shapes onto a new canvas (PNG export, pin picture capture). `maxSide` caps the longest
+ * side in px; `skipTypes` leaves shape types out; `pad` false crops to the shapes' bounds.
+ */
+export async function renderShapesToCanvas(
+  editor: Editor,
+  list: ShapeRecord[],
+  o: { scale?: number; maxSide?: number; skipTypes?: ReadonlySet<string>; pad?: boolean; background?: string } = {},
+): Promise<HTMLCanvasElement | null> {
+  const shapes = o.skipTypes ? list.filter((s) => !o.skipTypes!.has(s.type)) : list;
+  let b = exportBounds(editor, shapes);
   if (!b) return null;
-  let scale = 2;
+  if (o.pad === false) {
+    const c = editor.contentBounds(shapes.map((s) => s.id));
+    if (!c || c.w <= 0 || c.h <= 0) return null;
+    b = c;
+  }
+  let scale = o.scale ?? 2;
+  if (o.maxSide) scale = Math.min(scale, o.maxSide / Math.max(b.w, b.h));
   scale = Math.min(scale, MAX_SIDE / b.w, MAX_SIDE / b.h, Math.sqrt(MAX_AREA / (b.w * b.h)));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(b.w * scale));
   canvas.height = Math.max(1, Math.round(b.h * scale));
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  paintBackground(ctx, canvas.width, canvas.height, ACTIVE_THEME.canvas.background);
+  if (o.background) {
+    ctx.fillStyle = o.background;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  } else paintBackground(ctx, canvas.width, canvas.height, ACTIVE_THEME.canvas.background);
   ctx.setTransform(scale, 0, 0, scale, -b.x * scale, -b.y * scale);
   await preloadIcons(shapes);
+  await preloadPinImages(shapes);
   await ensureThemeFonts(ACTIVE_THEME);
   // Fonts may have just loaded: measure text with them now, not on the next frame.
   invalidateTextMetrics();
   const env = { ...editor.renderEnv(1), editingId: null, faded: new Set<string>(), badges: false, animate: false, stillMedia: true, exporting: true };
   beginGlassFrame(Infinity);
   for (const s of shapes) drawShape(ctx, s, env);
-  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
+  return canvas;
+}
+
+/** Shapes a capture of `ids` draws (with frame children, z-ordered, visible). */
+export function shapesFor(editor: Editor, ids: Iterable<string>): ShapeRecord[] {
+  return exportShapes(editor, ids);
 }
 
 // ---------------------------------------------------------------------
 /** Characters XML 1.0 forbids (C0 controls except tab/LF/CR, lone surrogates, U+FFFE/FFFF). */
-const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-
-/** Escape text for an SVG/XML attribute or text node. */
-export const esc = (s: string) =>
-  s
-    .replace(XML_INVALID, "")
-    .replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
+export { esc } from "./esc";
+import { esc } from "./esc";
 const n = (v: number) => (Math.round(v * 100) / 100).toString();
 
 /** Id of the shared glass sheen gradient in exported SVG `<defs>`. */
@@ -161,7 +188,7 @@ function splitSubpaths(ops: Ops): Ops[] {
   return out;
 }
 
-export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
+export function shapeToSvg(s: ShapeRecord, g: ShapeGeom, engage: EngageCardContext = NO_ENGAGE): string {
   const op = s.opacity < 1 ? ` opacity="${n(s.opacity)}"` : "";
   const open = `<g${rotAttr(g)}${op}>`;
   switch (s.type) {
@@ -257,6 +284,29 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       // Links to GIPHY's static .gif; viewers that block remote images show nothing.
       return `${open}<image x="${n(s.x)}" y="${n(s.y)}" width="${n(w)}" height="${n(h)}" href="${esc(gifMediaUrl(gifId, "gif"))}" preserveAspectRatio="xMidYMid slice"><title>${esc(alt)}</title></image></g>`;
     }
+    case "embed": {
+      // A linked card, never an iframe: exported files must not load anything by themselves.
+      const { x, y } = s;
+      const { w, h, title, source } = s.props;
+      let href: string | null = null;
+      try {
+        href = safeLinkHref(embedOpenUrl(source));
+      } catch {
+        href = null;
+      }
+      const ff = esc(PLAIN.family);
+      // Text sits in a nested <svg> viewport, which clips it to the card (like the canvas ellipsis) without ids.
+      const card = `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${n(Math.min(12, w / 8, h / 8))}" fill="${esc(FRAME_BG)}" stroke="${esc(FRAME_BORDER)}"/>`
+        + `<svg x="${n(x + 12)}" y="${n(y)}" width="${n(Math.max(0, w - 24))}" height="${n(h)}" overflow="hidden">`
+        + `<text x="0" y="${n(h - 30)}" font-size="14" font-weight="700" font-family="${ff}" fill="${esc(INK)}">${esc(title)}</text>`
+        + `<text x="0" y="${n(h - 12)}" font-size="12" font-family="${ff}" fill="${esc(INK)}" fill-opacity="0.7">${esc(embedSiteName(source))}</text>`
+        + `</svg>`;
+      return `${open}${href ? `<a href="${esc(href)}">${card}</a>` : card}</g>`;
+    }
+    case "activity":
+      return `${open}${activitySvg(s, engage)}</g>`;
+    case "joincard":
+      return `${open}${joinCardSvg(s, engage)}</g>`;
     case "frame": {
       const { x, y } = s;
       const { w, h } = s.props;
@@ -287,7 +337,7 @@ export function exportSvg(editor: Editor, ids?: Iterable<string> | null): string
   const shapes = exportShapes(editor, ids);
   const b = exportBounds(editor, shapes);
   if (!b) return null;
-  const body = shapes.map((s) => shapeToSvg(s, editor.geom(s))).join("\n");
+  const body = shapes.map((s) => shapeToSvg(s, editor.geom(s), editor.engageCard)).join("\n");
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n(b.x)} ${n(b.y)} ${n(b.w)} ${n(b.h)}" width="${n(b.w)}" height="${n(b.h)}" font-family="${esc(FONT_FAMILY)}">\n`
     + glassDefs()
     + `<rect x="${n(b.x)}" y="${n(b.y)}" width="${n(b.w)}" height="${n(b.h)}" fill="${esc(CANVAS_BG)}"/>\n${body}\n</svg>`;

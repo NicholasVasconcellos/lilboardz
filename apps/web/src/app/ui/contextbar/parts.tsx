@@ -4,7 +4,7 @@
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { COLOR_ORDER, swatch, type ColorName } from "../../engine/theme";
-import { keepCanvasFocus } from "../Toolbar";
+import { keepCanvasFocus } from "../canvasFocus";
 import { isHexColor, type NamedColor } from "@open-board/schema";
 import { ColorPicker, useRecentColors } from "./ColorPicker";
 
@@ -40,7 +40,7 @@ export function BarGroup({ label, children }: { label: string; children: ReactNo
 }
 
 export function BarButton({
-  label, onClick, pressed, disabled, children, wide, hasPopup, expanded,
+  label, onClick, pressed, disabled, children, wide, hasPopup, expanded, tour,
 }: {
   label: string;
   onClick: () => void;
@@ -51,10 +51,13 @@ export function BarButton({
   wide?: boolean;
   hasPopup?: boolean;
   expanded?: boolean;
+  /** Anchor for the guided tutorial (data-tour). */
+  tour?: string;
 }) {
   return (
     <button
       type="button"
+      data-tour={tour}
       className={`ob-cb-btn${wide ? " ob-cb-wide" : ""}`}
       title={label}
       aria-label={wide ? undefined : label}
@@ -320,7 +323,7 @@ export function Stepper({
 
 /** Row in a popover menu. */
 export function MenuItem({
-  label, onClick, icon, shortcut, pressed, danger,
+  label, onClick, icon, shortcut, pressed, danger, disabled,
 }: {
   label: string;
   onClick: () => void;
@@ -328,6 +331,7 @@ export function MenuItem({
   shortcut?: string;
   pressed?: boolean;
   danger?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <button
@@ -335,6 +339,8 @@ export function MenuItem({
       className={`ob-cb-item${danger ? " ob-cb-danger" : ""}`}
       role="menuitem"
       aria-pressed={pressed}
+      disabled={disabled}
+      aria-disabled={disabled}
       onMouseDown={keepCanvasFocus}
       onClick={onClick}
     >

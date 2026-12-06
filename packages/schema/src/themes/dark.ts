@@ -55,6 +55,8 @@ export const dark: BoardTheme = {
   frame: { fill: "#1b1e24", border: "#3e434d", label: MUTED },
   line: {},
   canvasUi: { selection: ACCENT, handleFill: PANEL, snapGuide: "#ff922b" },
+  // ACCENT (#8aa2ff) with alpha.
+  hover: { ring: { color: "rgba(138, 162, 255, 0.8)", width: 1 }, glow: { color: "rgba(138, 162, 255, 0.55)", blur: 20 }, fadeMs: 120 },
   ui: {
     bg: BG, panel: PANEL, line: "#33373f", ink: INK, muted: MUTED,
     accent: ACCENT, accentSoft: "#2a3358", radius: 12,

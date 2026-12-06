@@ -108,6 +108,7 @@ describe("More menu: set as default", () => {
       canSetDefault: () => canSet,
       setSelectionAsDefault: (s: string) => { calls.push(s); return true; },
       selectedShapes: () => [],
+      getUi: () => ({ canPlayFlow: false }),
     } as unknown as Editor;
     const sel = { types: ["sticky"], locked: false } as never;
     act(() => root.render(

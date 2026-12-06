@@ -121,3 +121,22 @@ describe("dash styles", () => {
     expect(arrow("wavy")).toBeNull();
   });
 });
+
+describe("embed shapes", () => {
+  const embed = (source: unknown) => parseRecord({
+    id: createShapeId(), type: "embed", parentId: "page:main", index: "a1",
+    x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 640, h: 360, title: "YouTube video", source },
+  });
+  it("embed record parses with a provider source", () => {
+    expect(embed({ provider: "youtube", id: "dQw4w9WgXcQ" })).not.toBeNull();
+    expect(embed({ provider: "web", url: "https://example.com/" })).not.toBeNull();
+  });
+  it("embed record with extra source keys, a wrong id or a javascript: web url is rejected", () => {
+    expect(embed({ provider: "youtube", id: "dQw4w9WgXcQ", src: "https://evil.example/" })).toBeNull();
+    expect(embed({ provider: "youtube", id: "short" })).toBeNull();
+    expect(embed({ provider: "web", url: "javascript:alert(1)" })).toBeNull();
+    expect(embed({ provider: "web", url: "https://example.com" })).toBeNull(); // not normalized
+    expect(embed({ provider: "evil", url: "https://example.com/" })).toBeNull();
+  });
+});

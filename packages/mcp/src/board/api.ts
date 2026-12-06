@@ -3,9 +3,9 @@
  * Synchronous on purpose: a whole script runs against a staged copy of the doc and
  * commits as one change, or not at all.
  */
-import { BoardStore, bounds, type AnchorInput, type ConnectEnds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
+import { BoardStore, bounds, type AnchorInput, type Binding, type ConnectEnds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
-import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
+import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, hasGeoKind, parseProps, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
 import type { CommentAuthor } from '@open-board/schema';
 import {
   DEFAULT_THEME_ID, anchorDirection, applyStyleDefaults, beginSegmentDrag, cardinal, elbowLayout, getTheme, lanesFromPage, lanesToPage, manualRouteFits, mapLanes,
@@ -15,6 +15,16 @@ import {
 import * as Shapes from '@open-board/shapes';
 import { resetAspectBox } from '@open-board/shapes';
 import { z } from 'zod';
+import { CONNECTION_SIDES, OPPOSITE_SIDE, placeNext, type PlaceMode } from '@open-board/schema';
+import { arrowEndAim, arrowEndBox, arrowEndSide, sideMidpoint, type ElbowBoxes } from '@open-board/schema';
+import {
+  ALIGN_KINDS, alignMoves, collectUnits, distributeMoves, flowSides, layoutMoves, rotatedAabb, SIDE_ANCHORS, tidyMoves,
+  type AlignKind, type LayoutDirection, type LayoutEdge, type LayoutItem, type LayoutMove, type UnitSet,
+} from '@open-board/schema';
+import { DEFAULT_PAGE } from '../schema.js';
+import { MAX_CONNECT_NODES, orderNodes, planConnections, type ExistingLink } from '@open-board/schema';
+import { FLOW_MAX_STEPS, buildGraph, flowOrder, graphEdges, incoming, outgoing, sources, type Graph, type Hop } from '@open-board/schema';
+import { kindKey, embedOpenUrl, embedSiteName, defaultNodeOf, resolveNodeDefaults, themeNodeLayer, type DefaultNode } from '@open-board/schema';
 
 export interface ThemeInfo {
   id: string; name: string; description: string; mode: string; current: boolean; defaults: ThemeDefaults;
@@ -25,11 +35,86 @@ export interface ThemeInfo {
 /** Public theme summary (no render tokens). */
 export const themeInfo = (t: BoardTheme) => ({ id: t.id, name: t.name, description: t.description, mode: t.mode, defaults: t.defaults, fonts: t.fonts, typography: t.typography });
 
+/** create() input: a shape, or type 'node' for the board theme's default node. */
+export type CreateInput = Omit<ShapeInput, 'type'> & { type: ShapeType | 'node' };
+
 /** Fill props the caller left out with the board's default styles for that type. */
 function withDefaults(i: ShapeInput, d: StyleDefaults): ShapeInput {
   return { ...i, props: applyStyleDefaults(i.type, (i.props ?? {}) as Record<string, unknown>, d) };
 }
+import { describeCommands, planCommand, type CommandInfo } from '@open-board/schema/commands';
+import { stripImageMetadata } from './imageMeta.js';
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
+import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
+import { CollabDoc } from '@open-board/schema/collab';
+import { boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, PinInput } from '@open-board/schema/engage';
+import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
+
+/** An activity card as the model sees it (plan 01, 6.1). */
+export interface ActivityView {
+  id: string; kind: string; title: string;
+  state: CardState; hidden: boolean; revision: number; respondents: number;
+}
+/** Activity cards listed by activities(). */
+export const MAX_ACTIVITY_LIST = 200;
+/** Result rows returned per activity. */
+export const MAX_RESULT_ROWS = 100;
+/** Gap between existing content and a new card placed without x, y. */
+const PLACE_GAP = 80;
+import type { Author } from '@open-board/schema/collab';
+import {
+  MAX_NAMED_VERSIONS, MAX_UNNAMED_VERSIONS, MAX_VERSIONS_LISTED, applyRestore, contentToDoc, createVersion, docContent, listVersions, readVersion, restorePlan,
+  type SaveResult, type VersionHeader,
+} from '@open-board/schema/versions';
+
+/** How a version shows up to the model. Authors are as their peers claimed them. */
+export interface VersionView {
+  id: string; at: string; kind: VersionHeader['kind']; name?: string;
+  by: AuthorView; editors?: AuthorView[];
+  /** Records in the version (shapes and connections). */
+  records: number;
+  /** Compressed size in bytes. */
+  bytes: number;
+  restoredFrom?: { id: string; at: string; name?: string };
+}
+export interface AuthorView { name: string; isAgent?: true; you?: true }
+
+const authorView = (a: Author, meKey?: string): AuthorView => ({ name: a.name, ...(a.isAgent ? { isAgent: true as const } : {}), ...(a.key === meKey ? { you: true as const } : {}) });
+
+export function versionView(h: VersionHeader, meKey?: string): VersionView {
+  return {
+    id: h.id, at: new Date(h.at).toISOString(), kind: h.kind, ...(h.name ? { name: h.name } : {}),
+    by: authorView(h.by, meKey),
+    ...(h.editors?.length ? { editors: h.editors.map((e) => authorView(e, meKey)) } : {}),
+    records: h.counts.records, bytes: h.bytes,
+    ...(h.from ? { restoredFrom: { id: h.from.id, at: new Date(h.from.at).toISOString(), ...(h.from.name ? { name: h.from.name } : {}) } } : {}),
+  };
+}
+
+export interface RestoreResult {
+  /** True when the board was changed (false on a dry run or when it already matched). */
+  restored: boolean;
+  dryRun: boolean;
+  added: number; updated: number; removed: number;
+  /** Version holding the board as it was just before (the newest version when that already matched; missing when it didn't fit). */
+  beforeVersionId?: string;
+  /** Version holding the board as restored (missing when it didn't fit). */
+  newVersionId?: string;
+  /** Set when a version could not be saved (too big, history full). */
+  warning?: string;
+}
+
+const SAVE_FAILURE: Record<Exclude<SaveResult, { ok: true }>['reason'], string> = {
+  empty: 'the board is empty',
+  duplicate: 'it matches the newest version',
+  too_big: 'the board is too big to keep a version',
+  too_many_named: `${MAX_NAMED_VERSIONS} named versions is the limit`,
+  full: 'version history is full',
+};
+/** Versions one call or script may open (each inflates up to 16 MB). */
+export const MAX_VERSION_READS_PER_CALL = 3;
+
+export const saveFailure = (r: Exclude<SaveResult, { ok: true }>) => SAVE_FAILURE[r.reason];
 
 export interface Limits {
   /** Max created + updated shapes per call or script. */
@@ -47,6 +132,8 @@ export interface ShapeSummary {
   text?: string; emoji?: string; color?: string; parentId?: string; geo?: string; name?: string;
   /** Icons: "packId/shapeId" they came from. */
   pack?: string;
+  /** Activity cards: the activity kind. */
+  kind?: string;
   /** Icons: background box fill kind (left out when none). */
   fill?: string;
   locked?: true; groupId?: string; link?: string;
@@ -58,7 +145,43 @@ export interface ShapeSummary {
   comments?: number;
 }
 
-export type AlignKind = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
+/**
+ * Most characters a flowSteps result may serialize to. Kept under the MCP tool result cap
+ * (tools.ts MAX_RESULT_CHARS, 32k) so get_flow returns whole JSON, never a cut preview.
+ */
+export const FLOW_MAX_CHARS = 28_000;
+/** Most start ids listed in a flowSteps result (the walk itself still starts from all of them). */
+export const FLOW_MAX_START = 200;
+
+export interface FlowHopView { id: string; from: string; to?: string; label?: string }
+export interface FlowView {
+  start: string[];
+  steps: Array<{ step: number; nodes: Array<{ id: string; type: string; text?: string }>; arrows: FlowHopView[]; loopBacks: FlowHopView[]; deadEnds: FlowHopView[] }>;
+  /** Shapes the walk reached (start included). */
+  reached: number;
+  /** Shapes with at least one arrow attached that the walk never reached. */
+  unreached: number;
+  truncated: boolean;
+}
+
+export type { AlignKind } from '@open-board/schema';
+
+/** Result of align / distribute / tidy / layout: shapes written, and ids left out (locked shapes, connected arrows). */
+export interface OrganizeResult { updated: string[]; skipped: string[] }
+export type LayoutOp =
+  | { op: 'align'; kind: AlignKind }
+  | { op: 'distribute'; axis: 'x' | 'y' }
+  | { op: 'tidy'; gap?: number; cols?: number }
+  | { op: 'layout'; direction: LayoutDirection; rankGap?: number; nodeGap?: number };
+const LAYOUT_MIN = { align: 2, distribute: 3, tidy: 2, layout: 2 } as const;
+const SIDE_VALUES = Object.values(SIDE_ANCHORS);
+const onSideMidpoint = (a: { x: number; y: number }) =>
+  SIDE_VALUES.some((v) => Math.abs(v.x - a.x) < 1e-6 && Math.abs(v.y - a.y) < 1e-6);
+const gapOpt = (v: unknown, name: string): number | undefined => {
+  if (v === undefined) return undefined;
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new BoardError('invalid_input', `${name} must be a number`);
+  return Math.max(0, Math.min(1000, v));
+};
 
 export interface FindQuery {
   type?: ShapeType | ShapeType[];
@@ -68,23 +191,48 @@ export interface FindQuery {
   /** Only shapes intersecting this box. */
   within?: Bounds;
   ids?: string[];
+  /** Members of this group (meta.groupId, as returned in rows). */
+  groupId?: string;
+  /** Shapes of the same kind as this shape id (same type; for geo, same props.geo). */
+  sameAs?: string;
+  /** Leave these ids out ("everything except"). */
+  excludeIds?: string[];
+  /**
+   * Shapes linked to this shape by arrows, up to `depth` hops (1..10, default 1).
+   * direction: 'out' follows arrowheads, 'in' walks against them, 'both' ignores them (default).
+   * Two-way arrows (equal heads) count both ways. The shape itself is left out.
+   */
+  connectedTo?: { id: string; direction?: 'in' | 'out' | 'both'; depth?: number };
   limit?: number;
   offset?: number;
 }
 
 export type NextDir = 'top' | 'right' | 'bottom' | 'left';
-const NEXT_STEP: Record<string, [number, number]> = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] };
-/** Same gap the app's quick-create uses. */
-const NEXT_GAP = 80;
-const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+export interface ArrowEndShapeOptions {
+  /** Which loose end. Default: 'end' if loose, else 'start'. */
+  terminal?: 'start' | 'end';
+  /** Shape kind. Default: a copy of the shape at the other end, else the theme's default node, else geo. */
+  type?: 'geo' | 'sticky';
+  geo?: string;
+  text?: string;
+  props?: Record<string, unknown>;
+}
+
+export interface FlowStep { dir: NextDir; text?: string; branch?: boolean; from?: number | 'start'; props?: Record<string, unknown> }
+export const MAX_FLOW_STEPS = 200;
 /** Marker in `changed` for a board name/icon change (not a record id). */
 export const BOARD_META_ID = 'board:meta';
+
+/** The picture fields of a pin def (MCP input), checked for script callers. */
+const PIN_PICTURE_FIELDS = PinInput.pick({ imageBase64: true, imageMediaId: true, imageFromShapeIds: true, imageAlt: true });
 
 export class BoardApi {
   writes = 0;
   deletes = 0;
   /** Set once a limit is hit. A poisoned run must never be committed, even if the caller caught the error. */
   poisoned = false;
+  /** Versions opened by this call or script (see MAX_VERSION_READS_PER_CALL). */
+  private versionReads = 0;
   readonly changed = new Set<string>();
   readonly commentStore: CommentsStore;
   constructor(
@@ -126,11 +274,18 @@ export class BoardApi {
     if (types) for (const t of types) if (!SHAPE_TYPES.includes(t)) throw new BoardError('invalid_input', `unknown type ${t}`);
     const ids = q.ids ? new Set(q.ids) : null;
     const needle = q.text?.toLowerCase();
+    const exclude = q.excludeIds ? new Set(q.excludeIds) : null;
+    const kind = q.sameAs !== undefined ? kindKey(this.get(q.sameAs)) : null;
+    const linked = q.connectedTo ? this.linkedTo(q.connectedTo) : null;
     const limit = Math.min(Math.max(1, q.limit ?? 100), this.limits.maxFind);
     const offset = Math.max(0, q.offset ?? 0);
     const hits = this.store.shapes().filter((s) => {
       if (types && !types.has(s.type as ShapeType)) return false;
       if (ids && !ids.has(s.id)) return false;
+      if (exclude?.has(s.id)) return false;
+      if (linked && !linked.has(s.id)) return false;
+      if (q.groupId !== undefined && groupOf(s) !== q.groupId) return false;
+      if (kind !== null && kindKey(s) !== kind) return false;
       if (q.parentId && s.parentId !== q.parentId) return false;
       if (needle && !searchText(s).toLowerCase().includes(needle)) return false;
       if (q.within && !intersects(bounds(s), q.within)) return false;
@@ -176,6 +331,148 @@ export class BoardApi {
     return out.slice(0, this.limits.maxFind);
   }
 
+  /** Arrow graph of the board (arrowheads decide direction; equal heads = two-way). */
+  private graph(): Graph {
+    return buildGraph(graphEdges({
+      bindings: this.store.bindings(),
+      arrow: (id) => {
+        const a = this.store.get(id);
+        if (!a || a.type !== 'arrow') return undefined;
+        const p = a.props as { arrowheadStart: 'none' | 'arrow' | 'dot'; arrowheadEnd: 'none' | 'arrow' | 'dot' };
+        return { arrowheadStart: p.arrowheadStart, arrowheadEnd: p.arrowheadEnd };
+      },
+      node: (id) => {
+        const s = this.store.get(id);
+        return !!s && s.type !== 'arrow';
+      },
+    }));
+  }
+
+  /** Node ids within `depth` hops of `id` (find's connectedTo). */
+  private linkedTo(q: NonNullable<FindQuery['connectedTo']>): Set<string> {
+    const dir = q.direction ?? 'both';
+    if (!['in', 'out', 'both'].includes(dir)) throw new BoardError('invalid_input', "connectedTo.direction must be 'in', 'out' or 'both'");
+    const depth = Math.min(10, Math.max(1, Math.floor(q.depth ?? 1)));
+    this.get(q.id);
+    const g = this.graph();
+    const next = (id: string): Hop[] => {
+      if (dir === 'out') return outgoing(g, id);
+      if (dir === 'in') return incoming(g, id).map((h) => ({ arrow: h.arrow, from: id, to: h.from }));
+      return (g.byNode.get(id) ?? []).map((e) => ({ arrow: e.arrowId, from: id, to: e.from === id ? e.to : e.from }));
+    };
+    const seen = new Set([q.id]);
+    let frontier = [q.id];
+    for (let d = 0; d < depth && frontier.length; d++) {
+      const nextFront: string[] = [];
+      for (const id of frontier) {
+        for (const h of next(id)) {
+          if (h.to !== undefined && !seen.has(h.to)) {
+            seen.add(h.to);
+            nextFront.push(h.to);
+          }
+        }
+      }
+      frontier = nextFront;
+    }
+    seen.delete(q.id);
+    return seen;
+  }
+
+  /**
+   * Walk the arrows downstream in waves (the order the app's flow play-through uses).
+   * startIds omitted: every shape with an arrow leaving and none coming in.
+   */
+  flowSteps(startIds?: string | string[], opts: { maxSteps?: number } = {}): FlowView {
+    const ids = startIds === undefined ? undefined : Array.isArray(startIds) ? startIds : [startIds];
+    if (ids) {
+      if (ids.length > 50) throw new BoardError('invalid_input', 'at most 50 start ids');
+      for (const id of ids) {
+        const s = this.store.get(String(id));
+        if (!s || s.type === 'arrow') throw new BoardError('not_found', `${String(id)} is not a shape on this board`);
+      }
+    }
+    const rawMax: unknown = opts.maxSteps === undefined ? 200 : opts.maxSteps;
+    if (typeof rawMax !== 'number' || !Number.isFinite(rawMax)) throw new BoardError('invalid_input', 'maxSteps must be a finite number');
+    const maxSteps = Math.min(FLOW_MAX_STEPS, Math.max(1, Math.floor(rawMax)));
+    const g = this.graph();
+    const order = flowOrder(g, ids ?? sources(g), {
+      maxSteps,
+      pos: (id) => {
+        const s = this.store.get(id);
+        return s && { x: s.x, y: s.y };
+      },
+    });
+    const cap = this.limits.maxFind * 4;
+    let used = 0;
+    let truncated = order.truncated;
+    // The start list gets at most a quarter of the size budget; the steps get the rest.
+    const start: string[] = [];
+    let startChars = 0;
+    for (const id of order.start) {
+      const size = JSON.stringify(id).length + 1;
+      if (start.length >= FLOW_MAX_START || startChars + size > FLOW_MAX_CHARS / 4) break;
+      startChars += size;
+      start.push(id);
+    }
+    if (start.length < order.start.length) truncated = true;
+    // Serialized size so far: envelope and start list, then each row as it is added (with a comma).
+    const envelope = JSON.stringify({ start, steps: [], reached: Number.MAX_SAFE_INTEGER, unreached: Number.MAX_SAFE_INTEGER, truncated: true });
+    let chars = envelope.length;
+    const full = () => chars >= FLOW_MAX_CHARS;
+    const cut = (t: unknown) => String(t ?? '').slice(0, 200);
+    const hopView = (h: Hop): FlowHopView => {
+      const o: FlowHopView = { id: h.arrow, from: h.from };
+      if (h.to !== undefined) o.to = h.to;
+      const label = cut((this.store.get(h.arrow)?.props as Record<string, unknown> | undefined)?.text);
+      if (label) o.label = label;
+      return o;
+    };
+    const take = <T, U>(list: readonly T[], fn: (x: T) => U): U[] => {
+      const out: U[] = [];
+      for (const x of list) {
+        if (used >= cap) break;
+        const row = fn(x);
+        const size = JSON.stringify(row).length + 1;
+        if (chars + size > FLOW_MAX_CHARS) {
+          chars = FLOW_MAX_CHARS;
+          break;
+        }
+        chars += size;
+        out.push(row);
+        used++;
+      }
+      if (out.length < list.length) truncated = true;
+      return out;
+    };
+    // Room for one empty step object.
+    const STEP_SHELL = JSON.stringify({ step: FLOW_MAX_STEPS, nodes: [], arrows: [], loopBacks: [], deadEnds: [] }).length + 1;
+    const reached = new Set<string>();
+    const steps: FlowView['steps'] = [];
+    for (let i = 0; i < order.steps.length && used < cap && !full(); i++) {
+      const st = order.steps[i]!;
+      if (chars + STEP_SHELL > FLOW_MAX_CHARS) break;
+      chars += STEP_SHELL;
+      for (const n of st.nodes) reached.add(n);
+      steps.push({
+        step: i,
+        nodes: take(st.nodes, (id) => {
+          const s = this.store.get(id);
+          const o: { id: string; type: string; text?: string } = { id, type: s?.type ?? 'unknown' };
+          const text = cut(s ? searchText(s) : '');
+          if (text) o.text = text;
+          return o;
+        }),
+        arrows: take(st.arrows, hopView),
+        loopBacks: take(st.backArrows, hopView),
+        deadEnds: take(st.deadEnds, hopView),
+      });
+    }
+    if (steps.length < order.steps.length) truncated = true;
+    let unreached = 0;
+    for (const id of g.byNode.keys()) if (!reached.has(id)) unreached++;
+    return { start, steps, reached: reached.size, unreached, truncated };
+  }
+
   /** Comment threads, oldest first. Default: open threads only. Pictures are not returned (hasImage flag). */
   comments(q: CommentQuery = {}): { threads: ThreadView[]; total: number; nextOffset: number | null } {
     const status = q.status ?? 'open';
@@ -196,6 +493,85 @@ export class BoardApi {
   /** Board name and icon. */
   info(): BoardInfo {
     return this.store.info();
+  }
+
+  // ---------------- version history ----------------
+
+  /** Saved versions, newest first. */
+  versions(q: { namedOnly?: boolean; limit?: number } = {}) {
+    const all = listVersions(this.store.doc, { namedOnly: q.namedOnly === true });
+    const limit = Math.min(Math.max(1, Math.floor(Number(q.limit ?? 50)) || 50), MAX_VERSIONS_LISTED);
+    return {
+      versions: all.slice(0, limit).map((h) => versionView(h, this.author.id)),
+      total: all.length,
+      limits: { named: MAX_NAMED_VERSIONS, unnamed: MAX_UNNAMED_VERSIONS },
+    };
+  }
+
+  /**
+   * One version: its summary (as get_board_summary), what restoring it would change, and optionally
+   * its shapes (find query). Reads a throwaway copy; the board is untouched.
+   */
+  version(id: string, find?: FindQuery) {
+    if (++this.versionReads > MAX_VERSION_READS_PER_CALL) {
+      throw new BoardError('limit_exceeded', `at most ${MAX_VERSION_READS_PER_CALL} versions can be opened per call or script`);
+    }
+    const v = readVersion(this.store.doc, String(id));
+    const cur = docContent(this.store.doc);
+    const plan = restorePlan(cur.records, cur.meta, v);
+    const doc = contentToDoc(v);
+    try {
+      const view = new BoardApi(new BoardStore(doc), true, this.limits, this.author);
+      return {
+        version: versionView(v.header, this.author.id),
+        summary: { ...view.summary(), ...(v.meta.theme ? { theme: v.meta.theme } : {}) },
+        diff: { added: plan.added, updated: plan.updated, removed: plan.removed, boardInfo: plan.meta !== null },
+        ...(v.skipped || v.overLimit ? { skipped: v.skipped + v.overLimit } : {}),
+        ...(find ? { shapes: view.find(find) } : {}),
+      };
+    } finally { doc.destroy(); }
+  }
+
+  /**
+   * Put the board back as it was in a version, non-destructively: save the current board as a
+   * "before-restore" version, apply the changes, then save a "restore" version. Comments and
+   * session state are untouched. Runs on the staged doc, so everything commits as one change
+   * (undo_last_change reverts the board; the versions stay). Not limited by maxWrites/maxDeletes:
+   * the service caps its budget cost and rate instead.
+   */
+  restoreVersion(id: string, by: Author, opts: { dryRun?: boolean } = {}): RestoreResult {
+    this.assertWritable();
+    const doc = this.store.doc;
+    const now = Date.now();
+    const v = readVersion(doc, String(id), now);
+    const cur = docContent(doc);
+    const plan = restorePlan(cur.records, cur.meta, v);
+    const dryRun = opts.dryRun === true;
+    const counts = { added: plan.added, updated: plan.updated, removed: plan.removed };
+    if (dryRun || (!plan.puts.length && !plan.deletes.length && !plan.meta)) return { restored: false, dryRun, ...counts };
+
+    const out: RestoreResult = { restored: true, dryRun, ...counts };
+    const warn: string[] = [];
+    const origin = this.store.origin;
+    const before = createVersion(doc, { by, kind: 'before-restore', content: cur, now }, origin);
+    if (before.ok) out.beforeVersionId = before.header.id;
+    else if (before.reason === 'duplicate') out.beforeVersionId = listVersions(doc, { now })[0]?.id;
+    else warn.push(`the board before the restore was not saved as a version: ${saveFailure(before)}`);
+
+    this.store.transact(() => applyRestore(doc, plan));
+    this.store.invalidate();
+    for (const r of plan.puts) this.changed.add(r.id);
+    for (const rid of plan.deletes) this.changed.add(rid);
+    if (plan.meta) this.changed.add(BOARD_META_ID);
+    this.writes += plan.puts.length;
+    this.deletes += plan.deletes.length;
+
+    const h = v.header;
+    const after = createVersion(doc, { by, kind: 'restore', content: docContent(doc), from: { id: h.id, at: h.at, name: h.name }, now }, origin);
+    if (after.ok) out.newVersionId = after.header.id;
+    else warn.push(`the restored board was not saved as a version: ${saveFailure(after)}`);
+    if (warn.length) out.warning = warn.join('; ');
+    return out;
   }
 
   // ---------------- writes ----------------
@@ -265,15 +641,204 @@ export class BoardApi {
     return this.store.info();
   }
 
-  create(input: ShapeInput | ShapeInput[]): string[] {
+  create(input: CreateInput | CreateInput[]): string[] {
     const list = Array.isArray(input) ? input : [input];
     this.spend(list.length);
     const d = this.newShapeDefaults();
-    return list.map((i) => {
+    const node = list.some((i) => i?.type === 'node') ? this.defaultNode() : null;
+    return list.map((raw) => {
+      let i = raw as ShapeInput;
+      if (raw?.type === 'node' && node) {
+        i = { ...raw, type: node.type, props: node.type === 'geo' ? { geo: node.geo, ...(raw.props ?? {}) } : raw.props };
+      }
       const s = this.store.create(withDefaults(i, d));
       this.changed.add(s.id);
       return s.id;
     });
+  }
+
+  // ---------------- audience activities (engage) ----------------
+  // Board-side only: cards, their stored results snapshot and export. Running a live session
+  // (start, answers) is done with the engage tools, which also refresh the snapshot.
+
+  /** The activity card record, or not_found / invalid_input. */
+  activityCard(id: string): ShapeRecord & { results?: unknown } {
+    const s = this.get(String(id));
+    if (s.type !== 'activity') throw new BoardError('invalid_input', `${id} is not an activity card`);
+    return s as ShapeRecord & { results?: unknown };
+  }
+
+  /** Stored results snapshot of a card (null for a draft). */
+  activitySnapshot(id: string): ActivitySnapshot | null {
+    return readSnapshot(this.activityCard(id).results);
+  }
+
+  /** View of one card from the board alone: state against the board's live session link. */
+  activityView(id: string): ActivityView {
+    const s = this.activityCard(id);
+    const raw = (s.props as { def: Record<string, unknown> }).def;
+    const def = parseDef(raw);
+    const results = readSnapshot(s.results);
+    const live = new CollabDoc(this.store.doc, null).engage()?.sessionId ?? null;
+    return {
+      id: s.id,
+      kind: String(raw.kind),
+      title: cleanText(def?.title ?? raw.title, MAX_ACTIVITY_TITLE),
+      state: cardState(results, live),
+      hidden: results?.hidden ?? def?.hideResults ?? false,
+      revision: results?.rev ?? 0,
+      respondents: results?.respondents ?? 0,
+    };
+  }
+
+  /** Activity cards on the board, in board order. */
+  activities(): Array<ActivityView & Bounds> {
+    return this.store.shapes().filter((s) => s.type === 'activity').slice(0, MAX_ACTIVITY_LIST)
+      .map((s) => ({ ...this.activityView(s.id), ...round(bounds(s)) }));
+  }
+
+  /** Def, results (the kind's schema; null for a draft) and result rows from the card's stored snapshot. */
+  activityResults(id: string): { activity: ActivityView; def: Record<string, unknown>; results: unknown; rows: Array<{ text: string; value?: number }> } {
+    const s = this.activityCard(id);
+    const raw = (s.props as { def: Record<string, unknown> }).def;
+    const snap = readSnapshot(s.results);
+    return { activity: this.activityView(id), def: parseDef(raw) ?? raw, ...resultsOf(raw, snap) };
+  }
+
+  /**
+   * Add an activity card (a draft) with a definition of a registered kind. Strings are cleaned and the
+   * kind's schema applies its defaults. Without x, y it goes inside the frame (parentId) or to the
+   * right of the board's content. Returns the card id.
+   */
+  createActivity(def: unknown, o: { x?: number; y?: number; w?: number; h?: number; parentId?: string } = {}): string {
+    this.assertWritable();
+    if (def && typeof def === 'object' && (def as { kind?: unknown }).kind === 'pin') def = this.pinPicture(def as PinInput);
+    let { x, y } = o;
+    if (x === undefined || y === undefined) {
+      const parent = o.parentId ? this.get(o.parentId) : undefined;
+      const b = parent ? null : this.summary().bounds;
+      const at = parent ? { x: parent.x + 40, y: parent.y + 40 } : b ? { x: b.x + b.w + PLACE_GAP, y: b.y } : { x: 0, y: 0 };
+      x ??= at.x; y ??= at.y;
+    }
+    const props: Record<string, unknown> = { def };
+    const size = getKind((def as { kind?: unknown } | null)?.kind)?.size;
+    if (o.w !== undefined || size) props.w = o.w ?? size!.w;
+    if (o.h !== undefined || size) props.h = o.h ?? size!.h;
+    return this.create({ type: 'activity', x, y, parentId: o.parentId, props })[0]!;
+  }
+
+  /**
+   * Pin on image (plan 11, 8): resolve one picture source of the MCP input into def.image (bytes go to
+   * the board's media map, never into props) or def.source (shapes a browser tab captures).
+   */
+  private pinPicture(input: PinInput): Record<string, unknown> {
+    const { imageBase64, imageMediaId, imageFromShapeIds, imageAlt, ...rest } = input;
+    // Script callers skip the tool's input schema: check the picture fields here.
+    const fields = PIN_PICTURE_FIELDS.safeParse({ imageBase64, imageMediaId, imageFromShapeIds, imageAlt });
+    if (!fields.success) {
+      const issue = fields.error.issues[0]!;
+      throw new BoardError('invalid_input', `${issue.path.join('.') || 'def'}: ${issue.message}`);
+    }
+    const given = [imageBase64, imageMediaId, imageFromShapeIds].filter((v) => v !== undefined).length;
+    if (given > 1) throw new BoardError('invalid_input', 'pass at most one of imageBase64, imageMediaId, imageFromShapeIds');
+    const alt = cleanText(imageAlt ?? '', 300);
+    const out: Record<string, unknown> = { ...rest };
+    if (imageAlt !== undefined && (given === 0 || imageFromShapeIds !== undefined)) {
+      const image = rest.image;
+      if (given === 0 && image && typeof image === 'object') out.image = { ...image, alt };
+      else {
+        throw new BoardError('invalid_input', 'imageAlt needs a picture: pass imageBase64 or imageMediaId with it (a captured picture takes its frame\'s name; change the description in the app)');
+      }
+    }
+    if (imageBase64 !== undefined) {
+      let bytes: Uint8Array;
+      try {
+        const clean = imageBase64.replace(/^data:image\/[a-z]+;base64,/, '').replace(/\s+/g, '');
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) throw new Error('bad base64');
+        bytes = new Uint8Array(Buffer.from(clean, 'base64'));
+      } catch {
+        throw new BoardError('invalid_input', 'imageBase64 is not valid base64');
+      }
+      // No EXIF (GPS, camera serials) or text chunks on the board; size and hash checks see the stripped bytes.
+      const ref = putBoardMedia(this.store.doc, stripImageMetadata(bytes), this.store.origin);
+      if (typeof ref === 'string') throw new BoardError('invalid_input', `${ref}; or pass imageFromShapeIds`);
+      out.image = { ...ref, alt };
+      out.source = { type: 'upload' };
+    } else if (imageMediaId !== undefined) {
+      const bytes = boardMedia(this.store.doc).get(imageMediaId);
+      const ref = bytes instanceof Uint8Array ? refFor(bytes) : null;
+      if (!ref || typeof ref === 'string' || ref.id !== imageMediaId || !mediaBytes(boardMedia(this.store.doc), ref)) {
+        throw new BoardError('not_found', `no picture ${imageMediaId} on this board`);
+      }
+      out.image = { ...ref, alt };
+      out.source = { type: 'upload' };
+    } else if (imageFromShapeIds !== undefined) {
+      for (const id of imageFromShapeIds) this.get(id);
+      out.image = null;
+      out.source = { type: 'shapes', ids: imageFromShapeIds };
+    }
+    return out;
+  }
+
+  /** Change display or reveal fields of a pin card's def (undoable). */
+  updatePin(id: string, patch: { display?: 'dots' | 'heatmap'; revealCorrect?: boolean }): Record<string, unknown> {
+    const s = this.activityCard(id);
+    const raw = (s.props as { def: Record<string, unknown> }).def;
+    if (raw.kind !== 'pin') throw new BoardError('invalid_input', 'this action is for pin on image activities only');
+    const cur = PinDef.safeParse(raw);
+    if (!cur.success) throw new BoardError('invalid_input', 'this card\'s definition is not valid; edit it first');
+    // Scripts pass plain JSON: take only the two fields, checked.
+    const { display, revealCorrect } = (patch ?? {}) as { display?: unknown; revealCorrect?: unknown };
+    if (display !== undefined && display !== 'dots' && display !== 'heatmap') throw new BoardError('invalid_input', 'display must be dots or heatmap');
+    if (revealCorrect !== undefined && typeof revealCorrect !== 'boolean') throw new BoardError('invalid_input', 'revealCorrect must be true or false');
+    if (revealCorrect && cur.data.correct.length === 0) throw new BoardError('invalid_input', 'this activity has no correct area');
+    const next = { ...cur.data, ...(display !== undefined ? { display } : {}), ...(revealCorrect !== undefined ? { revealCorrect } : {}) };
+    this.update({ id, props: { def: next } });
+    return next;
+  }
+
+  /**
+   * Kind-specific facilitator op that edits the card's definition (the kind's `defAction`, e.g. word
+   * cloud hide / unhide / merge / unmerge). Undoable; works on drafts; a live session republishes it.
+   * Returns the new def.
+   */
+  activityKindOp(id: string, payload: unknown): Record<string, unknown> {
+    const s = this.activityCard(id);
+    const def = parseDef((s.props as { def: unknown }).def);
+    const kind = def ? getKind(def.kind) : undefined;
+    if (!def || !kind?.defAction) throw new BoardError('invalid_input', 'this activity kind has no definition ops');
+    const op = kind.defAction.schema.safeParse(payload);
+    if (!op.success) throw new BoardError('invalid_input', `bad op: ${op.error.issues.map((i) => `${i.path.join('.') || 'payload'}: ${i.message}`).join('; ').slice(0, 300)}`);
+    let next: unknown;
+    try {
+      next = kind.defAction.apply(def, op.data);
+    } catch (e) {
+      throw new BoardError('invalid_input', e instanceof Error ? e.message : 'op failed');
+    }
+    const checked = kind.def.safeParse(next);
+    if (!checked.success) throw new BoardError('invalid_input', 'the op would make the definition invalid');
+    if (JSON.stringify(checked.data) !== JSON.stringify(def)) this.update({ id, props: { def: checked.data } });
+    return checked.data as Record<string, unknown>;
+  }
+
+  /**
+   * Export a card's stored results as a new frame to the right of the card: the kind's own layout,
+   * or one sticky per result row. Returns the frame id and the number of shapes in it.
+   */
+  exportActivity(id: string, data?: unknown): { frameId: string; stickies: number } {
+    const s = this.activityCard(id);
+    const snap = readSnapshot(s.results);
+    // `data`: uncapped results from a live session (kinds with fullResults), else the stored snapshot.
+    const plan = snap ? planExport((s.props as { def: unknown }).def, data ?? snap.data) : null;
+    if (!plan) throw new BoardError('invalid_input', 'no results to export');
+    const b = bounds(s);
+    const fx = b.x + b.w + EXPORT_OFFSET, fy = b.y;
+    const [frameId] = this.create({ type: 'frame', x: fx, y: fy, props: { name: plan.frame.name.slice(0, 200) || 'Results', w: plan.frame.w, h: plan.frame.h } });
+    const shapes = plan.shapes.slice(0, MAX_EXPORT_STICKIES);
+    const ids = shapes.length
+      ? this.create(shapes.map((sh) => ({ type: sh.type, x: fx + sh.x, y: fy + sh.y, parentId: frameId!, props: sh.props as Record<string, unknown> })))
+      : [];
+    return { frameId: frameId!, stickies: ids.length };
   }
 
   // ---------------- themes ----------------
@@ -282,6 +847,13 @@ export class BoardApi {
   themes(): ThemeInfo[] {
     const cur = this.store.themeId();
     return THEMES.map((t) => ({ ...themeInfo(t), current: t.id === cur }));
+  }
+
+  /** What a new node is on this board (the app's double-click): theme default, sticky when the theme has none. */
+  defaultNode(fallback: 'sticky' | 'geo' = 'sticky'): DefaultNode {
+    const t = getTheme(this.store.themeId());
+    // default-styles: the board's geo.geo layer plugs in after the theme layer.
+    return defaultNodeOf(resolveNodeDefaults(themeNodeLayer(t)), fallback, hasGeoKind);
   }
 
   /** Board theme id. */
@@ -389,15 +961,15 @@ export class BoardApi {
    * their side; legacy ends approximate the side facing the other end.
    */
   private elbowAxis(arrow: ShapeRecord, a0: Pt, b0: Pt, bend: number): 'x' | 'y' {
-    const g = this.elbowEnds(arrow, a0, b0);
-    return elbowLayout(g.a, g.b, bend, g.da, g.db, g.boxes).axis;
+    const e = this.resolvedEnds(arrow, a0, b0);
+    return elbowLayout(e.a, e.b, bend, e.da, e.db, e.boxes).axis;
   }
 
   /**
-   * An arrow's ends as the app routes them: bound ends at their anchor (box
-   * point), with the side's outward direction and the shape's box.
+   * Resolved page ends of an arrow (bound ends at their anchors), the outward side
+   * direction of each bound end, and the bound shapes' boxes. `a0`/`b0`: the stored ends.
    */
-  private elbowEnds(arrow: ShapeRecord, a0: Pt, b0: Pt) {
+  private resolvedEnds(arrow: ShapeRecord, a0: Pt, b0: Pt): { a: Pt; b: Pt; da?: Pt; db?: Pt; boxes: ElbowBoxes; bound: { start?: string; end?: string } } {
     const bs = this.store.bindings().filter((x) => x.fromId === arrow.id);
     const end = (terminal: 'start' | 'end') => {
       const bd = bs.find((x) => x.terminal === terminal);
@@ -421,7 +993,7 @@ export class BoardApi {
       return cardinal({ x: (other.x - e.c.x) / Math.max(e.box.w, 1), y: (other.y - e.c.y) / Math.max(e.box.h, 1) });
     };
     const da = dirOf(ea, b), db = dirOf(eb, a);
-    return { a, b, da, db, boxes: { a: da && ea?.box, b: db && eb?.box } };
+    return { a, b, da, db, boxes: { a: da && ea?.box, b: db && eb?.box }, bound: { start: ea?.toId, end: eb?.toId } };
   }
 
   /** Page points an elbow connector is drawn through (its hand-edited route, else the automatic one). */
@@ -430,7 +1002,7 @@ export class BoardApi {
     if (s.type !== 'arrow') throw new BoardError('invalid_input', `${s.id} is not an arrow`);
     const p = s.props as { kind?: string; bend?: number; route?: ManualRoute };
     const [a0, b0] = arrowEnds(s);
-    const g = this.elbowEnds(s, a0, b0);
+    const g = this.resolvedEnds(s, a0, b0);
     if (p.kind !== 'elbow') return [g.a, g.b];
     if (p.route && manualRouteFits(p.route, g.da, g.db)) return routeFromLanes(g.a, g.b, lanesToPage(p.route, { x: s.x, y: s.y }));
     return elbowLayout(g.a, g.b, Number(p.bend ?? 0), g.da, g.db, g.boxes).route;
@@ -460,12 +1032,67 @@ export class BoardApi {
     return this.connectorRoute(s.id);
   }
 
-  /** Bound arrow between two shapes. `ends` picks where each end touches (side, 'auto' or {x,y}); default: facing side midpoints. */
-  connect(fromId: string, toId: string, props: Record<string, unknown> = {}, ends: ConnectEnds = {}): string {
+  /**
+   * Bound arrow between two shapes. `ends` picks where each end touches (side, 'auto' or {x,y}); default: facing side midpoints.
+   * `opts.skipExisting`: when an arrow already links the two (either way), return its id instead of adding another.
+   */
+  connect(fromId: string, toId: string, props: Record<string, unknown> = {}, ends: ConnectEnds = {}, opts: { skipExisting?: boolean } = {}): string {
+    if (opts?.skipExisting) {
+      const found = this.linkBetween(fromId, toId);
+      if (found) return found;
+    }
     this.spend(1);
     const a = this.store.connect(fromId, toId, applyStyleDefaults('arrow', props ?? {}, this.newShapeDefaults()), ends ?? {});
     this.changed.add(a.id);
     return a.id;
+  }
+
+  /** Chain shapes with bound arrows: ids[0] -> ids[1] -> …; pairs already linked (either way) are skipped unless skipExisting is false. */
+  connectSequence(ids: string[], opts: { order?: 'given' | 'auto'; skipExisting?: boolean; props?: Record<string, unknown> } = {}):
+    { arrows: string[]; skipped: Array<{ from: string; to: string; existing: string }> } {
+    const o = opts ?? {};
+    const list = this.uniqueIds(ids, 2);
+    if (list.length > MAX_CONNECT_NODES) throw new BoardError('invalid_input', `at most ${MAX_CONNECT_NODES} shapes`);
+    if (o.order !== undefined && o.order !== 'given' && o.order !== 'auto') throw new BoardError('invalid_input', "order must be 'given' or 'auto'");
+    const nodes = list.map((id) => {
+      const s = this.get(id);
+      if (s.type === 'arrow' || s.type === 'draw') throw new BoardError('invalid_input', `${id} is a ${s.type}; arrows attach to shapes`);
+      return { id, box: bounds(s), rotation: s.rotation || 0 };
+    });
+    const ordered = o.order === 'auto' ? orderNodes(nodes) : nodes;
+    const existing = o.skipExisting === false ? [] : this.existingLinks(new Set(list));
+    const plan = planConnections(ordered, existing);
+    // All or nothing: check every limit before the first write.
+    this.assertWritable();
+    this.store.assertRoom(plan.create.length * 3);
+    this.spend(plan.create.length);
+    const arrows = plan.create.map((l) => {
+      const a = this.store.connect(l.from, l.to, o.props ?? {}, { from: l.fromSide, to: l.toSide });
+      this.changed.add(a.id);
+      return a.id;
+    });
+    return { arrows, skipped: plan.skipped };
+  }
+
+  /** Id of an arrow bound to both shapes (either direction), if any. */
+  linkBetween(aId: string, bId: string): string | undefined {
+    this.get(aId); this.get(bId);
+    return this.existingLinks(new Set([String(aId), String(bId)]))[0]?.arrowId;
+  }
+
+  /** Arrows with both ends on shapes in `ids` (two different ones). Uncapped, unlike connections(). */
+  private existingLinks(ids: ReadonlySet<string>): ExistingLink[] {
+    const ends = new Map<string, { start?: string; end?: string }>();
+    for (const b of this.store.bindings()) {
+      const e = ends.get(String(b.fromId)) ?? {};
+      e[b.terminal] = String(b.toId);
+      ends.set(String(b.fromId), e);
+    }
+    const out: ExistingLink[] = [];
+    for (const [arrowId, e] of ends) {
+      if (e.start && e.end && e.start !== e.end && ids.has(e.start) && ids.has(e.end)) out.push({ arrowId, from: e.start, to: e.end });
+    }
+    return out;
   }
 
   /** Move where one end of a connector touches its shape (the app's drag-along-edge). Returns the new anchor. */
@@ -514,26 +1141,182 @@ export class BoardApi {
    * Add a copy of a sticky or shape beside it, joined by a bound arrow (the app's hover dots).
    * Skips over occupied spots in that direction. Returns the new shape and arrow ids.
    */
-  next(fromId: string, dir: NextDir, opts: { text?: string; props?: Record<string, unknown>; arrow?: Record<string, unknown> } = {}): { id: string; arrow: string } {
+  next(fromId: string, dir: NextDir, opts: { text?: string; props?: Record<string, unknown>; arrow?: Record<string, unknown>; mode?: PlaceMode } = {}): { id: string; arrow: string } {
     const src = this.get(String(fromId));
     if (src.type !== 'sticky' && src.type !== 'geo') throw new BoardError('invalid_input', 'next() works on stickies and geo shapes');
-    const step = NEXT_STEP[dir];
-    if (!step) throw new BoardError('invalid_input', "dir must be 'top', 'right', 'bottom' or 'left'");
-    const b = bounds(src);
-    const dx = step[0] * (b.w + NEXT_GAP), dy = step[1] * (b.h + NEXT_GAP);
-    let box = { x: b.x + dx, y: b.y + dy, w: b.w, h: b.h };
-    for (let i = 0; i < 10; i++) {
-      const blocked = this.store.shapes().some((o) => o.id !== src.id && o.type !== 'arrow' && o.type !== 'frame' && overlaps(bounds(o), box));
-      if (!blocked) break;
-      box = { ...box, x: box.x + dx, y: box.y + dy };
-    }
+    if (!(CONNECTION_SIDES as readonly string[]).includes(dir)) throw new BoardError('invalid_input', "dir must be 'top', 'right', 'bottom' or 'left'");
+    const mode = opts.mode;
+    if (mode !== undefined && mode !== 'chain' && mode !== 'fork') throw new BoardError('invalid_input', "mode must be 'chain' or 'fork'");
+    const occupied = this.store.shapes().filter((o) => o.id !== src.id && o.type !== 'arrow' && o.type !== 'frame').map(bounds);
+    const box = placeNext(bounds(src), dir, occupied, { mode });
     const props = { ...(src.props as Record<string, unknown>), text: opts.text ?? '', ...(opts.props ?? {}) };
-    const parentId = src.parentId.startsWith('page:') ? undefined : src.parentId;
+    const parentId = this.frameAtPoint({ x: box.x + box.w / 2, y: box.y + box.h / 2 }, src.parentId);
     const [id] = this.create({ type: src.type, x: box.x, y: box.y, parentId, props });
-    const opposite = { top: 'bottom', right: 'left', bottom: 'top', left: 'right' } as const;
-    const arrow = this.connect(src.id, id!, opts.arrow ?? {}, { from: dir, to: opposite[dir] });
+    const arrow = this.connect(src.id, id!, opts.arrow ?? {}, { from: dir, to: OPPOSITE_SIDE[dir] });
     return { id: id!, arrow };
   }
+
+  /**
+   * Add a shape at a loose (unattached) arrow end and attach the arrow to it (the app's "+" on an
+   * arrow end). Copies the shape at the other end (geo or sticky, no text) unless type/geo is given;
+   * otherwise the board's default node (theme), else a default geo. Skips occupied spots along the arrow's direction.
+   */
+  addShapeAtArrowEnd(arrowId: string, opts: ArrowEndShapeOptions = {}): { id: string; terminal: 'start' | 'end' } {
+    this.assertWritable();
+    const arrow = this.get(String(arrowId));
+    if (arrow.type !== 'arrow') throw new BoardError('invalid_input', `${arrow.id} is not an arrow`);
+    if (arrow.isLocked) throw new BoardError('locked', `${arrow.id} is locked; unlock it first with isLocked:false`);
+    const o = opts ?? {};
+    if (o.terminal !== undefined && o.terminal !== 'start' && o.terminal !== 'end') throw new BoardError('invalid_input', "terminal must be 'start' or 'end'");
+    if (o.type !== undefined && o.type !== 'geo' && o.type !== 'sticky') throw new BoardError('invalid_input', "type must be 'geo' or 'sticky'");
+    const [a0, b0] = arrowEnds(arrow);
+    const ends = this.resolvedEnds(arrow, a0, b0);
+    const terminal = o.terminal ?? (!ends.bound.end ? 'end' : !ends.bound.start ? 'start' : null);
+    if (!terminal) throw new BoardError('invalid_input', `both ends of ${arrow.id} are already connected`);
+    if (ends.bound[terminal]) throw new BoardError('invalid_input', `the ${terminal} of ${arrow.id} is already connected`);
+    this.store.assertRoom(2);
+    // Template: the shape at the other end, unless the caller picked a type.
+    const otherId = ends.bound[terminal === 'end' ? 'start' : 'end'];
+    const other = otherId ? this.store.get(otherId) : undefined;
+    const copy = !o.type && o.geo === undefined && (other?.type === 'geo' || other?.type === 'sticky') ? other : undefined;
+    // Nothing to copy and no type/kind given: the board's default node (theme), geo when the theme names none (same as the app).
+    const node = !copy && !o.type && o.geo === undefined ? this.defaultNode('geo') : null;
+    const type: 'geo' | 'sticky' = copy ? (copy.type as 'geo' | 'sticky') : o.type ?? node?.type ?? 'geo';
+    let props: Record<string, unknown> = {
+      ...(copy ? (copy.props as Record<string, unknown>) : {}),
+      ...(node?.type === 'geo' ? { geo: node.geo } : {}),
+      ...(o.geo !== undefined ? { geo: o.geo } : {}),
+      ...(o.props ?? {}),
+      text: o.text ?? '',
+    };
+    if (!copy) {
+      props = applyStyleDefaults(type, props, this.newShapeDefaults());
+    }
+    const full = parseProps(type, props);
+    const size = { w: Number(full.w), h: Number(full.h) };
+    const tip = terminal === 'end' ? ends.b : ends.a;
+    const p = arrow.props;
+    const aim = arrowEndAim(p.kind, ends.a, ends.b, p.bend, terminal, ends.da, ends.db, ends.boxes);
+    const side = arrowEndSide(aim, tip, terminal);
+    const box = arrowEndBox(tip, side, size, this.store.shapes().filter((s) => s.type !== 'arrow' && s.type !== 'frame').map(bounds));
+    const parentId = this.frameAtPoint({ x: box.x + box.w / 2, y: box.y + box.h / 2 });
+    const [id] = this.create({ type, x: box.x, y: box.y, parentId, props });
+    const facing = OPPOSITE_SIDE[side];
+    this.spend(1);
+    this.store.bindTerminal(arrow.id, terminal, id!, SIDE_ANCHORS[facing]);
+    const contact = sideMidpoint(box, facing);
+    const cur = arrow.props[terminal];
+    const rel = { x: contact.x - arrow.x, y: contact.y - arrow.y };
+    // Keep the stored end at the contact, so the arrow stays put if the binding is removed later.
+    if (Math.abs(cur.x - rel.x) > 1e-6 || Math.abs(cur.y - rel.y) > 1e-6) this.update({ id: arrow.id, props: { [terminal]: rel } });
+    this.changed.add(arrow.id);
+    return { id: id!, terminal };
+  }
+
+  /**
+   * Build a structure from a text command, the same commands as the app's "/" bar
+   * (e.g. "#swimlane vertical, Design, Build, Ship"). x,y = top-left; default: inside
+   * `parentId`'s frame if given, else 120px right of the board's content (top aligned),
+   * or 0,0 on an empty board. A missing x or y alone takes the default's.
+   * Returns new ids in plan order, plan refs -> ids, link arrow ids and warnings.
+   */
+  command(line: string, opts: { x?: number; y?: number; parentId?: string } = {}):
+    { ids: string[]; refs: Record<string, string>; arrows: string[]; warnings: string[] } {
+    const o = opts ?? {};
+    const r = planCommand(String(line ?? ''));
+    if (!r.ok) throw new BoardError('invalid_input', r.errors.map((e) => e.message).join('; '));
+    for (const k of ['x', 'y'] as const) {
+      if (o[k] !== undefined && !(typeof o[k] === 'number' && Number.isFinite(o[k]))) throw new BoardError('invalid_input', `${k} must be a number`);
+    }
+    const parentId = o.parentId !== undefined ? String(o.parentId) : undefined;
+    let origin = { x: 0, y: 0 };
+    const parent = parentId ? this.store.get(parentId) : undefined;
+    if (parent) {
+      // Inside the target frame, below its title, so the result doesn't sit outside its own parent.
+      const pb = bounds(parent);
+      origin = { x: pb.x + 40, y: pb.y + 60 };
+    } else {
+      const b = this.summary().bounds;
+      if (b) origin = { x: b.x + b.w + 120, y: b.y };
+    }
+    origin = { x: o.x ?? origin.x, y: o.y ?? origin.y };
+    const refs: Record<string, string> = {};
+    const ids: string[] = [];
+    let geoKind: string | undefined;
+    for (const s of r.plan.shapes) {
+      const props = { ...s.props };
+      if (s.type === 'geo' && !('geo' in props)) {
+        // "node": the board theme's default shape kind.
+        if (!geoKind) {
+          const n = this.defaultNode();
+          geoKind = n.type === 'geo' ? n.geo : resolveNodeDefaults(themeNodeLayer(getTheme(this.store.themeId()))).geo;
+        }
+        props.geo = geoKind;
+      }
+      const [id] = this.create({
+        type: s.type, x: origin.x + s.x, y: origin.y + s.y,
+        parentId: s.parent ? refs[s.parent] : parentId,
+        props,
+      });
+      refs[s.ref] = id!;
+      ids.push(id!);
+    }
+    const arrows = r.plan.links.map((l) => this.connect(refs[l.from]!, refs[l.to]!, l.props ?? {}, { from: l.fromSide, to: l.toSide }));
+    return { ids, refs, arrows, warnings: r.warnings.map((w) => w.message) };
+  }
+
+  /** The text command list with parameters (no board access). */
+  commands(): CommandInfo[] {
+    return describeCommands();
+  }
+
+  /** Frame under a page point: `prefer` if it contains it, else the smallest one that does. */
+  private frameAtPoint(p: { x: number; y: number }, prefer?: string): string | undefined {
+    const inside = (f: ShapeRecord) => {
+      const b = bounds(f);
+      return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+    };
+    const pref = prefer && !prefer.startsWith('page:') ? this.store.get(prefer) : undefined;
+    if (pref?.type === 'frame' && inside(pref)) return pref.id;
+    let best: ShapeRecord | undefined, area = Infinity;
+    for (const f of this.store.shapes()) {
+      if (f.type !== 'frame' || !inside(f)) continue;
+      const b = bounds(f);
+      if (b.w * b.h < area) (best = f), (area = b.w * b.h);
+    }
+    return best?.id;
+  }
+
+  /**
+   * The app's fast build in one call: chain by default, `branch` makes the current
+   * shape a fork point (this and later steps attach to it, stacked), `from` jumps
+   * back to the start or an earlier step's shape and clears the fork.
+   */
+  flow(fromId: string, steps: FlowStep[], opts: { arrow?: Record<string, unknown> } = {}): { nodes: string[]; arrows: string[] } {
+    if (!Array.isArray(steps) || steps.length < 1 || steps.length > MAX_FLOW_STEPS) {
+      throw new BoardError('invalid_input', `steps must be an array of 1 to ${MAX_FLOW_STEPS} steps`);
+    }
+    const start = this.get(String(fromId)).id;
+    const nodes: string[] = [], arrows: string[] = [];
+    let current = start;
+    let fork: string | null = null;
+    steps.forEach((step, i) => {
+      if (!step || typeof step !== 'object') throw new BoardError('invalid_input', `step ${i}: must be an object`);
+      if (step.from !== undefined) {
+        if (step.from === 'start') current = start;
+        else if (Number.isInteger(step.from) && (step.from as number) >= 0 && (step.from as number) < i) current = nodes[step.from as number]!;
+        else throw new BoardError('invalid_input', `step ${i}: from must be 'start' or an earlier step index`);
+        fork = null;
+      }
+      if (step.branch) fork = current;
+      const r = this.next(fork ?? current, step.dir, { text: step.text, props: step.props, arrow: opts.arrow, mode: fork ? 'fork' : 'chain' });
+      nodes.push(r.id);
+      arrows.push(r.arrow);
+      current = r.id;
+    });
+    return { nodes, arrows };
+  }
+
 
   /** Bulk-create stickies in a grid. One sticky per text. */
   stickies(texts: string[], opts: { x?: number; y?: number; cols?: number; gap?: number; color?: string; parentId?: string } = {}): string[] {
@@ -591,40 +1374,162 @@ export class BoardApi {
 
   /** Line shapes up along one edge or center of their combined bounds. */
   align(ids: string[], kind: AlignKind): string[] {
-    const shapes = this.uniqueIds(ids, 2).map((id) => this.get(id));
-    const all = union(shapes.map(bounds));
-    return this.update(shapes.map((s) => {
-      const b = bounds(s);
-      let dx = 0, dy = 0;
-      switch (kind) {
-        case 'left': dx = all.x - b.x; break;
-        case 'center': dx = all.x + all.w / 2 - (b.x + b.w / 2); break;
-        case 'right': dx = all.x + all.w - (b.x + b.w); break;
-        case 'top': dy = all.y - b.y; break;
-        case 'middle': dy = all.y + all.h / 2 - (b.y + b.h / 2); break;
-        case 'bottom': dy = all.y + all.h - (b.y + b.h); break;
-        default: throw new BoardError('invalid_input', `unknown align ${String(kind)}`);
-      }
-      return { id: s.id, x: s.x + dx, y: s.y + dy };
-    }));
+    return this.organize(ids, { op: 'align', kind }).updated;
   }
 
   /** Equal gaps between shapes along x or y; the outermost two stay put. */
   distribute(ids: string[], axis: 'x' | 'y'): string[] {
-    if (axis !== 'x' && axis !== 'y') throw new BoardError('invalid_input', 'axis must be x or y');
-    const items = this.uniqueIds(ids, 3).map((id) => { const s = this.get(id); return { s, b: bounds(s) }; });
-    const pos = (b: Bounds) => (axis === 'x' ? b.x : b.y);
-    const len = (b: Bounds) => (axis === 'x' ? b.w : b.h);
-    items.sort((p, q) => pos(p.b) + len(p.b) / 2 - (pos(q.b) + len(q.b) / 2));
-    const first = items[0]!.b, last = items[items.length - 1]!.b;
-    const gap = (pos(last) + len(last) - pos(first) - items.reduce((a, i) => a + len(i.b), 0)) / (items.length - 1);
-    let cursor = pos(first);
-    const patches = items.map(({ s, b }) => {
-      const d = cursor - pos(b);
-      cursor += len(b) + gap;
-      return axis === 'x' ? { id: s.id, x: s.x + d } : { id: s.id, y: s.y + d };
-    });
-    return this.update(patches);
+    return this.organize(ids, { op: 'distribute', axis }).updated;
+  }
+
+  /** Snap shapes into a grid, keeping their reading order and the typical existing gap. */
+  tidy(ids: string[], opts: { gap?: number; cols?: number } = {}): OrganizeResult {
+    const o = opts ?? {};
+    return this.organize(ids, { op: 'tidy', gap: o.gap, cols: o.cols });
+  }
+
+  /** Arrange shapes joined by arrows into a flow (default right). Resets bends; arrow ends face the flow. */
+  layout(ids: string[], opts: { direction?: LayoutDirection; rankGap?: number; nodeGap?: number } = {}): OrganizeResult {
+    const o = opts ?? {};
+    return this.organize(ids, { op: 'layout', direction: o.direction ?? 'right', rankGap: o.rankGap, nodeGap: o.nodeGap });
+  }
+
+  /**
+   * Align, distribute, tidy or layout, with the app's math (packages/schema layout.ts):
+   * locked shapes and connected arrows are skipped, frames carry their children,
+   * groups among other shapes move as one block, and shapes that land in or leave
+   * a frame are reparented.
+   */
+  organize(ids: string[], o: LayoutOp): OrganizeResult {
+    const op = o?.op;
+    if (op !== 'align' && op !== 'distribute' && op !== 'tidy' && op !== 'layout') throw new BoardError('invalid_input', `unknown op ${String(op)}`);
+    if (op === 'align' && !ALIGN_KINDS.includes(o.kind)) throw new BoardError('invalid_input', `unknown align ${String(o.kind)}`);
+    if (op === 'distribute' && o.axis !== 'x' && o.axis !== 'y') throw new BoardError('invalid_input', 'axis must be x or y');
+    if (op === 'layout' && o.direction !== 'right' && o.direction !== 'down') throw new BoardError('invalid_input', 'direction must be right or down');
+    const min = LAYOUT_MIN[op];
+    const list = this.uniqueIds(ids, min).map((id) => this.get(id));
+    const byArrow = new Map<string, Binding[]>();
+    for (const b of this.store.bindings()) {
+      const l = byArrow.get(b.fromId);
+      if (l) l.push(b); else byArrow.set(b.fromId, [b]);
+    }
+    const items = list.map((s): LayoutItem => ({
+      id: s.id,
+      box: rotatedAabb(bounds(s), s.type === 'arrow' || s.type === 'frame' ? 0 : s.rotation),
+      parentId: s.parentId,
+      locked: s.isLocked,
+      groupId: groupOf(s),
+      boundArrow: s.type === 'arrow' && byArrow.has(s.id),
+    }));
+    const set = collectUnits(items);
+    if (set.units.length < min) {
+      throw new BoardError('invalid_input', `needs at least ${min} movable shapes (locked shapes and connected arrows are skipped)`);
+    }
+    let moves: LayoutMove[];
+    const extra: ShapePatch[] = [];
+    const anchors: Array<[string, { x: number; y: number }]> = [];
+    switch (o.op) {
+      case 'align': moves = alignMoves(set.units, o.kind); break;
+      case 'distribute': moves = distributeMoves(set.units, o.axis); break;
+      case 'tidy': moves = tidyMoves(set.units, { gap: gapOpt(o.gap, 'gap'), cols: gapOpt(o.cols, 'cols') }); break;
+      case 'layout': {
+        const { edges, arrows } = this.layoutEdges(set, byArrow);
+        if (!edges.length) {
+          throw new BoardError('invalid_input', 'layout needs at least one arrow connecting two of the shapes; use tidy for unconnected shapes');
+        }
+        const r = layoutMoves(set.units, edges, { direction: o.direction, rankGap: gapOpt(o.rankGap, 'rankGap'), nodeGap: gapOpt(o.nodeGap, 'nodeGap') });
+        moves = r.moves;
+        const sides = flowSides(o.direction);
+        for (const { arrow, from, to, start, end } of arrows) {
+          if (arrow.isLocked) continue;
+          const route = resetRoutePatch(arrow);
+          if (route) extra.push(route);
+          if ((r.ranks.get(to) ?? 0) <= (r.ranks.get(from) ?? 0)) continue;
+          // Skip pinned ends here if the keep-connection-points work adds a flag.
+          for (const [b, side] of [[start, sides.out], [end, sides.in]] as const) {
+            const want = SIDE_ANCHORS[side];
+            if (!b.isPrecise || !onSideMidpoint(b.normalizedAnchor)) continue;
+            if (b.normalizedAnchor.x === want.x && b.normalizedAnchor.y === want.y) continue;
+            anchors.push([b.id, { x: want.x, y: want.y }]);
+            this.changed.add(arrow.id);
+          }
+        }
+        break;
+      }
+    }
+    return { updated: this.applyMoves(set, moves, extra, anchors), skipped: set.skipped };
+  }
+
+  /** Arrows bound at both ends to two different units (frame children count as their frame). */
+  private layoutEdges(set: UnitSet, byArrow: Map<string, Binding[]>) {
+    const owner = new Map<string, string>();
+    for (const [unit, members] of set.members) {
+      for (const m of members) for (const id of this.descendants(m)) if (!owner.has(id)) owner.set(id, unit);
+    }
+    const edges: LayoutEdge[] = [];
+    const arrows: Array<{ arrow: ShapeRecord; from: string; to: string; start: Binding; end: Binding }> = [];
+    for (const [arrowId, bs] of byArrow) {
+      const start = bs.find((b) => b.terminal === 'start'), end = bs.find((b) => b.terminal === 'end');
+      if (!start || !end) continue;
+      const arrow = this.store.get(arrowId);
+      if (arrow?.type !== 'arrow') continue;
+      const from = owner.get(start.toId), to = owner.get(end.toId);
+      if (!from || !to || from === to) continue;
+      edges.push({ from, to });
+      arrows.push({ arrow, from, to, start, end });
+    }
+    return { edges, arrows };
+  }
+
+  /** The id and every shape inside it (frames can hold frames). */
+  private descendants(id: string): string[] {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const stack = [id];
+    while (stack.length) {
+      const cur = stack.pop()!;
+      if (seen.has(cur)) continue;
+      seen.add(cur);
+      out.push(cur);
+      for (const c of this.store.children(cur)) stack.push(c.id);
+    }
+    return out;
+  }
+
+  /** Same order as the app: positions and arrow patches, then frame reparenting. Returns written ids. */
+  private applyMoves(set: UnitSet, moves: LayoutMove[], extra: ShapePatch[], anchors: Array<[string, { x: number; y: number }]>): string[] {
+    const patches: ShapePatch[] = [];
+    const topLevel: string[] = [];
+    const moved = new Set<string>();
+    for (const { id, dx, dy } of moves) {
+      if (!dx && !dy) continue;
+      for (const member of set.members.get(id) ?? [id]) {
+        topLevel.push(member);
+        for (const sid of this.descendants(member)) {
+          const r = this.store.get(sid);
+          if (!r || r.isLocked || moved.has(sid)) continue;
+          moved.add(sid);
+          patches.push({ id: sid, x: r.x + dx, y: r.y + dy });
+        }
+      }
+    }
+    const written = new Set(this.update([...patches, ...extra]));
+    this.spend(anchors.length);
+    for (const [bid, a] of anchors) this.store.setAnchor(bid, a);
+    // Reparent shapes whose center now sits in (or outside) a frame, like a drag in the app.
+    const frames = this.store.shapes().filter((f) => f.type === 'frame' && !moved.has(f.id))
+      .sort((a, b) => (a.index < b.index ? 1 : a.index > b.index ? -1 : 0));
+    const re: ShapePatch[] = [];
+    for (const id of topLevel) {
+      const s = this.store.get(id);
+      if (!s || s.type === 'frame' || moved.has(s.parentId) || !moved.has(id)) continue;
+      const c = mid(bounds(s));
+      const f = frames.find((fr) => { const b = bounds(fr); return c.x >= b.x && c.y >= b.y && c.x <= b.x + b.w && c.y <= b.y + b.h; });
+      const parentId = f?.id ?? DEFAULT_PAGE;
+      if (parentId !== s.parentId) re.push({ id, parentId });
+    }
+    for (const id of this.update(re)) written.add(id);
+    return [...written];
   }
 
   /** Put a new frame around shapes and move them into it. Returns the frame id. */
@@ -727,8 +1632,8 @@ export class BoardApi {
 
   /** Shapes rotate/flip change: frames and locked shapes are skipped; at least one must remain. */
   private turnable(ids: string[]): ShapeRecord[] {
-    const list = this.uniqueIds(ids, 1).map((id) => this.get(id)).filter((s) => !s.isLocked && s.type !== 'frame');
-    if (!list.length) throw new BoardError('invalid_input', 'nothing to turn: frames and locked shapes don\'t rotate or flip');
+    const list = this.uniqueIds(ids, 1).map((id) => this.get(id)).filter((s) => !s.isLocked && s.type !== 'frame' && s.type !== 'embed');
+    if (!list.length) throw new BoardError('invalid_input', 'nothing to turn: frames, embeds and locked shapes don\'t rotate or flip');
     return list;
   }
 
@@ -761,14 +1666,25 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (text) o.text = text.length > 280 ? text.slice(0, 280) + '…' : text;
   if (typeof p.emoji === 'string') o.emoji = p.emoji;
   if (s.type === 'gif' && typeof p.alt === 'string' && p.alt) o.text = p.alt;
+  if (s.type === 'embed') {
+    o.text = [s.props.title, embedSiteName(s.props.source)].filter(Boolean).join(' · ');
+    o.link = embedOpenUrl(s.props.source);
+  }
   if (typeof p.color === 'string') o.color = p.color;
   if (typeof p.geo === 'string') o.geo = p.geo;
   if (s.type === 'frame' || s.type === 'icon') o.name = String(p.name ?? '');
+  if (s.type === 'activity') {
+    const def = (p.def ?? {}) as Record<string, unknown>;
+    const title = cleanText(def.title, MAX_ACTIVITY_TITLE);
+    if (title) o.text = title;
+    if (typeof def.kind === 'string') o.kind = def.kind;
+  }
+  if (s.type === 'joincard') o.name = 'Join instructions';
   if (s.type === 'icon' && typeof p.pack === 'string') o.pack = `${p.pack}/${String(p.shape ?? '')}`;
   if (s.type === 'icon' && typeof p.fill === 'string' && p.fill !== 'none') o.fill = p.fill;
   if (!s.parentId.startsWith('page:')) o.parentId = s.parentId;
   if (s.isLocked) o.locked = true;
-  if (s.rotation && s.type !== 'arrow' && s.type !== 'frame') o.rotation = Math.round((normRad(s.rotation) / DEG) * 100) / 100;
+  if (s.rotation && s.type !== 'arrow' && s.type !== 'frame' && s.type !== 'embed') o.rotation = Math.round((normRad(s.rotation) / DEG) * 100) / 100;
   if (p.flipX === true) o.flipX = true;
   if (p.flipY === true) o.flipY = true;
   const g = groupOf(s);
@@ -817,6 +1733,14 @@ function pivotOf(list: ShapeRecord[]): Pt {
   return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
 }
 
+/**
+ * Single place that clears an arrow's manual route (auto-layout). If elbow segment
+ * offsets land (in-flight elbow work), clear them here too.
+ */
+function resetRoutePatch(arrow: ShapeRecord): ShapePatch | null {
+  return (arrow.props as { bend?: number }).bend !== 0 ? { id: arrow.id, props: { bend: 0 } } : null;
+}
+
 function groupOf(s: ShapeRecord): string | null {
   const g = (s.meta as Record<string, unknown> | undefined)?.groupId;
   return typeof g === 'string' && g ? g : null;
@@ -828,11 +1752,47 @@ function union(list: Bounds[]): Bounds {
 }
 function searchText(s: ShapeRecord): string {
   const p = s.props as Record<string, unknown>;
-  return [p.text, p.name, p.emoji, p.alt].filter((v) => typeof v === 'string').join(' ');
+  const embed = s.type === 'embed' ? [s.props.title, embedSiteName(s.props.source)] : [];
+  const title = s.type === 'activity' ? (p.def as Record<string, unknown> | undefined)?.title : undefined;
+  return [p.text, p.name, p.emoji, p.alt, title, ...embed].filter((v) => typeof v === 'string').join(' ');
 }
 function intersects(a: Bounds, b: Bounds) {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
 }
 function round(b: Bounds): Bounds {
   return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) };
+}
+
+/**
+ * Participant keys never leave the server: per-player lists (quiz `scores`, leaderboard `rows`)
+ * lose `key`, capped at 50; with `me`, `you` marks the caller's own entry.
+ */
+export function withoutParticipantKeys(results: unknown, me?: string): unknown {
+  if (!results || typeof results !== 'object' || Array.isArray(results)) return results;
+  const res = { ...(results as Record<string, unknown>) };
+  for (const f of ['scores', 'rows']) {
+    const list = res[f];
+    if (!Array.isArray(list)) continue;
+    res[f] = list.slice(0, 50).map((x) => {
+      if (!x || typeof x !== 'object' || !('key' in x)) return x;
+      const { key, ...rest } = x as { key: unknown } & Record<string, unknown>;
+      return me === undefined ? rest : { ...rest, you: key === me };
+    });
+  }
+  return res;
+}
+
+/** A shape record as tools return it: an activity card's stored results without participant keys. */
+export function shapeOut(s: ShapeRecord): ShapeRecord {
+  const r = (s as { results?: unknown }).results;
+  if (s.type !== 'activity' || !r || typeof r !== 'object') return s;
+  const snap = r as { data?: unknown };
+  return { ...s, results: { ...snap, data: withoutParticipantKeys(snap.data) } } as ShapeRecord;
+}
+
+/** Results data (the kind's schema, without participant keys) and up to MAX_RESULT_ROWS plain rows for a def and snapshot. */
+export function resultsOf(def: unknown, snap: ActivitySnapshot | null | undefined, me?: string): { results: unknown; rows: Array<{ text: string; value?: number }> } {
+  if (!snap) return { results: null, rows: [] };
+  const rows = (exportRowsOf(def, snap.data) ?? []).slice(0, MAX_RESULT_ROWS).map((r) => (r.value === undefined ? { text: r.text } : { text: r.text, value: r.value }));
+  return { results: withoutParticipantKeys(parseResults(def, snap.data), me), rows };
 }

@@ -4,41 +4,68 @@ import { getShapeDef, hasShape } from "@open-board/shapes";
  * spatial index and rendering. React chrome talks to it through
  * `getUi()/subscribeUi()` (discrete state) and never re-renders per frame.
  */
+import { onCardFrame } from "../../engage/kinds/frame";
 import {
-  createBindingId, createShapeId, DEFAULT_PAGE_ID, isShape, parseRecord, sanitizeSvg,
+  createBindingId, createShapeId, DEFAULT_PAGE_ID, embedOpenUrl, isShape, parseRecord, sanitizeSvg,
   BUILTIN_STYLE_DEFAULTS, STYLE_DEFAULT_KEYS, STYLE_TYPES, defaultGeoSize, mergeStyleDefaults, parseStyleDefaults, resolveStyleDefaults,
   type ResolvedStyleDefaults, type StyleDefaults, type StyleType,
-  type AnyRecord, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
+  type AnyRecord, type EmbedRef, type ArrowKind, type Arrowhead, type BindingRecord, type PackShape, type ShapeOf, type ShapeRecord,
 } from "@open-board/schema";
+import { buildGraph, edgeOf, flowOrder, graphEdges, sources, type Graph, type GraphSource } from "@open-board/schema";
+import { FLOW, FlowPlayer, type FlowSpeed } from "./flowPlay";
+import { drawFlowOverlay } from "./flowDraw";
+import { attachPinMedia } from "../../engage/kinds/pin/boardImages";
 import { onIconLoaded } from "./iconImages";
 import type { BoardStore, RecordPatch, StoreChange, UndoStep } from "../store";
 import {
   clampZoom, fitBounds, nextZoomStep, pageToScreen, panBy, screenToPage, viewportBounds,
   wheelZoomFactor, zoomAt, type Box, type Camera, type Vec,
 } from "./camera";
-import { EDGE_MIDPOINTS, bendHandlePoint, nearestOnOutline, resolveArrowEnds, segmentOf, sidePoint, snapPoints } from "./arrows";
+import { EDGE_MIDPOINTS, bendHandlePoint, contactPoint, nearestOnOutline, newArrowProps, resolveArrowEnds, segmentOf, sidePoint, snapPoints } from "./arrows";
 import { compareIndex, isValidIndex, keysBetween } from "./fractional";
-import { boundsOfPoints, boxCenter, boxCorners, dist, distToSegment, expandBox, rotateAround, unionBoxes } from "./geom";
+import { boundsOfPoints, boxCenter, boxContainsBox, boxCorners, dist, distToSegment, expandBox, rotateAround, unionBoxes } from "./geom";
 import { drawShape, fitsText, geoLayout, shapeBadges, stickyLayout, surfaceOutline, type RenderEnv } from "./render";
 import { beginMediaFrame, endMediaFrame, onMediaReady } from "./media";
+import { onRankAnimTick } from "../../engage/kinds/ranking/rankAnim";
 import { computeGeom, hitShape, keepsAspect, shapeTouchesBox, type ShapeGeom } from "./shapes";
 import { SpatialIndex } from "./spatial";
 import { canTurn, flipPatches, pivotOf, rotatePatches, setRotationPatches, toDegrees, type FlipAxis, type Turnable } from "./transform";
 import type { Guide } from "./snapping";
 import { prefs as defaultPrefs, type PrefsStore } from "../prefs/prefs";
 import { styleDefaults as defaultStyleDefaults, type StyleDefaultsStore } from "../prefs/styleDefaults";
+import { motionOff, onMotionChange } from "../prefs/motion";
+import { drawHover, hoverAlpha, hoverPaint } from "./hover";
 import { WheelDetector, wheelAction } from "../prefs/wheel";
-import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, setActiveTheme, SNAP_GUIDE, STROKE_WIDTH, type ColorName, type SizeName } from "./theme";
+import { ACCENT, ACTIVE_THEME, FONT_FAMILY, HANDLE_FILL, PALETTE, geoStrokeDefault, setActiveTheme, SNAP_GUIDE, STICKY_SIZE, STROKE_WIDTH, type ColorName, type SizeName } from "./theme";
 import { ensureThemeFonts, onFontsChanged } from "./fonts";
 import { invalidateTextMetrics } from "./text";
 import { beginGlassFrame, drawGrid, paintBackgroundCached, withAlpha } from "./effects";
-import { getTheme, themePatch, type BoardTheme, type ThemePatchOptions } from "@open-board/schema";
+import { OPPOSITE_SIDE, placeNext, placeReach, slotNeighbor, type PlaceMode } from "@open-board/schema";
+import { arrowEndAim, arrowEndBox, arrowEndReach, arrowEndSide, boxAtArrowEnd, sideMidpoint } from "@open-board/schema";
+import { defaultNodeOf, getTheme, resolveNodeDefaults, themeNodeLayer, themePatch, type BoardTheme, type DefaultNode, type DefaultNodeType, type ThemePatchOptions } from "@open-board/schema";
 import { TextEditor } from "./textEditor";
+import { EmbedLayer } from "./embedLayer";
+import { EMBED_ANY_URL } from "../../config";
 import * as tools from "./tools";
-import { readClipboardEvent, writeClipboardEvent } from "./clipboard";
-import { expandGroups, handleCommandKey } from "./commands";
+import { embedRefFromText, readClipboardEvent, writeClipboardEvent } from "./clipboard";
+import { expandGroups } from "./commands";
+import { KeymapDispatcher, isTypingTarget } from "./keymap";
+import { POINTER_MODS } from "@open-board/schema/keymap";
+import { engineHandlers } from "./keymapHandlers";
+import { isMacSecondaryClick, toggleMod } from "./modifiers";
+import { isMac } from "./platform";
 import type { Peer } from "../../sync/presence";
 import { safeLinkHref } from "../../security/links";
+import { cardState } from "@open-board/schema/engage";
+import { drawActivityHover, NO_ENGAGE, type EngageCardContext } from "./activityCard";
+import { canvasKinds } from "../../engage/kinds/canvas";
+
+/** A record without the activity `results` field (copies, pastes, duplicates). */
+export function withoutResults<T extends AnyRecord>(r: T): T {
+  if (!("results" in r)) return r;
+  const { results: _drop, ...rest } = r as T & { results?: unknown };
+  return rest as T;
+}
 
 /** DataTransfer type for dragging a shape from the shapes panel onto the board. */
 export const SHAPE_DRAG_TYPE = "application/x-lilboardz-shape";
@@ -113,8 +140,12 @@ export interface UiState {
   /** The active creation tool's styles differ from the default styles (offer Reset). */
   stylesChanged: boolean;
   selectionCount: number;
+  /** Every selected shape was picked by a click, so the selection has a known click order. */
+  selectionOrdered: boolean;
   selectionStyle: SelectionStyle | null;
   editingId: string | null;
+  /** Embed shown live right now (this viewer only). */
+  embedOpenId: string | null;
   canUndo: boolean;
   canRedo: boolean;
   isEmpty: boolean;
@@ -125,6 +156,35 @@ export interface UiState {
   themeId: string;
   /** Updates (comments) sidebar is open. */
   updatesOpen: boolean;
+  /** Flow play-through state, or null when no flow is playing. */
+  playback: FlowUi | null;
+  /** The selection has somewhere to start a flow play-through from. */
+  canPlayFlow: boolean;
+  /** Fast build session mode, or null when none. */
+  flow: "chain" | "fork" | null;
+}
+
+export interface FlowUi {
+  playing: boolean;
+  /** 1-based. */
+  step: number;
+  total: number;
+  speed: FlowSpeed;
+  loop: boolean;
+  dim: boolean;
+  follow: boolean;
+  /** "Step 3 of 7: Review, Approve" (screen readers). */
+  label: string;
+}
+
+export type FlowCommand = "toggle" | "next" | "prev" | "speed" | "loop" | "dim" | "follow";
+
+/** Largest selection the flow entry points look at. */
+const FLOW_MAX_SELECTION = 200;
+
+export interface SelectionSnapshot {
+  ids: string[];
+  picked: string[];
 }
 
 export interface PointerInfo {
@@ -132,7 +192,10 @@ export interface PointerInfo {
   page: Vec;
   shift: boolean;
   alt: boolean;
+  /** Ctrl or Cmd: no snapping, no arrow binding. */
   mod: boolean;
+  /** Platform key that adds to / removes from the selection: Cmd on Mac, Ctrl elsewhere. */
+  toggle: boolean;
   button: number;
   pointerType: string;
   pressure: number;
@@ -146,8 +209,23 @@ export type HandleId = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "star
 export type QuickDir = "top" | "right" | "bottom" | "left";
 /** Screen px from a shape edge to its quick-create dot. */
 const QUICK_DOT_OFFSET = 22;
-/** Page units between a shape and the one quick-create makes. */
-export const QUICK_GAP = 80;
+/** Screen px from a loose arrow tip to its "+" (outside the end handle). */
+const ARROW_ADD_OFFSET = 22;
+/** Id of the arrow "+" plan record (hover ghost). Never written to the store. */
+const ARROW_ADD_PREVIEW_ID = "shape:arrow-add-preview";
+
+/** A fast build run (see Editor.flowNext). Local UI state; never stored. */
+export interface FlowSession {
+  /** Set by Branch: Next anchors here while set. */
+  fork: string | null;
+  /** Shape in text edit. */
+  current: string;
+  /** Shape `current` was added from. */
+  prev: string | null;
+  lastDir: QuickDir;
+  /** Undo step that created `current` (null if it existed before). */
+  step: UndoStep | null;
+}
 
 /** Right-click on the board: where, and what it hit (null = empty canvas). */
 export interface ContextMenuRequest {
@@ -176,7 +254,6 @@ const TEXT_STYLE_KEYS = ["font", "fontSize", "bold", "italic", "underline", "str
 /** Props too big or too geometric to compare for the toolbar. */
 const SELECTION_SKIP = new Set(["text", "points", "w", "h", "start", "end", "name"]);
 
-export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 export class Editor {
   camera: Camera = { x: 0, y: 0, z: 1 };
@@ -185,8 +262,16 @@ export class Editor {
   dpr = 1;
 
   readonly spatial = new SpatialIndex();
+  /** Insertion order is pick order; see `orderedSelection()`. */
   selection = new Set<string>();
+  /** Selected ids that came from a click (see `pick`). */
+  private picked = new Set<string>();
   hoverId: string | null = null;
+  /** Hover effect state: the shape it is drawn for, when its fade started, whether a fade frame is pending. */
+  private hoverShown: string | null = null;
+  private hoverT0 = 0;
+  private hoverFading = false;
+  private reduceMotion = false;
   bindHintId: string | null = null;
   marquee: Box | null = null;
   guides: Guide[] = [];
@@ -197,8 +282,18 @@ export class Editor {
   isHidden(s: ShapeRecord): boolean {
     return !!this.hidden?.(s);
   }
+  private hiddenListeners = new Set<() => void>();
+  /** Called after setHidden (private mode turned on, off or changed). */
+  subscribeHidden(l: () => void) {
+    this.hiddenListeners.add(l);
+    return () => {
+      this.hiddenListeners.delete(l);
+    };
+  }
   setHidden(fn: ((s: ShapeRecord) => boolean) | null) {
     this.hidden = fn;
+    this.graphVersion++;
+    for (const l of this.hiddenListeners) l();
     if (fn) {
       const keep = [...this.selection].filter((id) => {
         const s = this.store.getShape(id);
@@ -217,6 +312,10 @@ export class Editor {
 
   /** Boards open with the Shape tool on; it returns to Select after one shape. */
   tool: ToolId = "geo";
+  /** True until the user picks a tool: the armed tool then follows the theme's default node. */
+  private toolPristine = true;
+  /** The theme's node type (null = none; callers use their legacy fallback). */
+  private nodeType: DefaultNodeType | null = null;
   /** Styles new objects get, per type: the merged defaults plus this session's last-used choices. */
   typeStyles!: ResolvedStyleDefaults;
   /** Merged defaults (built-in < theme < board < device) that typeStyles was seeded from. */
@@ -260,6 +359,10 @@ export class Editor {
   private sceneCtx: CanvasRenderingContext2D;
   private overlayCtx: CanvasRenderingContext2D;
   readonly textEditor: TextEditor;
+  /** The one live web embed (per viewer, never stored). */
+  readonly embeds: EmbedLayer;
+  /** All board-level keyboard shortcuts go through this (see keymap.ts). */
+  readonly keymap: KeymapDispatcher;
   private dirtyScene = true;
   private dirtyOverlay = true;
   private frame = 0;
@@ -282,10 +385,21 @@ export class Editor {
   private lastDown = { t: 0, p: { x: 0, y: 0 } };
   private pinch: { d0: number; z0: number; page: Vec } | null = null;
   lastPointer: Vec = { x: 0, y: 0 };
+  /** A mouse or pen pointer is over the canvas (touch never counts): text commands land at it. */
+  pointerOnCanvas = false;
+  /** Dashed outline of where a text command will land (command bar ghost). */
+  commandGhost: Box | null = null;
   /** Per-device settings (wheel behavior, snapping, grid). */
   readonly prefs: PrefsStore = defaultPrefs;
 
-  constructor(readonly store: BoardStore, readonly container: HTMLElement, opts: EditorOptions = {}) {
+  /** Pan and zoom only: no tools, keys, clipboard or drops (version preview). Never writes. */
+  readonly readOnly: boolean;
+  /** Suspended: no keys, clipboard, rendering or theme changes (another editor is on screen). */
+  private suspended = false;
+
+  constructor(readonly store: BoardStore, readonly container: HTMLElement, opts: EditorOptions & { readOnly?: boolean } = {}) {
+    this.readOnly = !!opts.readOnly;
+    if (this.readOnly) this.tool = "hand";
     this.styleDefaults = opts.styleDefaults ?? defaultStyleDefaults;
     this.sceneCanvas = document.createElement("canvas");
     this.overlayCanvas = document.createElement("canvas");
@@ -294,11 +408,14 @@ export class Editor {
       container.appendChild(c);
     }
     this.overlayCanvas.setAttribute("role", "application");
-    this.overlayCanvas.setAttribute("aria-label", "Whiteboard canvas");
+    this.overlayCanvas.setAttribute("aria-label", this.readOnly ? "Version preview (read-only)" : "Whiteboard canvas");
     this.overlayCanvas.tabIndex = 0;
     this.sceneCtx = this.sceneCanvas.getContext("2d")!;
     this.overlayCtx = this.overlayCanvas.getContext("2d")!;
+    this.keymap = new KeymapDispatcher(this);
+    this.keymap.registerAll(engineHandlers(this));
     this.textEditor = new TextEditor(this, container);
+    this.embeds = new EmbedLayer(this, container);
     this.syncTheme(false);
     this.ui = this.computeUi();
 
@@ -314,6 +431,8 @@ export class Editor {
       this.emitUi();
     }));
     this.disposers.push(onMediaReady(() => this.requestRender()));
+    this.disposers.push(onCardFrame(() => this.requestRender()));
+    this.disposers.push(onRankAnimTick(() => this.requestRender()));
     // Theme webfonts (Paper) change text metrics once loaded: re-measure and redraw.
     this.disposers.push(onFontsChanged(() => {
       invalidateTextMetrics();
@@ -335,8 +454,15 @@ export class Editor {
       um.off("stack-item-popped", onStack);
     });
     this.disposers.push(onIconLoaded(() => this.requestRender()));
+    this.disposers.push(attachPinMedia({ doc: store.doc, render: () => this.requestRender(), editor: this }));
     this.attachInput();
-    this.attachShapeDrop();
+    if (!this.readOnly) this.attachShapeDrop();
+    this.reduceMotion = motionOff(this.prefs);
+    this.disposers.push(onMotionChange(() => {
+      this.reduceMotion = motionOff(this.prefs);
+      if (this.playback) this.playback.reduced = this.reduceMotion;
+      this.requestRender(false);
+    }, this.prefs));
     let grid = this.prefs.get().grid;
     this.disposers.push(this.prefs.subscribe(() => {
       if (this.prefs.get().grid !== grid) {
@@ -456,8 +582,10 @@ export class Editor {
       styles: this.styles,
       stylesChanged: this.tool in TOOL_STYLE && this.stylesChanged(this.toolStyleType()),
       selectionCount: this.selection.size,
+      selectionOrdered: this.selectionOrdered,
       selectionStyle: this.selectionStyle(),
       editingId: this.textEditor?.editingId ?? null,
+      embedOpenId: this.embeds?.activeId ?? null,
       canUndo: this.store.canUndo(),
       canRedo: this.store.canRedo(),
       isEmpty: this.spatial.size === 0,
@@ -466,7 +594,223 @@ export class Editor {
       panelRequest: this.panelReq,
       themeId: ACTIVE_THEME.id,
       updatesOpen: this.updatesOpen,
+      playback: this.flowUi(),
+      canPlayFlow: this.canPlayFlowSelection(),
+      flow: this.flow ? (this.flow.fork ? "fork" : "chain") : null,
     };
+  }
+
+  // ===================================================================
+  // Flow play-through (local overlay; never writes to the doc)
+  // ===================================================================
+  /** The running play-through, or null. */
+  playback: FlowPlayer | null = null;
+  flowDim = true;
+  flowFollow = false;
+  private flowTap: Vec | null = null;
+  private flowScopeOff: (() => void) | null = null;
+
+  /** Bumped when the arrow graph may have changed (bindings, arrows, nesting, hidden). */
+  private graphVersion = 0;
+  private canPlayCache: { key: string; version: number; ok: boolean } | null = null;
+
+  /** "Play flow from here" is possible for the selection. Cached by selection + graph version (runs on every emitUi). */
+  private canPlayFlowSelection(): boolean {
+    const n = this.selection.size;
+    if (!n || n > FLOW_MAX_SELECTION) return false;
+    const key = [...this.selection].join(",");
+    const c = this.canPlayCache;
+    if (c && c.key === key && c.version === this.graphVersion) return c.ok;
+    const ok = this.flowStartIds().length > 0;
+    this.canPlayCache = { key, version: this.graphVersion, ok };
+    return ok;
+  }
+
+  private graphSource(): GraphSource {
+    const store = this.store;
+    return {
+      // Lazy: only the full graph reads every binding.
+      get bindings() {
+        return store.bindings();
+      },
+      arrow: (id) => {
+        const s = this.store.getShape(id);
+        return s && s.type === "arrow" && !this.isHidden(s) ? s.props : undefined;
+      },
+      node: (id) => {
+        const s = this.store.getShape(id);
+        return !!s && s.type !== "arrow" && !this.isHidden(s);
+      },
+    };
+  }
+
+  /** Arrow graph of the visible board (hidden shapes left out). */
+  flowGraph(): Graph {
+    return buildGraph(graphEdges(this.graphSource()));
+  }
+
+  /** Has an arrow leaving it (cheap: only this shape's arrows). */
+  private flowsOut(id: string, src: GraphSource): boolean {
+    for (const a of this.arrowsBoundTo(id)) {
+      const e = edgeOf(a, this.bindingsOf(a), src);
+      if (e && (e.from === id || (!e.directed && e.to === id))) return true;
+    }
+    return false;
+  }
+
+  /** Where Play starts for the current selection (empty selection: the board's sources). */
+  flowStartIds(): string[] {
+    const src = this.graphSource();
+    if (!this.selection.size) return sources(this.flowGraph());
+    if (this.selection.size > FLOW_MAX_SELECTION) return [];
+    const shapes: ShapeRecord[] = [];
+    for (const id of this.selection) {
+      const s = this.store.getShape(id);
+      if (s && !this.isHidden(s)) shapes.push(s);
+    }
+    const only = shapes.length === 1 ? shapes[0]! : null;
+    if (only?.type === "arrow") {
+      const e = edgeOf(only.id, this.bindingsOf(only.id), src);
+      // Two-way arrow with a loose start: start from its attached end.
+      const from = e?.from ?? (e && !e.directed ? e.to : undefined);
+      return from ? [from] : [];
+    }
+    if (only?.type === "frame") {
+      // Everything nested in the frame (swimlanes: frames in frames), not the frame itself.
+      const inside = this.withDescendants([only.id]);
+      inside.delete(only.id);
+      return sources(this.flowGraph(), (id) => inside.has(id));
+    }
+    return shapes.filter((s) => s.type !== "arrow" && this.flowsOut(s.id, src)).map((s) => s.id).sort();
+  }
+
+  /** Canvas menu: "Play flow from the start" is possible (nothing selected, the board has sources). */
+  canPlayFlowFromStart(): boolean {
+    return this.selection.size === 0 && this.flowStartIds().length > 0;
+  }
+
+  /** Start (or restart) a play-through. Returns false when nothing flows from the start shapes. */
+  playFlow(startIds: string[] = this.flowStartIds()): boolean {
+    const order = flowOrder(this.flowGraph(), startIds, {
+      pos: (id) => {
+        const s = this.store.getShape(id);
+        return s && { x: s.x, y: s.y };
+      },
+    });
+    if (order.steps.length < 2) {
+      this.toast(this.selection.size ? "Nothing flows out of this shape." : "Nothing on this board flows anywhere yet.");
+      return false;
+    }
+    this.playback = new FlowPlayer(order, { reduced: motionOff(this.prefs), now: performance.now() });
+    this.flowScopeOff ??= this.keymap.pushScope("flow");
+    if (order.truncated) this.toast("This flow is very large. Only the first part plays.");
+    this.requestRender();
+    this.emitUi();
+    this.flowFollowStep();
+    return true;
+  }
+
+  stopFlow() {
+    if (!this.playback) return;
+    this.playback = null;
+    if (this.flowTimer) clearTimeout(this.flowTimer);
+    this.flowTimer = 0;
+    this.flowTap = null;
+    this.flowScopeOff?.();
+    this.flowScopeOff = null;
+    this.requestRender();
+    this.emitUi();
+  }
+
+  flowCommand(c: FlowCommand) {
+    const f = this.playback;
+    if (!f) return;
+    f.reduced = motionOff(this.prefs);
+    const before = f.step;
+    const now = performance.now();
+    switch (c) {
+      case "toggle": f.toggle(now); break;
+      case "next": f.stepBy(1); break;
+      case "prev": f.stepBy(-1); break;
+      case "speed": f.setSpeed(f.speed === 0.5 ? 1 : f.speed === 1 ? 2 : 0.5); break;
+      case "loop": f.loop = !f.loop; break;
+      case "dim": this.flowDim = !this.flowDim; break;
+      case "follow": this.flowFollow = !this.flowFollow; break;
+    }
+    const stepChanged = f.step !== before;
+    if (stepChanged || (c === "follow" && this.flowFollow)) this.flowFollowStep();
+    this.requestRender(c === "dim" || (stepChanged && this.flowDim));
+    this.emitUi();
+  }
+
+  private flowUi(): FlowUi | null {
+    const f = this.playback;
+    if (!f) return null;
+    return {
+      playing: f.playing, step: f.step + 1, total: f.total, speed: f.speed, loop: f.loop,
+      dim: this.flowDim, follow: this.flowFollow, label: this.flowLabel(f),
+    };
+  }
+
+  private flowLabel(f: FlowPlayer): string {
+    const names: string[] = [];
+    for (const id of f.current().nodes) {
+      if (names.length >= 3) break;
+      const s = this.store.getShape(id);
+      if (!s || this.isHidden(s)) continue;
+      const t = (s.props as { text?: unknown }).text;
+      if (typeof t !== "string") continue;
+      const clean = t.replace(/\s+/g, " ").trim();
+      if (clean) names.push(clean.length > 40 ? `${clean.slice(0, 39)}…` : clean);
+    }
+    const head = `Step ${f.step + 1} of ${f.total}`;
+    return names.length ? `${head}: ${names.join(", ")}` : head;
+  }
+
+  /** Scene dim predicate while a flow plays with "Dim rest" on. */
+  private flowDimFn(): ((s: ShapeRecord) => boolean) | undefined {
+    const f = this.playback;
+    if (!f || !this.flowDim) return undefined;
+    const lit = f.lit();
+    return (s) => s.type !== "frame" && !lit.nodes.has(s.id) && !lit.arrows.has(s.id);
+  }
+
+  /** Follow: keep the current step on screen (centre it, zoom out only if it doesn't fit). */
+  private flowFollowStep() {
+    const f = this.playback;
+    if (!f || !this.flowFollow) return;
+    const cur = f.current();
+    const boxes: Box[] = [];
+    const add = (id: string) => {
+      const s = this.store.getShape(id);
+      if (s && !this.isHidden(s)) boxes.push(this.geom(s).bounds);
+    };
+    cur.nodes.forEach(add);
+    if (!boxes.length) for (const h of [...cur.arrows, ...cur.backArrows, ...cur.deadEnds]) add(h.arrow);
+    const box = unionBoxes(boxes);
+    if (!box || boxContainsBox(this.viewport, box)) return;
+    const pad = 192; // 96 screen px each side
+    const fit = clampZoom(Math.min((this.width - pad) / Math.max(1, box.w), (this.height - pad) / Math.max(1, box.h)));
+    const z = Math.min(this.camera.z, fit);
+    const c = boxCenter(box);
+    this.setCamera({ x: this.width / 2 / z - c.x, y: this.height / 2 / z - c.y, z }, { follow: true });
+  }
+
+  /** Advance the play-through clock (once per animation frame). */
+  private tickFlow() {
+    const f = this.playback;
+    if (!f) return;
+    const r = f.tick(performance.now(), this.flowMaxDt);
+    if (r.finished) {
+      this.stopFlow();
+      return;
+    }
+    if (r.stepChanged) {
+      if (this.flowDim) this.dirtyScene = true;
+      this.flowFollowStep();
+      this.emitUi();
+    }
+    if (r.changed || r.stepChanged) this.dirtyOverlay = true;
   }
 
   private selectionStyle(): SelectionStyle | null {
@@ -542,6 +886,7 @@ export class Editor {
   // ===================================================================
   /** Make the board's stored theme the active one (fonts, colors, effects). */
   private syncTheme(rebuild = true) {
+    if (this.suspended) return;
     const t = getTheme(this.store.getThemeId());
     if (t === ACTIVE_THEME && rebuild) return;
     const changed = t !== ACTIVE_THEME;
@@ -576,9 +921,12 @@ export class Editor {
     this.seeded = resolveStyleDefaults(ACTIVE_THEME, board, user);
     this.typeStyles = structuredClone(this.seeded);
     // A pack kind may not be loaded here: fall back to a rectangle.
-    if (force || prevKind === undefined || prevKind !== this.seeded.geo.geo) {
+    const armed = this.tool === "geo" && !this.toolPristine;
+    if (force || prevKind === undefined || (prevKind !== this.seeded.geo.geo && !armed)) {
       this.geoKind = hasShape(this.seeded.geo.geo) ? this.seeded.geo.geo : "rectangle";
     }
+    this.nodeType = resolveNodeDefaults(themeNodeLayer(ACTIVE_THEME)).node;
+    this.applyNodeTool();
   }
 
   /** Go back to the default styles for one type, or all. */
@@ -729,6 +1077,39 @@ export class Editor {
     return true;
   }
 
+  /** New objects follow the theme's defaults (kind and size come from seedStyles); the theme also picks the default node. */
+  private useThemeDefaults(t: BoardTheme) {
+    const nd = resolveNodeDefaults(themeNodeLayer(t));
+    this.nodeType = nd.node;
+    const armed = this.tool === "geo" && !this.toolPristine;
+    if (!armed) this.geoKind = hasShape(nd.geo) ? nd.geo : "rectangle";
+    this.applyNodeTool();
+  }
+
+  /** What a new node is right now: the theme's node type (or `fallback`), with the current shape kind. */
+  defaultNode(fallback: DefaultNodeType = "sticky"): DefaultNode {
+    return defaultNodeOf({ node: this.nodeType, geo: this.styles.geo }, fallback, hasShape);
+  }
+
+  /** Create the default node centred on a page point (selects it, returns to Select). Caller starts text editing. */
+  createDefaultNode(center: Vec, fallback: DefaultNodeType = "sticky"): ShapeOf<"sticky"> | ShapeOf<"geo"> {
+    const n = this.defaultNode(fallback);
+    return n.type === "sticky" ? this.createSticky(center) : this.createGeo(n.geo, center);
+  }
+
+  /** Until the user picks a tool, the armed tool follows the theme's node. */
+  private applyNodeTool() {
+    if (!this.toolPristine || (this.tool !== "geo" && this.tool !== "sticky")) return;
+    const want = this.defaultNode("geo").type;
+    if (this.tool === want) return;
+    this.tool = want; // not setTool: that would end "pristine" and clear selection
+    if (this.ui) {
+      this.updateCursor();
+      this.requestRender(false); // place preview ghost
+      this.emitUi();
+    }
+  }
+
   /**
    * Switch this board's theme (one undo step). `toAll` also restyles existing
    * objects to the theme defaults; `colors` resets their colors too.
@@ -825,6 +1206,17 @@ export class Editor {
     return geom;
   }
 
+  /** An update that can change the arrow graph: an arrow (heads), nesting, or meta (hidden). Moves alone can't. */
+  private graphTouched(c: StoreChange): boolean {
+    for (const id of c.updated) {
+      const p = c.prev.get(id), n = this.store.get(id);
+      if (!p || !n || !isShape(p) || !isShape(n)) return true;
+      if (n.type === "arrow" || p.type !== n.type || p.parentId !== n.parentId) return true;
+      if (p.meta !== n.meta && JSON.stringify(p.meta) !== JSON.stringify(n.meta)) return true;
+    }
+    return false;
+  }
+
   private onStoreChange = (c: StoreChange) => {
     let bindingsChanged = false;
     const touched = new Set<string>();
@@ -838,6 +1230,7 @@ export class Editor {
       } else touched.add(id);
     }
     if (bindingsChanged) this.rebuildBindings();
+    if (bindingsChanged || c.added.size || c.removed.size || this.graphTouched(c)) this.graphVersion++;
     // Arrows bound to changed shapes move with them.
     for (const id of [...touched]) for (const a of this.arrowsBoundTo(id)) touched.add(a);
     for (const id of touched) {
@@ -846,6 +1239,9 @@ export class Editor {
       if (s) this.spatial.set(id, this.geom(s).bounds);
       else {
         this.spatial.remove(id);
+        this.picked.delete(id);
+        if (this.arrowAddId === id) this.arrowAddId = null;
+        if (this.arrowAddHover?.id === id) this.arrowAddHover = null;
         if (this.selection.delete(id)) this.emitUi();
         this.faded.delete(id);
       }
@@ -859,17 +1255,30 @@ export class Editor {
         const n = this.store.get(id);
         if (p && n && isShape(p) && isShape(n)) {
           if (p.index !== n.index) this.orderDirty = true;
-          if (p.parentId !== n.parentId) this.childrenDirty = true;
+          if (p.parentId !== n.parentId) {
+            this.childrenDirty = true;
+            // Frame z-order depends on nesting depth.
+            if (n.type === "frame") this.orderDirty = true;
+          }
         } else {
           this.orderDirty = true;
           this.childrenDirty = true;
         }
       }
     }
+    // The session's shape or fork point went away (remote delete, undo).
+    if (this.flow && (!this.store.getShape(this.flow.current) || (this.flow.fork && !this.store.getShape(this.flow.fork)))) {
+      this.endFlow();
+    }
     if (this.textEditor.editingId && touched.has(this.textEditor.editingId)) {
       // Someone else changed the text being edited: merge it into the textarea.
       if (!c.local) this.textEditor.remoteChanged();
       this.textEditor.sync();
+    }
+    if (this.embeds.activeId && touched.has(this.embeds.activeId)) {
+      this.embeds.sync();
+      // Someone else changed the open embed: it closes and never reopens by itself.
+      if (!this.embeds.activeId && this.embeds.stoppedByChange && !c.local) this.toast("This embed was changed.");
     }
     this.requestRender();
     this.emitUi();
@@ -878,10 +1287,13 @@ export class Editor {
   private rebuildOrder() {
     if (!this.orderDirty) return;
     const shapes = this.store.shapes();
+    // Frames first; a frame nested in another frame draws above it, whatever its index.
+    const depth = new Map<string, number>();
+    for (const s of shapes) if (s.type === "frame") depth.set(s.id, this.frameDepth(s));
     shapes.sort((a, b) => {
       const fa = a.type === "frame" ? 0 : 1;
       const fb = b.type === "frame" ? 0 : 1;
-      return fa - fb || compareIndex(a.index, b.index) || (a.id < b.id ? -1 : 1);
+      return fa - fb || (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0) || compareIndex(a.index, b.index) || (a.id < b.id ? -1 : 1);
     });
     this.order = shapes.map((s) => s.id);
     this.rank.clear();
@@ -970,13 +1382,31 @@ export class Editor {
     return [...(this.children.get(frameId) ?? [])];
   }
 
-  /** ids plus children of any frames among them. */
+  /** How many frames a shape is nested in (0 on the page). Cycle-safe, capped at 16. */
+  private frameDepth(s: ShapeRecord): number {
+    let d = 0;
+    const seen = new Set<string>([s.id]);
+    let p = s.parentId;
+    while (d < 16 && p.startsWith("shape:") && !seen.has(p)) {
+      const parent = this.store.getShape(p);
+      if (!parent) break;
+      seen.add(p);
+      d++;
+      p = parent.parentId;
+    }
+    return d;
+  }
+
+  /** ids plus everything inside any frames among them, at any depth (nested frames). */
   withDescendants(ids: Iterable<string>): Set<string> {
     const out = new Set<string>();
-    for (const id of ids) {
+    const stack = [...ids];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (out.has(id)) continue;
       out.add(id);
       const s = this.store.getShape(id);
-      if (s?.type === "frame") for (const c of this.childrenOf(id)) out.add(c);
+      if (s?.type === "frame") for (const c of this.childrenOf(id)) if (!out.has(c)) stack.push(c);
     }
     return out;
   }
@@ -1035,6 +1465,32 @@ export class Editor {
     for (const id of this.spatial.query(b)) {
       const s = this.store.getShape(id);
       if (s && !s.isLocked && !this.hidden?.(s) && shapeTouchesBox(s, this.geom(s), b)) out.push(id);
+    }
+    return out;
+  }
+
+  /**
+   * Parent patches for shapes that now sit in (or outside) a frame. `topLevel` are the moved units;
+   * `moved` is everything that moved with them (frame children) and is never a drop target.
+   * Frames are never nested by moving, but a nested frame (a swimlane lane) whose centre leaves
+   * its parent frame goes to the page.
+   */
+  reparentPatches(topLevel: Iterable<string>, moved: Set<string>): Array<[string, RecordPatch]> {
+    const out: Array<[string, RecordPatch]> = [];
+    for (const id of topLevel) {
+      const s = this.store.getShape(id);
+      if (s?.type === "frame" && !moved.has(s.parentId)) {
+        const parent = this.store.getShape(s.parentId);
+        if (parent?.type === "frame") {
+          const c = boxCenter(this.geom(s).box), pb = this.geom(parent).box;
+          if (c.x < pb.x || c.y < pb.y || c.x > pb.x + pb.w || c.y > pb.y + pb.h) out.push([id, { parentId: DEFAULT_PAGE_ID }]);
+        }
+      }
+      // Children moving with their frame keep their parent.
+      if (!s || s.type === "frame" || moved.has(s.parentId)) continue;
+      const frame = this.frameAt(boxCenter(this.geom(s).box), moved);
+      const parentId = frame?.id ?? DEFAULT_PAGE_ID;
+      if (parentId !== s.parentId) out.push([id, { parentId }]);
     }
     return out;
   }
@@ -1120,6 +1576,8 @@ export class Editor {
   quickId: string | null = null;
   /** Dot under the pointer: its ghost shape is previewed. */
   quickHover: QuickDir | null = null;
+  /** Branch modifier held at the last hover (quick ghost shows the fork spot). */
+  private quickBranch = false;
 
   /** Page point under a hovering mouse/pen while a box tool is on: a ghost of the shape is drawn there. */
   placeAt: Vec | null = null;
@@ -1216,66 +1674,250 @@ export class Editor {
     return null;
   }
 
-  /** Where quick-create would put the new shape (skips over occupied spots). */
-  quickBox(s: ShapeRecord, dir: QuickDir): Box {
-    const b = this.geom(s).box;
-    const step = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] }[dir] as [number, number];
-    const dx = step[0] * (b.w + QUICK_GAP), dy = step[1] * (b.h + QUICK_GAP);
-    let box = { x: b.x + dx, y: b.y + dy, w: b.w, h: b.h };
-    for (let i = 0; i < 10; i++) {
-      const blocked = this.spatial.query(box).some((id) => {
-        const o = this.store.getShape(id);
-        return !!o && o.id !== s.id && o.type !== "arrow" && o.type !== "frame";
-      });
-      if (!blocked) break;
-      box = { ...box, x: box.x + dx, y: box.y + dy };
+  /** Boxes that block placement around `src` (not src, arrows or frames). */
+  private placeBlockers(src: ShapeRecord, dir: QuickDir, mode: PlaceMode): Array<Box & { id: string }> {
+    const out: Array<Box & { id: string }> = [];
+    for (const id of this.spatial.query(placeReach(this.geom(src).box, dir, { mode }))) {
+      const o = this.store.getShape(id);
+      if (!o || o.id === src.id || o.type === "arrow" || o.type === "frame") continue;
+      out.push({ ...this.geom(o).bounds, id: o.id });
     }
-    return box;
+    return out;
   }
 
-  /** Add a copy of `id` (no text) beside it, joined by an arrow. Returns the new id. */
-  quickCreate(id: string, dir: QuickDir): string | null {
+  /** Where quick-create would put the new shape (skips over occupied spots). */
+  quickBox(s: ShapeRecord, dir: QuickDir, mode: PlaceMode = "chain"): Box {
+    return placeNext(this.geom(s).box, dir, this.placeBlockers(s, dir, mode), { mode });
+  }
+
+  /**
+   * Add a copy of `id` (no text) beside it, joined by an arrow, and edit it.
+   * Starts a fast build session (fork mode: further shapes come from `id`). Returns the new id.
+   */
+  quickCreate(id: string, dir: QuickDir, opts: { mode?: PlaceMode } = {}): string | null {
     const src = this.store.getShape(id);
     if (!this.quickEligible(src)) return null;
-    const box = this.quickBox(src, dir);
+    const mode = opts.mode ?? "chain";
+    const r = this.flowCreate(src, dir, mode);
+    if (!r) {
+      this.endFlow();
+      return null;
+    }
+    this.flow = { fork: mode === "fork" ? id : null, current: r.id, prev: id, lastDir: dir, step: r.step };
+    this.emitUi();
+    this.requestRender(false);
+    return r.id;
+  }
+
+  /** Create the next shape + arrow from `from`, select it and open its text edit. */
+  private flowCreate(from: ShapeOf<"geo"> | ShapeOf<"sticky">, dir: QuickDir, mode: PlaceMode): { id: string; step: UndoStep } | null {
+    const box = this.quickBox(from, dir, mode);
     const [shapeIndex, arrowIndex] = this.indexAbove(2) as [string, string];
     const shape = {
       ...this.baseShape(box.x, box.y, shapeIndex),
-      type: src.type,
-      props: { ...src.props, text: "" },
+      type: from.type,
+      props: { ...from.props, text: "" },
     } as ShapeRecord;
     const frame = this.frameAt(boxCenter(box), new Set());
     if (frame) shape.parentId = frame.id;
-    const a = boxCenter(this.geom(src).box);
-    const b = boxCenter(box);
-    const arrow: ShapeOf<"arrow"> = {
-      ...this.baseShape(a.x, a.y, arrowIndex),
+    const arrow = this.flowArrow(from, box, arrowIndex);
+    const bindings = [
+      this.makeBinding(arrow.id, "start", from.id, EDGE_MIDPOINTS[dir]),
+      this.makeBinding(arrow.id, "end", shape.id, EDGE_MIDPOINTS[OPPOSITE_SIDE[dir]]),
+    ];
+    const step = this.store.beginStep();
+    this.store.transact(() => {
+      this.store.put([shape, arrow]);
+      this.store.put(bindings);
+    }, { merge: step });
+    // Board full: the store refused some of the write. Never leave half a link behind.
+    if (!this.allStored([shape.id, arrow.id, ...bindings.map((b) => b.id)])) {
+      this.store.rollbackStep(step);
+      return null;
+    }
+    this.quickId = shape.id;
+    this.quickHover = null;
+    this.flowSwitchEdit(shape.id, box, step);
+    return { id: shape.id, step };
+  }
+
+  /** Arrow from `from` to a page box, in the board's current arrow style. */
+  private flowArrow(from: ShapeRecord, to: Box, index: string): ShapeOf<"arrow"> {
+    const a = boxCenter(this.geom(from).box);
+    const b = boxCenter(to);
+    return {
+      ...this.baseShape(a.x, a.y, index),
       type: "arrow",
       props: {
         start: { x: 0, y: 0 }, end: { x: b.x - a.x, y: b.y - a.y }, bend: 0,
         text: "", ...this.styleProps("arrow"),
       } as ShapeOf<"arrow">["props"],
     };
-    const step = this.store.beginStep();
-    this.store.transact(() => {
-      this.store.put([shape, arrow]);
-      const opposite = { top: "bottom", right: "left", bottom: "top", left: "right" } as const;
-      this.store.put([
-        this.makeBinding(arrow.id, "start", src.id, EDGE_MIDPOINTS[dir]),
-        this.makeBinding(arrow.id, "end", shape.id, EDGE_MIDPOINTS[opposite[dir]]),
-      ]);
-    }, { merge: step });
-    this.quickId = shape.id;
-    this.quickHover = null;
-    this.setSelection([shape.id]);
-    this.textEditor.start(shape.id, false, step);
-    return shape.id;
+  }
+
+  /** Select `id`, bring it on screen and edit its text, without ending the session. */
+  private flowSwitchEdit(id: string, box: Box, createdIn?: UndoStep) {
+    this.flowHold++;
+    try {
+      this.setSelection([id]);
+      this.ensureVisible(box);
+      this.textEditor.start(id, false, createdIn);
+    } finally {
+      this.flowHold--;
+    }
+  }
+
+  // ===================================================================
+  // Fast build: Alt+Arrow adds the next connected shape, Alt+Shift+Arrow branches.
+  // ===================================================================
+  /** Active fast build session, or null. Exists only while `current` is in text edit. */
+  flow: FlowSession | null = null;
+  /** >0 while we swap the text editor between shapes ourselves. */
+  private flowHold = 0;
+
+  /** Next/Branch from the session anchor, or from the single selected shape. True if it acted. */
+  flowNext(dir: QuickDir, opts: { branch?: boolean } = {}): boolean {
+    const base = this.flow?.current ?? (this.selection.size === 1 ? [...this.selection][0]! : null);
+    if (!base) return false;
+    const fork = opts.branch ? base : this.flow?.fork ?? null;
+    const anchorId = fork ?? base;
+    const anchor = this.store.getShape(anchorId);
+    if (!this.quickEligible(anchor)) {
+      if (anchor?.isLocked) this.toast("Can't add from a locked shape");
+      return false;
+    }
+    if (!this.flow && this.tool !== "select") this.setTool("select");
+    if (this.interaction) return false;
+    if (!fork) {
+      const n = slotNeighbor(this.geom(anchor).box, dir, this.placeBlockers(anchor, dir, "chain"));
+      const t = n ? this.store.getShape(n.id) : null;
+      // Never move into a shape hidden from this user (private mode): it would show its text.
+      if (this.quickEligible(t) && !this.isHidden(t)) {
+        this.flowReuse(anchor, t.id, dir);
+        return true;
+      }
+    }
+    const r = this.flowCreate(anchor, dir, fork ? "fork" : "chain");
+    if (!r) {
+      this.endFlow();
+      return true;
+    }
+    this.flow = { fork, current: r.id, prev: anchorId, lastDir: dir, step: r.step };
+    this.emitUi();
+    this.requestRender(false);
+    return true;
+  }
+
+  private allStored(ids: readonly string[]): boolean {
+    return ids.every((id) => !!this.store.get(id));
+  }
+
+  /** True if some arrow is bound to both shapes. */
+  private joined(a: string, b: string): boolean {
+    for (const arrowId of this.arrowsBoundTo(a)) {
+      if (this.bindingsOf(arrowId).some((x) => x.toId === b)) return true;
+    }
+    return false;
+  }
+
+  /** Chain Next onto an existing shape: connect to it (once) and edit it. */
+  private flowReuse(anchor: ShapeRecord, targetId: string, dir: QuickDir) {
+    const target = this.store.getShape(targetId)!;
+    const tbox = this.geom(target).bounds;
+    if (!this.joined(anchor.id, targetId)) {
+      const [arrowIndex] = this.indexAbove(1) as [string];
+      const arrow = this.flowArrow(anchor, this.geom(target).box, arrowIndex);
+      const bindings = [
+        this.makeBinding(arrow.id, "start", anchor.id, EDGE_MIDPOINTS[dir]),
+        this.makeBinding(arrow.id, "end", targetId, EDGE_MIDPOINTS[OPPOSITE_SIDE[dir]]),
+      ];
+      const step = this.store.beginStep();
+      this.store.transact(() => {
+        this.store.put([arrow]);
+        this.store.put(bindings);
+      }, { merge: step });
+      // Board full: drop a half-made link (the store already toasted).
+      if (!this.allStored([arrow.id, ...bindings.map((b) => b.id)])) this.store.rollbackStep(step);
+    }
+    this.flowSwitchEdit(targetId, tbox);
+    this.flow = { fork: null, current: targetId, prev: anchor.id, lastDir: dir, step: null };
+    this.emitUi();
+    this.requestRender(false);
+  }
+
+  /** Tab / Shift+Tab during a session: Next in the last / opposite direction. */
+  flowRepeat(back: boolean): boolean {
+    if (!this.flow || this.textEditor.composing) return false;
+    const d = this.flow.lastDir;
+    this.flowNext(back ? OPPOSITE_SIDE[d] : d);
+    return true;
+  }
+
+  /** Called by TextEditor.stop(). Ends the session unless we are switching shapes ourselves. */
+  flowEditStopped(): void {
+    if (!this.flowHold) this.endFlow();
+  }
+
+  endFlow(): void {
+    if (!this.flow) return;
+    this.flow = null;
+    this.emitUi();
+    this.requestRender(false);
+  }
+
+  /** Esc in the textarea. True if it rolled back an empty new shape (caller must not stop again). */
+  flowEscape(): boolean {
+    const f = this.flow;
+    if (!f?.step || this.textEditor.composing) return false;
+    const s = this.store.getShape(f.current);
+    if (!s || String((s.props as { text?: unknown }).text ?? "").trim() !== "") return false;
+    const { prev, step } = f;
+    this.flow = null;
+    this.textEditor.stop();
+    this.store.rollbackStep(step);
+    this.setSelection(prev && this.store.getShape(prev) ? [prev] : []);
+    this.emitUi();
+    this.requestRender(false);
+    return true;
+  }
+
+  /** Fast build keys. `where`: the canvas, or the label textarea. True if the key was consumed. */
+  flowKey(e: KeyboardEvent | null, dir: QuickDir, branch: boolean, where: "canvas" | "edit"): boolean {
+    if (e?.isComposing || this.textEditor.composing) return false;
+    if (where === "edit") {
+      if (!this.flow) return false;
+      this.flowNext(dir, { branch });
+      return true;
+    }
+    if (this.textEditor.editingId || this.selection.size === 0) return false;
+    this.flowNext(dir, { branch });
+    return true;
+  }
+
+  /** Pan (no zoom) so a page box is on screen with a margin. No-op if it already is. */
+  ensureVisible(box: Box, margin = 48): void {
+    const tl = this.pageToScreen({ x: box.x, y: box.y });
+    const br = this.pageToScreen({ x: box.x + box.w, y: box.y + box.h });
+    const axis = (lo: number, hi: number, size: number) => {
+      if (hi - lo > size - 2 * margin) return margin - lo;
+      if (lo < margin) return margin - lo;
+      if (hi > size - margin) return size - margin - hi;
+      return 0;
+    };
+    const dx = axis(tl.x, br.x, this.width), dy = axis(tl.y, br.y, this.height);
+    if (dx || dy) this.setCamera(panBy(this.camera, dx, dy));
+  }
+
+  /** Dot click mode: fork with the branch modifier (Shift), or from the shape a fast build branch forks at. */
+  quickMode(id: string, branch: boolean): PlaceMode {
+    return branch || this.flow?.fork === id ? "fork" : "chain";
   }
 
   /** Update hover state for dots; true if the pointer is on a dot. */
   private updateQuickHover(info: PointerInfo, hoverShape: string | null): boolean {
     const dot = this.quickDotAt(info.screen);
-    const prevId = this.quickId, prevDir = this.quickHover;
+    const prevId = this.quickId, prevDir = this.quickHover, prevBranch = this.quickBranch;
+    this.quickBranch = !!info[POINTER_MODS.branchFromDot];
     if (dot) {
       this.quickId = dot.id;
       this.quickHover = dot.dir;
@@ -1291,7 +1933,7 @@ export class Editor {
         if (!near || p.x < near.x || p.y < near.y || p.x > near.x + near.w || p.y > near.y + near.h) this.quickId = null;
       }
     }
-    if (prevId !== this.quickId || prevDir !== this.quickHover) this.requestRender(false);
+    if (prevId !== this.quickId || prevDir !== this.quickHover || (this.quickHover && prevBranch !== this.quickBranch)) this.requestRender(false);
     return !!dot;
   }
 
@@ -1312,6 +1954,194 @@ export class Editor {
       }
     }
     return best;
+  }
+
+  // ===================================================================
+  // Arrow "+": a loose arrow end shows a "+"; click adds a shape there, bound (plan 10).
+  // ===================================================================
+  /** Arrow under the mouse whose loose ends show a "+". */
+  arrowAddId: string | null = null;
+  /** "+" under the pointer: its ghost is previewed. */
+  arrowAddHover: { id: string; terminal: "start" | "end" } | null = null;
+
+  /** Ends of an unlocked, visible arrow that no shape is attached to. */
+  private freeEnds(s: ShapeRecord | null | undefined): Array<"start" | "end"> {
+    if (s?.type !== "arrow" || s.isLocked || this.isHidden(s)) return [];
+    const bound = new Set(this.bindingsOf(s.id).map((b) => b.terminal));
+    return (["start", "end"] as const).filter((t) => !bound.has(t));
+  }
+
+  /** The loose end the toolbar button and Mod+Enter act on: end first. Null if none. */
+  arrowFreeEnd(id: string): "start" | "end" | null {
+    const free = this.freeEnds(this.store.getShape(id));
+    return free.includes("end") ? "end" : free[0] ?? null;
+  }
+
+  /** Arrow whose "+" is showing now, with its loose ends; null if none. */
+  arrowAddTarget(): { arrow: ShapeOf<"arrow">; terminals: Array<"start" | "end"> } | null {
+    if (this.tool !== "select" || this.textEditor.editingId) return null;
+    if (this.interaction && !(this.interaction instanceof tools.PointingInteraction && !this.interaction.inner)) return null;
+    let s: ShapeRecord | null = null;
+    if (this.selection.size === 1) {
+      const only = this.store.getShape([...this.selection][0]!);
+      if (this.freeEnds(only).length) s = only!;
+    }
+    if (!s && this.arrowAddId) {
+      const h = this.store.getShape(this.arrowAddId);
+      if (h && this.freeEnds(h).length) s = h;
+    }
+    if (s?.type !== "arrow") return null;
+    const [a, b] = this.geom(s).outline as [Vec, Vec];
+    // Too short on screen: the "+" would crowd the end handles.
+    if (dist(a, b) * this.camera.z < 40) return null;
+    return { arrow: s, terminals: this.freeEnds(s) };
+  }
+
+  /** Tip of an arrow end and the point its route approaches it from. */
+  private arrowEndInfo(arrow: ShapeOf<"arrow">, terminal: "start" | "end"): { tip: Vec; aim: Vec } {
+    const g = this.geom(arrow);
+    const [a, b] = g.outline as [Vec, Vec];
+    const aim = arrowEndAim(arrow.props.kind, a, b, arrow.props.bend, terminal, g.ends?.da, g.ends?.db, g.ends?.boxes);
+    return { tip: terminal === "end" ? b : a, aim };
+  }
+
+  /** "+" positions in page space, ARROW_ADD_OFFSET screen px past each loose tip. */
+  arrowAddDots(): Array<{ id: string; terminal: "start" | "end"; p: Vec }> {
+    const t = this.arrowAddTarget();
+    if (!t) return [];
+    const z = this.camera.z;
+    // Handles of whatever is selected (this arrow, or another shape when the arrow is only hovered).
+    const handles = this.handles();
+    const own = this.selection.has(t.arrow.id);
+    const out: Array<{ id: string; terminal: "start" | "end"; p: Vec }> = [];
+    for (const terminal of t.terminals) {
+      const { tip, aim } = this.arrowEndInfo(t.arrow, terminal);
+      const dx = tip.x - aim.x, dy = tip.y - aim.y;
+      const len = Math.hypot(dx, dy);
+      const u = len > 1e-9 ? { x: dx / len, y: dy / len } : { x: terminal === "end" ? 1 : -1, y: 0 };
+      const p = { x: tip.x + (u.x * ARROW_ADD_OFFSET) / z, y: tip.y + (u.y * ARROW_ADD_OFFSET) / z };
+      // Other handles (bend, future segment handles) win when close.
+      if (handles.some((h) => !(own && h.id === terminal) && dist(h.p, p) * z < 16)) continue;
+      out.push({ id: t.arrow.id, terminal, p });
+    }
+    return out;
+  }
+
+  /** "+" under a screen point. */
+  arrowAddAt(screen: Vec, touch = false): { id: string; terminal: "start" | "end" } | null {
+    const r = touch ? 18 : 11;
+    for (const d of this.arrowAddDots()) if (dist(this.pageToScreen(d.p), screen) <= r) return { id: d.id, terminal: d.terminal };
+    return null;
+  }
+
+  /**
+   * The shape a "+" click would add, positioned (writes nothing). `side`: where the arrow points;
+   * `contact`: where the arrow end meets the shape; `stepped`: pushed past an occupied spot.
+   */
+  arrowAddPlan(arrowId: string, terminal: "start" | "end"): { shape: ShapeRecord; side: QuickDir; contact: Vec; stepped: boolean } | null {
+    const arrow = this.store.getShape(arrowId);
+    if (arrow?.type !== "arrow" || !this.freeEnds(arrow).includes(terminal)) return null;
+    const other = this.bindingsOf(arrowId).find((b) => b.terminal !== terminal);
+    const src = other ? this.store.getShape(other.toId) : null;
+    const copy = src && (src.type === "geo" || src.type === "sticky") ? src : null;
+    // Loose arrow: the board's default node (theme), geo when the theme names none.
+    const node = copy ? null : this.defaultNode("geo");
+    const size = copy ? { w: copy.props.w, h: copy.props.h } : (() => {
+      const d = tools.defaultBox(this, node!.type, { x: 0, y: 0 });
+      return { w: d.w, h: d.h };
+    })();
+    const { tip, aim } = this.arrowEndInfo(arrow, terminal);
+    const side = arrowEndSide(aim, tip, terminal);
+    const first = boxAtArrowEnd(tip, side, size);
+    const occupied: Box[] = [];
+    for (const id of this.spatial.query(arrowEndReach(tip, side, size))) {
+      const o = this.store.getShape(id);
+      if (!o || o.type === "arrow" || o.type === "frame") continue;
+      occupied.push(this.geom(o).bounds);
+    }
+    const box = arrowEndBox(tip, side, size, occupied);
+    // Preview record (fixed id, no index): arrowAddShape allocates the real id and index.
+    const base = { id: ARROW_ADD_PREVIEW_ID, parentId: DEFAULT_PAGE_ID, index: "a0", x: box.x, y: box.y, rotation: 0, opacity: 1, isLocked: false, meta: {} };
+    let shape: ShapeRecord;
+    if (copy) shape = { ...base, type: copy.type, props: { ...copy.props, text: "" } } as ShapeRecord;
+    else {
+      shape = tools.buildBoxShape(this, node!.type, box, false, base);
+      if (node!.type === "geo" && shape.type === "geo") shape = { ...shape, props: { ...shape.props, geo: node!.geo } };
+    }
+    const frame = this.frameAt(boxCenter(box), new Set());
+    if (frame) shape.parentId = frame.id;
+    const contact = sideMidpoint(box, OPPOSITE_SIDE[side]);
+    return { shape, side, contact, stepped: box.x !== first.x || box.y !== first.y };
+  }
+
+  /** Add a shape at a loose arrow end (default: end, else start), bind it, select it and edit its text. */
+  arrowAddShape(arrowId: string, terminal?: "start" | "end"): string | null {
+    const t = terminal ?? this.arrowFreeEnd(arrowId);
+    if (!t) return null;
+    const plan = this.arrowAddPlan(arrowId, t);
+    if (!plan) return null;
+    const arrow = this.store.getShape(arrowId) as ShapeOf<"arrow">;
+    const { side, contact } = plan;
+    const shape = { ...plan.shape, id: createShapeId(), index: this.indexAbove(1)[0]! } as ShapeRecord;
+    const binding = this.makeBinding(arrowId, t, shape.id, EDGE_MIDPOINTS[OPPOSITE_SIDE[side]]);
+    // Keep the stored end at the contact, so the arrow stays put if the binding is removed later.
+    const rel = { x: contact.x - arrow.x, y: contact.y - arrow.y };
+    const cur = arrow.props[t];
+    const moved = Math.abs(cur.x - rel.x) > 1e-6 || Math.abs(cur.y - rel.y) > 1e-6;
+    const step = this.store.beginStep();
+    this.store.transact(() => {
+      this.store.put([shape]);
+      this.store.put([binding]);
+      if (moved) this.store.update(arrowId, { props: { [t]: rel } });
+    }, { merge: step });
+    // Board full: the store refused part of the write. Never leave half of it behind.
+    if (!this.allStored([shape.id, binding.id])) {
+      this.store.rollbackStep(step);
+      return null;
+    }
+    this.arrowAddId = null;
+    this.arrowAddHover = null;
+    this.setSelection([shape.id]);
+    this.quickId = shape.id;
+    this.quickHover = null;
+    this.ensureVisible(this.geom(shape).box);
+    this.textEditor.start(shape.id, false, step);
+    this.requestRender(false);
+    return shape.id;
+  }
+
+  /** Hide the arrow "+" hover (the pointer is on a quick dot). Always false. */
+  private clearArrowAddHover(): false {
+    if (this.arrowAddHover || this.arrowAddId) {
+      this.arrowAddHover = null;
+      this.arrowAddId = null;
+      this.requestRender(false);
+    }
+    return false;
+  }
+
+  /** Mouse hover for arrow "+": true if the pointer is on one. */
+  private updateArrowAddHover(info: PointerInfo, hoverShape: string | null): boolean {
+    const prevId = this.arrowAddId, prevHover = this.arrowAddHover;
+    const plus = this.arrowAddAt(info.screen);
+    if (plus) {
+      this.arrowAddHover = plus;
+      if (!this.selection.has(plus.id)) this.arrowAddId = plus.id;
+    } else {
+      this.arrowAddHover = null;
+      const hs = hoverShape ? this.store.getShape(hoverShape) : null;
+      if (this.freeEnds(hs).length) this.arrowAddId = hs!.id;
+      else if (this.arrowAddId) {
+        // Keep the "+" while the pointer travels from the line out to it.
+        const cur = this.store.getShape(this.arrowAddId);
+        const near = cur && expandBox(this.geom(cur).bounds, (ARROW_ADD_OFFSET + 14) / this.camera.z);
+        const p = info.page;
+        if (!near || p.x < near.x || p.y < near.y || p.x > near.x + near.w || p.y > near.y + near.h) this.arrowAddId = null;
+      }
+    }
+    const same = prevHover?.id === this.arrowAddHover?.id && prevHover?.terminal === this.arrowAddHover?.terminal;
+    if (prevId !== this.arrowAddId || !same) this.requestRender(false);
+    return !!plus;
   }
 
   handleAt(screen: Vec, touch = false): HandleId | null {
@@ -1343,6 +2173,7 @@ export class Editor {
     this.dirtyOverlay = true;
     this.schedule();
     this.textEditor.sync();
+    this.embeds.sync();
     for (const l of this.cameraListeners) l(this.camera);
     if (!opts.follow) for (const l of this.userCameraListeners) l();
   }
@@ -1405,15 +2236,41 @@ export class Editor {
   }
 
   private schedule() {
-    if (this.frame || this.destroyed) return;
+    if (this.frame || this.destroyed || this.suspended) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
+      this.tickFlow();
       if (this.dirtyScene) this.renderScene();
       if (this.dirtyOverlay) this.renderOverlay();
       this.dirtyScene = false;
       this.dirtyOverlay = false;
+      // After the flags reset: a request from inside renderOverlay would be wiped.
+      if (this.hoverFading) this.requestRender(false);
+      // Keep the play-through clock running (paused players stop the loop).
+      if (this.playback?.playing) this.scheduleFlow();
       for (const l of this.frameListeners) l();
     });
+  }
+
+  private flowTimer: ReturnType<typeof setTimeout> | 0 = 0;
+  /** Largest clock step the next flow tick may take (raised while sleeping through a still step). */
+  private flowMaxDt: number = FLOW.MAX_DT_MS;
+
+  /** Next play-through tick: every frame while it animates; under reduced motion, sleep until the next change. */
+  private scheduleFlow() {
+    if (this.flowTimer) clearTimeout(this.flowTimer);
+    this.flowTimer = 0;
+    const wait = this.playback?.idleMs() ?? 0;
+    if (wait <= FLOW.MAX_DT_MS) {
+      this.flowMaxDt = FLOW.MAX_DT_MS;
+      this.schedule();
+      return;
+    }
+    this.flowMaxDt = wait;
+    this.flowTimer = setTimeout(() => {
+      this.flowTimer = 0;
+      this.schedule();
+    }, wait);
   }
 
   private frameListeners = new Set<() => void>();
@@ -1446,7 +2303,40 @@ export class Editor {
   }
 
   renderEnv(zoom = this.camera.z): RenderEnv {
-    return { zoom, geom: this.geom, editingId: this.textEditor.editingId, faded: this.faded, animate: true };
+    return { zoom, geom: this.geom, editingId: this.textEditor.editingId, faded: this.faded, animate: true, engage: this.engageCard };
+  }
+
+  // ===================================================================
+  // Engage cards (activity, join card)
+  // ===================================================================
+  /** Live engage session info the cards draw with. Set by EngageHost; never stored on cards. */
+  engageCard: EngageCardContext = NO_ENGAGE;
+  /** Screen point under the mouse while it is over an activity card with hover detail (page point is derived at draw time, so pan and zoom stay right). */
+  cardPointer: Vec | null = null;
+  setEngageCard(c: EngageCardContext) {
+    const cur = this.engageCard;
+    if (cur.liveSessionId === c.liveSessionId && cur.joinUrl === c.joinUrl && cur.participants === c.participants) return;
+    this.engageCard = c;
+    if (this.store.shapes().some((s) => s.type === "activity" || s.type === "joincard")) this.requestRender();
+  }
+  private activityEditListeners = new Set<(id: string) => void>();
+  /** Double click on a draft or closed activity card asks the app to open its editor. */
+  subscribeActivityEdit(l: (id: string) => void) {
+    this.activityEditListeners.add(l);
+    return () => {
+      this.activityEditListeners.delete(l);
+    };
+  }
+  /** Open the editor for an activity card, or toast when it is live. */
+  editActivity(id: string): boolean {
+    const s = this.store.getShape(id);
+    if (s?.type !== "activity") return false;
+    if (cardState(s.results ?? null, this.engageCard.liveSessionId) === "open") {
+      this.toast("Stop the activity to edit it.");
+      return false;
+    }
+    for (const l of this.activityEditListeners) l(id);
+    return true;
   }
 
   private renderScene() {
@@ -1462,7 +2352,7 @@ export class Editor {
     if (t) for (const id of t.ids) visible.add(id);
     for (const id of this.selection) visible.add(id);
     // Frosted glass re-reads the canvas per surface: skip it while dragging on a crowded view.
-    const env = { ...this.renderEnv(), frost: !(this.isInteracting && visible.size > 150) };
+    const env: RenderEnv = { ...this.renderEnv(), frost: !(this.isInteracting && visible.size > 150), dim: this.flowDimFn() };
     beginMediaFrame();
     beginGlassFrame(60);
     for (const id of this.sortByZ(visible)) {
@@ -1481,6 +2371,33 @@ export class Editor {
         this.gifTimer = 0;
         this.requestRender();
       }, 66);
+    }
+  }
+
+  /** The shape whose hover effect is drawn now, or null. One place for the skip rules. */
+  private hoverTarget(): ShapeRecord | null {
+    const id = this.hoverId;
+    if (!id || this.tool !== "select" || this.selection.has(id) || this.isInteracting || this.faded.has(id) || this.textEditor.editingId === id) return null;
+    const s = this.store.getShape(id);
+    return s && !this.isHidden(s) ? s : null;
+  }
+
+  /** Hover detail of the activity card under the mouse, drawn in page space on the overlay. */
+  private renderCardHover(ctx: CanvasRenderingContext2D) {
+    const pt = this.cardPointer;
+    const s = this.hoverId && pt && !this.interaction && this.tool === "select" ? this.store.getShape(this.hoverId) : null;
+    if (!s || s.type !== "activity") return;
+    // Pan or zoom may have moved the card away from a resting mouse.
+    const page = this.screenToPage(pt!);
+    if (this.getShapeAt(page)?.id !== s.id) return;
+    const z = this.camera.z;
+    const o = this.pageToScreen({ x: 0, y: 0 });
+    ctx.save();
+    try {
+      ctx.setTransform(this.dpr * z, 0, 0, this.dpr * z, this.dpr * o.x, this.dpr * o.y);
+      drawActivityHover(ctx, s, { zoom: z, engage: this.engageCard }, page);
+    } finally {
+      ctx.restore();
     }
   }
 
@@ -1503,23 +2420,38 @@ export class Editor {
       if (closed) ctx.closePath();
     };
     this.renderPlacePreview(ctx);
+    // Hover: the theme's ring/glow/shadow along the drawn outline, fading in.
+    const hs = this.hoverTarget();
+    if ((hs?.id ?? null) !== this.hoverShown) {
+      this.hoverShown = hs?.id ?? null;
+      this.hoverT0 = performance.now();
+    }
+    this.hoverFading = false;
+    if (hs && hs.id !== this.bindHintId) {
+      const g = this.geom(hs);
+      const paint = hoverPaint(ACTIVE_THEME, { node: hs.type === "sticky" || hs.type === "geo", zoom: this.camera.z, motionOff: this.reduceMotion });
+      const alpha = hoverAlpha(performance.now(), this.hoverT0, paint.fadeMs);
+      const pts = (g.closed ? this.contactGeom(hs).outline : g.path ?? g.outline).map(toS);
+      drawHover(ctx, pts, g.closed, paint, { alpha, scale: this.camera.z, dpr, w: this.width, h: this.height });
+      this.hoverFading = alpha < 1;
+    }
+    this.renderCardHover(ctx);
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = ACCENT;
-    // Hover and binding hints
-    for (const id of [this.hoverId, this.bindHintId]) {
-      if (!id || this.selection.has(id)) continue;
-      const s = this.store.getShape(id);
-      if (!s) continue;
-      const g = this.geom(s);
-      ctx.lineWidth = id === this.bindHintId ? 3 : 1.5;
-      ctx.globalAlpha = id === this.bindHintId ? 0.6 : 0.5;
+    // Binding hint (arrow drag target)
+    const bid = this.bindHintId;
+    const bs = bid && !this.selection.has(bid) ? this.store.getShape(bid) : undefined;
+    if (bs) {
+      const g = this.geom(bs);
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.6;
       poly(g.closed ? boxCorners(g.box, g.rotation) : g.path ?? g.outline, g.closed);
       ctx.stroke();
       ctx.globalAlpha = 1;
-      if (id === this.bindHintId && g.closed) {
+      if (g.closed) {
         // Side midpoints: where a new connection attaches by default.
         ctx.fillStyle = ACCENT;
-        const cg = this.contactGeom(s);
+        const cg = this.contactGeom(bs);
         // Every point a connection snaps to (vertices and edge midpoints of polygon shapes).
         for (const sp of snapPoints(cg)) {
           const m = toS(nearestOnOutline(sp, cg.outline).point);
@@ -1567,7 +2499,23 @@ export class Editor {
         ctx.stroke();
       }
     }
+    if (this.playback) {
+      drawFlowOverlay(ctx, this.playback, {
+        shape: (id) => {
+          const s = this.store.getShape(id);
+          return s && !this.isHidden(s) ? s : undefined;
+        },
+        geom: this.geom,
+        contactGeom: (s) => this.contactGeom(s),
+        startNode: (a) => this.bindingsOf(a).find((b) => b.terminal === "start")?.toId,
+        toS,
+        zoom: this.camera.z,
+        viewport: this.viewport,
+      });
+    }
     this.renderQuick(ctx);
+    this.renderArrowAdd(ctx);
+    this.renderFlow(ctx);
     if (this.interaction instanceof tools.FreeRotateInteraction) this.renderFreeRotate(ctx, this.interaction);
     // Marquee
     if (this.marquee) {
@@ -1591,13 +2539,41 @@ export class Editor {
         ctx.stroke();
       }
     }
+    // Text command ghost: where the command's result will land.
+    if (this.commandGhost) {
+      const g = this.commandGhost;
+      const a = this.pageToScreen({ x: g.x, y: g.y });
+      ctx.save();
+      ctx.strokeStyle = ACCENT;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(Math.round(a.x) + 0.5, Math.round(a.y) + 0.5, g.w * this.camera.z, g.h * this.camera.z);
+      ctx.restore();
+    }
     if (this.peers.length) this.renderPeers(ctx, poly);
+  }
+
+  /** Show (or with null, clear) the text command ghost outline. */
+  setCommandGhost(b: Box | null) {
+    this.commandGhost = b ? { ...b } : null;
+    this.requestRender(false);
+  }
+
+  /** Where a text command lands: the mouse pointer if it is over the board, else the viewport centre. */
+  commandAnchor(): Vec {
+    const p = this.lastPointer;
+    if (this.pointerOnCanvas && p.x >= 0 && p.y >= 0 && p.x <= this.width && p.y <= this.height) return this.screenToPage(p);
+    return boxCenter(this.viewport);
   }
 
   /** Translucent ghost of the shape a click would place, under the cursor. */
   private renderPlacePreview(ctx: CanvasRenderingContext2D) {
     const s = this.placePreview();
-    if (!s) return;
+    if (s) this.renderGhost(ctx, s);
+  }
+
+  /** Draw a record that is not in the store (a ghost), in page space. */
+  private renderGhost(ctx: CanvasRenderingContext2D, s: ShapeRecord) {
     const { dpr, camera: c } = this;
     const resolve = this.resolveArrow;
     ctx.save();
@@ -1635,13 +2611,76 @@ export class Editor {
     ctx.restore();
   }
 
+  /** Dashed outline on the fork shape while a fast build branch is active. */
+  private renderFlow(ctx: CanvasRenderingContext2D) {
+    const id = this.flow?.fork;
+    const s = id ? this.store.getShape(id) : null;
+    if (!s) return;
+    const b = this.geom(s).bounds;
+    const tl = this.pageToScreen({ x: b.x, y: b.y });
+    const pad = 4;
+    ctx.save();
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(tl.x - pad, tl.y - pad, b.w * this.camera.z + pad * 2, b.h * this.camera.z + pad * 2);
+    ctx.restore();
+  }
+
+  /** Arrow "+" dots; on hover, a ghost of the shape a click adds (and a dashed lead if it was pushed along). */
+  private renderArrowAdd(ctx: CanvasRenderingContext2D) {
+    const dots = this.arrowAddDots();
+    if (!dots.length) return;
+    const hov = this.arrowAddHover;
+    const on = hov && dots.some((d) => d.id === hov.id && d.terminal === hov.terminal) ? hov : null;
+    const plan = on ? this.arrowAddPlan(on.id, on.terminal) : null;
+    if (plan) {
+      this.renderGhost(ctx, { ...plan.shape, id: tools.PLACE_PREVIEW_ID, opacity: tools.PREVIEW_OPACITY } as ShapeRecord);
+      if (plan.stepped) {
+        const arrow = this.store.getShape(on!.id) as ShapeOf<"arrow">;
+        const a = this.pageToScreen(this.arrowEndInfo(arrow, on!.terminal).tip);
+        const b = this.pageToScreen(plan.contact);
+        ctx.save();
+        ctx.strokeStyle = ACCENT;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    ctx.save();
+    ctx.lineWidth = 1.5;
+    for (const d of dots) {
+      const p = this.pageToScreen(d.p);
+      const hot = !!on && d.id === on.id && d.terminal === on.terminal;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, hot ? 7 : 5, 0, Math.PI * 2);
+      ctx.fillStyle = hot ? ACCENT : HANDLE_FILL;
+      ctx.strokeStyle = ACCENT;
+      ctx.fill();
+      ctx.stroke();
+      const k = hot ? 3.5 : 2.5;
+      ctx.beginPath();
+      ctx.moveTo(p.x - k, p.y);
+      ctx.lineTo(p.x + k, p.y);
+      ctx.moveTo(p.x, p.y - k);
+      ctx.lineTo(p.x, p.y + k);
+      ctx.strokeStyle = hot ? HANDLE_FILL : ACCENT;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private renderQuick(ctx: CanvasRenderingContext2D) {
     const s = this.quickTarget();
     if (!s) return;
     ctx.save();
     if (this.quickHover) {
       // Ghost of the shape a click would add, with its arrow.
-      const box = this.quickBox(s, this.quickHover);
+      const box = this.quickBox(s, this.quickHover, this.quickMode(s.id, this.quickBranch));
       const a = this.pageToScreen(boxCenter(this.geom(s).box));
       const tl = this.pageToScreen({ x: box.x, y: box.y });
       const w = box.w * this.camera.z, h = box.h * this.camera.z;
@@ -1744,15 +2783,77 @@ export class Editor {
   // ===================================================================
   // Selection and tools
   // ===================================================================
-  setSelection(ids: Iterable<string>) {
-    const next = new Set([...ids].filter((id) => {
+  private selectable(ids: Iterable<string>): string[] {
+    return [...ids].filter((id) => {
       const s = this.store.getShape(id);
       return !!s && !this.isHidden(s);
-    }));
-    if (next.size === this.selection.size && [...next].every((id) => this.selection.has(id))) return;
+    });
+  }
+
+  /**
+   * Programmatic selection. Ids already selected keep their place; new ids follow
+   * in the given order and are "not picked", so the click order becomes unknown.
+   */
+  setSelection(ids: Iterable<string>) {
+    const want = new Set(this.selectable(ids));
+    const next = new Set<string>();
+    for (const id of this.selection) if (want.has(id)) next.add(id);
+    for (const id of want) next.add(id);
+    const picked = new Set([...this.picked].filter((id) => next.has(id)));
+    this.commitSelection(next, picked);
+  }
+
+  /** Click path: select ids as one pick. "replace" drops the rest; "add" appends ids not yet selected. */
+  pick(ids: readonly string[], mode: "replace" | "add") {
+    const sorted = this.sortByZ(new Set(this.selectable(ids)));
+    if (mode === "replace") {
+      this.commitSelection(new Set(sorted), new Set(sorted));
+      return;
+    }
+    const next = new Set(this.selection);
+    const picked = new Set(this.picked);
+    for (const id of sorted) {
+      if (next.has(id)) continue;
+      next.add(id);
+      picked.add(id);
+    }
+    this.commitSelection(next, picked);
+  }
+
+  private commitSelection(next: Set<string>, picked: Set<string>) {
+    const open = this.embeds.activeId;
+    if (open && !(next.size === 1 && next.has(open))) this.embeds.stop({ focus: false });
+    const was = this.selectionOrdered;
+    const cur = [...this.selection];
+    const same = next.size === cur.length && [...next].every((id, i) => cur[i] === id);
     this.selection = next;
+    this.picked = picked;
+    if (same && was === this.selectionOrdered) return;
     this.requestRender(false);
     this.emitUi();
+  }
+
+  /** Selection plus click-order status, for interactions that may roll back. */
+  selectionSnapshot(): SelectionSnapshot {
+    return { ids: [...this.selection], picked: [...this.picked] };
+  }
+
+  /** Select `snap.ids` in that order (duplicates keep the first); only ids in `snap.picked` count as picked. */
+  restoreSelection(snap: SelectionSnapshot) {
+    const next = new Set(this.selectable(snap.ids));
+    this.commitSelection(next, new Set(snap.picked.filter((id) => next.has(id))));
+  }
+
+  /** True when every selected shape was added by a click, so the order of `selection` is click order. */
+  get selectionOrdered(): boolean {
+    if (!this.selection.size) return false;
+    for (const id of this.selection) if (!this.picked.has(id)) return false;
+    return true;
+  }
+
+  /** Selected ids in click order, or null when the order is not known (marquee, select all, ...). */
+  orderedSelection(): string[] | null {
+    return this.selectionOrdered ? [...this.selection] : null;
   }
 
   selectAll() {
@@ -1761,16 +2862,24 @@ export class Editor {
   }
 
   setTool(tool: ToolId, geo?: GeoKind) {
+    this.toolPristine = false;
+    if (this.readOnly) return;
     if (this.interaction) this.cancelInteraction();
     this.textEditor.stop();
+    if (this.embeds.activeId) this.embeds.stop({ focus: false });
     this.tool = tool;
     this.panelPick = null;
     this.quickId = null;
     this.quickHover = null;
+    this.arrowAddId = null;
+    this.arrowAddHover = null;
     if (!tools.isBoxTool(tool) && tool !== "icon") this.placeAt = null;
     this.pendingIcon = null;
     if (geo) this.geoKind = geo;
-    if (tool !== "select" && tool !== "hand") this.setSelection([]);
+    if (tool !== "select" && tool !== "hand") {
+      this.setSelection([]);
+      this.stopFlow();
+    }
     this.updateCursor();
     this.emitUi();
   }
@@ -1962,6 +3071,75 @@ export class Editor {
     const href = safeLinkHref((s.props as Record<string, unknown>).link);
     if (!href) return this.toast("This link can't be opened.");
     window.open(href, "_blank", "noopener,noreferrer");
+  }
+
+  /** Open an embed's normal page in a new tab. */
+  openEmbedInTab(id: string) {
+    const s = this.store.getShape(id);
+    let href: string | null = null;
+    if (s?.type === "embed") {
+      try {
+        href = safeLinkHref(embedOpenUrl(s.props.source));
+      } catch {
+        href = null;
+      }
+    }
+    if (!href) return this.toast("This link can't be opened.");
+    window.open(href, "_blank", "noopener,noreferrer");
+  }
+
+  /** Show an embed live over its card (only one at a time). Never writes to the board. */
+  activateEmbed(id: string) {
+    const s = this.store.getShape(id);
+    if (!s || s.type !== "embed") return;
+    if (!this.embeds.canEmbed(id)) {
+      if (s.props.source.provider === "web" && !EMBED_ANY_URL) return this.openEmbedInTab(id);
+      return this.toast("This link can't be embedded.");
+    }
+    const z = this.camera.z;
+    const p = this.pageToScreen({ x: s.x, y: s.y });
+    const w = s.props.w * z;
+    const h = s.props.h * z;
+    if (w < 320 || h < 180 || p.x < 0 || p.y < 0 || p.x + w > this.width || p.y + h > this.height) {
+      // Too small or partly off screen: bring the card into view first.
+      const box = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
+      this.setCamera(fitBounds(box, this.width, this.height, 64, Math.max(z, 320 / s.props.w, 180 / s.props.h)));
+    }
+    if (!this.embeds.start(id)) this.toast("This link can't be embedded.");
+  }
+
+  closeEmbed() {
+    this.embeds.stop();
+  }
+
+  get activeEmbedId(): string | null {
+    return this.embeds.activeId;
+  }
+
+  /** Replace an embed card with a sticky holding its page URL (one undo step). */
+  embedToNote(id: string) {
+    const s = this.store.getShape(id);
+    if (!s || s.type !== "embed" || s.isLocked) return;
+    let url: string;
+    try {
+      url = embedOpenUrl(s.props.source);
+    } catch {
+      return;
+    }
+    if (this.embeds.activeId === id) this.embeds.stop({ focus: false });
+    const c = boxCenter(this.geom(s).box);
+    const note: ShapeOf<"sticky"> = {
+      ...this.baseShape(c.x - STICKY_SIZE / 2, c.y - STICKY_SIZE / 2),
+      type: "sticky",
+      parentId: s.parentId,
+      props: { w: STICKY_SIZE, h: STICKY_SIZE, color: this.styles.stickyColor, size: "m", align: "middle", text: url },
+    };
+    // One transaction = one undo step. Delete first so a board at MAX_RECORDS still has room for the note.
+    this.store.transact(() => {
+      this.deleteShapes([id]);
+      this.store.put([note]);
+    });
+    if (this.store.getShape(note.id)) this.setSelection([note.id]);
   }
 
   /** Ask the context toolbar to open a panel for the selection. */
@@ -2211,10 +3389,44 @@ export class Editor {
     return parsed;
   }
 
+  /**
+   * Place a web embed card from a parsed link at the viewport center (or `at`),
+   * about 480 screen px wide, select it and switch to Select.
+   */
+  insertEmbed(ref: EmbedRef, at?: Vec): ShapeRecord | null {
+    const c = at ?? boxCenter(this.viewport);
+    const w = Math.round(Math.min(4000, Math.max(160, 480 / this.camera.z)));
+    const h = Math.max(1, Math.round((w * ref.h) / ref.w));
+    const s: ShapeOf<"embed"> = {
+      ...this.baseShape(c.x - w / 2, c.y - h / 2), type: "embed",
+      props: { w, h, title: ref.title.slice(0, 200), source: ref.source },
+    };
+    const parsed = parseRecord(s);
+    if (!parsed || !isShape(parsed)) return null;
+    const frame = this.frameAt(c, new Set());
+    if (frame) parsed.parentId = frame.id;
+    this.store.put([parsed]);
+    this.setTool("select");
+    this.setSelection([parsed.id]);
+    return parsed;
+  }
+
   deleteShapes(ids: Iterable<string>) {
     const del = new Set<string>();
     for (const id of ids) if (this.store.getShape(id)) del.add(id);
     if (!del.size) return;
+    // Frames nested in a deleted frame go with it (swimlane lanes); other contents return to the page.
+    const frames = [...del].filter((id) => this.store.getShape(id)?.type === "frame");
+    while (frames.length) {
+      const id = frames.pop()!;
+      for (const c of this.childrenOf(id)) {
+        const cs = this.store.getShape(c);
+        if (cs?.type === "frame" && !cs.isLocked && !del.has(c)) {
+          del.add(c);
+          frames.push(c);
+        }
+      }
+    }
     this.textEditor.stop();
     this.store.transact(() => {
       // Freeze arrows whose targets disappear; drop their bindings.
@@ -2333,9 +3545,10 @@ export class Editor {
     const keys = this.indexAbove(sorted.length);
     const out: AnyRecord[] = sorted.map((s, i) => {
       const parent = idMap.get(s.parentId);
-      return {
+      // Copies of activity cards start as drafts: their results stay with the original.
+      return withoutResults({
         ...s, id: idMap.get(s.id)!, parentId: parent ?? DEFAULT_PAGE_ID, index: keys[i]!, x: s.x + dx, y: s.y + dy, meta: regroup(s.meta),
-      } as ShapeRecord;
+      } as ShapeRecord);
     });
     for (const b of bindings) {
       const from = idMap.get(b.fromId);
@@ -2416,6 +3629,7 @@ export class Editor {
       shift: e.shiftKey,
       alt: e.altKey,
       mod: e.ctrlKey || e.metaKey,
+      toggle: toggleMod(e, isMac()),
       button: e.button,
       pointerType: pe.pointerType ?? "mouse",
       pressure: pe.pointerType === "pen" ? pe.pressure || 0.5 : 0.5,
@@ -2435,13 +3649,22 @@ export class Editor {
     on(el, "pointermove", this.onPointerMove);
     on(el, "pointerup", this.onPointerUp);
     on(el, "pointercancel", this.onPointerCancel);
-    on(el, "pointerleave", () => this.setPlaceAt(null));
-    on(el, "contextmenu", this.onContextMenu);
+    on(el, "pointerleave", () => {
+      this.pointerOnCanvas = false;
+      this.setPlaceAt(null);
+      if (this.cardPointer) {
+        this.cardPointer = null;
+        this.requestRender(false);
+      }
+    });
+    on(el, "contextmenu", this.readOnly ? (e: MouseEvent) => e.preventDefault() : this.onContextMenu);
     on(this.container, "wheel", this.onWheel, { passive: false });
     on(this.container, "gesturestart", this.onGesture, { passive: false } as AddEventListenerOptions);
     on(this.container, "gesturechange", this.onGesture, { passive: false } as AddEventListenerOptions);
+    if (this.readOnly) return;
     // Stop browser zoom from pinch/Ctrl+wheel over the UI chrome too.
     on(window, "wheel", (e: WheelEvent) => e.ctrlKey && e.preventDefault(), { passive: false });
+    on(window, "keydown", this.onKeyDownCapture, { capture: true });
     on(window, "keydown", this.onKeyDown);
     on(window, "keyup", this.onKeyUp);
     on(window, "blur", () => {
@@ -2458,6 +3681,8 @@ export class Editor {
     e.preventDefault();
     this.overlayCanvas.focus({ preventScroll: true });
     if (this.textEditor.editingId) this.textEditor.stop();
+    this.flowTap = null;
+    if (this.embeds.activeId) this.embeds.stop({ focus: false });
     const info = this.pointerInfo(e);
     this.pointers.set(e.pointerId, info.screen);
     this.lastPointer = info.screen;
@@ -2487,6 +3712,8 @@ export class Editor {
       return;
     }
     if (this.interaction) this.cancelInteraction();
+    // macOS Ctrl+click is a right-click: the contextmenu event opens our menu.
+    if (isMacSecondaryClick(e, isMac())) return;
 
     const now = performance.now();
     const isDouble = now - this.lastDown.t < 450 && dist(this.lastDown.p, info.screen) < 8;
@@ -2511,10 +3738,12 @@ export class Editor {
       else this.setTool("select");
       return;
     }
-    if (isDouble && this.tool === "select") {
+    if (isDouble && this.tool === "select" && !info.shift && !info.toggle && !info.alt) {
       this.onDoubleClick(info);
       return;
     }
+    // A tap on empty canvas stops a play-through (checked on release: drags don't).
+    if (this.playback && this.tool === "select" && !this.getShapeAt(info.page)) this.flowTap = info.screen;
     this.interaction = tools.startInteraction(this, info);
     this.requestRender(false);
   };
@@ -2522,6 +3751,7 @@ export class Editor {
   private onPointerMove = (e: PointerEvent) => {
     const info = this.pointerInfo(e);
     this.lastPointer = info.screen;
+    this.pointerOnCanvas = e.pointerType !== "touch";
     if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, info.screen);
     if (this.pinch && this.pointers.size >= 2) {
       const [a, b] = [...this.pointers.values()] as [Vec, Vec];
@@ -2540,10 +3770,19 @@ export class Editor {
     if (e.pointerType === "mouse" && this.tool === "select") {
       const handle = this.handleAt(info.screen);
       const hover = handle ? null : this.getShapeAt(info.page)?.id ?? null;
-      const onDot = this.updateQuickHover(info, hover);
+      const onQuick = this.updateQuickHover(info, hover);
+      const onPlus = onQuick ? this.clearArrowAddHover() : this.updateArrowAddHover(info, hover);
+      const onDot = onQuick || onPlus;
       const shown = onDot ? null : hover;
       if (shown !== this.hoverId) {
         this.hoverId = shown;
+        this.requestRender(false);
+      }
+      // Activity cards may show detail under the pointer (overlay only).
+      const hs = shown ? this.store.getShape(shown) : undefined;
+      const onCard = hs?.type === "activity" && canvasKinds.get((hs.props.def as { kind?: unknown }).kind)?.drawHover ? info.screen : null;
+      if (onCard || this.cardPointer) {
+        this.cardPointer = onCard;
         this.requestRender(false);
       }
       // On a selected elbow's segment: the cursor shows it can be shifted.
@@ -2560,6 +3799,8 @@ export class Editor {
       return;
     }
     const info = this.pointerInfo(e);
+    if (this.flowTap && dist(this.flowTap, info.screen) < 8) this.stopFlow();
+    this.flowTap = null;
     const it = this.interaction;
     this.interaction = null;
     it?.up(info);
@@ -2588,20 +3829,34 @@ export class Editor {
   }
 
   private onDoubleClick(info: PointerInfo) {
+    const top = this.getShapeAt(info.page, { includeLocked: true });
+    if (top?.type === "embed") {
+      this.setSelection([top.id]);
+      // A generic site never loads on double-click: a peer could place a locked one over other
+      // shapes so a stray double-click loads their page. It needs the explicit button or Enter.
+      if (top.props.source.provider === "web") {
+        this.toast(EMBED_ANY_URL ? "Press Enter or use \u201cShow site here\u201d to load this site." : "Use \u201cOpen in new tab\u201d to visit this site.");
+      } else this.activateEmbed(top.id);
+      return;
+    }
     const hit = this.getShapeAt(info.page);
     if (hit) {
       if (hit.type === "sticky" || hit.type === "text" || hit.type === "geo" || hit.type === "frame" || hit.type === "arrow") {
         this.setSelection([hit.id]);
         this.textEditor.start(hit.id, true);
+      } else if (hit.type === "activity") {
+        this.setSelection([hit.id]);
+        this.editActivity(hit.id);
       }
       return;
     }
     const step = this.store.beginStep();
-    const s = this.createSticky(info.page);
+    const s = this.createDefaultNode(info.page);
     this.setSelection([s.id]);
     this.textEditor.start(s.id, false, step);
   }
 
+  /** Also fires for macOS Ctrl+click, which `onPointerDown` ignores as a click. */
   private onContextMenu = (e: MouseEvent) => {
     e.preventDefault();
     if (this.interaction || this.pinch) return;
@@ -2648,9 +3903,7 @@ export class Editor {
   };
 
   private isTypingTarget(t: EventTarget | null) {
-    const el = t as HTMLElement | null;
-    if (!el || !el.tagName) return false;
-    return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable || el.tagName === "SELECT";
+    return isTypingTarget(t);
   }
 
   /** True when a key press is aimed at the board, not at a focused control. */
@@ -2668,10 +3921,37 @@ export class Editor {
     );
   }
 
+  /**
+   * Suspend while another editor (the version preview) is on screen: the live one keeps
+   * tracking the store but ignores keys and clipboard, and neither renders nor changes the theme.
+   */
+  setSuspended(on: boolean) {
+    if (on === this.suspended || this.destroyed) return;
+    if (on) {
+      if (this.interaction) this.cancelInteraction();
+      this.textEditor.stop();
+      this.spaceHeld = false;
+      this.pointers.clear();
+      this.pinch = null;
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      this.suspended = true;
+      return;
+    }
+    this.suspended = false;
+    this.syncTheme();
+    this.rebuildAll();
+    this.requestRender();
+    this.emitUi();
+  }
+
+  get isSuspended() {
+    return this.suspended;
+  }
+
   private onKeyDown = (e: KeyboardEvent) => {
-    if (this.isTypingTarget(e.target)) return;
+    if (this.suspended || this.isTypingTarget(e.target)) return;
     const mod = e.ctrlKey || e.metaKey;
-    const key = e.key.toLowerCase();
     // Plain keys on a focused button, link or menu belong to that control.
     if (!mod && !this.isCanvasTarget(e.target)) return;
     // Modifier shortcuts work from toolbar buttons too, but never inside menus or links.
@@ -2679,7 +3959,8 @@ export class Editor {
       const el = e.target as HTMLElement;
       if (el.tagName === "A" || el.closest?.("[role=menu], [role=dialog], a")) return;
     }
-    if (e.code === "Space") {
+    // Bare Space only: Space with a modifier may be a custom shortcut.
+    if (e.code === "Space" && !mod && !e.altKey && !e.shiftKey) {
       if (!this.spaceHeld) {
         this.spaceHeld = true;
         this.updateCursor();
@@ -2687,103 +3968,16 @@ export class Editor {
       e.preventDefault();
       return;
     }
-    if (handleCommandKey(this, e)) return;
-    if (mod) {
-      switch (key) {
-        case "z":
-          e.preventDefault();
-          if (e.shiftKey) this.redo();
-          else this.undo();
-          return;
-        case "y":
-          e.preventDefault();
-          this.redo();
-          return;
-        case "d":
-          e.preventDefault();
-          this.duplicate();
-          return;
-        case "a":
-          e.preventDefault();
-          this.selectAll();
-          return;
-        case "0":
-          e.preventDefault();
-          this.resetZoom();
-          return;
-        case "=":
-        case "+":
-          e.preventDefault();
-          this.zoomStep(1);
-          return;
-        case "-":
-          e.preventDefault();
-          this.zoomStep(-1);
-          return;
-      }
-      return; // let copy/cut/paste and browser shortcuts through
-    }
-    if (e.altKey) return;
-    if (e.shiftKey && e.code === "Digit1") {
-      e.preventDefault();
-      this.zoomToFit();
-      return;
-    }
-    if (e.shiftKey && e.code === "Digit0") {
-      e.preventDefault();
-      this.resetZoom();
-      return;
-    }
-    switch (e.key) {
-      case "Escape":
-        if (this.interaction) this.cancelInteraction();
-        else if (this.selection.size) this.setSelection([]);
-        else if (this.tool !== "select") this.setTool("select");
-        return;
-      case "Delete":
-      case "Backspace":
-        e.preventDefault();
-        this.deleteSelection();
-        return;
-      case "Enter": {
-        const [only] = this.selection;
-        if (this.selection.size === 1 && only) {
-          e.preventDefault();
-          this.textEditor.start(only, true);
-        }
-        return;
-      }
-      case "ArrowLeft":
-      case "ArrowRight":
-      case "ArrowUp":
-      case "ArrowDown": {
-        if (!this.selection.size) return;
-        e.preventDefault();
-        const step = e.shiftKey ? 10 : 1;
-        const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]!;
-        this.nudge(d[0]!, d[1]!);
-        return;
-      }
-      case "]":
-        this.bringToFront();
-        return;
-      case "[":
-        this.sendToBack();
-        return;
-    }
-    if (e.shiftKey) return;
-    const toolKeys: Record<string, [ToolId, GeoKind?]> = {
-      v: ["select"], h: ["hand"], n: ["sticky"], t: ["text"], r: ["geo", "rectangle"], o: ["geo", "ellipse"],
-      d: ["geo", "diamond"], a: ["arrow"], p: ["draw"], e: ["eraser"], f: ["frame"], c: ["comment"],
-    };
-    const tk = toolKeys[key];
-    if (tk) {
-      e.preventDefault();
-      this.setTool(tk[0], tk[1]);
-    }
+    this.keymap.dispatchBoard(e);
+  };
+
+  /** Capture phase: modal scopes (presenting...) and app-wide keys (Ctrl/Cmd+S). */
+  private onKeyDownCapture = (e: KeyboardEvent) => {
+    this.keymap.dispatchCapture(e);
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
+    if (this.suspended) return;
     if (e.code === "Space") {
       this.spaceHeld = false;
       this.updateCursor();
@@ -2791,6 +3985,7 @@ export class Editor {
   };
 
   private onCopy(e: ClipboardEvent, cut: boolean) {
+    if (this.suspended) return;
     if (this.isTypingTarget(document.activeElement) || this.textEditor.editingId) return;
     if (!this.selection.size || !e.clipboardData) return;
     const recs = this.collectRecords(this.selection);
@@ -2800,6 +3995,7 @@ export class Editor {
   }
 
   private onPaste = (e: ClipboardEvent) => {
+    if (this.suspended) return;
     if (this.isTypingTarget(document.activeElement) || this.textEditor.editingId) return;
     if (!e.clipboardData) return;
     const res = readClipboardEvent(e.clipboardData);
@@ -2807,16 +4003,24 @@ export class Editor {
     e.preventDefault();
     if (res.kind === "records") this.pasteRecords(res.records);
     else if (/^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(res.text) && this.pasteSvg(res.text)) return;
-    else this.pasteLines(res.text);
+    else {
+      const ref = embedRefFromText(res.text);
+      if (ref) return void this.insertEmbed(ref);
+      this.pasteLines(res.text);
+    }
   };
 
   destroy() {
     this.destroyed = true;
     this.interaction = null;
+    this.flow = null;
+    this.playback = null;
     cancelAnimationFrame(this.frame);
     clearTimeout(this.toastTimer);
     if (this.gifTimer) clearTimeout(this.gifTimer);
+    if (this.flowTimer) clearTimeout(this.flowTimer);
     this.textEditor.destroy();
+    this.embeds.destroy();
     for (const d of this.disposers) d();
     this.sceneCanvas.remove();
     this.overlayCanvas.remove();

@@ -37,9 +37,9 @@ export interface Turnable {
   geom: ShapeGeom;
 }
 
-/** Shapes rotate/flip can change: not frames, not locked. */
+/** Shapes rotate/flip can change: not frames or embeds (they never rotate), not locked. */
 export function canTurn(s: ShapeRecord): boolean {
-  return !s.isLocked && s.type !== "frame";
+  return !s.isLocked && s.type !== "frame" && s.type !== "embed" && s.type !== "activity" && s.type !== "joincard";
 }
 
 /** Center of the shapes' combined (turned) boxes; one shape turns around its own center. */

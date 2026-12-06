@@ -13,7 +13,8 @@ import { CommentStore, MAX_MENTION_NAMES, localAuthorId, splitMentions, type Thr
 import { imageToDataUrl } from "../comments/image";
 import { readIndex, requestOpenThread, saveBoard, takeOpenThread, type IndexedBoard } from "../comments/boardIndex";
 import { Icon } from "./icons";
-import { useUi } from "./useEditor";
+import { useAction, useUi, useKeymapVersion } from "./useEditor";
+import { kbd } from "../engine/keymap";
 
 type Pos = Pick<CommentThread, "x" | "y" | "anchor">;
 
@@ -419,26 +420,19 @@ export function CommentsLayer({ editor, live, comments }: { editor: Editor; live
   }, [editor]);
 
   // Shift+C shows or hides comments.
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyC" && editor.isCanvasTarget(e.target)) {
-        e.preventDefault();
-        setVisibleState((v) => {
-          const n = !v;
-          try {
-            localStorage.setItem(VISIBLE_KEY, n ? "1" : "0");
-          } catch {
-            /* private mode */
-          }
-          if (!n) setOpenId(null);
-          editor.toast(n ? "Comments shown" : "Comments hidden");
-          return n;
-        });
+  useAction(editor, "view.comments", () => {
+    setVisibleState((v) => {
+      const n = !v;
+      try {
+        localStorage.setItem(VISIBLE_KEY, n ? "1" : "0");
+      } catch {
+        /* private mode */
       }
-    };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [editor]);
+      if (!n) setOpenId(null);
+      editor.toast(n ? "Comments shown" : "Comments hidden");
+      return n;
+    });
+  });
 
   const shown = useMemo(
     () => (visible ? threads.filter((t) => !t.resolved || showResolved || t.id === openId) : []),
@@ -723,6 +717,7 @@ function UpdatesPanel({
   onFocus(t: ThreadView): void;
   onNewComment(): void;
 }) {
+  useKeymapVersion(); // labels follow custom shortcuts
   const [tab, setTab] = useState<"here" | "elsewhere">("here");
   const [menu, setMenu] = useState<"filter" | "settings" | null>(null);
   const [others, setOthers] = useState<IndexedBoard[]>([]);
@@ -797,7 +792,7 @@ function UpdatesPanel({
             <div className="ob-cmt-menu" role="group" aria-label="Settings">
               <label className="ob-cmt-check">
                 <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />
-                Show comments on board <kbd>Shift+C</kbd>
+                Show comments on board {kbd("view.comments") && <kbd>{kbd("view.comments")}</kbd>}
               </label>
             </div>
           )}
