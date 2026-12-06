@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { Editor } from "../engine/editor";
 import { setKeyOverrides } from "../engine/keymap";
 import { TOOLBAR_KEY } from "../prefs/toolbarLayout";
+import { INTRO_KEY } from "../ui/IntroDialog";
 import * as lib from "../store/library";
 import TutorialBoard from "./TutorialBoard";
 import { TOUR_ANCHORS } from "./anchors";
@@ -63,6 +64,12 @@ describe("TutorialBoard", () => {
     // The comment tool is hidden and Customize is off.
     expect(host.querySelector('.ob-toolbar [data-tb-id="comment"]')).toBeNull();
     expect(host.querySelector('[aria-label="Customize toolbar"]')).toBeNull();
+  });
+
+  it("a direct ?tour= visit marks the welcome intro seen", async () => {
+    expect(localStorage.getItem(INTRO_KEY)).toBeNull();
+    await render("move-around");
+    expect(localStorage.getItem(INTRO_KEY)).toBe("1");
   });
 
   it("card is a non-modal dialog with labelled title and body", async () => {
