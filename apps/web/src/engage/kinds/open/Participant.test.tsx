@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OpenDef, RESPONSES_MAP, openSend, openSetHidden, type ResponseEnvelope } from "@open-board/schema/engage";
 import { byText, click, type } from "../../../test/render";
 import { mountJoin } from "../../../join/testing";
-import { OPEN_COPY, SEND_GAP_MS } from "./Participant";
+import { OPEN_COPY, SEND_GAP_MS, SYNC_SETTLE_MS } from "./Participant";
 
 const def = (over: Record<string, unknown> = {}) => OpenDef.parse({ kind: "open", title: "What slowed us down?", ...over });
 
@@ -135,6 +135,42 @@ describe("open-ended join screen", () => {
     act(() => void window.dispatchEvent(new Event("offline")));
     send(j, "queued");
     expect(answers(j)).toHaveLength(1);
+    j.act(() => j.engage.close(j.activityId));
+    expect(answers(j)).toHaveLength(0);
+    expect(j.text()).toContain(OPEN_COPY.droppedClosed);
+  });
+  it("back online, closed state syncs after the peer connects: the queued answer is still dropped", () => {
+    const j = mount();
+    const nav = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    act(() => void window.dispatchEvent(new Event("offline")));
+    send(j, "queued");
+    nav.mockReturnValue(true);
+    act(() => void window.dispatchEvent(new Event("online")));
+    j.act(() => j.client.flush());
+    expect(j.text()).toContain(OPEN_COPY.waiting);
+    j.act(() => j.engage.close(j.activityId));
+    expect(answers(j)).toHaveLength(0);
+    expect(j.text()).toContain(OPEN_COPY.droppedClosed);
+  });
+  it("back online and still open after the settle time: the queued answer counts as sent", () => {
+    const j = mount();
+    const nav = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    act(() => void window.dispatchEvent(new Event("offline")));
+    send(j, "queued");
+    nav.mockReturnValue(true);
+    act(() => void window.dispatchEvent(new Event("online")));
+    advance(SYNC_SETTLE_MS * 2);
+    expect(j.text()).not.toContain(OPEN_COPY.waiting);
+    j.act(() => j.engage.close(j.activityId));
+    expect(answers(j)).toHaveLength(1);
+    expect(j.text()).not.toContain(OPEN_COPY.droppedClosed);
+  });
+  it("sent in the no-peers grace period (online but not connected): tracked as waiting and dropped on close", () => {
+    const j = mount();
+    vi.spyOn(j.client, "connected").mockReturnValue(false);
+    expect(j.client.getView().online).toBe(true);
+    send(j, "grace");
+    expect(j.text()).toContain(OPEN_COPY.waiting);
     j.act(() => j.engage.close(j.activityId));
     expect(answers(j)).toHaveLength(0);
     expect(j.text()).toContain(OPEN_COPY.droppedClosed);

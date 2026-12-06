@@ -21,6 +21,8 @@ import "./open.css";
 
 export const WALL_PAGE = 50;
 export const SEND_GAP_MS = 2000;
+/** Connected this long with the activity still open: queued answers count as sent (the close, if any, has synced). */
+export const SYNC_SETTLE_MS = 3000;
 const STATUS_MS = 3000;
 
 export const OPEN_COPY = {
@@ -63,7 +65,7 @@ function useEngageVersion(engage: SessionProps["engage"]): number {
   );
 }
 
-export function OpenSession({ def: d, activityId: id, engage, me, state, hidden, online, heading }: SessionProps<OpenDef>) {
+export function OpenSession({ def: d, activityId: id, engage, me, state, hidden, connected, heading }: SessionProps<OpenDef>) {
   const def = d as OpenDef;
   const version = useEngageVersion(engage);
   const mine = useMemo(() => openMine(engage, id, me.key), [engage, id, me.key, version]);
@@ -92,17 +94,27 @@ export function OpenSession({ def: d, activityId: id, engage, me, state, hidden,
   const mineIds = useMemo(() => new Set(mine.map((m) => m.id)), [mine]);
 
   // Closed before a queued answer went out: drop it (3.6), so a late sync cannot add it to the closed card.
-  // Runs before the online effect below, which would otherwise mark it as sent.
+  // Runs before the settle effect below, which would otherwise mark it as sent.
   useEffect(() => {
     if (open || !pending.length) return;
     for (const p of pending) engage.retract(id, me.key, p);
     setDropped(true);
     setPending([]);
   }, [open, pending, engage, id, me.key]);
-  // Answers written while offline count as sent once we are online again.
+  // Answers written while offline count as sent once we have been connected for SYNC_SETTLE_MS with the
+  // activity still open: a close made while we were away syncs first and the effect above drops them.
+  const isConnected = useRef(connected);
+  isConnected.current = connected;
   useEffect(() => {
-    if (online && pending.length) setPending([]);
-  }, [online, pending.length]);
+    if (!open || !pending.length) return;
+    let since = 0;
+    const t = setInterval(() => {
+      if (!isConnected.current()) since = 0;
+      else if (!since) since = Date.now();
+      else if (Date.now() - since >= SYNC_SETTLE_MS) setPending([]);
+    }, SYNC_SETTLE_MS / 6);
+    return () => clearInterval(t);
+  }, [open, pending.length]);
   useEffect(() => {
     if (!status) return;
     const t = setTimeout(() => setStatus(null), STATUS_MS);
@@ -118,7 +130,7 @@ export function OpenSession({ def: d, activityId: id, engage, me, state, hidden,
     if (!cleaned || tooFast || !open) return;
     try {
       const r = openSend(engage, id, me.key, cleaned, { name: me.name ?? undefined, color: me.color });
-      if (!online) setPending((p) => [...p, r.answerId]);
+      if (!connected()) setPending((p) => [...p, r.answerId]);
       setText("");
       setError(null);
       setStatus(OPEN_COPY.sent);

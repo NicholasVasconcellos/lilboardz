@@ -158,6 +158,7 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
           state={cur.state}
           hidden={cur.hidden}
           online={view.online}
+          connected={() => client.connected()}
           heading={heading}
         />
         {footer?.(screen)}

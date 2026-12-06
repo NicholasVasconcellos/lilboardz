@@ -302,7 +302,8 @@ export class ParticipantClient {
     };
   };
 
-  private connected(): boolean {
+  /** Whether a write reaches a peer now (no grace period, unlike `view.online`). */
+  connected(): boolean {
     if (!navOnline()) return false;
     return this.connectMode ? this.peers > 0 : true;
   }

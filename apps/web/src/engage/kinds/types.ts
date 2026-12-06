@@ -84,6 +84,8 @@ export interface SessionProps<D = any> {
   /** Results hidden from the audience. */
   hidden: boolean;
   online: boolean;
+  /** Whether a write reaches a peer now: unlike `online`, no grace period after peers drop. */
+  connected(): boolean;
   /** Renders the screen heading (an `<h1>` on the join page). */
   heading(text: string): React.ReactNode;
 }
