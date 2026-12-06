@@ -347,6 +347,23 @@ describe("EngageHost bridge", () => {
     expect((t.host.engage!.activity(id)!.def as { title: string }).title).toBe("New question");
   });
 
+  it("def edits outside liveFields are held while answered; going anonymous strips names (#141)", async () => {
+    const t = mk();
+    const id = insertActivity(t.editor, "test")!;
+    t.store.update(id, { props: { def: { ...t.card(id).props.def, anonymous: false } } });
+    await t.host.start(id);
+    new EngageDoc(t.host.engage!.doc, "participant").respond(id, "pk1", { pick: 0 }, { name: "Ada" });
+    const key = `${id}|pk1`;
+    expect(t.host.engage!.responses.get(key)).toMatchObject({ name: "Ada" });
+    t.store.update(id, { props: { def: { ...t.card(id).props.def, anonymous: true } } });
+    expect((t.host.engage!.activity(id)!.def as { anonymous: boolean }).anonymous).toBe(true);
+    expect(t.host.engage!.responses.get(key)).not.toHaveProperty("name");
+    // Back to named after answers: held, the published def stays anonymous.
+    t.store.update(id, { props: { def: { ...t.card(id).props.def, anonymous: false, title: "Still live" } } });
+    const pub = t.host.engage!.activity(id)!.def as { anonymous: boolean; title: string };
+    expect(pub).toMatchObject({ anonymous: true, title: "Still live" });
+  });
+
   it("deleting the card removes the published activity", async () => {
     const t = mk();
     const id = insertActivity(t.editor, "test")!;

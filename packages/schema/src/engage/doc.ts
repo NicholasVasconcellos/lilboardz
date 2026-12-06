@@ -293,6 +293,18 @@ export class EngageDoc {
       if (s && s.current === id) this.session_.set("session", { ...s, current: null });
     });
   }
+  /** The def went anonymous while answers exist: drop names and colours stored with this activity's answers. */
+  stripNames(id: string) {
+    const prefix = id + "|";
+    const writes: Array<[string, unknown]> = [];
+    for (const [k, v] of this.responses.entries()) {
+      if (!k.startsWith(prefix) || !v || typeof v !== "object" || Array.isArray(v)) continue;
+      if (!("name" in v) && !("color" in v)) continue;
+      const { name: _n, color: _c, ...rest } = v as Record<string, unknown>;
+      writes.push([k, rest]);
+    }
+    if (writes.length) this.tx(() => { for (const [k, v] of writes) this.responses.set(k, v); });
+  }
   private deleteKeys(id: string) {
     const prefix = id + "|";
     for (const k of [...this.responses.keys()]) if (k.startsWith(prefix)) this.responses.delete(k);

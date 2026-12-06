@@ -131,6 +131,8 @@ export const choiceKind: ActivityKind<ChoiceDef, ChoiceResponse, ChoiceResults> 
   keys: "single",
   canChange: true,
   liveFields: ["title", "anonymous", "hideResults", "presenterCanAnswer", "showAs", "chart"],
+  // Answers store option positions: option text may change, the count may not.
+  liveChange: (f, a, b) => (f === "options" ? a.options.length === b.options.length : undefined),
   defaults: () =>
     ChoiceDef.parse({ kind: "choice", title: "Your question", options: [{ text: "Option 1" }, { text: "Option 2" }] }),
   check: checkChoice,

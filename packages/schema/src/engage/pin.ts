@@ -253,6 +253,12 @@ export const pinKind: ActivityKind<PinDef, PinResponse, PinResults> = {
   keys: "single",
   canChange: true,
   liveFields: ["title", "hideResults", "presenterCanAnswer", "display", "revealCorrect", "correct"],
+  // As the editor: the picture and pin count lock only while open; its alt text never does.
+  liveChange: (f, a, b, ctx) => {
+    if (!ctx.open && (f === "image" || f === "source" || f === "maxPins")) return true;
+    if (f === "image" && a.image && b.image) return JSON.stringify({ ...a.image, alt: "" }) === JSON.stringify({ ...b.image, alt: "" });
+    return undefined;
+  },
   defaults: () => PinDef.parse({ kind: "pin", title: PIN_DEFAULT_TITLE }),
   aggregate: (def, entries) => aggregatePins(def, entries),
   exportRows: pinExportRows,
