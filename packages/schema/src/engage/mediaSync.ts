@@ -1,13 +1,14 @@
 /**
  * Media maps for pin activities (plan 11, 6.3 and 7). Board doc `engageMedia` holds every
- * pin card's picture; the engage doc `media` holds only the picture of the pin activity on
- * devices now (one entry, so a late joiner's first sync stays small).
+ * pin card's picture; the engage doc `media` holds the picture of the pin activity on devices
+ * now, plus the last one only while both fit MAX_ENGAGE_MEDIA_BYTES (a late joiner's first sync
+ * stays small).
  */
 import * as Y from "yjs";
 import { ROOT_MAP } from "../index";
 import { byCodeUnit } from "./aggregate";
 import type { EngageDoc } from "./doc";
-import { ENGAGE_MEDIA_MAP, MAX_BOARD_MEDIA_BYTES, MAX_ENGAGE_MEDIA_ENTRIES, MEDIA_MAP, MEDIA_ORPHANS_MAP, MEDIA_ORPHAN_GRACE_MS, checkMedia, refFor, type MediaRef } from "./media";
+import { ENGAGE_MEDIA_MAP, MAX_BOARD_MEDIA_BYTES, MAX_ENGAGE_MEDIA_BYTES, MAX_ENGAGE_MEDIA_ENTRIES, MEDIA_MAP, MEDIA_ORPHANS_MAP, MEDIA_ORPHAN_GRACE_MS, checkMedia, refFor, type MediaRef } from "./media";
 import { PinDef, PinImageRef } from "./pin";
 
 export const boardMedia = (doc: Y.Doc) => doc.getMap<unknown>(MEDIA_MAP);
@@ -110,9 +111,11 @@ export function startBlocker(board: Y.Doc, def: unknown): string | null {
 }
 
 /**
- * Board to engage: the one picture devices need (the current pin activity, else the most recently
- * opened one) goes into the engage media map; anything else there is removed. Returns true when
- * it wrote. Pure over two docs; the web host and the MCP bridge both call it after syncDefs.
+ * Board to engage: the picture devices need (the current pin activity, else the most recently
+ * opened one) goes into the engage media map, and the next most recent one stays too when both
+ * fit MAX_ENGAGE_MEDIA_BYTES (switching back doesn't send it again); anything else there is
+ * removed. Returns true when it wrote. Pure over two docs; the web host and the MCP bridge both
+ * call it after syncDefs.
  */
 export function syncMedia(board: Y.Doc, engage: EngageDoc, boardDef: (id: string) => unknown): boolean {
   const s = engage.session();
@@ -124,13 +127,21 @@ export function syncMedia(board: Y.Doc, engage: EngageDoc, boardDef: (id: string
   pins.sort((a, b) =>
     Number(b.id === s?.current) - Number(a.id === s?.current) || Number(b.open) - Number(a.open) || b.openedAt - a.openedAt || byCodeUnit(a.id, b.id),
   );
-  const want = new Map<string, MediaRef>();
-  for (const p of pins) {
-    if (want.size >= MAX_ENGAGE_MEDIA_ENTRIES) break;
-    want.set(p.ref.id, p.ref);
-  }
   const em = engageMedia(engage.doc);
   const bm = boardMedia(board);
+  const want = new Map<string, MediaRef>();
+  let total = 0;
+  for (const p of pins) {
+    if (want.has(p.ref.id)) continue;
+    if (want.size >= MAX_ENGAGE_MEDIA_ENTRIES) break;
+    if (want.size > 0) {
+      // Extra pictures only when the bytes exist and fit the budget.
+      if (total + p.ref.bytes > MAX_ENGAGE_MEDIA_BYTES) break;
+      if (!mediaBytes(em, p.ref) && !mediaBytes(bm, p.ref)) continue;
+    }
+    want.set(p.ref.id, p.ref);
+    total += p.ref.bytes;
+  }
   const writes: Array<[string, Uint8Array]> = [];
   for (const [id, ref] of want) {
     if (mediaBytes(em, ref)) continue;
