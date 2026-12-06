@@ -7,7 +7,7 @@ import { isMac } from "../engine/platform";
 import * as cmd from "../engine/commands";
 import { isMacSecondaryClick } from "../engine/modifiers";
 import { Icon } from "./icons";
-import { useAction, useUi } from "./useEditor";
+import { useAction, useUi, useKeymapVersion } from "./useEditor";
 
 export interface ContextActions {
   exportCsv(): void;
@@ -325,6 +325,7 @@ export function ContextMenu({ editor, actions }: { editor: Editor; actions: Cont
   const [req, setReq] = useState<ContextMenuRequest | null>(null);
   const [, setTick] = useState(0);
   const ui = useUi(editor);
+  useKeymapVersion(); // labels follow custom shortcuts
   const wrap = useRef<HTMLDivElement>(null);
   const opener = useRef<"mouse" | "keyboard">("mouse");
   const openedAt = useRef(0);

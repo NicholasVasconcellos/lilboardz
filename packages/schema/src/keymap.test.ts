@@ -23,6 +23,7 @@ import {
   checkOverrideChord,
   chordsOf,
   conflictsFor,
+  sameChord,
   isLoneModifier,
   overrideConflicts,
   sanitizeOverrides,
@@ -180,6 +181,26 @@ describe("matchChord", () => {
     expect(matchChord(ev(altGr), "mod+alt+e", "other")).toBe(false);
     expect(matchChord(ev({ ...altGr, getModifierState: () => false }), "mod+alt+e", "other")).toBe(true);
   });
+  it("plain symbol chords match a symbol typed with AltGr or Mac Option (#193)", () => {
+    const altGr = (key: string, code: string) => ev({ key, code, ctrlKey: true, altKey: true, getModifierState: (k: string) => k === "AltGraph" });
+    expect(matchChord(altGr("[", "Digit8"), "[", "other")).toBe(true); // German
+    expect(matchChord(altGr("]", "Digit9"), "]", "other")).toBe(true);
+    expect(matchChord(altGr("#", "Digit3"), "#", "other")).toBe(true); // French
+    expect(matchChord(altGr("{", "Digit7"), "[", "other")).toBe(false);
+    expect(matchChord(altGr("[", "Digit8"), "mod+alt+8", "other")).toBe(false);
+    expect(matchChord(altGr("[", "Digit8"), "mod+[", "other")).toBe(false);
+    // Mac Option: UK "#" is Option+3, German Mac "[" is Option+5.
+    expect(matchChord(ev({ key: "#", code: "Digit3", altKey: true }), "#", "mac")).toBe(true);
+    expect(matchChord(ev({ key: "[", code: "Digit5", altKey: true }), "[", "mac")).toBe(true);
+    expect(matchChord(ev({ key: "“", code: "BracketLeft", altKey: true }), "[", "mac")).toBe(false);
+    expect(matchChord(ev({ key: "#", code: "Digit3", altKey: true, metaKey: true }), "#", "mac")).toBe(false);
+    // Plain Alt outside Mac is still a modifier.
+    expect(matchChord(ev({ key: "[", code: "BracketLeft", altKey: true }), "[", "other")).toBe(false);
+    // Press-a-key records the symbol alone.
+    expect(eventChord(altGr("[", "Digit8"), "other")).toBe("[");
+    expect(eventChord(ev({ key: "#", code: "Digit3", altKey: true }), "mac")).toBe("#");
+    expect(eventChord(ev({ key: "[", code: "BracketLeft", altKey: true }), "other")).toBe("alt+[");
+  });
   it("cmdOnly: on Mac, mod is Cmd alone (Ctrl keeps its text meaning)", () => {
     const cmdB = ev({ key: "b", code: "KeyB", metaKey: true });
     const ctrlB = ev({ key: "b", code: "KeyB", ctrlKey: true });
@@ -226,6 +247,18 @@ describe("listing and search", () => {
     expect(rows.find((r) => r.id === "pointer.axisLock")!.gesture).toBe("Shift + drag");
     expect(rows.find((r) => r.id === "view.pan.space")!.gesture).toBe("Space + drag");
   });
+  it("shownAs points at a listed entry, and only hidden entries have it", () => {
+    const listed = new Set(listShortcuts("other").map((r) => r.id));
+    for (const x of MAP) {
+      if (x.shownAs) {
+        expect(x.listed, x.id).toBe(false);
+        expect(listed.has(x.shownAs), x.id).toBe(true);
+      }
+    }
+    expect(getBinding("edit.nudgeBig.left").shownAs).toBe("edit.nudge");
+    expect(getBinding("build.next.right").shownAs).toBe("build.next");
+    expect(getBinding("build.branch.down").shownAs).toBe("build.branch");
+  });
   it("finds Group by 'ctrl g', 'cmd g', '⌘G' and 'group'", () => {
     for (const q of ["ctrl g", "cmd g", "⌘G", "group", "Ctrl+G"]) {
       expect(searchKeymap(q, "other").map((r) => r.id), q).toContain("arrange.group");
@@ -263,6 +296,8 @@ describe("create.command (text commands, plan 09)", () => {
     expect(hit({ key: "/", code: "Slash", metaKey: true }, "mac")).toBe(false);
     expect(hit({ key: "#", code: "Digit3", altKey: true, shiftKey: true })).toBe(false);
     expect(hit({ key: "?", code: "Slash", shiftKey: true })).toBe(false);
+    // Mac UK: "#" is Option+3 (#155).
+    expect(hit({ key: "#", code: "Digit3", altKey: true }, "mac")).toBe(true);
   });
 });
 
@@ -299,12 +334,28 @@ describe("overrides (plan 01b)", () => {
     expect(checkOverrideChord(b("edit.copy"), "k")).toBe("locked");
   });
 
-  it("no default chord of a rebindable entry is reserved", () => {
+  it("a rebindable entry's own default chord is never refused as reserved", () => {
     for (const x of MAP.filter(canRebind)) {
       for (const p of ["mac", "other"] as const) {
-        for (const c of chordsOf(x, p)) expect(RESERVED_CHORDS, `${x.id} ${c}`).not.toContain(c);
+        for (const c of chordsOf(x, p)) {
+          expect(checkOverrideChord(x, c, p), `${x.id} ${c}`).not.toBe("reserved");
+          expect(checkOverrideChord(x, c), `${x.id} ${c}`).not.toBe("reserved");
+        }
       }
     }
+  });
+
+  it("refuses OS and DevTools chords for other actions; defaults keep them (#191)", () => {
+    for (const c of ["mod+space", "mod+shift+3", "mod+shift+4", "mod+shift+5", "mod+pageup", "mod+pagedown",
+      "mod+shift+c", "mod+alt+c", "mod+alt+j", "mod+shift+i", "mod+alt+i"]) {
+      expect(RESERVED_CHORDS, c).toContain(c);
+      expect(checkOverrideChord(b("tool.hand"), c, "other"), c).toBe("reserved");
+      expect(checkOverrideChord(b("tool.hand"), c, "mac"), c).toBe("reserved");
+    }
+    expect(checkOverrideChord(b("edit.copyImage"), "mod+shift+c", "other")).toBeNull();
+    expect(checkOverrideChord(b("edit.copyStyle"), "mod+alt+c", "mac")).toBeNull();
+    expect(checkOverrideChord(b("edit.copyStyle"), "mod+shift+c", "mac")).toBe("reserved");
+    expect(sanitizeOverrides({ "edit.copyImage": ["mod+shift+c", "mod+alt+c"] }, MAP, "other").overrides).toEqual({ "edit.copyImage": ["mod+shift+c"] });
   });
 
   it("sanitizeOverrides drops unknown ids, bad shapes and bad chords, and never throws", () => {
@@ -348,6 +399,41 @@ describe("overrides (plan 01b)", () => {
     expect(conflictsFor("tool.hand", "pageup", {}, "other")).toEqual([]);
     const arrows = conflictsFor("tool.hand", "left", {}, "other");
     expect(arrows.map((x) => [x.id, x.canReplace])).toEqual([["edit.nudge.left", false]]);
+  });
+
+  it("conflictsFor reports component-local keys as not replaceable (#153)", () => {
+    const save = conflictsFor("file.save", "mod+enter", {}, "other");
+    expect(save.find((x) => x.id === "local.shapesPlace")?.canReplace).toBe(false);
+    expect(conflictsFor("tool.hand", "mod+enter", {}, "mac").map((x) => x.id)).toContain("local.shapesPlace");
+    // An action's own default key isn't reported against the panel key it already shares.
+    expect(conflictsFor("build.arrowAddShape", "mod+enter", {}, "other").map((x) => x.id)).not.toContain("local.shapesPlace");
+    // A hidden dispatched entry already names the combined row's key once.
+    const alt = conflictsFor("tool.hand", "alt+right", {}, "other").map((x) => x.id);
+    expect(alt).toContain("build.next.right");
+    expect(alt).not.toContain("build.next");
+  });
+
+  it("Enter and Tab text actions can't be rebound (#153)", () => {
+    for (const id of ["text.finishFrameName", "text.nextSticky", "text.prevSticky"]) {
+      expect(REBIND_LOCKED.has(id), id).toBe(true);
+      expect(checkOverrideChord(b(id), "mod+k"), id).toBe("locked");
+    }
+  });
+
+  it("sameChord compares normalized presses (#153)", () => {
+    expect(sameChord(b("edit.undo"), "ctrl+z", "mod+z", "mac")).toBe(true);
+    expect(sameChord(b("edit.undo"), "ctrl+z", "mod+z", "other")).toBe(false);
+    expect(sameChord(b("view.shortcuts"), "shift+/", "?", "other")).toBe(true);
+    expect(sameChord(b("view.shortcuts"), "/", "?", "other")).toBe(false);
+    expect(sameChord(b("edit.undo"), "nonsense+z", "mod+z", "other")).toBe(false);
+  });
+
+  it("key-matched ? and code-matched shift+/ clash (#153)", () => {
+    const map: KeyBinding[] = [
+      { id: "a.one", label: "One", group: "Tools", scope: "board", keys: ["?"], match: "key" },
+      { id: "a.two", label: "Two", group: "Tools", scope: "board", keys: ["shift+/"], match: "code" },
+    ];
+    expect(chordConflicts(map, ["other"]).length).toBe(1);
   });
 
   it("chordConflicts with one platform only reports that platform", () => {

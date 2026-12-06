@@ -132,7 +132,9 @@ export function ShortcutsPanel({ editor, onClose, focusGroup, focusSeq, customiz
       }
       const chord = eventChord(e, platform());
       if (!chord) return; // lone modifier
-      setPressed({ chord, ids: editor.keymap.resolve(e) });
+      // Hidden per-direction entries (Nudge left, Fast build right...) show as their combined row.
+      const ids = editor.keymap.resolve(e).map((id) => (getBinding(id).shownAs ?? id) as ActionId);
+      setPressed({ chord, ids: [...new Set(ids)] });
     });
   }, [listening, editor]);
 

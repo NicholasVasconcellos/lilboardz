@@ -12,6 +12,7 @@ import {
   formatChord,
   getBinding,
   isLoneModifier,
+  sameChord,
   type ActionId,
   type ChordClash,
   type ChordRefusal,
@@ -103,7 +104,8 @@ export function RebindCell({ editor, id, label, clash }: { editor: Editor; id: A
     const b = getBinding(id);
     const cur = effectiveBinding(id);
     const p = platform();
-    if (((p === "mac" && cur.mac) || cur.keys || []).length === 1 && ((p === "mac" && cur.mac) || cur.keys)![0] === chord) {
+    const shown = (p === "mac" && cur.mac) || cur.keys || [];
+    if (shown.length === 1 && sameChord(cur, shown[0]!, chord, p)) {
       done(`${label} is already ${formatChord(chord, p)}.`);
       return;
     }

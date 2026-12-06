@@ -80,6 +80,8 @@ export interface KeyBinding {
   dispatch?: false;
   /** false: dispatched but not listed (covered by a combined display row). */
   listed?: false;
+  /** For a listed:false entry: id of the listed row that shows its key (press-a-key mode). */
+  shownAs?: string;
   /** "ui": a React component registers the handler with useAction. Default: the engine. */
   host?: "ui";
   /** false: held-key auto-repeat is ignored. Default: repeats. */
@@ -122,14 +124,14 @@ const EDIT = [
   { id: "edit.editText", label: "Edit text (embed: open it)", group: "Select & edit", scope: "board", keys: ["enter"], aliases: ["shift+enter"], when: "1 shape selected", tags: ["type", "rename"] },
   { id: "edit.escape", label: "Close embed, cancel, then deselect, then Select tool", group: "Select & edit", scope: "board", keys: ["escape"], aliases: ["shift+escape"], preventDefault: false, tags: ["deselect", "cancel"] },
   { id: "edit.nudge", label: "Nudge 1 px (Shift: 10 px)", group: "Select & edit", scope: "board", gesture: "Arrow keys", dispatch: false, tags: ["move"] },
-  { id: "edit.nudge.left", label: "Nudge left", group: "Select & edit", scope: "board", keys: ["left"], listed: false },
-  { id: "edit.nudge.right", label: "Nudge right", group: "Select & edit", scope: "board", keys: ["right"], listed: false },
-  { id: "edit.nudge.up", label: "Nudge up", group: "Select & edit", scope: "board", keys: ["up"], listed: false },
-  { id: "edit.nudge.down", label: "Nudge down", group: "Select & edit", scope: "board", keys: ["down"], listed: false },
-  { id: "edit.nudgeBig.left", label: "Nudge left 10 px", group: "Select & edit", scope: "board", keys: ["shift+left"], listed: false },
-  { id: "edit.nudgeBig.right", label: "Nudge right 10 px", group: "Select & edit", scope: "board", keys: ["shift+right"], listed: false },
-  { id: "edit.nudgeBig.up", label: "Nudge up 10 px", group: "Select & edit", scope: "board", keys: ["shift+up"], listed: false },
-  { id: "edit.nudgeBig.down", label: "Nudge down 10 px", group: "Select & edit", scope: "board", keys: ["shift+down"], listed: false },
+  { id: "edit.nudge.left", label: "Nudge left", group: "Select & edit", scope: "board", keys: ["left"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudge.right", label: "Nudge right", group: "Select & edit", scope: "board", keys: ["right"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudge.up", label: "Nudge up", group: "Select & edit", scope: "board", keys: ["up"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudge.down", label: "Nudge down", group: "Select & edit", scope: "board", keys: ["down"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudgeBig.left", label: "Nudge left 10 px", group: "Select & edit", scope: "board", keys: ["shift+left"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudgeBig.right", label: "Nudge right 10 px", group: "Select & edit", scope: "board", keys: ["shift+right"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudgeBig.up", label: "Nudge up 10 px", group: "Select & edit", scope: "board", keys: ["shift+up"], listed: false, shownAs: "edit.nudge" },
+  { id: "edit.nudgeBig.down", label: "Nudge down 10 px", group: "Select & edit", scope: "board", keys: ["shift+down"], listed: false, shownAs: "edit.nudge" },
   { id: "edit.clearText", label: "Clear content", group: "Select & edit", scope: "board", keys: ["mod+backspace"], when: "with a selection", tags: ["empty text"] },
   { id: "edit.copyImage", label: "Copy as image (PNG)", group: "Select & edit", scope: "board", keys: ["mod+shift+c"], match: "code", when: "with a selection", tags: ["png", "screenshot"] },
   { id: "edit.copyStyle", label: "Copy style", group: "Select & edit", scope: "board", keys: ["mod+alt+c"], when: "with a selection", tags: ["format painter"] },
@@ -259,14 +261,14 @@ const R3_FAST_BUILD = [
   { id: "build.branchDot", label: "Branch from a shape", group: "Fast build", scope: "board", gesture: "click a hover dot", pointerMod: "branchFromDot", dispatch: false, tags: ["fork", "flow"] },
   { id: "build.repeat", label: "Add another in the same or opposite direction", group: "Fast build", scope: "text", keys: ["tab", "shift+tab"], dispatch: false, when: "while fast building", tags: ["flow", "repeat"] },
   { id: "build.end", label: "Finish (removes an empty new shape)", group: "Fast build", scope: "text", keys: ["escape"], dispatch: false, when: "while fast building", tags: ["done", "stop"] },
-  { id: "build.next.right", label: "Add a connected shape right", group: "Fast build", scope: ["board", "text"], keys: ["alt+right"], listed: false },
-  { id: "build.next.left", label: "Add a connected shape left", group: "Fast build", scope: ["board", "text"], keys: ["alt+left"], listed: false },
-  { id: "build.next.up", label: "Add a connected shape up", group: "Fast build", scope: ["board", "text"], keys: ["alt+up"], listed: false },
-  { id: "build.next.down", label: "Add a connected shape down", group: "Fast build", scope: ["board", "text"], keys: ["alt+down"], listed: false },
-  { id: "build.branch.right", label: "Branch right", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+right"], listed: false },
-  { id: "build.branch.left", label: "Branch left", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+left"], listed: false },
-  { id: "build.branch.up", label: "Branch up", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+up"], listed: false },
-  { id: "build.branch.down", label: "Branch down", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+down"], listed: false },
+  { id: "build.next.right", label: "Add a connected shape right", group: "Fast build", scope: ["board", "text"], keys: ["alt+right"], listed: false, shownAs: "build.next" },
+  { id: "build.next.left", label: "Add a connected shape left", group: "Fast build", scope: ["board", "text"], keys: ["alt+left"], listed: false, shownAs: "build.next" },
+  { id: "build.next.up", label: "Add a connected shape up", group: "Fast build", scope: ["board", "text"], keys: ["alt+up"], listed: false, shownAs: "build.next" },
+  { id: "build.next.down", label: "Add a connected shape down", group: "Fast build", scope: ["board", "text"], keys: ["alt+down"], listed: false, shownAs: "build.next" },
+  { id: "build.branch.right", label: "Branch right", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+right"], listed: false, shownAs: "build.branch" },
+  { id: "build.branch.left", label: "Branch left", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+left"], listed: false, shownAs: "build.branch" },
+  { id: "build.branch.up", label: "Branch up", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+up"], listed: false, shownAs: "build.branch" },
+  { id: "build.branch.down", label: "Branch down", group: "Fast build", scope: ["board", "text"], keys: ["alt+shift+down"], listed: false, shownAs: "build.branch" },
   // Reserved: mod+arrows for future "select the neighbour" navigation.
 ] as const satisfies readonly KeyBinding[]; // plan 08
 const R3_TEXT_COMMANDS = [
@@ -516,11 +518,24 @@ export interface MatchOptions {
   cmdOnly?: boolean;
 }
 
+/**
+ * The character was typed with AltGr (German "[" is AltGr+8, French "#" AltGr+3) or, on Mac,
+ * with Option (UK "#" is Option+3). Those modifiers are how the symbol is typed, not a chord.
+ */
+function typedWithAltGr(e: KeyEventLike, p: KeyPlatform): boolean {
+  if (e.metaKey) return false;
+  return p === "mac" ? e.altKey && !e.ctrlKey : !!e.getModifierState?.("AltGraph");
+}
+
 /** True when the event is exactly this chord on this platform. */
 export function matchChord(e: KeyEventLike, chord: string, p: KeyPlatform, match?: "key" | "code", opts: MatchOptions = {}): boolean {
-  if (e.getModifierState?.("AltGraph")) return false;
   const c = parseChord(chord);
   let mode = modeOf(c, match);
+  // A plain symbol chord ("[", "#", "/") matches the typed character, however it was typed.
+  if (mode === "key" && isSymbol(c.key) && !c.mod && !c.ctrl && !c.meta && !c.alt && typedWithAltGr(e, p)) {
+    return e.key === SYMBOLS[c.key]![0];
+  }
+  if (e.getModifierState?.("AltGraph")) return false;
   // Non-Latin layouts (Cyrillic, Greek...): fall back to the physical key.
   if (mode === "key" && e.key.length === 1 && e.key.codePointAt(0)! > 127) mode = "code";
   // Modifiers: exact set.
@@ -576,6 +591,8 @@ export function eventChord(e: KeyEventLike, p: KeyPlatform): string | null {
     else key = CODE_TO_TOKEN[e.code] ?? null;
   }
   if (!key) return null;
+  // A symbol typed with AltGr or Mac Option is the symbol alone (see typedWithAltGr).
+  if (typed && isSymbol(key) && typedWithAltGr(e, p)) return key;
   const mods: string[] = [];
   if (p === "mac") {
     if (e.metaKey || e.ctrlKey) mods.push("mod");
@@ -730,16 +747,26 @@ export function searchKeymap(
 export type KeyOverrideMap = Readonly<Record<string, readonly string[]>>;
 export const KEY_OVERRIDES_VERSION = 1;
 export const MAX_OVERRIDE_CHORDS = 4;
-/** Esc must always get you out. */
-export const REBIND_LOCKED: ReadonlySet<string> = new Set(["edit.escape", "text.finish", "present.stop"]);
-/** Combos the browser or OS keeps for itself. */
+/** Esc must always get you out; Enter and Tab keep their text meaning. */
+export const REBIND_LOCKED: ReadonlySet<string> = new Set([
+  "edit.escape", "text.finish", "present.stop",
+  // Plain Enter and Tab stay text keys (plan 01b): these keep them.
+  "text.finishFrameName", "text.nextSticky", "text.prevSticky",
+]);
+/**
+ * Combos the browser or OS keeps for itself (tabs, windows, screenshots, input source,
+ * DevTools). Policy: a custom key can never be one of these; an action whose default
+ * key is one (Copy as image Ctrl+Shift+C, Copy style Cmd+Option+C) keeps that default.
+ */
 export const RESERVED_CHORDS: readonly string[] = [
   "mod+w", "mod+shift+w", "mod+t", "mod+shift+t", "mod+n", "mod+shift+n", "mod+q", "mod+shift+q",
   "mod+r", "mod+shift+r", "mod+l", "mod+h", "mod+m", "mod+c", "mod+x", "mod+v",
-  "mod+shift+i", "mod+shift+j", "mod+alt+i", "f5", "f11", "f12", "alt+f4",
+  "mod+space", "mod+pageup", "mod+pagedown", "mod+shift+3", "mod+shift+4", "mod+shift+5",
+  "mod+shift+i", "mod+shift+j", "mod+shift+c", "mod+alt+i", "mod+alt+j", "mod+alt+c",
+  "f5", "f11", "f12", "alt+f4",
 ];
 
-/** Dispatched, listed, has keys, and not one of the Esc family. */
+/** Dispatched, listed, has keys, and not locked (REBIND_LOCKED). */
 export function canRebind(b: KeyBinding): boolean {
   return b.dispatch !== false && b.listed !== false && !!b.keys?.length && !REBIND_LOCKED.has(b.id);
 }
@@ -767,7 +794,12 @@ export function checkOverrideChord(b: KeyBinding, chord: string, p?: KeyPlatform
   if (!norm) return "bad-chord";
   const c = parseChord(norm);
   if (c.key === "escape" || c.key === "tab" || norm === "enter" || norm === "space") return "kept-key";
-  if (c.ctrl || c.meta || RESERVED_CHORDS.includes(norm)) return "reserved";
+  if (c.ctrl || c.meta) return "reserved";
+  if (RESERVED_CHORDS.includes(norm)) {
+    // The action's own default key stays allowed (see RESERVED_CHORDS).
+    const defaults = p ? allChordsOf(b, p) : [...(b.keys ?? []), ...(b.mac ?? []), ...(b.aliases ?? [])];
+    if (!defaults.some((d) => canonical(d) === norm)) return "reserved";
+  }
   const scopes = scopesOf(b);
   if (scopes.includes("app") || scopes.includes("text")) {
     if (!c.mod) return "needs-mod";
@@ -870,7 +902,30 @@ export function conflictsFor(
     const orig = map.find((x) => x.id === other.id)!;
     out.push({ id: other.id, label: other.label, chord: c, canReplace: canRebind(orig) });
   }
+  // Keys a component handles itself (dispatch: false, e.g. Ctrl+Enter in the shapes panel)
+  // aren't dispatched, so chordConflicts skips them; a custom key there would take them over.
+  const self = byId.get(id);
+  const orig = map.find((x) => x.id === id);
+  if (self && orig && !allChordsOf(orig, p).some((d) => sameChord(orig, d, chord, p))) {
+    const target = normalizeChord(self, chord, p);
+    const ss = scopesOf(self);
+    for (const x of map) {
+      if (x.dispatch !== false || !x.keys?.length || x.id === id || out.some((o) => o.id === x.id || byId.get(o.id)?.shownAs === x.id)) continue;
+      const sx = scopesOf(x);
+      if (!(ss.includes("app") || sx.includes("app") || ss.some((s) => sx.includes(s)))) continue;
+      if (allChordsOf(x, p).some((c) => normalizeChord(x, c, p) === target)) out.push({ id: x.id, label: x.label, chord, canReplace: false });
+    }
+  }
   return out;
+}
+
+/** True when two chords of an entry are the same press (compared normalized, not as text). */
+export function sameChord(b: KeyBinding, a: string, c: string, p: KeyPlatform): boolean {
+  try {
+    return normalizeChord(b, a, p) === normalizeChord(b, c, p);
+  } catch {
+    return false;
+  }
 }
 
 /** Shown chords of an (effective) entry without `chord`, compared normalized. For Replace. */
