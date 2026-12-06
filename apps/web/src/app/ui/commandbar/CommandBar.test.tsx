@@ -172,4 +172,13 @@ describe("CommandBarHost", () => {
     act(() => root.render(<></>));
     expect(shortcutSections().some((s) => s.id === "text-commands")).toBe(false);
   });
+
+  it("shows the Text command list in a shortcuts panel that was already open when the host mounted", () => {
+    // Panel first in the tree: it renders before the host's effect registers the section.
+    act(() => root.render(<><ShortcutsPanel editor={editor} onClose={vi.fn()} /><CommandBarHost editor={editor} /></>));
+    expect(host.querySelector('section[data-group="text-commands"]')).not.toBeNull();
+    act(() => root.render(<ShortcutsPanel editor={editor} onClose={vi.fn()} />));
+    expect(host.querySelector('section[data-group="text-commands"]')).toBeNull();
+    act(() => root.render(<></>));
+  });
 });

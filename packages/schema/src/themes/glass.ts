@@ -85,6 +85,8 @@ export const glass: BoardTheme = {
     muted: "#5c6480",
     accent: "#5b6cff",
     accentSoft: "rgba(91, 108, 255, 0.14)",
+    error: "#c92a2a",
+    warn: "#8a5a00",
     radius: 16,
     shadow: "inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 1px 2px rgba(28, 34, 51, 0.06), 0 10px 30px rgba(40, 52, 100, 0.14)",
     blur: 18,

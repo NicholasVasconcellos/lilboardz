@@ -17,6 +17,29 @@ describe("themes", () => {
     }
   });
 
+  it("error and warn chrome text is readable on every theme's panel (WCAG AA)", () => {
+    const lum = (hex: string) => {
+      const n = parseInt(hex.slice(1), 16);
+      const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map((v) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const contrast = (a: string, b: string) => {
+      const [x, y] = [lum(a), lum(b)];
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    };
+    for (const t of THEMES) {
+      // See-through panels: check against the page behind them.
+      const panel = /^#[0-9a-f]{6}$/i.test(t.ui.panel) ? t.ui.panel : t.ui.bg;
+      for (const c of [t.ui.error, t.ui.warn]) {
+        expect(c, t.id).toMatch(/^#[0-9a-f]{6}$/i);
+        expect(contrast(c, panel), `${t.id} ${c}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it("unknown ids fall back to the default theme", () => {
     expect(getTheme("nope").id).toBe(DEFAULT_THEME_ID);
     expect(getTheme(undefined).id).toBe(DEFAULT_THEME_ID);

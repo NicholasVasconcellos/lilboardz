@@ -16,6 +16,8 @@ export function applyChrome(t: BoardTheme, root: HTMLElement = document.document
     "--ob-muted": u.muted,
     "--ob-accent": u.accent,
     "--ob-accent-soft": u.accentSoft,
+    "--ob-error": u.error,
+    "--ob-warn": u.warn,
     "--ob-radius": `${u.radius}px`,
     "--ob-shadow": u.shadow,
     "--ob-blur": `${u.blur}px`,

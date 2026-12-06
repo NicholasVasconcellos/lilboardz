@@ -7,6 +7,7 @@
  * 4. If no param accepts a token, the error names the first param tried (or the param that
  *    rejected it outright, e.g. a number out of range); the token then occupies that param.
  * 5. Named args fill their param; giving a param twice is an error.
+ * 6. Only the first failed token is reported (later errors are often knock-on); binding still runs to the end.
  */
 import { Color } from "../index";
 import type { CommandSpec, Diagnostic, ParamSpec, ParamType, Token } from "./types";
@@ -207,5 +208,5 @@ export function bind(spec: CommandSpec, toks: readonly Token[]): Bound {
     if (given.has(p.name) || p.default === undefined) continue;
     values[p.name] = Array.isArray(p.default) ? [...p.default] : p.default;
   }
-  return { values, given, tokenParam, next, errors };
+  return { values, given, tokenParam, next, errors: errors.slice(0, 1) };
 }
