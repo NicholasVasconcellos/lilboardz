@@ -201,7 +201,7 @@ const MORE: readonly LessonText[] = [
     summary: "Watch a flow light up, step by step.",
     steps: [
       { id: "select", title: "Select the start", body: "Click the Start shape.", bodyTouch: "Tap the Start shape." },
-      { id: "play", title: "Play it", body: "Press Shift + P, or click Play flow in the bar.", bodyTouch: "Tap Play flow in the bar.", keys: [a("flow.play")] },
+      { id: "play", title: "Play it", body: "Press Shift + P, or click Play flow in the bar. With reduced motion, steps show without animation.", bodyTouch: "Tap Play flow in the bar. With reduced motion, steps show without animation.", keys: [a("flow.play")] },
       { id: "stop", title: "Pause or stop", body: "Space pauses, arrows step, Esc stops. It also stops at the end.", bodyTouch: "Tap Stop, or wait for the end.", keys: [a("flow.toggle"), a("flow.stop")] },
     ],
   },
