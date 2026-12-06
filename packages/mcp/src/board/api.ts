@@ -1294,6 +1294,9 @@ export class BoardApi {
    * The app's fast build in one call: chain by default, `branch` makes the current
    * shape a fork point (this and later steps attach to it, stacked), `from` jumps
    * back to the start or an earlier step's shape and clears the fork.
+   * A step that fails after earlier ones were made throws a BoardError with `partial` (their
+   * ids); the message names how many and the last node. They stay unless the run is undone
+   * (a failed write tool call keeps none of them).
    */
   flow(fromId: string, steps: FlowStep[], opts: { arrow?: Record<string, unknown> } = {}): { nodes: string[]; arrows: string[] } {
     if (!Array.isArray(steps) || steps.length < 1 || steps.length > MAX_FLOW_STEPS) {
@@ -1303,7 +1306,7 @@ export class BoardApi {
     const nodes: string[] = [], arrows: string[] = [];
     let current = start;
     let fork: string | null = null;
-    steps.forEach((step, i) => {
+    const one = (step: FlowStep, i: number) => {
       if (!step || typeof step !== 'object') throw new BoardError('invalid_input', `step ${i}: must be an object`);
       if (step.from !== undefined) {
         if (step.from === 'start') current = start;
@@ -1316,6 +1319,16 @@ export class BoardApi {
       nodes.push(r.id);
       arrows.push(r.arrow);
       current = r.id;
+    };
+    steps.forEach((step, i) => {
+      try {
+        one(step, i);
+      } catch (e) {
+        if (!i) throw e;
+        const partial = { nodes: [...nodes], arrows: [...arrows] };
+        if (!(e instanceof BoardError)) throw Object.assign(e as object, { partial });
+        throw Object.assign(new BoardError(e.code, `${e.message} (steps 0-${i - 1} were made first; last node ${nodes[i - 1]})`), { partial });
+      }
     });
     return { nodes, arrows };
   }
