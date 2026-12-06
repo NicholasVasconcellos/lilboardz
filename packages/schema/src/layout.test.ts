@@ -175,6 +175,10 @@ describe("tidyMoves", () => {
     expect(after.a!.x).toBeLessThan(after.b!.x);
     expect(after.b!.x).toBeLessThan(after.c!.x);
   });
+  it("a 200,000-item row does not overflow min/max", () => {
+    const units = Array.from({ length: 200_000 }, (_, k) => u(`n${k}`, k * 2, 0, 1, 1)).concat(u("below", 0, 50, 1, 1));
+    expect(tidyMoves(units)).toHaveLength(200_001);
+  }, 20_000);
   it("a single clean row stays one row", () => {
     const units = [u("a", 0, 0), u("b", 140, 4), u("c", 280, -3), u("d", 420, 2)];
     const after = apply(units, tidyMoves(units));

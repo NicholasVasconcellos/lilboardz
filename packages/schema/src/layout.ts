@@ -27,6 +27,9 @@ const r2 = (v: number) => {
 };
 const move = (id: string, dx: number, dy: number): LayoutMove => ({ id, dx: r2(dx), dy: r2(dy) });
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+/** Min / max of a list without spreading it into arguments (no stack limit on huge lists). */
+const minOf = (vs: readonly number[]) => vs.reduce((a, v) => (v < a ? v : a), Infinity);
+const maxOf = (vs: readonly number[]) => vs.reduce((a, v) => (v > a ? v : a), -Infinity);
 
 /** Axis-aligned box of `box` rotated by `rotation` (radians) around its center. */
 export function rotatedAabb(box: LayoutBox, rotation: number): LayoutBox {
@@ -194,8 +197,8 @@ export function tidyMoves(units: readonly LayoutUnit[], opts: { gap?: number; co
   }
   const vGaps: number[] = [];
   for (let k = 1; k < rows.length; k++) {
-    const bottom = Math.max(...rows[k - 1]!.map((it) => it.b.y + it.b.h));
-    const top = Math.min(...rows[k]!.map((it) => it.b.y));
+    const bottom = maxOf(rows[k - 1]!.map((it) => it.b.y + it.b.h));
+    const top = minOf(rows[k]!.map((it) => it.b.y));
     if (top - bottom > 0) vGaps.push(top - bottom);
   }
   let gap: number;
@@ -207,7 +210,7 @@ export function tidyMoves(units: readonly LayoutUnit[], opts: { gap?: number; co
 
   // 4. Grid shape.
   const lens = rows.map((r) => r.length);
-  const ragged = rows.length > 1 && Math.max(...lens) / Math.min(...lens) > 2;
+  const ragged = rows.length > 1 && maxOf(lens) / minOf(lens) > 2;
   const pile = rows.length === 1 && n > 3 && hGaps.length === 0;
   const colsOpt = opts.cols !== undefined && Number.isFinite(opts.cols) ? clamp(Math.round(opts.cols), 1, 100) : undefined;
   let grid: Array<typeof idx> = rows;
@@ -349,7 +352,7 @@ export function layoutMoves(
   }
   for (let v = 0; v < n; v++) {
     if (!hasEdge[v] || preds[v]!.length || !dag[v]!.length) continue;
-    rank[v] = Math.min(...dag[v]!.map((w) => rank[w]!)) - 1;
+    rank[v] = minOf(dag[v]!.map((w) => rank[w]!)) - 1;
   }
 
   // Group nodes into components, ordered by their first node in reading order.
@@ -371,9 +374,9 @@ export function layoutMoves(
 
   for (const comp of comps) {
     // Normalize ranks so the component starts at layer 0.
-    const minRank = Math.min(...comp.map((v) => rank[v]!));
+    const minRank = minOf(comp.map((v) => rank[v]!));
     for (const v of comp) rank[v] = rank[v]! - minRank;
-    const layerCount = Math.max(...comp.map((v) => rank[v]!)) + 1;
+    const layerCount = maxOf(comp.map((v) => rank[v]!)) + 1;
     const layers: number[][] = Array.from({ length: layerCount }, () => []);
     for (const v of comp) layers[rank[v]!]!.push(v);
 
@@ -402,7 +405,7 @@ export function layoutMoves(
     // 7. Main coordinate: layers one after another, nodes centered in their layer.
     let m = 0;
     for (const layer of layers) {
-      const thick = Math.max(...layer.map((v) => mainLen(units[v]!.box)));
+      const thick = maxOf(layer.map((v) => mainLen(units[v]!.box)));
       for (const v of layer) mainAt[v] = m + (thick - mainLen(units[v]!.box)) / 2;
       m += thick + rankGap;
     }
@@ -434,7 +437,7 @@ export function layoutMoves(
         const want = new Map<number, number>();
         for (const v of layers[r]!) {
           const cs = dag[v]!.map(ccenter);
-          want.set(v, cs.length ? (Math.min(...cs) + Math.max(...cs)) / 2 : ccenter(v));
+          want.set(v, cs.length ? (minOf(cs) + maxOf(cs)) / 2 : ccenter(v));
         }
         place(layers[r]!, (v) => want.get(v)!);
       }

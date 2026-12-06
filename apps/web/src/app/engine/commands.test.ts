@@ -431,6 +431,31 @@ describe("arrange: align, distribute, tidy, auto-layout", () => {
     expect(PARITY_IDS.map((n) => pos(ed, n))).toEqual(PARITY_LAYOUT);
   });
 });
+/** Shared with packages/mcp/test/organize.test.ts ("free arrows measure like the app"): keep the numbers identical. */
+function freeArrowFixture(ed: Editor) {
+  const curved = { ...arrow(1, "a1"), x: 300, y: 100 };
+  curved.props = { ...curved.props, end: { x: 200, y: 0 }, kind: "curved" };
+  const elbow = { ...arrow(2, "a2"), x: 300, y: 300 };
+  elbow.props = { ...elbow.props, end: { x: 200, y: 100 }, kind: "elbow", bend: 150 };
+  ed.store.put([sticky(1, "a0", 0, 0), curved, elbow]);
+  ed.setSelection([id(1), aid(1), aid(2)]);
+}
+const FREE_ARROW_IDS = [id(1), aid(1), aid(2)];
+
+describe("arrange measures free arrows by their drawn route", () => {
+  it("free arrow parity (same numbers as the MCP test)", () => {
+    const ed = mk();
+    freeArrowFixture(ed);
+    cmd.align(ed, "bottom");
+    expect(FREE_ARROW_IDS.map((n) => pos(ed, n))).toEqual(FREE_ARROW_BOTTOM);
+    ed.undo();
+    cmd.align(ed, "right");
+    expect(FREE_ARROW_IDS.map((n) => pos(ed, n))).toEqual(FREE_ARROW_RIGHT);
+  });
+});
+const FREE_ARROW_BOTTOM = [[0, 300], [300, 350], [300, 300]];
+const FREE_ARROW_RIGHT = [[450, 0], [350, 100], [300, 300]];
+
 const PARITY_TIDY = [[0, -20], [220, -20], [440, -20], [0, 260], [220, 260], [820, 20], [440, 260], [550, 290]];
 const PARITY_LAYOUT = [[0, 0], [180, 0], [360, -85], [0, 345], [0, 575], [330, 95], [180, 295], [290, 325]];
 

@@ -93,6 +93,8 @@ function parityFixture(api: BoardApi) {
 }
 const PARITY_TIDY = [[0, -20], [220, -20], [440, -20], [0, 260], [220, 260], [820, 20], [440, 260], [550, 290]];
 const PARITY_LAYOUT = [[0, 0], [180, 0], [360, -85], [0, 345], [0, 575], [330, 95], [180, 295], [290, 325]];
+const FREE_ARROW_BOTTOM = [[0, 300], [300, 350], [300, 300]];
+const FREE_ARROW_RIGHT = [[450, 0], [350, 100], [300, 300]];
 const xy = (api: BoardApi, ids: string[]) => ids.map((id) => [api.get(id).x, api.get(id).y]);
 const anchorsOf = (api: BoardApi, arrow: string) =>
   Object.fromEntries(api.store.bindings().filter((b) => b.fromId === arrow).map((b) => [b.terminal, b.normalizedAnchor]));
@@ -123,6 +125,33 @@ describe('align, distribute, tidy, layout (shared layout math)', () => {
     api.align([f!, s!], 'top');
     expect(xy(api, [f!, kid!])).toEqual([[0, 0], [20, 20]]);
     expect(api.get(kid!).parentId).toBe(f);
+  });
+
+  it('free arrows measure like the app (curve and elbow route; parity with commands.test.ts)', () => {
+    const api = fresh();
+    const ids = api.create([
+      { type: 'sticky', x: 0, y: 0, props: { w: 100, h: 100 } },
+      { type: 'arrow', x: 300, y: 100, props: { start: { x: 0, y: 0 }, end: { x: 200, y: 0 }, kind: 'curved' } },
+      { type: 'arrow', x: 300, y: 300, props: { start: { x: 0, y: 0 }, end: { x: 200, y: 100 }, kind: 'elbow', bend: 150 } },
+    ]) as string[];
+    const before = xy(api, ids);
+    api.align(ids, 'bottom');
+    expect(xy(api, ids)).toEqual(FREE_ARROW_BOTTOM);
+    api.update(ids.map((id, i) => ({ id, x: before[i]![0]!, y: before[i]![1]! })));
+    api.align(ids, 'right');
+    expect(xy(api, ids)).toEqual(FREE_ARROW_RIGHT);
+  });
+
+  it('align ignores rotation on an embed, as the app does', () => {
+    const api = fresh();
+    const [a, e] = api.create([
+      { type: 'sticky', x: 0, y: 0, props: { w: 100, h: 100 } },
+      { type: 'embed', x: 300, y: 0, props: { url: 'https://youtu.be/dQw4w9WgXcQ' } },
+    ]);
+    api.store.update({ id: e!, rotation: Math.PI / 2 });
+    expect(api.get(e!).rotation).toBeCloseTo(Math.PI / 2);
+    api.align([a!, e!], 'left');
+    expect(api.get(e!).x).toBe(0);
   });
 
   it('align measures a rotated shape by its rotated box', () => {
