@@ -9,7 +9,9 @@ import {
 import { esc } from "../../../app/engine/export";
 import { PALETTE } from "../../../app/engine/theme";
 import type { CardEnv, KindCanvasUI } from "../types";
+import { prefersReducedMotion, requestCardFrame } from "../frame";
 import { fanOut, itemColor, readableOn, toPx, type Plot } from "./plot";
+import { tweenMarkers } from "./tween";
 
 export const MARKER_R = 13;
 const DOT_R = 4;
@@ -211,7 +213,11 @@ export const matrixCard: KindCanvasUI<MatrixDef, MatrixResults> = {
   drawCard(ctx, def, results, env) {
     const L = layoutOf(def, results, env);
     drawFrame(ctx, def, env, L);
-    for (const m of L.markers) marker(ctx, env, m);
+    // Markers glide to new averages (live canvas only; no tween with reduced motion).
+    const animate = env.animate === true && !prefersReducedMotion();
+    const t = tweenMarkers(env.id, L.markers, L.plot, typeof performance !== "undefined" ? performance.now() : 0, animate);
+    for (const m of t.markers) marker(ctx, env, m);
+    if (t.active) requestCardFrame();
     drawLegend(ctx, env, L);
   },
   drawHover(ctx, def, results, env, point) {
