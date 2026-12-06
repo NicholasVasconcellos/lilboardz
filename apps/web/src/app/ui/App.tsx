@@ -7,7 +7,8 @@ import { exportPng, exportSvg } from "../engine/export";
 import { embedRefFromText } from "../engine/clipboard";
 import { focusItem, readItemParam, toCsv } from "../engine/commands";
 import { ContextMenu, type ContextActions } from "./ContextMenu";
-import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, safeFileName, serializeBoard } from "../engine/file";
+import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, referencedPictures, safeFileName, serializeBoard } from "../engine/file";
+import { boardMedia } from "@open-board/schema/engage";
 import { StyleBar } from "./StyleBar";
 import { ContextBar } from "./contextbar/ContextBar";
 import { Toolbar } from "./Toolbar";
@@ -31,6 +32,8 @@ import { touchBoard } from "@open-board/schema";
 import { CommentStore } from "../comments/store";
 import { CommentsLayer } from "./Comments";
 import { BoardSession } from "../../sync/session";
+import { EngageHost } from "../../engage/host";
+import { EngageUi, type EngageCtx } from "./engage/useEngage";
 import { ScreenRecorder } from "./collab/recorder";
 import { SessionOverlays } from "./collab/Overlays";
 import { captureFileName } from "./collab/capture";
@@ -46,6 +49,7 @@ import { DefaultStylesDialog } from "./DefaultStylesDialog";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon, StyleDefaults } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
+import { setRankAnimEnabled } from "../../engage/kinds/ranking/rankAnim";
 import { getDefaultThemeId, markFreshBoard, takeFreshBoard } from "./themePrefs";
 
 installChrome();
@@ -72,7 +76,7 @@ export function readBoardId(): string {
 }
 
 /** Records waiting to be loaded into a freshly created board (Open file). */
-let pendingImport: { boardId: string; name: string; icon?: BoardIcon | ""; records: AnyRecord[]; theme?: string; styleDefaults?: StyleDefaults; overLimit: number } | null = null;
+let pendingImport: { boardId: string; name: string; icon?: BoardIcon | ""; records: AnyRecord[]; theme?: string; styleDefaults?: StyleDefaults; overLimit: number; media?: Map<string, Uint8Array> } | null = null;
 
 /** The practice board loads on demand: the board route never pulls in the tutorial code. */
 const TutorialBoard = lazy(() => import("../tutorial/TutorialBoard"));
@@ -152,7 +156,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   const [editor, setEditor] = useState<Editor | null>(null);
   const [live, setLive] = useState<LiveSync | null>(null);
   const [comments, setComments] = useState<CommentStore | null>(null);
-  const [session, setSession] = useState<{ s: BoardSession; rec: ScreenRecorder } | null>(null);
+  const [session, setSession] = useState<{ s: BoardSession; rec: ScreenRecorder; engage: EngageCtx } | null>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -174,11 +178,12 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     const cms = new CommentStore(store.doc);
     setComments(cms);
     const bs = new BoardSession(ed, sync);
+    const eh = new EngageHost(ed, bs, sync, { signalingEnv: import.meta.env.VITE_SIGNALING_URLS });
     const rec = new ScreenRecorder((blob, ext) => {
       downloadBlob(blob, captureFileName(store.getName(), "recording", new Date(), ext));
       ed.toast("Recording saved to your downloads");
     });
-    setSession({ s: bs, rec });
+    setSession({ s: bs, rec, engage: { host: eh, ui: new EngageUi() } });
     const pending = pendingImport?.boardId === boardId ? pendingImport : null;
     if (pending) {
       pendingImport = null;
@@ -186,6 +191,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         if (disposed) return;
         store.transact(() => {
           store.put(pending.records);
+          // Pin pictures live outside the records (plan 11).
+          if (pending.media?.size) for (const [id, b] of pending.media) boardMedia(store.doc).set(id, b);
           if (pending.name) store.setName(pending.name);
           if (pending.icon) store.setIcon(pending.icon);
           if (pending.theme) store.setThemeId(pending.theme);
@@ -211,6 +218,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       untrack();
       unbind();
       rec.destroy();
+      eh.destroy();
       bs.destroy();
       cms.destroy();
       sync.destroy();
@@ -226,7 +234,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       const parsed = parseBoardFile(await file.text());
       const id = createBoardId();
       markFreshBoard(id);
-      pendingImport = { boardId: id, name: parsed.name, records: parsed.records, overLimit: parsed.overLimit };
+      pendingImport = { boardId: id, name: parsed.name, records: parsed.records, overLimit: parsed.overLimit, media: parsed.media };
       location.hash = id;
     } catch (err) {
       editor.toast(err instanceof Error ? err.message : "Can't open this file.");
@@ -259,7 +267,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       duplicateBoard: () => {
         const id = createBoardId();
         const records = visibleRecords();
-        pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0, theme: store.getThemeId(), styleDefaults: store.getStyleDefaults() };
+        const media = referencedPictures(records, (m) => boardMedia(store.doc).get(m));
+        pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0, theme: store.getThemeId(), styleDefaults: store.getStyleDefaults(), media };
         location.hash = id;
       },
       showShortcuts: (opts?: { group?: KeyGroup; customize?: boolean }) => setShortcuts(opts ?? {}),
@@ -268,7 +277,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       showDefaultStyles: () => setDefaultStyles(true),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
-        const json = serializeBoard(store.getName(), visibleRecords());
+        const records = visibleRecords();
+        const json = serializeBoard(store.getName(), records, referencedPictures(records, (m) => boardMedia(store.doc).get(m)));
         downloadBlob(new Blob([json], { type: "application/json" }), `${baseName()}${FILE_EXT}`);
       },
       exportPng: async () => {
@@ -347,6 +357,15 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     };
   }, [editor]);
 
+  // Card animations (ranking reorder) follow the Reduce motion pref and the OS setting.
+  useEffect(() => {
+    const mq = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const apply = () => setRankAnimEnabled(!p.reducedMotion && !mq?.matches);
+    apply();
+    mq?.addEventListener?.("change", apply);
+    return () => mq?.removeEventListener?.("change", apply);
+  }, [p.reducedMotion]);
+
   // Ctrl/Cmd+S saves the native file; "?" (F1, Ctrl/Cmd+/) toggles the shortcuts list.
   useAction(editor, "view.shortcuts", () => setShortcuts(shortcuts ? false : {}));
   useAction(editor, "file.save", () => {
@@ -361,8 +380,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       <div className="ob-stage" ref={stageRef} onDragOver={onDragOver} onDrop={(e) => void onDrop(e)} />
       {editor && actions && live && comments && session && (
         <>
-          <TopBar editor={editor} actions={actions} live={live} boardId={boardId} sidebar={{ open: sidebar, toggle: () => setSidebar(!sidebar) }} session={session.s} recorder={session.rec} />
-          <SessionOverlays editor={editor} session={session.s} recorder={session.rec} />
+          <TopBar editor={editor} actions={actions} live={live} boardId={boardId} sidebar={{ open: sidebar, toggle: () => setSidebar(!sidebar) }} session={session.s} recorder={session.rec} engage={session.engage} />
+          <SessionOverlays editor={editor} session={session.s} recorder={session.rec} engage={session.engage} />
           {sidebar && (
             <Sidebar editor={editor} live={live} boardId={boardId} onClose={() => setSidebar(false)} onNewBoard={actions.newBoard} />
           )}

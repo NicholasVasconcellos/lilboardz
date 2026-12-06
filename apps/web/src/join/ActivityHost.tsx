@@ -1,0 +1,267 @@
+/**
+ * The current activity on a participant's device (plan 01, 3.7 J5 to J7). Used by the
+ * join page and by the board's participant panel.
+ *
+ * The kind's `Participant` component never writes to the doc: it reports a value with
+ * `onChange`, and this component owns Send. Everything is rendered as React text nodes.
+ */
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
+import { randomId } from "@open-board/schema";
+import { getKind } from "@open-board/schema/engage";
+import { joinKinds } from "../engage/kinds/join";
+import type { ParticipantClient, ParticipantView, CurrentActivity } from "./client";
+import "./activity.css";
+
+export type ActivityScreen = "J5" | "J6" | "J7" | "unknown";
+
+export const COPY = {
+  anonymous: "Your answer is anonymous.",
+  answeringAs: "Answering as",
+  change: "Change",
+  send: "Send",
+  sent: "Sent",
+  changeAnswer: "Change answer",
+  hostWillShow: "The host will show the results.",
+  closed: "This activity is closed.",
+  closedOffline: "This activity closed while you were offline. Your answer may not be counted.",
+  unknownTitle: "You're in",
+  unknown: "This activity needs a newer version. Reload the page.",
+  sendFailed: "Your answer could not be sent. Check it and try again.",
+} as const;
+
+export interface ActivityHostProps {
+  client: ParticipantClient;
+  view: ParticipantView;
+  /** Renders the screen heading (an `<h1>` on the join page). Remounted on each screen change. */
+  heading(text: string): ReactNode;
+  /** "Change" next to "Answering as NAME". Omitted: no link. */
+  onChangeName?(): void;
+  /** Extra content per screen (reactions bar on J6). */
+  footer?(screen: ActivityScreen): ReactNode;
+  /** Called when the screen changes (live region announcements). */
+  onScreen?(screen: ActivityScreen): void;
+}
+
+export function ActivityHost(props: ActivityHostProps) {
+  const cur = props.view.current;
+  if (!cur) return null;
+  // Remount per activity and revision: a reset or a new activity starts from an empty answer.
+  return <ActivityBody key={`${cur.id}|${cur.revision}`} {...props} cur={cur} />;
+}
+
+function screenOf(cur: CurrentActivity, known: boolean, answered: boolean, editing: boolean): ActivityScreen {
+  if (!known) return "unknown";
+  if (cur.state === "closed") return "J7";
+  return answered && !editing ? "J6" : "J5";
+}
+
+function ActivityBody(props: ActivityHostProps & { cur: CurrentActivity }) {
+  const ui = joinKinds.get(props.cur.kind);
+  if (ui?.LiveScreen && props.cur.def) return <ScreenBody {...props} />;
+  return <GenericBody {...props} />;
+}
+
+/** Kinds with their own screens (quiz, leaderboard). */
+function ScreenBody({ client, view, heading, footer, onScreen, cur }: ActivityHostProps & { cur: CurrentActivity }) {
+  const Screen = joinKinds.get(cur.kind)!.LiveScreen!;
+  const [screen, setScreen] = useState<ActivityScreen>(cur.state === "closed" ? "J7" : "J5");
+  const report = useCallback(
+    (s: "J5" | "J6" | "J7") => {
+      setScreen(s);
+      onScreen?.(s);
+    },
+    [onScreen],
+  );
+  return (
+    <>
+      <Screen
+        // A new open phase (reopen without a revision bump) restarts the kind's clock and state.
+        key={cur.openedAt}
+        def={cur.def}
+        activityId={cur.id}
+        state={cur.state}
+        hidden={cur.hidden}
+        revision={cur.revision}
+        openedAt={cur.openedAt}
+        revealed={cur.revealed}
+        late={cur.late}
+        mine={view.mine}
+        results={view.results?.data ?? null}
+        name={view.name}
+        participantKey={client.key}
+        online={view.online}
+        hostSeen={view.hostSeen}
+        engage={client.engage}
+        send={(d) => client.send(d)}
+        heading={heading}
+        onScreen={report}
+      />
+      {footer?.(screen)}
+    </>
+  );
+}
+
+function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cur }: ActivityHostProps & { cur: CurrentActivity }) {
+  const ui = joinKinds.get(cur.kind);
+  const def = cur.def;
+  const known = !!def && !!ui;
+  const answered = view.mine.length > 0;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<unknown>(null);
+  const [error, setError] = useState(false);
+  const screen = screenOf(cur, known, answered, editing);
+
+  useEffect(() => {
+    onScreen?.(screen);
+  }, [screen, onScreen]);
+
+  if (known && ui.Screen) {
+    const Screen = ui.Screen;
+    return (
+      <Fragment key="screen">
+        <Screen
+          engage={client.engage}
+          activityId={cur.id}
+          def={def}
+          participantKey={client.key}
+          name={view.name}
+          color={client.color}
+          online={view.online}
+          heading={heading}
+          onChangeName={onChangeName}
+        />
+        {footer?.(screen)}
+      </Fragment>
+    );
+  }
+
+  if (screen === "unknown" || !def || !ui) {
+    return (
+      <Fragment key="unknown">
+        {heading(COPY.unknownTitle)}
+        <p>{COPY.unknown}</p>
+        {footer?.(screen)}
+      </Fragment>
+    );
+  }
+
+  if (ui.Session) {
+    const { Session } = ui;
+    return (
+      // Stable key: the kind keeps its own state across "answered" (J5 / J6) changes.
+      <Fragment key="session">
+        <Session
+          def={def}
+          activityId={cur.id}
+          engage={client.engage}
+          me={{ key: client.key, name: view.name, color: client.color }}
+          state={cur.state}
+          hidden={cur.hidden}
+          online={view.online}
+          heading={heading}
+        />
+        {footer?.(screen)}
+      </Fragment>
+    );
+  }
+
+  const { Participant, ParticipantResults } = ui;
+  const data = view.results?.data ?? null;
+  const media = client.media;
+  const results =
+    !cur.hidden && ParticipantResults && data !== null && data !== undefined ? (
+      <div className="ob-join-results-box">
+        <ParticipantResults def={def} results={data} media={media} mine={view.mine[view.mine.length - 1]?.env.data ?? null} />
+      </div>
+    ) : null;
+
+  if (screen === "J7") {
+    return (
+      <Fragment key="J7">
+        {heading(def.title)}
+        <p className="ob-join-line">{COPY.closed}</p>
+        {view.closedOffline && <p className="ob-join-line ob-join-warn">{COPY.closedOffline}</p>}
+        {results}
+        {footer?.(screen)}
+      </Fragment>
+    );
+  }
+
+  if (screen === "J6") {
+    return (
+      <Fragment key="J6">
+        <div className="ob-join-check" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="40" height="40">
+            <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </div>
+        {heading(COPY.sent)}
+        {cur.canChange && cur.state === "open" && (
+          <button
+            type="button"
+            className="ob-join-btn"
+            onClick={() => {
+              const kind = getKind(cur.kind);
+              const old = view.mine[view.mine.length - 1]?.env.data;
+              const parsed = kind?.response.safeParse(old);
+              setDraft(parsed?.success ? parsed.data : null);
+              setError(false);
+              setEditing(true);
+            }}
+          >
+            {COPY.changeAnswer}
+          </button>
+        )}
+        {cur.hidden ? <p className="ob-join-line">{COPY.hostWillShow}</p> : results}
+        {footer?.(screen)}
+      </Fragment>
+    );
+  }
+
+  const send = () => {
+    if (draft === null) return;
+    try {
+      client.send(draft, cur.multi ? randomId(12) : undefined);
+      setEditing(false);
+      setError(false);
+    } catch {
+      setError(true);
+    }
+  };
+
+  return (
+    <Fragment key="J5">
+      {heading(def.title)}
+      <div className="ob-join-kind">
+        <Participant def={def} value={draft} onChange={(v) => setDraft(v ?? null)} disabled={false} media={media} seed={`${client.key}|${cur.id}|${cur.revision}`} />
+      </div>
+      <p className="ob-join-line">
+        {def.anonymous ? (
+          COPY.anonymous
+        ) : (
+          <>
+            {COPY.answeringAs} {view.name}
+            {onChangeName && (
+              <>
+                {" "}
+                <button type="button" className="ob-join-link" onClick={onChangeName}>
+                  {COPY.change}
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </p>
+      {error && (
+        <p className="ob-join-error" role="alert">
+          {COPY.sendFailed}
+        </p>
+      )}
+      <button type="button" className="ob-join-btn ob-join-primary" disabled={draft === null} onClick={send}>
+        {COPY.send}
+      </button>
+      {footer?.(screen)}
+    </Fragment>
+  );
+}
+export { backgroundUi } from "./Background";

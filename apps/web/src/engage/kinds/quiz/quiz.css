@@ -1,0 +1,25 @@
+/* Quiz and leaderboard (editor, join page, participant panel). --ob-* tokens only; 44 px targets. */
+.ob-quiz-letter, .ob-quiz-chip {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  min-width: 28px; height: 28px; border-radius: 8px; background: var(--ob-accent-soft); color: var(--ob-ink); font-weight: 700;
+}
+.ob-quiz-correct { white-space: nowrap; }
+.ob-quiz-secs { width: 5em; }
+.ob-quiz-options .ob-quiz-option { display: flex; align-items: center; gap: 12px; min-height: 56px; overflow-wrap: anywhere; }
+.ob-quiz-timer { display: flex; align-items: center; gap: 12px; margin: 8px 0 12px; }
+.ob-quiz-track { flex: 1; height: 10px; border-radius: 5px; background: var(--ob-accent-soft); overflow: hidden; }
+.ob-quiz-fill { height: 100%; background: var(--ob-accent); transition: width 0.25s linear; }
+.ob-quiz-secs-left { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ob-ink); min-width: 3.5em; text-align: end; }
+.ob-quiz-fb { font-weight: 700; }
+.ob-quiz-right { color: var(--ob-accent); }
+.ob-lb-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.ob-lb-row {
+  display: grid; grid-template-columns: 2.5em 1fr auto; gap: 8px; align-items: center; min-height: 44px; padding: 0 12px;
+  border: 1px solid var(--ob-line); border-radius: var(--ob-radius, 12px); background: var(--ob-panel); color: var(--ob-ink);
+}
+.ob-lb-row[aria-current="true"] { border-color: var(--ob-accent); background: var(--ob-accent-soft); }
+.ob-lb-rank { color: var(--ob-muted); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ob-lb-name { overflow-wrap: anywhere; }
+.ob-lb-points { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ob-quiz-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@media (prefers-reduced-motion: reduce) { .ob-quiz-fill { transition: none; } }

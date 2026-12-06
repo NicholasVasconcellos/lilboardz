@@ -709,6 +709,7 @@ export function focusItem(editor: Editor, id: string): boolean {
 // ---------------------------------------------------------------------
 const TYPE_LABEL: Record<string, string> = {
   sticky: "Sticky note", text: "Text", geo: "Shape", arrow: "Connector", draw: "Drawing", frame: "Frame",
+  activity: "Activity", joincard: "Join card",
 };
 
 /** Quote a CSV cell. Leading = + - @ get a ' so spreadsheets don't run them as formulas. */
@@ -724,12 +725,13 @@ export function toCsv(editor: Editor, ids: Iterable<string> | null): string {
   for (const id of editor.sortByZ(set)) {
     const s = editor.store.getShape(id);
     if (!s || editor.isHidden(s)) continue;
-    const p = s.props as { text?: string; name?: string; color?: string };
+    const p = s.props as { text?: string; name?: string; color?: string; def?: { title?: unknown } };
+    const title = typeof p.def?.title === "string" ? p.def.title : undefined;
     const parent = editor.store.getShape(s.parentId);
     const frameName = parent?.type === "frame" ? parent.props.name || "Frame" : "";
     const b = editor.geom(s).bounds;
     const r = (n: number) => Math.round(n);
-    rows.push([TYPE_LABEL[s.type] ?? s.type, p.text ?? p.name ?? "", p.color ?? "", frameName, r(b.x), r(b.y), r(b.w), r(b.h)]);
+    rows.push([TYPE_LABEL[s.type] ?? s.type, p.text ?? title ?? p.name ?? "", p.color ?? "", frameName, r(b.x), r(b.y), r(b.w), r(b.h)]);
   }
   // BOM so Excel reads UTF-8.
   return "﻿" + rows.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";

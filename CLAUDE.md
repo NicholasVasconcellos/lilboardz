@@ -16,6 +16,7 @@
 - Shortcuts: every key or gesture is an entry in `packages/schema/src/keymap.ts`; handlers register with the dispatcher (`apps/web/src/app/engine/keymap.ts`). No new `keydown` listeners for board actions; labels via `kbd(id)`.
 - Graph helpers (edges from bindings, downstream, connected, flow order) live in `packages/schema/src/graph.ts`; web and MCP both use them. Flow play-through is overlay-only: it never writes to the doc.
 - Tutorial: practice board on a non-persisted store at `/app/?tour=<lessonId|menu>` (`apps/web/src/app/tutorial/`, lazy chunk). Lesson text in `packages/schema/src/tutorial.ts` (MCP `list_tutorials`); every step needs a `simulate`; progress in localStorage `ob:tutorial`. Anchor controls with `data-tour` / `data-tb-id`.
+- Pin activity pictures live in the `engageMedia` map (board doc) and `media` map (engage doc) as bytes, checked with `checkMedia`; never put image data in record props. The engage doc holds one picture (first sync must stay under the 256 KiB data channel limit).
 - CSP is injected at build (`vite.config.ts`). New external origins (signaling, embeds, fonts) must be added there.
 - Theme webfonts: self-host latin woff2 + license under `apps/web/src/app/ui/themes/fonts/` (OFL ok), `@font-face` in the theme's CSS; never a font CDN. Rough (hand-drawn) strokes: theme token `rough`, `apps/web/src/app/engine/rough.ts` (cached per shape, seeded by id).
 - No inline `<script>`; no `eval`/`new Function`. Actions pinned to commit SHAs.

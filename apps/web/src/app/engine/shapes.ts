@@ -91,7 +91,7 @@ export function computeGeom(s: ShapeRecord, resolveArrow: ArrowResolver): ShapeG
   let ends: ShapeGeom["ends"];
   let bendSeg: number | undefined;
   let bendAxis: ShapeGeom["bendAxis"];
-  const rotation = s.type === "arrow" || s.type === "frame" || s.type === "embed" ? 0 : s.rotation;
+  const rotation = s.type === "arrow" || s.type === "frame" || s.type === "embed" || s.type === "activity" || s.type === "joincard" ? 0 : s.rotation;
   switch (s.type) {
     case "sticky":
     case "frame":
@@ -99,6 +99,8 @@ export function computeGeom(s: ShapeRecord, resolveArrow: ArrowResolver): ShapeG
     case "emoji":
     case "gif":
     case "embed":
+    case "activity":
+    case "joincard":
       box = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
       outline = boxCorners(box);
       break;
@@ -185,7 +187,9 @@ export function shapeTouchesBox(s: ShapeRecord, g: ShapeGeom, b: Box): boolean {
   return polyIntersectsBox(g.path ?? g.outline, b, g.closed);
 }
 
-export const canRotate = (s: ShapeRecord) => s.type !== "frame" && s.type !== "arrow" && s.type !== "embed";
+/** Shapes that never rotate (no rotation handle, no turn commands). */
+export const noRotate = (s: ShapeRecord) => s.type === "frame" || s.type === "arrow" || s.type === "embed" || s.type === "activity" || s.type === "joincard";
+export const canRotate = (s: ShapeRecord) => !noRotate(s);
 /** Media shapes (and video embeds) keep their aspect ratio when resized. */
 export const keepsAspect = (s: ShapeRecord) =>
   s.type === "emoji" || s.type === "gif" || (s.type === "embed" && embedKeepsAspect(s.props.source.provider));

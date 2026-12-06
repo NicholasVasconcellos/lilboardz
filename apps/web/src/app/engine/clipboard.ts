@@ -4,8 +4,15 @@ import { SCHEMA_VERSION, embedOpenUrl, isShape, parseEmbedUrl, parseRecord, type
 export const CLIPBOARD_TYPE = "open-board/clipboard";
 const MAX_RECORDS = 50_000;
 
+/** Activity results never travel on the clipboard: a pasted card starts as a draft. */
+const dropResults = (r: AnyRecord): AnyRecord => {
+  if (!("results" in r)) return r;
+  const { results: _drop, ...rest } = r as AnyRecord & { results?: unknown };
+  return rest as AnyRecord;
+};
+
 export function serializeClipboard(records: readonly AnyRecord[]): string {
-  return JSON.stringify({ type: CLIPBOARD_TYPE, schemaVersion: SCHEMA_VERSION, records });
+  return JSON.stringify({ type: CLIPBOARD_TYPE, schemaVersion: SCHEMA_VERSION, records: records.map(dropResults) });
 }
 
 /** Validate a parsed clipboard payload; invalid records are dropped. */
@@ -17,7 +24,7 @@ export function parseClipboardPayload(value: unknown): AnyRecord[] | null {
   const out: AnyRecord[] = [];
   for (const r of v.records.slice(0, MAX_RECORDS)) {
     const rec = parseRecord(r);
-    if (rec) out.push(rec);
+    if (rec) out.push(dropResults(rec));
   }
   return out;
 }

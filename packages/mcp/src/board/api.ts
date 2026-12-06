@@ -43,7 +43,24 @@ function withDefaults(i: ShapeInput, d: StyleDefaults): ShapeInput {
   return { ...i, props: applyStyleDefaults(i.type, (i.props ?? {}) as Record<string, unknown>, d) };
 }
 import { describeCommands, planCommand, type CommandInfo } from '@open-board/schema/commands';
+import { stripImageMetadata } from './imageMeta.js';
 import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadView } from './comments.js';
+import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
+import { CollabDoc } from '@open-board/schema/collab';
+import { boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, PinInput } from '@open-board/schema/engage';
+import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
+
+/** An activity card as the model sees it (plan 01, 6.1). */
+export interface ActivityView {
+  id: string; kind: string; title: string;
+  state: CardState; hidden: boolean; revision: number; respondents: number;
+}
+/** Activity cards listed by activities(). */
+export const MAX_ACTIVITY_LIST = 200;
+/** Result rows returned per activity. */
+export const MAX_RESULT_ROWS = 100;
+/** Gap between existing content and a new card placed without x, y. */
+const PLACE_GAP = 80;
 
 export interface Limits {
   /** Max created + updated shapes per call or script. */
@@ -61,6 +78,8 @@ export interface ShapeSummary {
   text?: string; emoji?: string; color?: string; parentId?: string; geo?: string; name?: string;
   /** Icons: "packId/shapeId" they came from. */
   pack?: string;
+  /** Activity cards: the activity kind. */
+  kind?: string;
   /** Icons: background box fill kind (left out when none). */
   fill?: string;
   locked?: true; groupId?: string; link?: string;
@@ -149,6 +168,9 @@ export interface FlowStep { dir: NextDir; text?: string; branch?: boolean; from?
 export const MAX_FLOW_STEPS = 200;
 /** Marker in `changed` for a board name/icon change (not a record id). */
 export const BOARD_META_ID = 'board:meta';
+
+/** The picture fields of a pin def (MCP input), checked for script callers. */
+const PIN_PICTURE_FIELDS = PinInput.pick({ imageBase64: true, imageMediaId: true, imageFromShapeIds: true, imageAlt: true });
 
 export class BoardApi {
   writes = 0;
@@ -498,6 +520,190 @@ export class BoardApi {
       this.changed.add(s.id);
       return s.id;
     });
+  }
+
+  // ---------------- audience activities (engage) ----------------
+  // Board-side only: cards, their stored results snapshot and export. Running a live session
+  // (start, answers) is done with the engage tools, which also refresh the snapshot.
+
+  /** The activity card record, or not_found / invalid_input. */
+  activityCard(id: string): ShapeRecord & { results?: unknown } {
+    const s = this.get(String(id));
+    if (s.type !== 'activity') throw new BoardError('invalid_input', `${id} is not an activity card`);
+    return s as ShapeRecord & { results?: unknown };
+  }
+
+  /** Stored results snapshot of a card (null for a draft). */
+  activitySnapshot(id: string): ActivitySnapshot | null {
+    return readSnapshot(this.activityCard(id).results);
+  }
+
+  /** View of one card from the board alone: state against the board's live session link. */
+  activityView(id: string): ActivityView {
+    const s = this.activityCard(id);
+    const raw = (s.props as { def: Record<string, unknown> }).def;
+    const def = parseDef(raw);
+    const results = readSnapshot(s.results);
+    const live = new CollabDoc(this.store.doc, null).engage()?.sessionId ?? null;
+    return {
+      id: s.id,
+      kind: String(raw.kind),
+      title: cleanText(def?.title ?? raw.title, MAX_ACTIVITY_TITLE),
+      state: cardState(results, live),
+      hidden: results?.hidden ?? def?.hideResults ?? false,
+      revision: results?.rev ?? 0,
+      respondents: results?.respondents ?? 0,
+    };
+  }
+
+  /** Activity cards on the board, in board order. */
+  activities(): Array<ActivityView & Bounds> {
+    return this.store.shapes().filter((s) => s.type === 'activity').slice(0, MAX_ACTIVITY_LIST)
+      .map((s) => ({ ...this.activityView(s.id), ...round(bounds(s)) }));
+  }
+
+  /** Def, results (the kind's schema; null for a draft) and result rows from the card's stored snapshot. */
+  activityResults(id: string): { activity: ActivityView; def: Record<string, unknown>; results: unknown; rows: Array<{ text: string; value?: number }> } {
+    const s = this.activityCard(id);
+    const raw = (s.props as { def: Record<string, unknown> }).def;
+    const snap = readSnapshot(s.results);
+    return { activity: this.activityView(id), def: parseDef(raw) ?? raw, ...resultsOf(raw, snap) };
+  }
+
+  /**
+   * Add an activity card (a draft) with a definition of a registered kind. Strings are cleaned and the
+   * kind's schema applies its defaults. Without x, y it goes inside the frame (parentId) or to the
+   * right of the board's content. Returns the card id.
+   */
+  createActivity(def: unknown, o: { x?: number; y?: number; w?: number; h?: number; parentId?: string } = {}): string {
+    this.assertWritable();
+    if (def && typeof def === 'object' && (def as { kind?: unknown }).kind === 'pin') def = this.pinPicture(def as PinInput);
+    let { x, y } = o;
+    if (x === undefined || y === undefined) {
+      const parent = o.parentId ? this.get(o.parentId) : undefined;
+      const b = parent ? null : this.summary().bounds;
+      const at = parent ? { x: parent.x + 40, y: parent.y + 40 } : b ? { x: b.x + b.w + PLACE_GAP, y: b.y } : { x: 0, y: 0 };
+      x ??= at.x; y ??= at.y;
+    }
+    const props: Record<string, unknown> = { def };
+    const size = getKind((def as { kind?: unknown } | null)?.kind)?.size;
+    if (o.w !== undefined || size) props.w = o.w ?? size!.w;
+    if (o.h !== undefined || size) props.h = o.h ?? size!.h;
+    return this.create({ type: 'activity', x, y, parentId: o.parentId, props })[0]!;
+  }
+
+  /**
+   * Pin on image (plan 11, 8): resolve one picture source of the MCP input into def.image (bytes go to
+   * the board's media map, never into props) or def.source (shapes a browser tab captures).
+   */
+  private pinPicture(input: PinInput): Record<string, unknown> {
+    const { imageBase64, imageMediaId, imageFromShapeIds, imageAlt, ...rest } = input;
+    // Script callers skip the tool's input schema: check the picture fields here.
+    const fields = PIN_PICTURE_FIELDS.safeParse({ imageBase64, imageMediaId, imageFromShapeIds, imageAlt });
+    if (!fields.success) {
+      const issue = fields.error.issues[0]!;
+      throw new BoardError('invalid_input', `${issue.path.join('.') || 'def'}: ${issue.message}`);
+    }
+    const given = [imageBase64, imageMediaId, imageFromShapeIds].filter((v) => v !== undefined).length;
+    if (given > 1) throw new BoardError('invalid_input', 'pass at most one of imageBase64, imageMediaId, imageFromShapeIds');
+    const alt = cleanText(imageAlt ?? '', 300);
+    const out: Record<string, unknown> = { ...rest };
+    if (imageAlt !== undefined && (given === 0 || imageFromShapeIds !== undefined)) {
+      const image = rest.image;
+      if (given === 0 && image && typeof image === 'object') out.image = { ...image, alt };
+      else {
+        throw new BoardError('invalid_input', 'imageAlt needs a picture: pass imageBase64 or imageMediaId with it (a captured picture takes its frame\'s name; change the description in the app)');
+      }
+    }
+    if (imageBase64 !== undefined) {
+      let bytes: Uint8Array;
+      try {
+        const clean = imageBase64.replace(/^data:image\/[a-z]+;base64,/, '').replace(/\s+/g, '');
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) throw new Error('bad base64');
+        bytes = new Uint8Array(Buffer.from(clean, 'base64'));
+      } catch {
+        throw new BoardError('invalid_input', 'imageBase64 is not valid base64');
+      }
+      // No EXIF (GPS, camera serials) or text chunks on the board; size and hash checks see the stripped bytes.
+      const ref = putBoardMedia(this.store.doc, stripImageMetadata(bytes), this.store.origin);
+      if (typeof ref === 'string') throw new BoardError('invalid_input', `${ref}; or pass imageFromShapeIds`);
+      out.image = { ...ref, alt };
+      out.source = { type: 'upload' };
+    } else if (imageMediaId !== undefined) {
+      const bytes = boardMedia(this.store.doc).get(imageMediaId);
+      const ref = bytes instanceof Uint8Array ? refFor(bytes) : null;
+      if (!ref || typeof ref === 'string' || ref.id !== imageMediaId || !mediaBytes(boardMedia(this.store.doc), ref)) {
+        throw new BoardError('not_found', `no picture ${imageMediaId} on this board`);
+      }
+      out.image = { ...ref, alt };
+      out.source = { type: 'upload' };
+    } else if (imageFromShapeIds !== undefined) {
+      for (const id of imageFromShapeIds) this.get(id);
+      out.image = null;
+      out.source = { type: 'shapes', ids: imageFromShapeIds };
+    }
+    return out;
+  }
+
+  /** Change display or reveal fields of a pin card's def (undoable). */
+  updatePin(id: string, patch: { display?: 'dots' | 'heatmap'; revealCorrect?: boolean }): Record<string, unknown> {
+    const s = this.activityCard(id);
+    const raw = (s.props as { def: Record<string, unknown> }).def;
+    if (raw.kind !== 'pin') throw new BoardError('invalid_input', 'this action is for pin on image activities only');
+    const cur = PinDef.safeParse(raw);
+    if (!cur.success) throw new BoardError('invalid_input', 'this card\'s definition is not valid; edit it first');
+    // Scripts pass plain JSON: take only the two fields, checked.
+    const { display, revealCorrect } = (patch ?? {}) as { display?: unknown; revealCorrect?: unknown };
+    if (display !== undefined && display !== 'dots' && display !== 'heatmap') throw new BoardError('invalid_input', 'display must be dots or heatmap');
+    if (revealCorrect !== undefined && typeof revealCorrect !== 'boolean') throw new BoardError('invalid_input', 'revealCorrect must be true or false');
+    if (revealCorrect && cur.data.correct.length === 0) throw new BoardError('invalid_input', 'this activity has no correct area');
+    const next = { ...cur.data, ...(display !== undefined ? { display } : {}), ...(revealCorrect !== undefined ? { revealCorrect } : {}) };
+    this.update({ id, props: { def: next } });
+    return next;
+  }
+
+  /**
+   * Kind-specific facilitator op that edits the card's definition (the kind's `defAction`, e.g. word
+   * cloud hide / unhide / merge / unmerge). Undoable; works on drafts; a live session republishes it.
+   * Returns the new def.
+   */
+  activityKindOp(id: string, payload: unknown): Record<string, unknown> {
+    const s = this.activityCard(id);
+    const def = parseDef((s.props as { def: unknown }).def);
+    const kind = def ? getKind(def.kind) : undefined;
+    if (!def || !kind?.defAction) throw new BoardError('invalid_input', 'this activity kind has no definition ops');
+    const op = kind.defAction.schema.safeParse(payload);
+    if (!op.success) throw new BoardError('invalid_input', `bad op: ${op.error.issues.map((i) => `${i.path.join('.') || 'payload'}: ${i.message}`).join('; ').slice(0, 300)}`);
+    let next: unknown;
+    try {
+      next = kind.defAction.apply(def, op.data);
+    } catch (e) {
+      throw new BoardError('invalid_input', e instanceof Error ? e.message : 'op failed');
+    }
+    const checked = kind.def.safeParse(next);
+    if (!checked.success) throw new BoardError('invalid_input', 'the op would make the definition invalid');
+    if (JSON.stringify(checked.data) !== JSON.stringify(def)) this.update({ id, props: { def: checked.data } });
+    return checked.data as Record<string, unknown>;
+  }
+
+  /**
+   * Export a card's stored results as a new frame to the right of the card: the kind's own layout,
+   * or one sticky per result row. Returns the frame id and the number of shapes in it.
+   */
+  exportActivity(id: string, data?: unknown): { frameId: string; stickies: number } {
+    const s = this.activityCard(id);
+    const snap = readSnapshot(s.results);
+    // `data`: uncapped results from a live session (kinds with fullResults), else the stored snapshot.
+    const plan = snap ? planExport((s.props as { def: unknown }).def, data ?? snap.data) : null;
+    if (!plan) throw new BoardError('invalid_input', 'no results to export');
+    const b = bounds(s);
+    const fx = b.x + b.w + EXPORT_OFFSET, fy = b.y;
+    const [frameId] = this.create({ type: 'frame', x: fx, y: fy, props: { name: plan.frame.name.slice(0, 200) || 'Results', w: plan.frame.w, h: plan.frame.h } });
+    const shapes = plan.shapes.slice(0, MAX_EXPORT_STICKIES);
+    const ids = shapes.length
+      ? this.create(shapes.map((sh) => ({ type: sh.type, x: fx + sh.x, y: fy + sh.y, parentId: frameId!, props: sh.props as Record<string, unknown> })))
+      : [];
+    return { frameId: frameId!, stickies: ids.length };
   }
 
   // ---------------- themes ----------------
@@ -1332,6 +1538,13 @@ export function summarize(s: ShapeRecord): ShapeSummary {
   if (typeof p.color === 'string') o.color = p.color;
   if (typeof p.geo === 'string') o.geo = p.geo;
   if (s.type === 'frame' || s.type === 'icon') o.name = String(p.name ?? '');
+  if (s.type === 'activity') {
+    const def = (p.def ?? {}) as Record<string, unknown>;
+    const title = cleanText(def.title, MAX_ACTIVITY_TITLE);
+    if (title) o.text = title;
+    if (typeof def.kind === 'string') o.kind = def.kind;
+  }
+  if (s.type === 'joincard') o.name = 'Join instructions';
   if (s.type === 'icon' && typeof p.pack === 'string') o.pack = `${p.pack}/${String(p.shape ?? '')}`;
   if (s.type === 'icon' && typeof p.fill === 'string' && p.fill !== 'none') o.fill = p.fill;
   if (!s.parentId.startsWith('page:')) o.parentId = s.parentId;
@@ -1405,11 +1618,46 @@ function union(list: Bounds[]): Bounds {
 function searchText(s: ShapeRecord): string {
   const p = s.props as Record<string, unknown>;
   const embed = s.type === 'embed' ? [s.props.title, embedSiteName(s.props.source)] : [];
-  return [p.text, p.name, p.emoji, p.alt, ...embed].filter((v) => typeof v === 'string').join(' ');
+  const title = s.type === 'activity' ? (p.def as Record<string, unknown> | undefined)?.title : undefined;
+  return [p.text, p.name, p.emoji, p.alt, title, ...embed].filter((v) => typeof v === 'string').join(' ');
 }
 function intersects(a: Bounds, b: Bounds) {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
 }
 function round(b: Bounds): Bounds {
   return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) };
+}
+
+/**
+ * Participant keys never leave the server: per-player lists (quiz `scores`, leaderboard `rows`)
+ * lose `key`, capped at 50; with `me`, `you` marks the caller's own entry.
+ */
+export function withoutParticipantKeys(results: unknown, me?: string): unknown {
+  if (!results || typeof results !== 'object' || Array.isArray(results)) return results;
+  const res = { ...(results as Record<string, unknown>) };
+  for (const f of ['scores', 'rows']) {
+    const list = res[f];
+    if (!Array.isArray(list)) continue;
+    res[f] = list.slice(0, 50).map((x) => {
+      if (!x || typeof x !== 'object' || !('key' in x)) return x;
+      const { key, ...rest } = x as { key: unknown } & Record<string, unknown>;
+      return me === undefined ? rest : { ...rest, you: key === me };
+    });
+  }
+  return res;
+}
+
+/** A shape record as tools return it: an activity card's stored results without participant keys. */
+export function shapeOut(s: ShapeRecord): ShapeRecord {
+  const r = (s as { results?: unknown }).results;
+  if (s.type !== 'activity' || !r || typeof r !== 'object') return s;
+  const snap = r as { data?: unknown };
+  return { ...s, results: { ...snap, data: withoutParticipantKeys(snap.data) } } as ShapeRecord;
+}
+
+/** Results data (the kind's schema, without participant keys) and up to MAX_RESULT_ROWS plain rows for a def and snapshot. */
+export function resultsOf(def: unknown, snap: ActivitySnapshot | null | undefined, me?: string): { results: unknown; rows: Array<{ text: string; value?: number }> } {
+  if (!snap) return { results: null, rows: [] };
+  const rows = (exportRowsOf(def, snap.data) ?? []).slice(0, MAX_RESULT_ROWS).map((r) => (r.value === undefined ? { text: r.text } : { text: r.text, value: r.value }));
+  return { results: withoutParticipantKeys(parseResults(def, snap.data), me), rows };
 }

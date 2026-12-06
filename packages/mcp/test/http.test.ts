@@ -90,10 +90,19 @@ describe('HTTP transport', () => {
     await c.close().catch(() => {});
   });
 
+  it('engage_session (a mixed read/write tool) gets the board:write challenge too', async () => {
+    const t = await token('alice', 'board:read');
+    const c = new Client({ name: 'test', version: '1' });
+    await c.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { authorization: `Bearer ${t}` } } }));
+    const err = await c.callTool({ name: 'engage_session', arguments: { boardId: 'b1', action: 'start' } }).then((r) => JSON.stringify(r), (e) => String(e));
+    expect(err).toMatch(/insufficient_scope|403|board:write/);
+    await c.close().catch(() => {});
+  });
+
   it('modern client: lists tools and edits a board end to end', async () => {
     const c = await client(await token());
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'list_shape_kinds', 'list_shortcuts', 'list_tutorials', 'create_shapes', 'update_shapes', 'reset_aspect_ratio', 'delete_shapes', 'connect_shapes', 'connect_sequence', 'move_connector_segment', 'set_connection_anchor', 'get_flow', 'add_next_shape', 'add_shape_at_arrow_end', 'build_flow', 'run_board_command', 'list_board_commands', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'move_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'get_default_styles', 'set_default_styles', 'run_board_script', 'list_shape_packs', 'search_pack_shapes', 'add_pack_shapes', 'import_shape_pack', 'undo_last_change', 'get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'poll', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
+    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'list_shape_kinds', 'list_shortcuts', 'list_tutorials', 'create_shapes', 'update_shapes', 'reset_aspect_ratio', 'delete_shapes', 'connect_shapes', 'connect_sequence', 'move_connector_segment', 'set_connection_anchor', 'get_flow', 'add_next_shape', 'add_shape_at_arrow_end', 'build_flow', 'run_board_command', 'list_board_commands', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'move_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'get_default_styles', 'set_default_styles', 'run_board_script', 'list_shape_packs', 'search_pack_shapes', 'add_pack_shapes', 'import_shape_pack', 'undo_last_change', 'get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'poll', 'presentation', 'capture_view', 'private_mode', 'set_board_note', 'engage_session', 'create_activity', 'activity', 'respond_activity', 'get_activity_results']);
     expect(tools.find((t) => t.name === 'find_shapes')?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === 'delete_shapes')?.annotations?.destructiveHint).toBe(true);
 

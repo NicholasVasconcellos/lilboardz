@@ -649,6 +649,8 @@ describe("keymap source rules", () => {
       "ui/collab/useSession.ts", "ui/contextbar/eyedropper.ts", "ui/contextbar/parts.tsx",
       // Modal first-visit intro (PR 105): Escape closes it, like other dialogs (local.menuClose).
       "ui/IntroDialog.tsx", "ui/DefaultStylesDialog.tsx",
+      // Engage modal views (PR 56): Escape closes them.
+      "ui/engage/JoinFullscreen.tsx", "ui/engage/ParticipantPanel.tsx",
     ]);
     const found = sources().filter((f) => /addEventListener\(\s*["']keydown["']|on\([^,]+,\s*["']keydown["']/.test(readFileSync(f, "utf8")));
     const stray = found.map(rel).filter((f) => !allow.has(f));

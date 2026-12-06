@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { MAX_TOTAL_SVG_BYTES, META_MAP, ROOT_MAP, sanitizeSvg, type ShapeOf } from "@open-board/schema";
-import { BoardStore, type StoreChange } from "./store";
+import { BoardStore, BRIDGE_ORIGIN, type StoreChange } from "./store";
 
 const sticky = (id: string, over: Partial<ShapeOf<"sticky">> = {}): ShapeOf<"sticky"> => ({
   id, type: "sticky", parentId: "page:main", index: "a0", x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
@@ -202,6 +202,52 @@ describe("BoardStore undo steps", () => {
     s.put([icon(fit + 10)]);
     expect(s.has(icon(fit + 10).id)).toBe(false);
   }, 30_000);
+});
+
+describe("BoardStore.setResults", () => {
+  const card = (id: string): ShapeOf<"activity"> => ({
+    id, type: "activity", parentId: "page:main", index: "a1", x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w: 480, h: 360, def: { kind: "future", title: "Q" } },
+  }) as ShapeOf<"activity">;
+  const snap = { session: "sess1", rev: 0, state: "open" as const, hidden: false, respondents: 2, data: null };
+
+  it("updates the cached record, fires a non-local change and adds no undo step", () => {
+    const s = mk();
+    s.put([card("shape:card0001")]);
+    const changes: StoreChange[] = [];
+    s.subscribe((c) => changes.push(c));
+    const undo = s.undoManager.undoStack.length;
+    expect(s.setResults("shape:card0001", snap)).toBe(true);
+    expect((s.getShape("shape:card0001") as { results?: unknown }).results).toEqual(snap);
+    expect(s.records.get("shape:card0001")!.get("results")).toEqual(snap);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]!.local).toBe(false);
+    expect(changes[0]!.origin).toBe(BRIDGE_ORIGIN);
+    expect(changes[0]!.updated.has("shape:card0001")).toBe(true);
+    expect(s.undoManager.undoStack.length).toBe(undo);
+    // Same value: no write.
+    expect(s.setResults("shape:card0001", { ...snap })).toBe(false);
+    expect(changes).toHaveLength(1);
+    // Invalid snapshot or not an activity: refused.
+    expect(s.setResults("shape:card0001", { ...snap, respondents: -1 })).toBe(false);
+    s.put([sticky("shape:aaaaaa09")]);
+    expect(s.setResults("shape:aaaaaa09", snap)).toBe(false);
+  });
+
+  it("undo of an earlier props edit still works after a setResults, and keeps results", () => {
+    const s = mk();
+    s.put([card("shape:card0002")]);
+    s.update("shape:card0002", { props: { w: 600 } });
+    s.setResults("shape:card0002", snap);
+    s.undo();
+    const r = s.getShape("shape:card0002") as ShapeOf<"activity"> & { results?: unknown };
+    expect(r.props.w).toBe(480);
+    expect(r.results).toEqual(snap);
+    s.redo();
+    expect((s.getShape("shape:card0002") as ShapeOf<"activity">).props.w).toBe(600);
+    s.setResults("shape:card0002", null);
+    expect((s.getShape("shape:card0002") as { results?: unknown }).results).toBeNull();
+  });
 });
 
 describe("BoardStore style defaults", () => {

@@ -1,7 +1,7 @@
 /** Pointer interactions for each tool. Each drag is one undo step. */
 import { getShapeDef } from "@open-board/shapes";
 import { expandGroups } from "./commands";
-import { DEFAULT_PAGE_ID, type ShapeOf, type ShapeRecord } from "@open-board/schema";
+import { ACTIVITY_MIN_H, ACTIVITY_MIN_W, DEFAULT_PAGE_ID, JOINCARD_MIN, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import { POINTER_MODS } from "@open-board/schema/keymap";
 import type { RecordPatch, UndoStep } from "../store";
 import type { Box, Vec } from "./camera";
@@ -262,9 +262,21 @@ function placePatch(snap: Snap, nb: Box, flipX: boolean, flipY: boolean, rotatio
       });
       return { ...extra, x: nb.x, y: nb.y, props: { points } };
     }
+    case "activity":
+    case "joincard": {
+      const min = minSize(rec)!;
+      return { ...extra, x: nb.x, y: nb.y, props: { w: Math.max(min.w, w), h: Math.max(min.h, h) } };
+    }
     case "arrow":
       return {};
   }
+}
+
+/** Smallest box a shape may be resized to (cards), or null for no minimum. */
+export function minSize(rec: ShapeRecord): { w: number; h: number } | null {
+  if (rec.type === "activity") return { w: ACTIVITY_MIN_W, h: ACTIVITY_MIN_H };
+  if (rec.type === "joincard") return { w: JOINCARD_MIN, h: JOINCARD_MIN };
+  return null;
 }
 
 export class ResizeInteraction implements Interaction {
@@ -300,6 +312,12 @@ export class ResizeInteraction implements Interaction {
     const minS = 1 / Math.max(box.w, box.h, 1);
     if (Math.abs(sx) < minS) sx = minS * Math.sign(sx || 1);
     if (Math.abs(sy) < minS) sy = minS * Math.sign(sy || 1);
+    // Cards have a minimum size: clamp the scale so the anchored edge stays put.
+    const min = this.snaps.length === 1 ? minSize(this.snaps[0]!.rec) : null;
+    if (min && box.w && box.h) {
+      if (Math.abs(sx) * box.w < min.w) sx = (min.w / box.w) * Math.sign(sx || 1);
+      if (Math.abs(sy) * box.h < min.h) sy = (min.h / box.h) * Math.sign(sy || 1);
+    }
     const X = (x: number) => ax + (x - ax) * sx;
     const Y = (y: number) => ay + (y - ay) * sy;
     const patches: Array<[string, RecordPatch]> = [];

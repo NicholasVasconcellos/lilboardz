@@ -1,4 +1,4 @@
-import type { BoardApi } from '../board/api.js';
+import { shapeOut, type BoardApi } from '../board/api.js';
 import type { HostMethods } from './sandbox.js';
 
 /** Map the BoardApi onto plain JSON functions for the sandbox. Nothing else is reachable from scripts. */
@@ -6,7 +6,7 @@ export function hostMethods(api: BoardApi): HostMethods {
   return {
     summary: () => api.summary(),
     find: (q) => api.find((q ?? {}) as Parameters<BoardApi['find']>[0]),
-    get: (id) => api.get(String(id)),
+    get: (id) => shapeOut(api.get(String(id))),
     connections: (id) => api.connections(id === undefined ? undefined : String(id)),
     flowSteps: (ids, o) => api.flowSteps(ids as string | string[] | undefined, (o ?? {}) as { maxSteps?: number }),
     create: (s) => api.create(s as Parameters<BoardApi['create']>[0]),
@@ -54,5 +54,12 @@ export function hostMethods(api: BoardApi): HostMethods {
     rotate: (ids, deg) => api.rotate(ids as string[], deg as number),
     setRotation: (ids, deg) => api.setRotation(ids as string[], deg as number),
     flip: (ids, axis) => api.flip(ids as string[], axis as 'horizontal' | 'vertical'),
+    activities: () => api.activities(),
+    activity: (id) => api.activityView(String(id)),
+    activityResults: (id) => api.activityResults(String(id)),
+    createActivity: (def, o) => api.createActivity(def, (o ?? {}) as Parameters<BoardApi['createActivity']>[1]),
+    exportActivity: (id) => api.exportActivity(String(id)),
+    activityKindOp: (id, payload) => api.activityKindOp(String(id), payload),
+    updatePin: (id, patch) => api.updatePin(String(id), (patch ?? {}) as Parameters<BoardApi['updatePin']>[1]),
   };
 }

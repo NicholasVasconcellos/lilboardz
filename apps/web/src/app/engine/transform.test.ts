@@ -1,10 +1,11 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { ShapeOf } from "@open-board/schema";
+import { ACTIVITY_MIN_H, ACTIVITY_MIN_W, JOINCARD_MIN, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import { hitOutline, shapeParts } from "@open-board/shapes";
 import { BoardStore } from "../store";
 import { Editor, type PointerInfo } from "./editor";
-import { normalizeRotation, snapAngle, toDegrees } from "./transform";
-import { FreeRotateInteraction } from "./tools";
+import { canTurn, normalizeRotation, snapAngle, toDegrees } from "./transform";
+import { FreeRotateInteraction, ResizeInteraction } from "./tools";
+import { canRotate } from "./shapes";
 
 beforeAll(() => {
   const ctx = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10 }) : () => {}) });
@@ -181,5 +182,49 @@ describe("free rotate", () => {
     ed.overlayCanvas.dispatchEvent(new MouseEvent("pointerdown", { button: 0, clientX: 0, clientY: 0 }));
     expect(ed.interaction).toBeNull();
     expect(ed.store.getShape("shape:aaaaaa01")!.rotation).not.toBe(0);
+  });
+});
+
+describe("engage cards: resize and rotation", () => {
+  const card = (id: string, type: "activity" | "joincard"): ShapeRecord => ({
+    ...base, id, index: "a1", type, x: 0, y: 0,
+    props: type === "activity"
+      ? { w: 480, h: 360, def: { kind: "future", title: "Q" } }
+      : { w: 360, h: 420, hideQr: false },
+  }) as ShapeRecord;
+
+  it("resize clamps to the minimum size with the anchored edge kept", () => {
+    const ed = mk();
+    ed.store.put([card("shape:card0001", "activity"), card("shape:join0001", "joincard")]);
+    ed.setSelection(["shape:card0001"]);
+    let it = new ResizeInteraction(ed, "se");
+    it.move(ptr(10, 10));
+    let s = ed.store.getShape("shape:card0001")!;
+    expect(s.props).toMatchObject({ w: ACTIVITY_MIN_W, h: ACTIVITY_MIN_H });
+    expect({ x: s.x, y: s.y }).toEqual({ x: 0, y: 0 });
+    // Dragging the west edge past the east one keeps the east edge put.
+    it = new ResizeInteraction(ed, "w");
+    it.move(ptr(ACTIVITY_MIN_W, 100));
+    s = ed.store.getShape("shape:card0001")!;
+    expect((s.props as { w: number }).w).toBe(ACTIVITY_MIN_W);
+    expect(s.x).toBe(0);
+    ed.setSelection(["shape:join0001"]);
+    it = new ResizeInteraction(ed, "se");
+    it.move(ptr(5, 5));
+    expect(ed.store.getShape("shape:join0001")!.props).toMatchObject({ w: JOINCARD_MIN, h: JOINCARD_MIN });
+  });
+
+  it("cards never rotate", () => {
+    const ed = mk();
+    const a = card("shape:card0002", "activity"), j = card("shape:join0002", "joincard");
+    ed.store.put([a, j]);
+    expect(canTurn(a) || canTurn(j) || canRotate(a) || canRotate(j)).toBe(false);
+    ed.setSelection([a.id, j.id]);
+    expect(ed.turnable()).toHaveLength(0);
+    ed.rotateSelection(90);
+    expect(ed.store.getShape(a.id)!.rotation).toBe(0);
+    // A rotation written by a peer is ignored when drawing and hit-testing.
+    ed.store.update(a.id, { rotation: 1 });
+    expect(ed.geom(ed.store.getShape(a.id)!).rotation).toBe(0);
   });
 });

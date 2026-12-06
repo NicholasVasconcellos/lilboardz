@@ -160,19 +160,24 @@ export function ContextBar({ editor }: { editor: Editor }) {
   if (!sel || ui.tool !== "select") return null;
   const has = (...t: string[]) => !sel.locked && sel.types.some((x) => t.includes(x));
   const sections: ReactNode[] = [];
-  if (has("geo", "sticky", "text")) sections.push(<ShapeSection key="shape" editor={editor} sel={sel} />);
-  if (has("geo", "sticky", "text")) sections.push(<TextSection key="text" editor={editor} sel={sel} />);
-  if (has("icon") && sel.types.every((t) => t === "icon")) {
-    const tintable = editor.selectedShapes().some((s) => s.type === "icon" && /currentColor/i.test(s.props.svg));
-    sections.push(<IconSection key="icon" editor={editor} sel={sel} tintable={tintable} />);
+  // Engage cards (activity, join card) get only the common section (lock, order, delete).
+  const engageOnly = sel.types.every((t) => t === "activity" || t === "joincard");
+  if (engageOnly) sections.push(<CommonSection key="common" editor={editor} sel={sel} />);
+  else {
+    if (has("geo", "sticky", "text")) sections.push(<ShapeSection key="shape" editor={editor} sel={sel} />);
+    if (has("geo", "sticky", "text")) sections.push(<TextSection key="text" editor={editor} sel={sel} />);
+    if (has("icon") && sel.types.every((t) => t === "icon")) {
+      const tintable = editor.selectedShapes().some((s) => s.type === "icon" && /currentColor/i.test(s.props.svg));
+      sections.push(<IconSection key="icon" editor={editor} sel={sel} tintable={tintable} />);
+    }
+    if (has("arrow") && sel.types.every((t) => t === "arrow")) sections.push(<ArrowSection key="arrow" editor={editor} sel={sel} />);
+    // Not has(): Open must show for locked embeds too.
+    if (sel.types.length === 1 && sel.types[0] === "embed" && editor.selectedShapes().length === 1) sections.push(<EmbedSection key="embed" editor={editor} sel={sel} openId={ui.embedOpenId} />);
+    // Not gated by has(): connecting and grouping are allowed on locked shapes.
+    if (editor.selection.size >= 2) sections.push(<ConnectSection key="connect" editor={editor} sel={sel} />);
+    if (!sel.locked && ui.selectionCount >= 2) sections.push(<ArrangeSection key="arrange" editor={editor} sel={sel} />);
+    sections.push(<CommonSection key="common" editor={editor} sel={sel} />);
   }
-  if (has("arrow") && sel.types.every((t) => t === "arrow")) sections.push(<ArrowSection key="arrow" editor={editor} sel={sel} />);
-  // Not has(): Open must show for locked embeds too.
-  if (sel.types.length === 1 && sel.types[0] === "embed" && editor.selectedShapes().length === 1) sections.push(<EmbedSection key="embed" editor={editor} sel={sel} openId={ui.embedOpenId} />);
-  // Not gated by has(): connecting and grouping are allowed on locked shapes.
-  if (editor.selection.size >= 2) sections.push(<ConnectSection key="connect" editor={editor} sel={sel} />);
-  if (!sel.locked && ui.selectionCount >= 2) sections.push(<ArrangeSection key="arrange" editor={editor} sel={sel} />);
-  sections.push(<CommonSection key="common" editor={editor} sel={sel} />);
 
   return (
     <PopoverContext.Provider value={{ open, setOpen }}>
