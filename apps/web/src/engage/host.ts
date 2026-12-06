@@ -67,6 +67,10 @@ interface OpenClock {
   timer: ReturnType<typeof setTimeout> | undefined;
 }
 
+export const SESSION_WAITING = "Connecting to the session…";
+export const SESSION_UNREACHABLE = "Couldn't reach the session.";
+const capitalize = (m: string) => m.charAt(0).toUpperCase() + m.slice(1);
+
 export const CAP_NOTICE = `This activity reached ${MAX_RESPONDENTS} participants. More answers are not counted.`;
 
 interface Conn {
@@ -368,6 +372,7 @@ export class EngageHost implements EngageHostApi {
   private waitForSession(c: Conn, sessionId: string): Promise<void> {
     const has = () => this.conn !== c || c.engage.session()?.id === sessionId;
     if (has()) return Promise.resolve();
+    this.editor.toast(SESSION_WAITING);
     return new Promise((resolve) => {
       let off = () => {};
       let finished = false;
@@ -386,14 +391,30 @@ export class EngageHost implements EngageHostApi {
     });
   }
 
-  /** Run `fn` on the engage doc now when ready, else once this tab hosts. */
+  /**
+   * Run `fn` on the engage doc now when it holds the linked session, else once this tab hosts
+   * and the session synced. Errors thrown later (no caller left to catch them) become a toast.
+   */
   private withEngage(fn: (e: EngageDoc) => void) {
     const c = this.conn;
-    if (c && c.isReady && this.hosting && c.engageId === this.link?.engageId) {
+    const link = this.link;
+    if (c && c.isReady && this.hosting && link && c.engageId === link.engageId && c.engage.session()?.id === link.sessionId) {
       fn(c.engage);
       return;
     }
-    void this.ensureHost().then((e) => e && fn(e));
+    void this.ensureHost()
+      .then((e) => {
+        if (!e || this.destroyed) return;
+        // The wait timed out: acting on an empty engage doc would do nothing, silently.
+        if (e.session()?.id !== this.link?.sessionId) {
+          this.editor.toast(SESSION_UNREACHABLE);
+          return;
+        }
+        fn(e);
+      })
+      .catch((err: unknown) => {
+        if (!this.destroyed) this.editor.toast(err instanceof Error && err.message ? capitalize(err.message) : "That didn't work.");
+      });
   }
 
   // ---------------------------------------------------------------------
