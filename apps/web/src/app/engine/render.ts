@@ -9,6 +9,7 @@ import { autoFitText, fitText, layoutText, measure, type TextLayout } from "./te
 import { cssFont, fontSizeOf, FRAME_TITLE, isAutoFit, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import { decimate, opsToD, roughActive, roughPath, roundedRectD, type RoughSource } from "./rough";
 import { drawEmoji, drawGif } from "./media";
+import { drawEmbedCard } from "./embedCard";
 import { iconColor, iconImage } from "./iconImages";
 import {
   ACCENT, ACTIVE_THEME, CANVAS_BG, DRAW_SIZE, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, GEO_PADDING, HANDLE_FILL, INK, LABEL_BG,
@@ -34,6 +35,8 @@ export interface RenderEnv {
   frost?: boolean;
   /** Export: draw zoom-gated effects (rough strokes) regardless of zoom. */
   exporting?: boolean;
+  /** Shapes drawn dimmed (flow play-through). Never set for exports. */
+  dim?: (s: ShapeRecord) => boolean;
 }
 
 // ---------- hand-drawn (rough) outlines ----------
@@ -74,6 +77,9 @@ function strokeRough(ctx: CanvasRenderingContext2D, id: string, spec: RoughSpec,
 export function dashAlpha(dash: string): number {
   return dash === "dashed" ? ACTIVE_THEME.line.faintDash ?? 1 : 1;
 }
+
+/** Opacity of shapes a flow play-through has not reached yet. */
+export const FLOW_DIM_ALPHA = 0.35;
 
 // ---------- shared layout helpers (also used by SVG export and the text editor) ----------
 export function stickyLayout(s: ShapeOf<"sticky">): TextLayout {
@@ -518,7 +524,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
   const g = env.geom(s);
   const rough = roughActive(env.zoom, env.exporting);
   ctx.save();
-  ctx.globalAlpha = s.opacity * (env.faded?.has(s.id) ? 0.3 : 1);
+  ctx.globalAlpha = s.opacity * (env.faded?.has(s.id) ? 0.3 : env.dim?.(s) ? FLOW_DIM_ALPHA : 1);
   withRotation(ctx, g.box, g.rotation);
   const z = env.zoom;
   switch (s.type) {
@@ -664,6 +670,9 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: ShapeRecord, env: Re
       break;
     case "gif":
       drawGif(ctx, s, { animate: !!env.animate, still: !!env.stillMedia });
+      break;
+    case "embed":
+      drawEmbedCard(ctx, s, z);
       break;
     case "frame": {
       const { x, y } = s;

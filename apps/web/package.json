@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --passWithNoTests",
-    "gen:emoji": "node scripts/gen-emoji-data.mjs"
+    "gen:emoji": "node scripts/gen-emoji-data.mjs",
+    "gen:shortcuts": "tsx scripts/gen-shortcuts-page.ts"
   },
   "dependencies": {
     "@open-board/schema": "0.1.0",
@@ -35,6 +36,7 @@
     "@vitejs/plugin-react": "^5.0.0",
     "emojibase-data": "^18.0.0",
     "jsdom": "^26.0.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.0",
     "vite": "^7.1.0",
     "vitest": "^4.1.12"

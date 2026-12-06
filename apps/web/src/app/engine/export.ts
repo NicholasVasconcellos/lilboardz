@@ -1,6 +1,7 @@
 /** PNG and SVG export of the selection or the whole board. */
 import { headFrom, polylineMid } from "./arrows";
-import { gifMediaUrl, type ShapeRecord } from "@open-board/schema";
+import { embedOpenUrl, embedSiteName, gifMediaUrl, type ShapeRecord } from "@open-board/schema";
+import { safeLinkHref } from "../../security/links";
 import { EMOJI_FONT } from "./media";
 import { toSvgPath, type Ops } from "@open-board/shapes";
 import type { Box, Vec } from "./camera";
@@ -18,7 +19,7 @@ import { iconColor, preloadIcons } from "./iconImages";
 import { svgDataUrl, tintSvg } from "@open-board/schema";
 import { FRAME_TITLE, frameTitleScale, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
 import {
-  ACTIVE_THEME, CANVAS_BG, FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, LABEL_BG, OUTLINE, PALETTE, swatch,
+  ACTIVE_THEME, CANVAS_BG, FONT_FAMILY, FONT_SIZE, FRAME_BG, FRAME_BORDER, FRAME_LABEL, INK, LABEL_BG, OUTLINE, PALETTE, swatch,
   STICKY_PADDING, STROKE_WIDTH,
 } from "./theme";
 import { beginGlassFrame, paintBackground } from "./effects";
@@ -256,6 +257,25 @@ export function shapeToSvg(s: ShapeRecord, g: ShapeGeom): string {
       const { w, h, gifId, alt } = s.props;
       // Links to GIPHY's static .gif; viewers that block remote images show nothing.
       return `${open}<image x="${n(s.x)}" y="${n(s.y)}" width="${n(w)}" height="${n(h)}" href="${esc(gifMediaUrl(gifId, "gif"))}" preserveAspectRatio="xMidYMid slice"><title>${esc(alt)}</title></image></g>`;
+    }
+    case "embed": {
+      // A linked card, never an iframe: exported files must not load anything by themselves.
+      const { x, y } = s;
+      const { w, h, title, source } = s.props;
+      let href: string | null = null;
+      try {
+        href = safeLinkHref(embedOpenUrl(source));
+      } catch {
+        href = null;
+      }
+      const ff = esc(PLAIN.family);
+      // Text sits in a nested <svg> viewport, which clips it to the card (like the canvas ellipsis) without ids.
+      const card = `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${n(Math.min(12, w / 8, h / 8))}" fill="${esc(FRAME_BG)}" stroke="${esc(FRAME_BORDER)}"/>`
+        + `<svg x="${n(x + 12)}" y="${n(y)}" width="${n(Math.max(0, w - 24))}" height="${n(h)}" overflow="hidden">`
+        + `<text x="0" y="${n(h - 30)}" font-size="14" font-weight="700" font-family="${ff}" fill="${esc(INK)}">${esc(title)}</text>`
+        + `<text x="0" y="${n(h - 12)}" font-size="12" font-family="${ff}" fill="${esc(INK)}" fill-opacity="0.7">${esc(embedSiteName(source))}</text>`
+        + `</svg>`;
+      return `${open}${href ? `<a href="${esc(href)}">${card}</a>` : card}</g>`;
     }
     case "frame": {
       const { x, y } = s;

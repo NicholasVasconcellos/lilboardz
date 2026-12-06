@@ -1,4 +1,5 @@
 import { ThemePicker } from "./ThemePicker";
+import { keepCanvasFocus } from "./canvasFocus";
 import { isDefault, setToolbarEditing, toolbarLayout } from "../prefs/toolbarLayout";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BOARD_ICONS, type BoardIcon } from "@open-board/schema";
@@ -6,14 +7,16 @@ import { APP_NAME, LICENSE, REPO_URL } from "../../config";
 import type { Editor } from "../engine/editor";
 import { Icon } from "./icons";
 import { BoardIconGlyph, boardIconLabel } from "./boardIcons";
-import { useUi } from "./useEditor";
-import { isMac } from "../engine/editor";
+import { useUi, useKeymapVersion } from "./useEditor";
+import { kbd, withKey } from "../engine/keymap";
+import { keyOverridesStore } from "../prefs/keyOverrides";
 import type { LiveSync } from "../../sync/live";
 import type { BoardSession } from "../../sync/session";
 import type { ScreenRecorder } from "./collab/recorder";
 import { CollabBar } from "./collab/CollabBar";
 import { MenuList, useDismiss, type MenuItem } from "./MenuList";
 import { prefs, type InputMode, type Prefs } from "../prefs/prefs";
+import { emitTourSignal } from "../tutorial/signals";
 
 export interface MenuActions {
   newBoard(): void;
@@ -22,7 +25,12 @@ export interface MenuActions {
   saveFile(): void;
   exportPng(): void;
   exportSvg(): void;
-  showShortcuts(): void;
+  /** Opens the shortcuts panel, optionally at one group (used by the tutorial). */
+  showShortcuts(opts?: { group?: import("@open-board/schema/keymap").KeyGroup; customize?: boolean }): void;
+  /** Opens the text command bar ("/"). */
+  showCommandBar(): void;
+  /** Opens the guided tutorial's lesson list. */
+  startTutorial(): void;
   showDefaultStyles(): void;
 }
 
@@ -30,8 +38,6 @@ const LEGAL = (path: string) => `${REPO_URL}/blob/main/${path}`;
 /** Placeholder until a real abuse inbox exists. */
 const REPORT_EMAIL = "report@example.org";
 export const BOARD_NAME_INPUT_ID = "ob-board-name";
-
-const mod = isMac ? "⌘" : "Ctrl+";
 
 export function usePrefs(): Prefs {
   return useSyncExternalStore(prefs.subscribe, prefs.get);
@@ -174,6 +180,7 @@ function IconPicker({ editor }: { editor: Editor }) {
 // Export button
 // ---------------------------------------------------------------------------
 function ExportButton({ editor, actions }: { editor: Editor; actions: MenuActions }) {
+  useKeymapVersion(); // labels follow custom shortcuts
   const { open, setOpen, ref, close } = usePopover();
   const ui = useUi(editor);
   const scope = ui.selectionCount ? " (selection)" : "";
@@ -191,7 +198,7 @@ function ExportButton({ editor, actions }: { editor: Editor; actions: MenuAction
           items={[
             { kind: "action", label: `Image (PNG)${scope}`, icon: "board", onSelect: actions.exportPng },
             { kind: "action", label: `Vector (SVG)${scope}`, icon: "pencil", onSelect: actions.exportSvg },
-            { kind: "action", label: "Board file", icon: "file", kbd: `${mod}S`, onSelect: actions.saveFile },
+            { kind: "action", label: "Board file", icon: "file", kbd: kbd("file.save"), onSelect: actions.saveFile },
           ]}
         />
       )}
@@ -253,7 +260,7 @@ export function mainMenuItems(o: {
         { kind: "action", label: "New board", icon: "newboard", onSelect: actions.newBoard },
         { kind: "action", label: "Duplicate board", icon: "duplicate", onSelect: actions.duplicateBoard },
         { kind: "action", label: "Open file…", icon: "file", onSelect: actions.openFile },
-        { kind: "action", label: "Save as file", icon: "file", kbd: `${mod}S`, onSelect: actions.saveFile },
+        { kind: "action", label: "Save as file", icon: "file", kbd: kbd("file.save"), onSelect: actions.saveFile },
         { kind: "sep" },
         { kind: "action", label: `Export PNG${scope}`, icon: "export", onSelect: actions.exportPng },
         { kind: "action", label: `Export SVG${scope}`, icon: "export", onSelect: actions.exportSvg },
@@ -261,15 +268,17 @@ export function mainMenuItems(o: {
     },
     {
       kind: "sub", label: "Edit", icon: "pencil", items: [
-        { kind: "action", label: "Undo", icon: "undo", kbd: `${mod}Z`, disabled: !o.canUndo, onSelect: () => editor.undo() },
-        { kind: "action", label: "Redo", icon: "redo", kbd: `${mod}Shift+Z`, disabled: !o.canRedo, onSelect: () => editor.redo() },
+        { kind: "action", label: "Undo", icon: "undo", kbd: kbd("edit.undo"), disabled: !o.canUndo, onSelect: () => editor.undo() },
+        { kind: "action", label: "Redo", icon: "redo", kbd: kbd("edit.redo"), disabled: !o.canRedo, onSelect: () => editor.redo() },
         { kind: "sep" },
-        { kind: "action", label: "Select all", icon: "select", kbd: `${mod}A`, onSelect: () => editor.selectAll() },
-        { kind: "action", label: "Duplicate", icon: "duplicate", kbd: `${mod}D`, disabled: !sel, onSelect: () => editor.duplicate() },
-        { kind: "action", label: "Delete", icon: "trash", kbd: "Del", disabled: !sel, onSelect: () => editor.deleteSelection() },
+        { kind: "action", label: "Insert from command…", icon: "plus", kbd: kbd("create.command"), onSelect: actions.showCommandBar },
         { kind: "sep" },
-        { kind: "action", label: "Bring to front", icon: "front", kbd: "]", disabled: !sel, onSelect: () => editor.bringToFront() },
-        { kind: "action", label: "Send to back", icon: "back", kbd: "[", disabled: !sel, onSelect: () => editor.sendToBack() },
+        { kind: "action", label: "Select all", icon: "select", kbd: kbd("edit.selectAll"), onSelect: () => editor.selectAll() },
+        { kind: "action", label: "Duplicate", icon: "duplicate", kbd: kbd("edit.duplicate"), disabled: !sel, onSelect: () => editor.duplicate() },
+        { kind: "action", label: "Delete", icon: "trash", kbd: kbd("edit.delete"), disabled: !sel, onSelect: () => editor.deleteSelection() },
+        { kind: "sep" },
+        { kind: "action", label: "Bring to front", icon: "front", kbd: kbd("arrange.front"), disabled: !sel, onSelect: () => editor.bringToFront() },
+        { kind: "action", label: "Send to back", icon: "back", kbd: kbd("arrange.back"), disabled: !sel, onSelect: () => editor.sendToBack() },
       ],
     },
     {
@@ -280,14 +289,14 @@ export function mainMenuItems(o: {
           ? [{ kind: "toggle", label: "Full screen", icon: "fullscreen", checked: o.fullscreen, onChange: () => o.toggleFullscreen() } as MenuItem]
           : []),
         { kind: "sep" },
-        { kind: "action", label: "Zoom in", icon: "plus", kbd: `${mod}+`, onSelect: () => editor.zoomStep(1) },
-        { kind: "action", label: "Zoom out", icon: "minus", kbd: `${mod}-`, onSelect: () => editor.zoomStep(-1) },
-        { kind: "action", label: "Zoom to fit", icon: "fit", kbd: "Shift+1", onSelect: () => editor.zoomToFit() },
-        { kind: "action", label: "Zoom to 100%", kbd: `${mod}0`, onSelect: () => editor.resetZoom() },
+        { kind: "action", label: "Zoom in", icon: "plus", kbd: kbd("view.zoomIn"), onSelect: () => editor.zoomStep(1) },
+        { kind: "action", label: "Zoom out", icon: "minus", kbd: kbd("view.zoomOut"), onSelect: () => editor.zoomStep(-1) },
+        { kind: "action", label: "Zoom to fit", icon: "fit", kbd: kbd("view.zoomFit"), onSelect: () => editor.zoomToFit() },
+        { kind: "action", label: "Zoom to 100%", kbd: kbd("view.zoom100"), onSelect: () => editor.resetZoom() },
       ],
     },
     {
-      kind: "sub", label: "Preferences", icon: "sliders", items: [
+      kind: "sub", label: "Settings", icon: "sliders", items: [
         {
           kind: "sub", label: "Mouse or trackpad", icon: "shuffle", items: [
             inputRadio("auto", "Auto-detect", "shuffle", `Current: ${DEVICE_LABEL[o.detected]}`),
@@ -301,6 +310,18 @@ export function mainMenuItems(o: {
         { kind: "sep" },
         { kind: "action", label: "Customize toolbar…", icon: "dots", onSelect: () => setToolbarEditing(true) },
         { kind: "action", label: "Reset toolbar", icon: "undo", disabled: isDefault(toolbarLayout.get()), onSelect: () => toolbarLayout.reset() },
+        {
+          kind: "sub", label: "Advanced", icon: "sliders", items: [
+            { kind: "action", label: "Customize shortcuts…", icon: "keyboard", onSelect: () => actions.showShortcuts({ customize: true }) },
+            {
+              kind: "action", label: "Reset all shortcuts", icon: "undo", disabled: keyOverridesStore.count() === 0,
+              onSelect: () => {
+                keyOverridesStore.resetAll();
+                editor.toast("Shortcuts reset");
+              },
+            },
+          ],
+        },
         { kind: "note", content: "Saved on this device only." },
       ],
     },
@@ -308,10 +329,16 @@ export function mainMenuItems(o: {
       kind: "sub", label: "Accessibility", icon: "access", items: [
         { kind: "toggle", label: "Reduce motion", icon: "motion", checked: p.reducedMotion, onChange: (v) => set({ reducedMotion: v }) },
         { kind: "toggle", label: "High contrast", icon: "contrast", checked: p.highContrast, onChange: (v) => set({ highContrast: v }) },
-        { kind: "action", label: "Keyboard shortcuts", icon: "keyboard", kbd: "?", onSelect: actions.showShortcuts },
+        { kind: "action", label: "Keyboard shortcuts", icon: "keyboard", kbd: kbd("view.shortcuts"), onSelect: () => actions.showShortcuts() },
       ],
     },
     { kind: "sep" },
+    {
+      kind: "sub", label: "Help", icon: "info", items: [
+        { kind: "action", label: "Tutorial", icon: "info", onSelect: actions.startTutorial },
+        { kind: "action", label: "Keyboard shortcuts", icon: "keyboard", kbd: kbd("view.shortcuts"), onSelect: () => actions.showShortcuts() },
+      ],
+    },
     {
       kind: "sub", label: "About", icon: "info", items: [
         { kind: "link", label: `License (${LICENSE})`, href: LEGAL("LICENSE"), external: true },
@@ -327,6 +354,7 @@ export function mainMenuItems(o: {
 }
 
 function MainMenu({ editor, actions }: { editor: Editor; actions: MenuActions }) {
+  useKeymapVersion(); // labels follow custom shortcuts
   const { open, setOpen, ref, close } = usePopover();
   const ui = useUi(editor);
   const p = usePrefs();
@@ -378,7 +406,7 @@ export function TopBar({ editor, actions, live, boardId, sidebar, session, recor
   editor: Editor; actions: MenuActions; live: LiveSync; boardId: string; sidebar: SidebarControl;
   session: BoardSession; recorder: ScreenRecorder;
 }) {
-  const ui = useUi(editor);
+  useKeymapVersion(); // labels follow custom shortcuts
   return (
     <>
       <div className="ob-island ob-topleft">
@@ -391,27 +419,40 @@ export function TopBar({ editor, actions, live, boardId, sidebar, session, recor
         <ThemePicker editor={editor} />
       </div>
       <CollabBar editor={editor} live={live} session={session} recorder={recorder} />
-      <div className="ob-island ob-zoombar">
-        <button className="ob-btn" title={`Undo · ${mod}Z`} aria-label="Undo" disabled={!ui.canUndo} onClick={() => editor.undo()}>
-          <Icon name="undo" />
-        </button>
-        <button className="ob-btn" title={`Redo · ${mod}Shift+Z`} aria-label="Redo" disabled={!ui.canRedo} onClick={() => editor.redo()}>
-          <Icon name="redo" />
-        </button>
-        <span className="ob-sep" />
-        <button className="ob-btn" title="Zoom out" aria-label="Zoom out" onClick={() => editor.zoomStep(-1)}>
-          <Icon name="minus" />
-        </button>
-        <button className="ob-btn ob-zoom" title={`Zoom to 100% · ${mod}0`} aria-label="Zoom to 100%" onClick={() => editor.resetZoom()}>
-          <ZoomLabel editor={editor} />
-        </button>
-        <button className="ob-btn" title="Zoom in" aria-label="Zoom in" onClick={() => editor.zoomStep(1)}>
-          <Icon name="plus" />
-        </button>
-        <button className="ob-btn" title="Zoom to fit · Shift+1" aria-label="Zoom to fit" onClick={() => editor.zoomToFit()}>
-          <Icon name="fit" />
-        </button>
-      </div>
+      <ZoomBar editor={editor} />
     </>
+  );
+}
+
+/** Undo/redo and zoom island (also used by the tutorial's practice board). */
+export function ZoomBar({ editor }: { editor: Editor }) {
+  useKeymapVersion(); // labels follow custom shortcuts
+  const ui = useUi(editor);
+  return (
+    // Mouse clicks keep focus on the board, so Shift+1 and other board keys still work after a click here.
+    <div className="ob-island ob-zoombar" data-tour="zoombar" onMouseDown={keepCanvasFocus}>
+      <button className="ob-btn" data-tour="undo" title={withKey("Undo", "edit.undo")} aria-label="Undo" disabled={!ui.canUndo} onClick={() => editor.undo()}>
+        <Icon name="undo" />
+      </button>
+      <button className="ob-btn" title={withKey("Redo", "edit.redo")} aria-label="Redo" disabled={!ui.canRedo} onClick={() => editor.redo()}>
+        <Icon name="redo" />
+      </button>
+      <span className="ob-sep" />
+      <button className="ob-btn" title={withKey("Zoom out", "view.zoomOut")} aria-label="Zoom out" onClick={() => editor.zoomStep(-1)}>
+        <Icon name="minus" />
+      </button>
+      <button className="ob-btn ob-zoom" title={withKey("Zoom to 100%", "view.zoom100")} aria-label="Zoom to 100%" onClick={() => editor.resetZoom()}>
+        <ZoomLabel editor={editor} />
+      </button>
+      <button className="ob-btn" title={withKey("Zoom in", "view.zoomIn")} aria-label="Zoom in" onClick={() => editor.zoomStep(1)}>
+        <Icon name="plus" />
+      </button>
+      <button className="ob-btn" data-tour="zoom-fit" title={withKey("Zoom to fit", "view.zoomFit")} aria-label="Zoom to fit" onClick={() => {
+        editor.zoomToFit();
+        emitTourSignal("zoom-fit");
+      }}>
+        <Icon name="fit" />
+      </button>
+    </div>
   );
 }

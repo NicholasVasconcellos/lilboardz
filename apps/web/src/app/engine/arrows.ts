@@ -358,3 +358,18 @@ export function bendFromDrag(
 
 /** Segment index of an elbow segment handle id (`seg:<k>`), else null. */
 export const segmentOf = (h: string): number | null => (h.startsWith("seg:") ? Number(h.slice(4)) : null);
+
+/** Style a new arrow takes from the session's current styles. */
+export type ArrowStyleSource = Pick<ShapeOf<"arrow">["props"], "color" | "dash" | "size" | "arrowheadStart" | "arrowheadEnd"> & { kind: ArrowKind };
+
+/**
+ * Props for a new arrow from its own origin to `end` (relative to the arrow's x,y).
+ * The one place the web app builds new-arrow props, so style defaults plug in here.
+ */
+export function newArrowProps(styles: ArrowStyleSource, end: Vec): ShapeOf<"arrow">["props"] {
+  return {
+    start: { x: 0, y: 0 }, end: { x: end.x, y: end.y }, bend: 0,
+    color: styles.color, dash: styles.dash, size: styles.size, kind: styles.kind,
+    arrowheadStart: styles.arrowheadStart, arrowheadEnd: styles.arrowheadEnd, text: "",
+  };
+}

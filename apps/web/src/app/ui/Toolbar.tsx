@@ -1,4 +1,6 @@
 import { RecordingBar } from "./collab/RecordingBar";
+import { FlowPlayerBar } from "./FlowPlayerBar";
+import { keepCanvasFocus } from "./canvasFocus";
 import type { ScreenRecorder } from "./collab/recorder";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
@@ -13,35 +15,30 @@ import { MenuList, useDismiss } from "./MenuList";
 import { flip, slideFor, targetIndex } from "./toolbarDrag";
 import { ShapeIcon } from "./ShapeIcon";
 import { MoreShapesButton, toggleShapesPanel, useShapesPanelOpen } from "./ShapesPanel";
-import { useUi } from "./useEditor";
+import { useUi, useKeymapVersion } from "./useEditor";
+import type { ActionId } from "@open-board/schema/keymap";
+import { ariaKbd, kbd, withKey } from "../engine/keymap";
 
-const TOOLS: Array<{ id: ToolId; icon: string; label: string; key: string }> = [
-  { id: "select", icon: "select", label: "Select", key: "V" },
-  { id: "hand", icon: "hand", label: "Hand", key: "H" },
-  { id: "sticky", icon: "sticky", label: "Sticky note", key: "N" },
-  { id: "text", icon: "text", label: "Text", key: "T" },
-  { id: "geo", icon: "rectangle", label: "Shape", key: "R" },
-  { id: "arrow", icon: "arrow", label: "Connector", key: "A" },
-  { id: "draw", icon: "draw", label: "Pen", key: "P" },
-  { id: "eraser", icon: "eraser", label: "Eraser", key: "E" },
-  { id: "frame", icon: "frame", label: "Frame", key: "F" },
-  { id: "comment", icon: "comment", label: "Comment", key: "C" },
+const TOOLS: Array<{ id: ToolId; icon: string; label: string; action: ActionId }> = [
+  { id: "select", icon: "select", label: "Select", action: "tool.select" },
+  { id: "hand", icon: "hand", label: "Hand", action: "tool.hand" },
+  { id: "sticky", icon: "sticky", label: "Sticky note", action: "tool.sticky" },
+  { id: "text", icon: "text", label: "Text", action: "tool.text" },
+  { id: "geo", icon: "rectangle", label: "Shape", action: "tool.rectangle" },
+  { id: "arrow", icon: "arrow", label: "Connector", action: "tool.arrow" },
+  { id: "draw", icon: "draw", label: "Pen", action: "tool.pen" },
+  { id: "eraser", icon: "eraser", label: "Eraser", action: "tool.eraser" },
+  { id: "frame", icon: "frame", label: "Frame", action: "tool.frame" },
+  { id: "comment", icon: "comment", label: "Comment", action: "tool.comment" },
 ];
 
-const GEOS: Array<{ id: GeoKind; label: string; key?: string }> = [
-  { id: "rectangle", label: "Rectangle", key: "R" },
+const GEOS: Array<{ id: GeoKind; label: string; action?: ActionId }> = [
+  { id: "rectangle", label: "Rectangle", action: "tool.rectangle" },
   { id: "rounded", label: "Rounded rectangle" },
-  { id: "ellipse", label: "Ellipse", key: "O" },
+  { id: "ellipse", label: "Ellipse", action: "tool.ellipse" },
   { id: "triangle", label: "Triangle" },
-  { id: "diamond", label: "Diamond", key: "D" },
+  { id: "diamond", label: "Diamond", action: "tool.diamond" },
 ];
-
-/** Stop mouse clicks on chrome buttons from taking focus away from the board. */
-export function keepCanvasFocus(e: { preventDefault(): void; target: EventTarget }) {
-  const el = e.target as HTMLElement;
-  if (el.closest?.("input, textarea, select")) return;
-  e.preventDefault();
-}
 
 const LABELS: Record<ToolbarItemId, string> = {
   ...(Object.fromEntries(TOOLS.map((t) => [t.id, t.label])) as Record<ToolId, string>),
@@ -77,11 +74,20 @@ interface Drag {
 /** Vertical follow: damped near the bar (floaty, stays on the bar), 1:1 once clearly lifted. */
 const liftY = (dy: number) => (Math.abs(dy) < 30 ? dy * 0.4 : Math.sign(dy) * (12 + Math.abs(dy) - 30));
 
-export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: ScreenRecorder }) {
+/**
+ * `layoutOverride` replaces the saved layout (tutorial sandbox); `customizable={false}`
+ * turns off the item menu and Customize mode, so the saved layout is never read for edits or written.
+ */
+export function Toolbar({ editor, recorder, layoutOverride, customizable = true }: {
+  editor: Editor; recorder?: ScreenRecorder; layoutOverride?: ToolbarLayout; customizable?: boolean;
+}) {
+  useKeymapVersion(); // labels follow custom shortcuts
   const shapesOpen = useShapesPanelOpen();
   const ui = useUi(editor);
-  const layout = useToolbarLayout();
-  const editing = useToolbarEditing();
+  const stored = useToolbarLayout();
+  const layout = layoutOverride ?? stored;
+  const globalEditing = useToolbarEditing();
+  const editing = customizable && globalEditing;
   const [picker, setPicker] = useState(false);
   const [menu, setMenu] = useState<{ id: ToolbarItemId; x: number } | null>(null);
   const [said, say] = useState("");
@@ -297,8 +303,9 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
         <button
           className="ob-btn"
           aria-pressed={ui.tool === id}
-          title={editing ? label : `${label} · ${t.key}`}
+          title={editing ? label : withKey(label, t.action)}
           aria-label={label}
+          aria-keyshortcuts={editing ? undefined : ariaKbd(t.action)}
           onClick={() => !editing && editor.setTool(id, id === "geo" ? ui.styles.geo : undefined)}
         >
           {icon(id)}
@@ -322,7 +329,7 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
       );
     }
     return (
-      <button className="ob-btn" aria-pressed={shapesOpen} title={editing ? label : `${label} · S`} aria-label={label} onClick={() => !editing && toggleShapesPanel()}>
+      <button className="ob-btn" aria-pressed={shapesOpen} title={editing ? label : withKey(label, "view.shapesPanel")} aria-label={label} aria-keyshortcuts={editing ? undefined : ariaKbd("view.shapesPanel")} onClick={() => !editing && toggleShapesPanel()}>
         {icon(id)}
       </button>
     );
@@ -332,6 +339,7 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
     // Mouse clicks don't move focus off the canvas, so single-key shortcuts
     // keep working; keyboard users still tab into the buttons.
     <div className="ob-toolbar-wrap" ref={wrapRef} onMouseDown={keepCanvasFocus}>
+      <FlowPlayerBar editor={editor} stacked />
       {recorder && <RecordingBar recorder={recorder} />}
       {picker && !editing && (
         <EmojiPicker
@@ -391,14 +399,15 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
         </div>
       )}
       {ui.tool === "geo" && !editing && (
-        <div className="ob-island ob-subbar" role="toolbar" aria-label="Shapes">
+        <div className="ob-island ob-subbar" data-tour="geo-subbar" role="toolbar" aria-label="Shapes">
           {GEOS.map((g) => (
             <button
               key={g.id}
               className="ob-btn"
               aria-pressed={ui.styles.geo === g.id}
-              title={g.key ? `${g.label} · ${g.key}` : g.label}
+              title={g.action ? withKey(g.label, g.action) : g.label}
               aria-label={g.label}
+              aria-keyshortcuts={g.action ? ariaKbd(g.action) : undefined}
               onClick={() => editor.setTool("geo", g.id)}
             >
               <ShapeIcon geo={g.id} />
@@ -416,7 +425,7 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
             {...dragProps(id, "bar")}
             onKeyDown={(e) => onItemKey(e, id)}
             onContextMenu={(e) => {
-              if (editing) return e.preventDefault();
+              if (editing || !customizable) return e.preventDefault();
               e.preventDefault();
               const r = e.currentTarget.getBoundingClientRect();
               const w = wrapRef.current!.getBoundingClientRect();
@@ -431,16 +440,20 @@ export function Toolbar({ editor, recorder }: { editor: Editor; recorder?: Scree
             )}
           </div>
         ))}
-        <span className="ob-sep" aria-hidden="true" />
-        <button
-          className="ob-btn"
-          aria-pressed={editing}
-          title={editing ? "Done customizing" : "Customize toolbar"}
-          aria-label="Customize toolbar"
-          onClick={() => setToolbarEditing(!editing)}
-        >
-          <Icon name="dots" />
-        </button>
+        {customizable && (
+          <>
+            <span className="ob-sep" aria-hidden="true" />
+            <button
+              className="ob-btn"
+              aria-pressed={editing}
+              title={editing ? "Done customizing" : "Customize toolbar"}
+              aria-label="Customize toolbar"
+              onClick={() => setToolbarEditing(!editing)}
+            >
+              <Icon name="dots" />
+            </button>
+          </>
+        )}
       </div>
       {editing && (
         <span id="ob-tb-help" className="ob-sr-only">

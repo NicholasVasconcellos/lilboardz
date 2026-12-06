@@ -7,7 +7,9 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./collab": "./src/collab.ts"
+    "./collab": "./src/collab.ts",
+    "./keymap": "./src/keymap.ts",
+    "./commands": "./src/commands/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",

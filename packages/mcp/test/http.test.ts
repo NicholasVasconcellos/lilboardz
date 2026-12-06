@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { KEYMAP } from '@open-board/schema/keymap';
+import { LESSONS } from '@open-board/schema';
 import { SignJWT } from 'jose';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createHttpServer } from '../src/http.js';
@@ -91,12 +93,44 @@ describe('HTTP transport', () => {
   it('modern client: lists tools and edits a board end to end', async () => {
     const c = await client(await token());
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'list_shape_kinds', 'create_shapes', 'update_shapes', 'reset_aspect_ratio', 'delete_shapes', 'connect_shapes', 'move_connector_segment', 'set_connection_anchor', 'add_next_shape', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'move_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'get_default_styles', 'set_default_styles', 'run_board_script', 'list_shape_packs', 'search_pack_shapes', 'add_pack_shapes', 'import_shape_pack', 'undo_last_change', 'get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'poll', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
+    expect(tools.map((t) => t.name)).toEqual(['list_boards', 'rename_board', 'star_board', 'list_spaces', 'create_space', 'rename_space', 'delete_space', 'move_board_to_space', 'get_board_summary', 'find_shapes', 'get_shape', 'list_shape_kinds', 'list_shortcuts', 'list_tutorials', 'create_shapes', 'update_shapes', 'reset_aspect_ratio', 'delete_shapes', 'connect_shapes', 'connect_sequence', 'move_connector_segment', 'set_connection_anchor', 'get_flow', 'add_next_shape', 'add_shape_at_arrow_end', 'build_flow', 'run_board_command', 'list_board_commands', 'organize_shapes', 'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'move_comment', 'delete_comment', 'update_board', 'list_themes', 'set_board_theme', 'apply_theme_to_shapes', 'get_default_styles', 'set_default_styles', 'run_board_script', 'list_shape_packs', 'search_pack_shapes', 'add_pack_shapes', 'import_shape_pack', 'undo_last_change', 'get_session', 'send_chat_message', 'send_reaction', 'timer', 'voting', 'poll', 'presentation', 'capture_view', 'private_mode', 'set_board_note']);
     expect(tools.find((t) => t.name === 'find_shapes')?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === 'delete_shapes')?.annotations?.destructiveHint).toBe(true);
 
     const kinds = await c.callTool({ name: 'list_shape_kinds', arguments: { query: 'database' } });
     expect((kinds.structuredContent as { kinds: Array<{ id: string }> }).kinds.map((k) => k.id)).toContain('cylinder');
+
+    // list_shortcuts: every listed entry, platform key names, search and group filters.
+    type Row = { id: string; group: string; keys: string[]; mcpTool?: string };
+    const sc = async (args: Record<string, unknown>) => (await c.callTool({ name: 'list_shortcuts', arguments: args })).structuredContent as { platform: string; shortcuts: Row[] };
+    const all = await sc({});
+    expect(all.platform).toBe('windows');
+    expect(all.shortcuts.length).toBe(KEYMAP.filter((b) => !('listed' in b && b.listed === false)).length);
+    expect(all.shortcuts.find((r) => r.id === 'edit.undo')!.keys).toEqual(['Ctrl+Z']);
+    expect((await sc({ platform: 'mac' })).shortcuts.find((r) => r.id === 'edit.undo')!.keys).toEqual(['⌘Z']);
+    expect((await sc({ query: 'undo' })).shortcuts.map((r) => r.id)).toContain('edit.undo');
+    const arrange = (await sc({ group: 'Arrange' })).shortcuts;
+    expect(arrange.length).toBeGreaterThan(5);
+    expect(arrange.every((r) => r.group === 'Arrange')).toBe(true);
+    // Rows that point at a tool name a real one.
+    const names = new Set(tools.map((t) => t.name));
+    for (const r of all.shortcuts) if (r.mcpTool) expect(names.has(r.mcpTool), `${r.id} -> ${r.mcpTool}`).toBe(true);
+    expect((await c.callTool({ name: 'list_shortcuts', arguments: { group: 'Nope' } })).isError).toBe(true);
+    // list_shortcuts returns default keys with the per-device note; rows mark customizable entries.
+    expect((all as unknown as { note: string }).note).toMatch(/Default keys.*Settings > Advanced/);
+    // list_tutorials: every lesson with steps and an app path; one lesson by id; unknown id is an error.
+    type Lesson = { id: string; path: string; steps: Array<{ title: string; keys: string[] }> };
+    const tut = (await c.callTool({ name: 'list_tutorials', arguments: {} })).structuredContent as { lessons: Lesson[] };
+    expect(tut.lessons.length).toBe(LESSONS.length);
+    expect(tut.lessons.every((l) => l.path === `/app/?tour=${l.id}` && l.steps.length > 0)).toBe(true);
+    const one = (await c.callTool({ name: 'list_tutorials', arguments: { lesson: 'frames-undo-help', platform: 'mac' } })).structuredContent as { lessons: Lesson[] };
+    expect(one.lessons.map((l) => l.id)).toEqual(['frames-undo-help']);
+    expect(one.lessons[0]!.steps.find((s) => s.title === 'Undo anything')!.keys).toEqual(['⌘Z', '⌘⇧Z']);
+    expect((await c.callTool({ name: 'list_tutorials', arguments: { lesson: 'nope' } })).isError).toBe(true);
+    expect(tools.find((t) => t.name === 'list_tutorials')?.annotations?.readOnlyHint).toBe(true);
+    const custom = (id: string) => (all.shortcuts.find((r) => r.id === id) as Row & { customizable?: boolean })!.customizable;
+    expect(custom('edit.undo')).toBe(true);
+    expect(custom('edit.escape')).toBe(false);
     const flow = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'geo', props: { geo: 'terminator', text: 'Start' } }] } });
     expect(flow.isError).toBeFalsy();
     const boards = await c.callTool({ name: 'list_boards', arguments: {} });
@@ -109,6 +143,10 @@ describe('HTTP transport', () => {
     expect((inSpace.structuredContent as { boards: Array<{ id: string; starred: boolean }> }).boards).toMatchObject([{ id: 'b1', starred: true }]);
     const created = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'sticky', props: { text: 'from MCP' } }] } });
     expect(created.isError).toBeFalsy();
+    const node = await c.callTool({ name: 'create_shapes', arguments: { boardId: 'b1', shapes: [{ type: 'node', props: { text: 'node' } }] } });
+    expect(node.isError).toBeFalsy();
+    const nodeId = (node.structuredContent as { ids: string[] }).ids[0]!;
+    expect(new BoardStore(ctx.doc).get(nodeId)!.type).toBe('sticky');
     const renamed = await c.callTool({ name: 'update_board', arguments: { boardId: 'b1', name: 'Retro', icon: 'rocket' } });
     expect(renamed.structuredContent).toMatchObject({ name: 'Retro', icon: 'rocket' });
     for (const bad of ['<b>', 'unicorn', '🚀']) {

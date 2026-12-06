@@ -52,7 +52,8 @@ export class TextEditor {
   private seen: string[] = [];
   /** Text of each `props` write seen during this edit, by Yjs item id: exact merge bases. */
   private byItem = new Map<string, string>();
-  private composing = false;
+  /** An IME composition is in progress in the textarea. */
+  composing = false;
   private remotePending = false;
   /** We have typing that no remote value has shown back to us yet (matters only when the exact base is unknown). */
   private dirty = false;
@@ -95,6 +96,7 @@ export class TextEditor {
     const f = this.field(s);
     if (!f) return;
     if (this.editingId) this.stop();
+    this.editor.stopFlow();
     this.editingId = id;
     this.startedAt = performance.now();
     this.isNew = !!createdIn;
@@ -137,6 +139,7 @@ export class TextEditor {
       else this.editor.store.delete([id], { merge: this.step });
     }
     this.el.style.display = "none";
+    this.editor.flowEditStopped();
     if (document.activeElement === this.el) this.editor.overlayCanvas.focus({ preventScroll: true });
     this.stopping = false;
     this.editor.requestRender();
@@ -160,31 +163,29 @@ export class TextEditor {
     // Keep plain keys inside the text box; let app shortcuts (Ctrl/Cmd+S...)
     // reach window listeners. The editor ignores keys from typing targets.
     if (!(e.ctrlKey || e.metaKey) || e.key === "Enter") e.stopPropagation();
+    // Text-scope shortcuts (finish, next sticky, bold...) live in the keymap registry.
+    this.editor.keymap.dispatchText(e);
+  };
+
+  /** Stop editing (Esc, Cmd/Ctrl+Enter, Enter on a frame name). */
+  finish() {
+    this.stop();
+  }
+
+  /** While editing a sticky: a new note beside it (1 right, -1 left), same color, and edit it. */
+  nextSticky(dir: 1 | -1) {
     const id = this.editingId;
     const s = id ? this.editor.store.getShape(id) : null;
-    if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
-      e.preventDefault();
-      this.stop();
-      return;
-    }
-    if (e.key === "Enter" && s?.type === "frame") {
-      e.preventDefault();
-      this.stop();
-      return;
-    }
-    if (e.key === "Tab" && s?.type === "sticky") {
-      // Next note to the right (Shift: left), same color.
-      e.preventDefault();
-      this.stop();
-      const g = this.editor.geom(s);
-      const dx = (s.props.w + 20) * (e.shiftKey ? -1 : 1);
-      const c = boxCenter(g.box);
-      const step = this.editor.store.beginStep();
-      const next = this.editor.createSticky({ x: c.x + dx, y: c.y }, s.props.color);
-      this.editor.setSelection([next.id]);
-      this.start(next.id, false, step);
-    }
-  };
+    if (s?.type !== "sticky") return;
+    this.stop();
+    const g = this.editor.geom(s);
+    const dx = (s.props.w + 20) * dir;
+    const c = boxCenter(g.box);
+    const step = this.editor.store.beginStep();
+    const next = this.editor.createSticky({ x: c.x + dx, y: c.y }, s.props.color);
+    this.editor.setSelection([next.id]);
+    this.start(next.id, false, step);
+  }
 
   /**
    * The stored text changed under us (another person, or an agent).

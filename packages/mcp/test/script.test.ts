@@ -10,7 +10,7 @@ describe('code mode through the service (worker + staging)', () => {
   it('chains many edits in one atomic commit and returns a small result', async () => {
     const { svc, doc } = ctx;
     const r = await svc.script(principal(), 'b1', `
-      const f = board.create({ type: 'frame', props: { name: 'Retro' } })[0];
+      const f = board.create({ type: 'frame', props: { name: 'Retro', w: 2000, h: 1000 } })[0];
       const ids = board.stickies(['went well', 'to improve', 'actions'], { parentId: f, color: 'green' });
       board.connect(ids[0], ids[1], { text: 'then' });
       board.arrange(ids, { cols: 3 });
@@ -24,6 +24,54 @@ describe('code mode through the service (worker + staging)', () => {
     expect(new BoardStore(doc).shapes().length).toBe(7);
   });
 
+  it('board.addAtArrowEnd works from a script', async () => {
+    const { svc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const [s] = board.create({ type: 'geo', x: 9000, y: 9000, props: { geo: 'ellipse' } });
+      const [a] = board.create({ type: 'arrow', x: 9100, y: 9200, props: { start: { x: 0, y: 0 }, end: { x: 0, y: 300 } } });
+      const n = board.addAtArrowEnd(a, { text: 'after' });
+      const c = board.connections(n.id);
+      return { terminal: n.terminal, geo: board.get(n.id).props.geo, linked: c.length, s: typeof s };
+    `);
+    expect(r.ok).toBe(true);
+    expect(r.result).toEqual({ terminal: 'end', geo: 'rectangle', linked: 1, s: 'string' });
+  });
+
+  it('board.flow() is available in code mode', async () => {
+    const { svc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const [s] = board.create({ type: 'sticky', x: 5000, y: 5000 });
+      const f = board.flow(s, [{ dir: 'right', text: 'a' }, { dir: 'bottom', branch: true }, { dir: 'bottom' }, { dir: 'left', from: 'start' }]);
+      const m = board.next(s, 'top', { mode: 'fork' });
+      return { n: f.nodes.length, a: f.arrows.length, m: typeof m.id };
+    `);
+    expect(r.ok).toBe(true);
+    expect(r.result).toEqual({ n: 4, a: 4, m: 'string' });
+  });
+
+  it('run_board_script: board.find({ sameAs, excludeIds, groupId })', async () => {
+    const { svc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const [a, b, c] = board.create([
+        { type: 'geo', x: 5000, props: { geo: 'hexagon' } },
+        { type: 'geo', x: 5200, props: { geo: 'hexagon' } },
+        { type: 'geo', x: 5400, props: { geo: 'star' } },
+      ]);
+      const g = board.group([a, c]);
+      return {
+        same: board.find({ sameAs: a }).total,
+        except: board.find({ sameAs: a, excludeIds: [a] }).shapes.map((s) => s.id),
+        group: board.find({ groupId: g }).total,
+        b,
+      };
+    `, true);
+    expect(r.ok).toBe(true);
+    const out = r.result as { same: number; except: string[]; group: number; b: string };
+    expect(out.same).toBe(2);
+    expect(out.except).toEqual([out.b]);
+    expect(out.group).toBe(2);
+  });
+
   it('sets an icon background and outline via board.update', async () => {
     const { svc, doc } = ctx;
     const r = await svc.script(principal(), 'b1', `
@@ -34,6 +82,18 @@ describe('code mode through the service (worker + staging)', () => {
     `);
     expect(r).toMatchObject({ ok: true, saved: true });
     expect(new BoardStore(doc).get(r.result as string)!.props).toMatchObject({ fill: 'solid', fillColor: 'white', strokeColor: 'grey' });
+  });
+
+  it("board.create({type:'embed',props:{url}}) works in a script", async () => {
+    const { svc, doc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const id = board.create({ type: 'embed', props: { url: 'https://youtu.be/dQw4w9WgXcQ' } })[0];
+      return { id, found: board.find({ type: 'embed', text: 'YouTube' }).shapes.map((s) => s.link) };
+    `);
+    expect(r).toMatchObject({ ok: true, saved: true });
+    const res = r.result as { id: string; found: string[] };
+    expect(new BoardStore(doc).get(res.id)!.props).toMatchObject({ title: 'YouTube video', source: { provider: 'youtube', id: 'dQw4w9WgXcQ' } });
+    expect(res.found).toContain('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   });
 
   it('a throwing script saves nothing', async () => {
@@ -98,5 +158,17 @@ describe('code mode through the service (worker + staging)', () => {
     expect(new BoardStore(doc).shapes().length).toBe(before + 3);
     expect(await svc.undoLast(principal('carol'), 'b1')).toBe(true);
     expect(new BoardStore(doc).shapes().length).toBe(before);
+  });
+
+  it("script can read board.defaultNode() and create type 'node'", async () => {
+    const { svc, doc } = ctx;
+    const r = await svc.script(principal(), 'b1', `
+      const n = board.defaultNode();
+      const [id] = board.create({ type: 'node', props: { text: 'idea' } });
+      return { n, type: board.get(id).type };
+    `);
+    expect(r.ok).toBe(true);
+    expect(new BoardStore(doc).themeId()).toBe('classic');
+    expect(r.result).toEqual({ n: { type: 'sticky' }, type: 'sticky' });
   });
 });

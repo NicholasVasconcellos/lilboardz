@@ -1,4 +1,4 @@
-import type { ShapeRecord, ShapeOf } from "@open-board/schema";
+import { embedKeepsAspect, type ShapeRecord, type ShapeOf } from "@open-board/schema";
 import { hitOutline } from "@open-board/shapes";
 import type { Box, Vec } from "./camera";
 import {
@@ -91,13 +91,14 @@ export function computeGeom(s: ShapeRecord, resolveArrow: ArrowResolver): ShapeG
   let ends: ShapeGeom["ends"];
   let bendSeg: number | undefined;
   let bendAxis: ShapeGeom["bendAxis"];
-  const rotation = s.type === "arrow" || s.type === "frame" ? 0 : s.rotation;
+  const rotation = s.type === "arrow" || s.type === "frame" || s.type === "embed" ? 0 : s.rotation;
   switch (s.type) {
     case "sticky":
     case "frame":
     case "icon":
     case "emoji":
     case "gif":
+    case "embed":
       box = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
       outline = boxCorners(box);
       break;
@@ -184,7 +185,8 @@ export function shapeTouchesBox(s: ShapeRecord, g: ShapeGeom, b: Box): boolean {
   return polyIntersectsBox(g.path ?? g.outline, b, g.closed);
 }
 
-export const canRotate = (s: ShapeRecord) => s.type !== "frame" && s.type !== "arrow";
-/** Media shapes keep their aspect ratio when resized. */
-export const keepsAspect = (s: ShapeRecord) => s.type === "emoji" || s.type === "gif";
+export const canRotate = (s: ShapeRecord) => s.type !== "frame" && s.type !== "arrow" && s.type !== "embed";
+/** Media shapes (and video embeds) keep their aspect ratio when resized. */
+export const keepsAspect = (s: ShapeRecord) =>
+  s.type === "emoji" || s.type === "gif" || (s.type === "embed" && embedKeepsAspect(s.props.source.provider));
 export const hasText = (s: ShapeRecord) => s.type === "sticky" || s.type === "text" || s.type === "geo";

@@ -65,3 +65,29 @@ describe("glass theme fills", () => {
     expect(semi.fills[0]).toBe(0.5);
   });
 });
+
+describe("embed card", () => {
+  const embed = (w: number, h: number): ShapeRecord => ({
+    id: "shape:embed1", type: "embed", parentId: "page:main", index: "a1",
+    x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+    props: { w, h, title: "YouTube video", source: { provider: "youtube", id: "dQw4w9WgXcQ" } },
+  }) as ShapeRecord;
+  const env = (zoom: number) => ({ zoom, geom: (s: ShapeRecord): ShapeGeom => ({ box: { x: 0, y: 0, w: 1, h: 1 }, bounds: { x: s.x, y: s.y, w: 1, h: 1 }, rotation: 0, outline: [], closed: true }) });
+
+  it("drawShape draws an embed card without loading anything", () => {
+    const texts: string[] = [];
+    const { ctx, fills } = stubCtx();
+    (ctx as unknown as { fillText: (t: string) => void }).fillText = (t: string) => texts.push(t);
+    drawShape(ctx, embed(640, 360), env(1));
+    expect(fills.length).toBeGreaterThan(0);
+    expect(texts).toEqual(["youtube.com", "YouTube video"]);
+    expect(document.querySelector("iframe")).toBeNull();
+    // Tiny on screen: no text, no throw.
+    const tiny = stubCtx();
+    (tiny.ctx as unknown as { fillText: (t: string) => void }).fillText = (t: string) => texts.push(t);
+    texts.length = 0;
+    expect(() => drawShape(tiny.ctx, embed(1, 1), env(0.05))).not.toThrow();
+    expect(texts).toEqual([]);
+    expect(document.querySelector("iframe")).toBeNull();
+  });
+});

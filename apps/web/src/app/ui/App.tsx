@@ -1,21 +1,26 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createBoardId, type AnyRecord } from "@open-board/schema";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createBoardId, getLessonText, LESSONS, TUTORIAL_MENU, type AnyRecord } from "@open-board/schema";
 import { BoardStore } from "../store";
 import { newBoardId, readBoardIdFromHash } from "../../sync/room";
 import { Editor } from "../engine/editor";
 import { exportPng, exportSvg } from "../engine/export";
+import { embedRefFromText } from "../engine/clipboard";
 import { focusItem, readItemParam, toCsv } from "../engine/commands";
 import { ContextMenu, type ContextActions } from "./ContextMenu";
 import { downloadBlob, FILE_EXT, MAX_FILE_BYTES, parseBoardFile, safeFileName, serializeBoard } from "../engine/file";
 import { StyleBar } from "./StyleBar";
 import { ContextBar } from "./contextbar/ContextBar";
 import { Toolbar } from "./Toolbar";
+import { FlowPlayerBar } from "./FlowPlayerBar";
 import { ShapesPanel } from "./ShapesPanel";
 import { TopBar, type MenuActions } from "./TopBar";
 import { FollowBanner } from "./Collab";
 import { LiveSync } from "../../sync/live";
 import { bindPresence } from "../../sync/bind";
-import { useUi } from "./useEditor";
+import { useAction, useUi } from "./useEditor";
+import { Toast } from "./Toast";
+import { openTour, useTour } from "../tutorial/route";
+import { tutorialProgress } from "../tutorial/progress";
 import { draggingPackShape, PACK_DRAG_TYPE } from "./PackSections";
 import { setShapesPanelOpen, toggleShapesPanel } from "./ShapesPanel";
 import { filesFromDrop, isLooseSvgs, packFromPicked, svgShapes } from "../../packs/importer";
@@ -30,15 +35,31 @@ import { ScreenRecorder } from "./collab/recorder";
 import { SessionOverlays } from "./collab/Overlays";
 import { captureFileName } from "./collab/capture";
 import { Minimap } from "./Minimap";
-import { ShortcutsDialog } from "./Shortcuts";
-import { DefaultStylesDialog } from "./DefaultStylesDialog";
+import { ShortcutsPanel, useShortcutsPanel } from "./Shortcuts";
+import type { ActionId, KeyGroup } from "@open-board/schema/keymap";
+import { isRebound, keyOverrideConflicts } from "../engine/keymap";
+// Loads this device's custom keys before the first key press.
+import "../prefs/keyOverrides";
+import { CommandBarHost, OPEN_COMMAND_BAR } from "./commandbar/CommandBarHost";
 import { IntroDialog } from "./IntroDialog";
+import { DefaultStylesDialog } from "./DefaultStylesDialog";
 import { usePrefs } from "./TopBar";
 import type { BoardIcon, StyleDefaults } from "@open-board/schema";
 import { installChrome } from "./themeChrome";
 import { getDefaultThemeId, markFreshBoard, takeFreshBoard } from "./themePrefs";
 
 installChrome();
+
+let clashWarned = false;
+/** Once per session: custom keys that clash with other keys (plan 01b §3.5). */
+function warnKeyClashes(ed: Editor) {
+  if (clashWarned) return;
+  const ids = new Set(keyOverrideConflicts().flatMap(([a, b]) => [a, b]).filter((id) => isRebound(id as ActionId)));
+  if (!ids.size) return;
+  clashWarned = true;
+  const n = ids.size;
+  ed.toast(`${n} custom shortcut${n === 1 ? "" : "s"} clash with other keys. Open Settings > Advanced.`);
+}
 
 /** Board id from the URL hash; a missing or invalid id gets a new board (replacing the hash). */
 export function readBoardId(): string {
@@ -53,7 +74,35 @@ export function readBoardId(): string {
 /** Records waiting to be loaded into a freshly created board (Open file). */
 let pendingImport: { boardId: string; name: string; icon?: BoardIcon | ""; records: AnyRecord[]; theme?: string; styleDefaults?: StyleDefaults; overLimit: number } | null = null;
 
+/** The practice board loads on demand: the board route never pulls in the tutorial code. */
+const TutorialBoard = lazy(() => import("../tutorial/TutorialBoard"));
+const isLessonId = (id: string) => !!getLessonText(id);
+
 export function App() {
+  const tour = useTour(isLessonId);
+  if (tour) {
+    return (
+      <Suspense fallback={null}>
+        <TutorialBoard tour={tour} />
+      </Suspense>
+    );
+  }
+  return <BoardRoute />;
+}
+
+/** First core lesson not done yet, or the lesson list. */
+function firstLesson(): string {
+  const done = tutorialProgress.get().done;
+  return LESSONS.find((l) => l.group === "basics" && !done.includes(l.id))?.id ?? TUTORIAL_MENU;
+}
+
+/** Opens the tutorial; a new tab while presenting or recording, so this board stays mounted. */
+function startTutorial(id: string, session: { s: BoardSession; rec: ScreenRecorder } | null) {
+  const busy = !!session && (session.s.getView().presenting || session.rec.getState().status !== "idle");
+  openTour(id, { newTab: busy });
+}
+
+function BoardRoute() {
   const [boardId, setBoardId] = useState(readBoardId);
   useEffect(() => {
     const on = () => setBoardId(readBoardId());
@@ -115,6 +164,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     const untrack = trackInLibrary(store, boardId);
     setEditor(ed);
     setLive(sync);
+    warnKeyClashes(ed);
     // New boards start with the user's default theme (never overwrite a shared board's theme).
     if (takeFreshBoard(boardId) && !(pendingImport?.boardId === boardId && pendingImport.theme)) {
       void store.whenLoaded.then(() => {
@@ -183,10 +233,12 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     }
   }, [editor]);
 
-  const [shortcuts, setShortcuts] = useState(false);
+  const [shortcuts, setShortcuts] = useShortcutsPanel(editor);
 
   const [defaultStyles, setDefaultStyles] = useState(false);
   const p = usePrefs();
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
   const actions = useMemo<MenuActions | null>(() => {
     if (!editor) return null;
@@ -210,7 +262,9 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         pendingImport = { boardId: id, name: `${store.getName() || "Untitled board"} (copy)`, icon: store.getIcon(), records, overLimit: 0, theme: store.getThemeId(), styleDefaults: store.getStyleDefaults() };
         location.hash = id;
       },
-      showShortcuts: () => setShortcuts(true),
+      showShortcuts: (opts?: { group?: KeyGroup; customize?: boolean }) => setShortcuts(opts ?? {}),
+      showCommandBar: () => window.dispatchEvent(new Event(OPEN_COMMAND_BAR)),
+      startTutorial: () => startTutorial(TUTORIAL_MENU, sessionRef.current),
       showDefaultStyles: () => setDefaultStyles(true),
       openFile: () => fileRef.current?.click(),
       saveFile: () => {
@@ -231,22 +285,15 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   }, [editor]);
 
   // S toggles the shapes panel (when the board has focus).
-  useEffect(() => {
-    if (!editor) return;
-    const on = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "s" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-      if (!editor.isCanvasTarget(e.target)) return;
-      e.preventDefault();
-      toggleShapesPanel();
-    };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [editor]);
+  useAction(editor, "view.shapesPanel", () => toggleShapesPanel());
 
-  /** Drops on the board: a shape from the panel, SVG files (placed), or a pack/folder/zip (imported). */
+  /**
+   * Drops on the board: a shape from the panel, SVG files (placed), a pack/folder/zip (imported),
+   * or a link (from the address bar or a page), which becomes an embed card at the drop point.
+   */
   const onDragOver = useCallback((e: React.DragEvent) => {
     const types = e.dataTransfer.types;
-    if (types.includes(PACK_DRAG_TYPE) || types.includes("Files")) {
+    if (types.includes(PACK_DRAG_TYPE) || types.includes("Files") || types.includes("text/uri-list")) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
     }
@@ -260,7 +307,16 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
       editor.insertIcon(draggingPackShape.shape, draggingPackShape.pack, at);
       return;
     }
-    if (!e.dataTransfer.types.includes("Files")) return;
+    if (!e.dataTransfer.types.includes("Files")) {
+      if (e.defaultPrevented) return; // handled by the editor (shape panel drag)
+      const list = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
+      const first = list.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("#"));
+      const ref = first ? embedRefFromText(first) : null;
+      // dragover accepted the link, so always claim the drop: otherwise Firefox navigates the tab to it.
+      if (ref || e.dataTransfer.types.includes("text/uri-list")) e.preventDefault();
+      if (ref) editor.insertEmbed(ref, at);
+      return;
+    }
     e.preventDefault();
     try {
       const files = await filesFromDrop(e.dataTransfer);
@@ -291,23 +347,12 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
     };
   }, [editor]);
 
-  // Ctrl/Cmd+S saves the native file; "?" lists shortcuts.
-  useEffect(() => {
-    if (!actions || !editor) return;
-    const on = (e: KeyboardEvent) => {
-      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && editor.isCanvasTarget(e.target)) {
-        e.preventDefault();
-        setShortcuts(true);
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        actions.saveFile();
-      }
-    };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [actions, editor]);
+  // Ctrl/Cmd+S saves the native file; "?" (F1, Ctrl/Cmd+/) toggles the shortcuts list.
+  useAction(editor, "view.shortcuts", () => setShortcuts(shortcuts ? false : {}));
+  useAction(editor, "file.save", () => {
+    if (!actions) return false;
+    actions.saveFile();
+  });
 
   const rootClass = ["ob-root", sidebar && "ob-has-sidebar", p.reducedMotion && "ob-reduce-motion", p.highContrast && "ob-high-contrast"].filter(Boolean).join(" ");
 
@@ -325,15 +370,17 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
           <StyleBar editor={editor} />
           <ContextBar editor={editor} />
           <Toolbar editor={editor} recorder={session.rec} />
+          <FlowPlayerBar editor={editor} />
           <ShapesPanel editor={editor} />
           <CommentsLayer editor={editor} live={live} comments={comments} />
-          <EmptyState editor={editor} onOpen={actions.openFile} />
+          <EmptyState editor={editor} onOpen={actions.openFile} onLearn={() => startTutorial(firstLesson(), session)} />
           {contextActions && <ContextMenu editor={editor} actions={contextActions} />}
           <Toast editor={editor} />
           {p.minimap && <Minimap editor={editor} />}
-          {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
+          {shortcuts && <ShortcutsPanel editor={editor} focusGroup={shortcuts.group} focusSeq={shortcuts.seq} customize={shortcuts.customize} onClose={() => setShortcuts(false)} />}
+          <CommandBarHost editor={editor} />
+          <IntroDialog onTour={() => startTutorial(firstLesson(), session)} />
           {defaultStyles && <DefaultStylesDialog editor={editor} onClose={() => setDefaultStyles(false)} />}
-          <IntroDialog />
         </>
       )}
       <input
@@ -351,7 +398,7 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
   );
 }
 
-function EmptyState({ editor, onOpen }: { editor: Editor; onOpen: () => void }) {
+export function EmptyState({ editor, onOpen, onLearn }: { editor: Editor; onOpen: () => void; onLearn: () => void }) {
   const ui = useUi(editor);
   const [dismissed, setDismissed] = useState(false);
   // Picking a tool means the user knows what to do; get out of the way.
@@ -364,18 +411,10 @@ function EmptyState({ editor, onOpen }: { editor: Editor; onOpen: () => void }) 
       <h2 id="ob-welcome-title">Start your board</h2>
       <p>Press N for a sticky note, or double-click anywhere to add one.</p>
       <div className="ob-welcome-actions">
+        <button className="ob-pill" onClick={onLearn}>Learn the basics</button>
         <button className="ob-pill" onClick={onOpen}>Open file</button>
         <button className="ob-pill ob-pill-primary" onClick={() => setDismissed(true)}>Start blank</button>
       </div>
-    </div>
-  );
-}
-
-function Toast({ editor }: { editor: Editor }) {
-  const ui = useUi(editor);
-  return (
-    <div className="ob-toast-region" role="status" aria-live="polite">
-      {ui.toast && <div className="ob-toast">{ui.toast}</div>}
     </div>
   );
 }

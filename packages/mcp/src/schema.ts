@@ -22,6 +22,9 @@ const COLOR_KEYS = ['color', 'fillColor', 'strokeColor', 'textColor', 'highlight
 function lowerHex(props: Record<string, unknown>) {
   for (const k of COLOR_KEYS) if (S.isHexColor(props[k])) props[k] = (props[k] as string).toLowerCase();
 }
+/** True for a built-in or loaded shape kind. */
+export const hasGeoKind = (id: string): boolean => Shapes.hasShape(id);
+
 /** Built-in geo shape kinds (basic, flowchart, BPMN). Pack shapes use `<packId>/<shapeId>`. */
 export const GEO_KINDS: readonly string[] = [...new Set(Shapes.listCategories().filter((c) => !c.pack).flatMap((c) => c.shapes))];
 
@@ -54,7 +57,7 @@ export const MAX_SHAPES_PER_BOARD = S.MAX_RECORDS;
 export const MAX_TOTAL_POINTS = S.MAX_TOTAL_POINTS;
 export const MAX_DOC_BYTES = 20 * 1024 * 1024;
 
-export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame', 'emoji', 'gif', 'icon'] as const satisfies readonly S.ShapeType[];
+export const SHAPE_TYPES = ['sticky', 'text', 'geo', 'arrow', 'draw', 'frame', 'emoji', 'gif', 'icon', 'embed'] as const satisfies readonly S.ShapeType[];
 export type ShapeType = (typeof SHAPE_TYPES)[number];
 export const ShapeTypeEnum = z.enum(SHAPE_TYPES);
 export type ShapeRecord = S.ShapeRecord;
@@ -73,11 +76,12 @@ const DEFAULTS: Record<ShapeType, Record<string, unknown>> = {
   emoji: { w: 96, h: 96, sticker: false },
   gif: { w: 240, h: 180, provider: 'giphy', alt: '' },
   icon: { w: 64, h: 64, name: 'Icon', color: 'black' },
+  embed: { w: 640, h: 360, title: '' },
 };
 
 const PROPS: Record<ShapeType, z.ZodObject<z.ZodRawShape>> = {
   sticky: S.StickyProps, text: S.TextProps, geo: S.GeoProps, arrow: S.ArrowProps, draw: S.DrawProps, frame: S.FrameProps, emoji: S.EmojiProps, gif: S.GifProps,
-  icon: S.IconProps,
+  icon: S.IconProps, embed: S.EmbedProps,
 };
 
 /** Icons: models may pass any SVG; it is cleaned with the app's sanitizer before validation. */
@@ -88,6 +92,31 @@ function cleanIconSvg(props: Record<string, unknown>) {
   } catch (e) {
     throw new z.ZodError([{ code: 'custom', path: ['svg'], message: e instanceof Error ? e.message : 'bad svg', input: '' }]);
   }
+}
+
+/** Embeds: callers pass props.url; it is parsed into a provider source. The raw URL is kept only for generic web pages. */
+function embedFromUrl(props: Record<string, unknown>, given: Record<string, unknown>, create: boolean): void {
+  if (props.url === undefined) return;
+  if (props.source !== undefined) {
+    throw new z.ZodError([{ code: 'custom', path: ['url'], message: 'pass url or source, not both', input: props.url }]);
+  }
+  const ref = typeof props.url === 'string' ? S.parseEmbedUrl(props.url) : null;
+  if (!ref) {
+    throw new z.ZodError([{
+      code: 'custom', path: ['url'], input: props.url,
+      message: 'url must be an https page link (YouTube, Vimeo, Loom, Figma, Google Docs or any public https URL)',
+    }]);
+  }
+  props.source = ref.source;
+  if (given.title === undefined) props.title = ref.title;
+  if (create) {
+    // A missing side follows the provider's ratio (16:9 video, 4:3 docs), like the app's insert.
+    const gw = typeof given.w === 'number' && given.w > 0 ? given.w : undefined;
+    const gh = typeof given.h === 'number' && given.h > 0 ? given.h : undefined;
+    if (given.w === undefined) props.w = gh !== undefined ? Math.min(1e6, Math.max(1, Math.round((gh * ref.w) / ref.h))) : ref.w;
+    if (given.h === undefined) props.h = gw !== undefined ? Math.min(1e6, Math.max(1, Math.round((gw * ref.h) / ref.w))) : ref.h;
+  }
+  delete props.url;
 }
 
 /** MCP-side tightening on top of the shared schema. */
@@ -126,6 +155,7 @@ export function parseProps(type: ShapeType, input: unknown): Record<string, unkn
   }
   if (type === 'draw') normalizeDraw(raw);
   if (type === 'icon') cleanIconSvg(raw);
+  if (type === 'embed') embedFromUrl(raw, given, true);
   const out = PROPS[type].strict().parse(raw) as Record<string, unknown>;
   tighten(type, out);
   lowerHex(out);
@@ -143,6 +173,7 @@ export function parsePartialProps(type: ShapeType, input: unknown): Record<strin
   for (const k of clears) delete raw[k];
   if (type === 'draw') normalizeDraw(raw);
   if (type === 'icon') cleanIconSvg(raw);
+  if (type === 'embed') embedFromUrl(raw, { ...raw }, false);
   const out = schema.parse(raw) as Record<string, unknown>;
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   tighten(type, out);

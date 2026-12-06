@@ -31,8 +31,8 @@ export function markIntroSeen(storage: Storage | null = defaultStorage()): void 
   }
 }
 
-/** First-visit intro. Shows once per device; any close marks it seen. */
-export function IntroDialog({ storage }: { storage?: Storage | null }) {
+/** First-visit intro. Shows once per device; any close marks it seen. `onTour` adds a "Take the tutorial" button. */
+export function IntroDialog({ storage, onTour }: { storage?: Storage | null; onTour?: () => void }) {
   const store = useMemo(() => (storage === undefined ? defaultStorage() : storage), [storage]);
   const [open, setOpen] = useState(() => shouldShowIntro(store));
   const startRef = useRef<HTMLButtonElement>(null);
@@ -68,6 +68,12 @@ export function IntroDialog({ storage }: { storage?: Storage | null }) {
           <p>Boards save in your browser. Share the link and others can join you live. The code is open on <a href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub</a>.</p>
         </div>
         <div className="ob-intro-actions">
+          {onTour && (
+            <button className="ob-pill" onClick={() => {
+              close();
+              onTour();
+            }}>Take the tutorial</button>
+          )}
           <button ref={startRef} className="ob-pill ob-pill-primary" onClick={close}>Start drawing</button>
         </div>
       </div>

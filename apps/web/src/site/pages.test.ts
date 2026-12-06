@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { KEYMAP, type KeyBinding } from "@open-board/schema/keymap";
+import { renderShortcutsPage } from "./shortcutsPage";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const pages = [
@@ -14,6 +16,7 @@ const pages = [
   "self-hosted-whiteboard/index.html",
   "brainstorming/index.html",
   "retrospective/index.html",
+  "shortcuts/index.html",
 ];
 
 describe("static site pages", () => {
@@ -30,4 +33,20 @@ describe("static site pages", () => {
       expect(html).toContain("Lil Boardz");
     });
   }
+});
+
+describe("shortcuts page", () => {
+  const html = readFileSync(resolve(root, "shortcuts/index.html"), "utf8");
+  it("is up to date (run: npm run gen:shortcuts -w @open-board/web)", () => {
+    expect(html).toBe(renderShortcutsPage());
+  });
+  it("lists every listed entry", () => {
+    const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    for (const b of (KEYMAP as readonly KeyBinding[]).filter((x) => x.listed !== false)) {
+      expect(html, b.id).toContain(`<th scope="row">${esc(b.label)}`);
+    }
+  });
+  it("is in the sitemap", () => {
+    expect(readFileSync(resolve(root, "public/sitemap.xml"), "utf8")).toContain("https://lilboardz.com/shortcuts/");
+  });
 });

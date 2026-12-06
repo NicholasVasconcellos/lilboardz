@@ -1,6 +1,6 @@
 import { getShapeDef } from "@open-board/shapes";
 import { ShapeIcon } from "./ShapeIcon";
-import { keepCanvasFocus } from "./Toolbar";
+import { keepCanvasFocus } from "./canvasFocus";
 import type { Arrowhead, ArrowKind, DashKind, Editor, FillKind, GeoKind } from "../engine/editor";
 import { COLOR_ORDER, PALETTE, swatch, type ColorName, type SizeName } from "../engine/theme";
 import type { NamedColor } from "@open-board/schema";
@@ -58,8 +58,8 @@ export function StyleBar({ editor }: { editor: Editor }) {
   const sel = ui.selectionStyle;
   const types = sel ? sel.types : TOOL_TYPE[ui.tool] ? [TOOL_TYPE[ui.tool]!] : [];
   if (!types.length) return null;
-  // Frames, emoji and GIFs have no color.
-  const onlyFrames = types.every((t) => t === "frame" || t === "emoji" || t === "gif");
+  // Frames, emoji, GIFs and embeds have no color.
+  const onlyFrames = types.every((t) => t === "frame" || t === "emoji" || t === "gif" || t === "embed");
   const has = (...t: string[]) => types.some((x) => t.includes(x));
   const stickyOnly = types.every((t) => t === "sticky");
   const color = sel ? sel.color : stickyOnly ? ui.styles.stickyColor : ui.styles.color;
