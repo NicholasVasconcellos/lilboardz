@@ -26,11 +26,33 @@ export function slideFor(k: number, from: number | null, to: number | null): num
   return 0;
 }
 
+/**
+ * Auto-scroll step while dragging near an edge of a scrolling bar: negative near the left
+ * edge, positive near the right, 0 elsewhere. Faster the closer the pointer is to the edge.
+ */
+export function edgeScroll(x: number, left: number, right: number, zone = 40, max = 14): number {
+  if (right - left <= zone * 2) return 0;
+  if (x < left + zone) return -Math.round(max * Math.min(1, (left + zone - x) / zone));
+  if (x > right - zone) return Math.round(max * Math.min(1, (x - (right - zone)) / zone));
+  return 0;
+}
+
+/** Centre for a menu of width `w` near `center`, kept `margin` px inside a viewport of width `vw`. */
+export function clampCenter(center: number, w: number, vw: number, margin = 8): number {
+  const lo = margin + w / 2;
+  const hi = vw - margin - w / 2;
+  return hi < lo ? vw / 2 : Math.max(lo, Math.min(hi, center));
+}
+
 const ATTR = "data-tb-id";
+/** Bar parts that aren't items (separator, Customize button) but should glide too. */
+const FLIP_ATTR = "data-tb-flip";
+const SEL = `[${ATTR}], [${FLIP_ATTR}]`;
+const keyOf = (el: HTMLElement) => el.getAttribute(ATTR) ?? `flip:${el.getAttribute(FLIP_ATTR)}`;
 
 function rectsIn(root: HTMLElement) {
   const m = new Map<string, DOMRect>();
-  root.querySelectorAll<HTMLElement>(`[${ATTR}]`).forEach((el) => m.set(el.getAttribute(ATTR)!, el.getBoundingClientRect()));
+  root.querySelectorAll<HTMLElement>(SEL).forEach((el) => m.set(keyOf(el), el.getBoundingClientRect()));
   return m;
 }
 
@@ -43,15 +65,15 @@ export function flip(root: HTMLElement | null, mutate: () => void, lifted?: stri
   if (!root) return mutate();
   const before = rectsIn(root);
   mutate();
-  root.querySelectorAll<HTMLElement>(`[${ATTR}]`).forEach((el) => {
+  root.querySelectorAll<HTMLElement>(SEL).forEach((el) => {
     el.style.transition = "none";
     el.style.transform = "";
-    el.classList.remove("is-dragging", "is-leaving");
+    el.classList.remove("is-dragging", "is-leaving", "is-ghosted");
   });
-  requestAnimationFrame(() => root.querySelectorAll<HTMLElement>(`[${ATTR}]`).forEach((el) => (el.style.transition = "")));
+  requestAnimationFrame(() => root.querySelectorAll<HTMLElement>(SEL).forEach((el) => (el.style.transition = "")));
   if (motionOff()) return;
-  root.querySelectorAll<HTMLElement>(`[${ATTR}]`).forEach((el) => {
-    const id = el.getAttribute(ATTR)!;
+  root.querySelectorAll<HTMLElement>(SEL).forEach((el) => {
+    const id = keyOf(el);
     const a = before.get(id);
     const b = el.getBoundingClientRect();
     if (!a) {

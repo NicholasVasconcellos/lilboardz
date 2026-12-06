@@ -146,9 +146,15 @@ body {
 .ob-toolbar.is-editing .ob-tb-item:nth-child(2n) > .ob-btn { animation-duration: 0.34s; animation-delay: -0.17s; }
 .ob-tb-item.is-dragging { z-index: var(--ob-z-raised); cursor: grabbing; transition: opacity 0.18s; scale: 1.12; }
 .ob-tb-item.is-dragging > .ob-btn {
-  animation: none !important; background: var(--ob-panel); box-shadow: 0 10px 24px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.12);
+  /* Panel tint over an opaque base: translucent themes (glass, amorphous) must not show through. */
+  animation: none !important; background: linear-gradient(var(--ob-panel), var(--ob-panel)), var(--ob-bg); box-shadow: 0 10px 24px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.12);
 }
 .ob-tb-item.is-leaving { opacity: 0.55; }
+/* Narrow screens: the bar scrolls, so a sideways swipe on an item scrolls it; lift an item up to drag it.
+   The lifted item is a copy drawn on the wrap (the scrolling bar would clip it). */
+@media (max-width: 679.98px) { .ob-toolbar.is-editing .ob-tb-item { touch-action: pan-x; } }
+.ob-tb-ghost { position: absolute; margin: 0; pointer-events: none; }
+.ob-tb-item.is-ghosted { opacity: 0; }
 .ob-tb-x {
   position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
