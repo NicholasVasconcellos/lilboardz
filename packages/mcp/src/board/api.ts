@@ -48,7 +48,7 @@ import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadV
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
 import { CollabDoc, isHiddenPrivate } from '@open-board/schema/collab';
 import { boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, PinInput } from '@open-board/schema/engage';
-import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
+import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, lockedChanges, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
 
 /** An activity card as the model sees it (plan 01, 6.1). */
 export interface ActivityView {
@@ -945,7 +945,18 @@ export class BoardApi {
   update(patch: ShapePatch | ShapePatch[]): string[] {
     const list = Array.isArray(patch) ? patch : [patch];
     this.spend(list.length);
+    for (const p of list) this.checkDefEdit(p);
     return list.map((p) => { this.store.update(p); this.changed.add(p.id); return p.id; });
+  }
+
+  /** An activity def edit may change only live fields while the card is open or has answers (as the app's editor). */
+  private checkDefEdit(p: ShapePatch) {
+    const def = (p.props as { def?: unknown } | undefined)?.def;
+    const cur = def === undefined ? undefined : this.store.get(String(p.id));
+    if (cur?.type !== 'activity') return;
+    const v = this.activityView(cur.id);
+    const locked = lockedChanges((cur.props as { def?: unknown }).def, def, { open: v.state === 'open', respondents: v.respondents });
+    if (locked.length) throw new BoardError('invalid_input', `${cur.id} has answers or is open: stop and reset it before changing ${locked.join(', ')}`);
   }
 
   remove(ids: string | string[]): string[] {

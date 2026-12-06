@@ -7,7 +7,7 @@ import * as Y from "yjs";
 import { ROOT_MAP } from "../index";
 import { byCodeUnit } from "./aggregate";
 import type { EngageDoc, SnapshotOpts } from "./doc";
-import { getKind, isBackground, parseDef, publicDef } from "./registry";
+import { getKind, holdLocked, isBackground, parseDef, publicDef } from "./registry";
 import { ActivitySnapshot, type StoredDef } from "./types";
 import { syncMedia } from "./mediaSync";
 import type { StampAuth } from "./stampAuth";
@@ -100,8 +100,22 @@ export function openActivity(engage: EngageDoc, board: BoardView | null, id: str
       const bg = isBackground(o.pub.def);
       if (background ? bg && kindOf(o.pub.def) === def.kind : !bg) closeVia(engage, board, o.id, { ...opts, now });
     }
-    engage.open(id, def, now);
+    engage.open(id, guardDef(engage, id, def), now);
   }, engage.origin);
+}
+
+/**
+ * The def to publish for an activity already in the engage doc: structural edits (outside the
+ * kind's `liveFields`) are held while it is open or has answers, so stored answers keep matching
+ * the published def (#116, #129). A switch to anonymous goes out and strips stored names (#141).
+ */
+function guardDef(engage: EngageDoc, id: string, next: StoredDef): StoredDef {
+  const pub = engage.activity(id);
+  if (!pub || JSON.stringify(pub.def) === JSON.stringify(next)) return next;
+  const respondents = engage.collect(id)?.respondents ?? 0;
+  const prev = pub.def as StoredDef;
+  if (respondents > 0 && parseDef(prev)?.anonymous === false && parseDef(next)?.anonymous === true) engage.stripNames(id);
+  return holdLocked(prev, next, { open: pub.state === "open", respondents });
 }
 
 /** Stop every open activity through `closeActivity` (before `EngageDoc.endSession`). */
@@ -135,7 +149,7 @@ export function syncDefs(board: BoardView, engage: EngageDoc, opts: BridgeOpts =
       continue;
     }
     const show = pub.state === "closed" && boardRevealed(card.results, pub, s.id);
-    engage.republish(id, publishedFor(card.def, show), show);
+    engage.republish(id, guardDef(engage, id, publishedFor(card.def, show)), show);
     // hideResults is a live field: a change to the checkbox hides or shows results now.
     const hide = (card.def as { hideResults?: unknown }).hideResults === true;
     if (hide !== ((pub.def as { hideResults?: unknown }).hideResults === true)) engage.setHidden(id, hide);

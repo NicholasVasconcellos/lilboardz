@@ -269,6 +269,9 @@ export const pointsKind: ActivityKind<PointsDef, PointsResponse, PointsResults> 
   keys: "single",
   canChange: true,
   liveFields: ["title", "anonymous", "hideResults", "presenterCanAnswer"],
+  // Item text, colour and order may change while answered; the set of item ids may not (#115).
+  liveChange: (f, a, b) =>
+    f === "items" ? a.items.map((i) => i.id).sort().join("|") === b.items.map((i) => i.id).sort().join("|") : undefined,
   defaults: () =>
     PointsDef.parse({
       kind: "points",

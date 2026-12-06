@@ -350,6 +350,9 @@ export const scaleKind: ActivityKind<ScaleDef, ScaleResponse, ScaleResults> = {
   keys: "single",
   canChange: true,
   liveFields: ["title", "anonymous", "hideResults", "presenterCanAnswer", "minLabel", "maxLabel", "statements"],
+  // Statement text may change while answered; adding, removing or reordering needs Stop + Reset.
+  liveChange: (f, a, b) =>
+    f === "statements" ? a.statements.map((s) => s.id).join("|") === b.statements.map((s) => s.id).join("|") : undefined,
   defaults: scaleDefaults,
   aggregate: (def, responses) => aggregateScale(def, responses),
   exportRows: scaleExportRows,
