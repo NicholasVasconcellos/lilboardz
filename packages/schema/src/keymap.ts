@@ -747,8 +747,12 @@ export function searchKeymap(
 export type KeyOverrideMap = Readonly<Record<string, readonly string[]>>;
 export const KEY_OVERRIDES_VERSION = 1;
 export const MAX_OVERRIDE_CHORDS = 4;
-/** Esc must always get you out. */
-export const REBIND_LOCKED: ReadonlySet<string> = new Set(["edit.escape", "text.finish", "present.stop"]);
+/** Esc must always get you out; Enter and Tab keep their text meaning. */
+export const REBIND_LOCKED: ReadonlySet<string> = new Set([
+  "edit.escape", "text.finish", "present.stop",
+  // Plain Enter and Tab stay text keys (plan 01b): these keep them.
+  "text.finishFrameName", "text.nextSticky", "text.prevSticky",
+]);
 /**
  * Combos the browser or OS keeps for itself (tabs, windows, screenshots, input source,
  * DevTools). Policy: a custom key can never be one of these; an action whose default
@@ -762,7 +766,7 @@ export const RESERVED_CHORDS: readonly string[] = [
   "f5", "f11", "f12", "alt+f4",
 ];
 
-/** Dispatched, listed, has keys, and not one of the Esc family. */
+/** Dispatched, listed, has keys, and not locked (REBIND_LOCKED). */
 export function canRebind(b: KeyBinding): boolean {
   return b.dispatch !== false && b.listed !== false && !!b.keys?.length && !REBIND_LOCKED.has(b.id);
 }
@@ -898,7 +902,30 @@ export function conflictsFor(
     const orig = map.find((x) => x.id === other.id)!;
     out.push({ id: other.id, label: other.label, chord: c, canReplace: canRebind(orig) });
   }
+  // Keys a component handles itself (dispatch: false, e.g. Ctrl+Enter in the shapes panel)
+  // aren't dispatched, so chordConflicts skips them; a custom key there would take them over.
+  const self = byId.get(id);
+  const orig = map.find((x) => x.id === id);
+  if (self && orig && !allChordsOf(orig, p).some((d) => sameChord(orig, d, chord, p))) {
+    const target = normalizeChord(self, chord, p);
+    const ss = scopesOf(self);
+    for (const x of map) {
+      if (x.dispatch !== false || !x.keys?.length || x.id === id || out.some((o) => o.id === x.id || byId.get(o.id)?.shownAs === x.id)) continue;
+      const sx = scopesOf(x);
+      if (!(ss.includes("app") || sx.includes("app") || ss.some((s) => sx.includes(s)))) continue;
+      if (allChordsOf(x, p).some((c) => normalizeChord(x, c, p) === target)) out.push({ id: x.id, label: x.label, chord, canReplace: false });
+    }
+  }
   return out;
+}
+
+/** True when two chords of an entry are the same press (compared normalized, not as text). */
+export function sameChord(b: KeyBinding, a: string, c: string, p: KeyPlatform): boolean {
+  try {
+    return normalizeChord(b, a, p) === normalizeChord(b, c, p);
+  } catch {
+    return false;
+  }
 }
 
 /** Shown chords of an (effective) entry without `chord`, compared normalized. For Replace. */

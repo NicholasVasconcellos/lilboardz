@@ -23,6 +23,7 @@ import {
   checkOverrideChord,
   chordsOf,
   conflictsFor,
+  sameChord,
   isLoneModifier,
   overrideConflicts,
   sanitizeOverrides,
@@ -398,6 +399,41 @@ describe("overrides (plan 01b)", () => {
     expect(conflictsFor("tool.hand", "pageup", {}, "other")).toEqual([]);
     const arrows = conflictsFor("tool.hand", "left", {}, "other");
     expect(arrows.map((x) => [x.id, x.canReplace])).toEqual([["edit.nudge.left", false]]);
+  });
+
+  it("conflictsFor reports component-local keys as not replaceable (#153)", () => {
+    const save = conflictsFor("file.save", "mod+enter", {}, "other");
+    expect(save.find((x) => x.id === "local.shapesPlace")?.canReplace).toBe(false);
+    expect(conflictsFor("tool.hand", "mod+enter", {}, "mac").map((x) => x.id)).toContain("local.shapesPlace");
+    // An action's own default key isn't reported against the panel key it already shares.
+    expect(conflictsFor("build.arrowAddShape", "mod+enter", {}, "other").map((x) => x.id)).not.toContain("local.shapesPlace");
+    // A hidden dispatched entry already names the combined row's key once.
+    const alt = conflictsFor("tool.hand", "alt+right", {}, "other").map((x) => x.id);
+    expect(alt).toContain("build.next.right");
+    expect(alt).not.toContain("build.next");
+  });
+
+  it("Enter and Tab text actions can't be rebound (#153)", () => {
+    for (const id of ["text.finishFrameName", "text.nextSticky", "text.prevSticky"]) {
+      expect(REBIND_LOCKED.has(id), id).toBe(true);
+      expect(checkOverrideChord(b(id), "mod+k"), id).toBe("locked");
+    }
+  });
+
+  it("sameChord compares normalized presses (#153)", () => {
+    expect(sameChord(b("edit.undo"), "ctrl+z", "mod+z", "mac")).toBe(true);
+    expect(sameChord(b("edit.undo"), "ctrl+z", "mod+z", "other")).toBe(false);
+    expect(sameChord(b("view.shortcuts"), "shift+/", "?", "other")).toBe(true);
+    expect(sameChord(b("view.shortcuts"), "/", "?", "other")).toBe(false);
+    expect(sameChord(b("edit.undo"), "nonsense+z", "mod+z", "other")).toBe(false);
+  });
+
+  it("key-matched ? and code-matched shift+/ clash (#153)", () => {
+    const map: KeyBinding[] = [
+      { id: "a.one", label: "One", group: "Tools", scope: "board", keys: ["?"], match: "key" },
+      { id: "a.two", label: "Two", group: "Tools", scope: "board", keys: ["shift+/"], match: "code" },
+    ];
+    expect(chordConflicts(map, ["other"]).length).toBe(1);
   });
 
   it("chordConflicts with one platform only reports that platform", () => {
