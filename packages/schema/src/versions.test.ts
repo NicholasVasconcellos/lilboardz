@@ -4,7 +4,7 @@ import { deflateSync } from "fflate";
 import type { Author } from "./collab";
 import { META_MAP, ROOT_MAP, SCHEMA_VERSION, randomId, type AnyRecord } from "./index";
 import {
-  MAX_NAMED_VERSIONS, MAX_UNNAMED_VERSIONS, MAX_VERSION_BYTES, MAX_VERSION_EDITORS, MAX_VERSIONS_LISTED, VERSION_PRUNE_FUTURE_MS, VERSION_SKEW_MS, VERSIONS_MAP,
+  MAX_FOREIGN_VERSION_BYTES, MAX_FOREIGN_VERSION_ENTRIES, MAX_NAMED_VERSIONS, MAX_UNNAMED_VERSIONS, MAX_VERSION_BYTES, MAX_VERSION_EDITORS, MAX_VERSIONS_LISTED, VERSION_PRUNE_FUTURE_MS, VERSION_SKEW_MS, VERSIONS_MAP,
   VersionError, applyRestore, contentToDoc, createVersion, decodeContent, docContent, encodeContent, listVersions,
   markEditor, pruneVersions, readVersion, renameVersion, restorePlan, sameJson, type VersionContent, type VersionHeader,
 } from "./versions";
@@ -280,6 +280,45 @@ describe("pruneVersions", () => {
     forge(doc, { at: T + 9, name: "n6" }, MiB);
     expect(pruneVersions(doc, null, T)).toEqual([named[0]]);
     expect(ids(doc)).toHaveLength(6);
+  });
+  it("keeps plausible foreign keys, drops junk ones", () => {
+    const doc = new Y.Doc();
+    const m = map(doc);
+    const good = forge(doc, { at: T });
+    m.set("t:obj", { at: T, x: 1 });
+    m.set("t:bytes", new Uint8Array(8));
+    m.set("t:str", "x");
+    m.set("t:num", 5);
+    m.set("t:arr", [1, 2]);
+    m.set("t:ymap", new Y.Map());
+    m.set("t:big", new Uint8Array(MAX_VERSION_BYTES + 1));
+    m.set("t:future", { at: T + VERSION_PRUNE_FUTURE_MS + 1 });
+    const newerFuture = forge(doc, { at: T + VERSION_PRUNE_FUTURE_MS + 1, v: 2 as 1 });
+    const newerBad = forge(doc, { at: T, v: 2 as 1 });
+    m.set(`d:${newerBad}`, "not bytes");
+    expect(pruneVersions(doc, null, T)).toEqual([newerBad, newerFuture].sort());
+    expect([...m.keys()].sort()).toEqual([`d:${good}`, `h:${good}`, "t:bytes", "t:obj"].sort());
+  });
+  it("caps the number of foreign entries, oldest go first", () => {
+    const doc = new Y.Doc();
+    const m = map(doc);
+    const newer = Array.from({ length: 5 }, (_, i) => forge(doc, { at: T - 100 + i, v: 2 as 1 }));
+    for (let i = 0; i < MAX_FOREIGN_VERSION_ENTRIES - 2; i++) m.set(`x:${i}`, { at: T + i });
+    // 5 newer-format versions + (cap - 2) keys: the 3 oldest versions go, header and payload.
+    expect(pruneVersions(doc, null, T)).toEqual(newer.slice(0, 3).sort());
+    expect(m.has(`d:${newer[0]}`)).toBe(false);
+    expect(m.has(`h:${newer[3]}`) && m.has(`d:${newer[3]}`)).toBe(true);
+    expect(pruneVersions(doc, null, T)).toEqual([]);
+  });
+  it("caps the bytes of foreign entries", () => {
+    const doc = new Y.Doc();
+    const m = map(doc);
+    const n = MAX_FOREIGN_VERSION_BYTES / MAX_VERSION_BYTES;
+    // No `at`: ties sort by key, so the last key is the one past the budget.
+    for (let i = 0; i <= n; i++) m.set(`x:${i}`, new Uint8Array(MAX_VERSION_BYTES));
+    expect(pruneVersions(doc, null, T)).toEqual([]);
+    expect(m.has(`x:${n}`)).toBe(false);
+    expect([...m.keys()]).toHaveLength(n);
   });
   it("two peers pruning separately converge", () => {
     const a = new Y.Doc();
