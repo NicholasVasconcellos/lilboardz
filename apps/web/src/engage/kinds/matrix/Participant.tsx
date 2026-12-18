@@ -204,7 +204,11 @@ export function MatrixParticipant({ def, value, onChange, disabled, seed }: Part
   // Items this person was shown; ones the host adds later get the "new items" banner.
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set(draft?.seen ?? def.items.map((i) => i.id)));
   // From the sent screen's "Place it": open at the first new item (and move focus to it).
-  const [fromBanner] = useState(() => !!seed && placeNew.delete(seed));
+  // Read in the initializer (pure: StrictMode may run it twice), consumed in an effect.
+  const [fromBanner] = useState(() => !!seed && placeNew.has(seed));
+  useEffect(() => {
+    if (seed) placeNew.delete(seed);
+  }, [seed]);
   // Coming back to change a sent answer (or to a saved draft) starts at the review.
   const [step, setStep] = useState(() => {
     if (fromBanner && places.size > 0) {
@@ -358,6 +362,10 @@ export function MatrixParticipant({ def, value, onChange, disabled, seed }: Part
  * after this person answered. "Place it" opens the answer form at the first new item.
  */
 export function MatrixSentNotice({ def, mine, state, canChange, seed, onChange }: ParticipantSentProps<MatrixDef>) {
+  // Back on the sent screen: a "Place it" that never reached the form (activity closed) is void.
+  useEffect(() => {
+    if (seed) placeNew.delete(seed);
+  }, [seed]);
   if (state !== "open" || !canChange || !onChange || !seed) return null;
   const draft = loadDraft(seed, def);
   // No record of what this person saw (storage blocked, old draft): no banner rather than a wrong one.

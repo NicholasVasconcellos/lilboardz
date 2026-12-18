@@ -148,4 +148,48 @@ describe("pinning on the board", () => {
     ed.setSelection([CARD]);
     expect(ed.pinCardItem(0)).toBe(false);
   });
+
+  it("the pin goes when its card is deleted, hidden, rotated or the tool changes; new answers refresh the label (#204 review)", () => {
+    const ed = mk();
+    const pinned = () => {
+      ed.store.put([card()]);
+      ed.setSelection([CARD]);
+      expect(ed.pinCardItem(0)).toBe(true);
+    };
+    pinned();
+    ed.store.delete([CARD]);
+    expect(ed.cardPin).toBeNull();
+    pinned();
+    ed.store.put([card(true)]);
+    expect(ed.cardPin).toBeNull();
+    pinned();
+    ed.store.put([{ ...card(), rotation: 0.3 }]);
+    expect(ed.cardPin).toBeNull();
+    pinned();
+    ed.setTool("hand");
+    expect(ed.cardPin).toBeNull();
+    ed.setTool("select");
+    pinned();
+    const more = matrixAggregate(def, [
+      { key: "a", env: { rev: 0, at: 1, data: { places: [["dark01", 10, 90]] } } },
+      { key: "b", env: { rev: 0, at: 1, data: { places: [["dark01", 30, 70]] } } },
+      { key: "c", env: { rev: 0, at: 1, data: { places: [["dark01", 50, 50]] } } },
+    ]);
+    ed.store.put([{ ...card(), results: { ...card().results!, respondents: 3, data: more } } as ShapeOf<"activity">]);
+    expect(ed.cardPin?.label).toBe(activityPinLabel(ed.store.getShape(CARD) as ShapeOf<"activity">, live, 0));
+    expect(ed.cardPin?.label).toContain("3 answers");
+    // Escape then deselects, not a stale pin.
+    ed.store.delete([CARD]);
+    ed.keymap.run("edit.escape");
+    expect(ed.cardPin).toBeNull();
+  });
+
+  it("narrowing a multi-selection by tapping the card only selects it (#204 review)", () => {
+    const ed = mk();
+    ed.store.put([card(), sticky()]);
+    ed.setSelection([CARD, "shape:mxpin002"]);
+    tap(ed, legendRow(card(), 1));
+    expect([...ed.selection]).toEqual([CARD]);
+    expect(ed.cardPin).toBeNull();
+  });
 });

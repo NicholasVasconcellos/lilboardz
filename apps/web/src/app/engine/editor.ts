@@ -1310,6 +1310,7 @@ export class Editor {
       // Someone else changed the open embed: it closes and never reopens by itself.
       if (!this.embeds.activeId && this.embeds.stoppedByChange && !c.local) this.toast("This embed was changed.");
     }
+    this.syncCardPin();
     this.requestRender();
     this.emitUi();
   };
@@ -2377,6 +2378,22 @@ export class Editor {
     this.emitUi();
     return true;
   }
+  /**
+   * After a store, tool or engage change: drop a pin whose card is gone, no longer the only
+   * selection, can't pin (hidden, rotated, item removed) or isn't drawn (not the Select tool);
+   * refresh its label otherwise (new answers). Callers emit the UI state.
+   */
+  private syncCardPin() {
+    const pin = this.cardPin;
+    if (!pin) return;
+    const s = this.tool === "select" && this.selection.size === 1 && this.selection.has(pin.id) ? this.store.getShape(pin.id) : null;
+    if (s?.type !== "activity" || pin.item >= activityPinCount(s, this.engageCard)) {
+      this.cardPin = null;
+      return;
+    }
+    const label = activityPinLabel(s, this.engageCard, pin.item);
+    if (label !== pin.label) this.cardPin = { ...pin, label };
+  }
   /** The selected card when it is the only selection and can pin items, else null. */
   pinnableCard(): ShapeOf<"activity"> | null {
     if (this.selection.size !== 1) return null;
@@ -2403,6 +2420,9 @@ export class Editor {
     const cur = this.engageCard;
     if (cur.liveSessionId === c.liveSessionId && cur.joinUrl === c.joinUrl && cur.participants === c.participants) return;
     this.engageCard = c;
+    const pin = this.cardPin;
+    this.syncCardPin();
+    if (pin !== this.cardPin) this.emitUi();
     if (this.store.shapes().some((s) => s.type === "activity" || s.type === "joincard")) this.requestRender();
   }
   private activityEditListeners = new Set<(id: string) => void>();
@@ -2986,6 +3006,7 @@ export class Editor {
       this.setSelection([]);
       this.stopFlow();
     }
+    this.syncCardPin();
     this.updateCursor();
     this.emitUi();
   }
