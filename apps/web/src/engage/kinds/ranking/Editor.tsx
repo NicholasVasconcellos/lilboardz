@@ -1,12 +1,12 @@
 /**
  * Ranking definition fields (plan 06, 3.1): items (2 to 10, unique, 80 chars) with add,
  * remove and up/down, plus the partial and shuffle toggles. Item ids never change on rename
- * or reorder. Only valid defs are written; invalid rows show an inline error.
+ * or reorder. Only valid defs are written; invalid rows show an inline error and block Start.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { cleanText } from "@open-board/schema/collab";
 import { MAX_RANK_ITEM_TEXT, MAX_RANK_ITEMS, MIN_RANK_ITEMS, newRankItem, type RankingDef, type RankItem } from "@open-board/schema/engage";
-import type { KindEditorUI } from "../types";
+import type { KindEditorCtx, KindEditorUI } from "../types";
 import "./ranking.css";
 
 export const RANK_EDITOR_COPY = {
@@ -17,6 +17,7 @@ export const RANK_EDITOR_COPY = {
   pasteCut: `Only ${MAX_RANK_ITEMS} items fit`,
   empty: "Type an item",
   dup: "Already in the list",
+  notReady: "Fix the items",
   partial: "Allow partial ranking",
   partialHelp: "Off: people rank every item.",
   shuffle: "Shuffle items for each person",
@@ -41,7 +42,7 @@ function freshItem(rows: readonly RankItem[], text = ""): RankItem {
   return it;
 }
 
-export function RankingEditor({ def, onChange }: { def: RankingDef; onChange(def: RankingDef): void }) {
+export function RankingEditor({ def, onChange, ctx }: { def: RankingDef; onChange(def: RankingDef): void; ctx?: KindEditorCtx }) {
   const [rows, setRows] = useState<RankItem[]>(def.items);
   const [note, setNote] = useState<string | null>(null);
   const emitted = useRef(JSON.stringify(def.items));
@@ -66,6 +67,14 @@ export function RankingEditor({ def, onChange }: { def: RankingDef; onChange(def
   });
 
   const errors = itemErrors(rows);
+  // Invalid rows aren't saved: keep Start disabled until they're fixed (or the editor closes).
+  const blocked = errors.size > 0 || rows.length < MIN_RANK_ITEMS || rows.length > MAX_RANK_ITEMS;
+  const ctxRef = useRef(ctx);
+  ctxRef.current = ctx;
+  useEffect(() => {
+    ctxRef.current?.setNotReady?.(blocked ? RANK_EDITOR_COPY.notReady : null);
+  }, [blocked]);
+  useEffect(() => () => ctxRef.current?.setNotReady?.(null), []);
 
   const commit = (next: RankItem[]) => {
     setRows(next);

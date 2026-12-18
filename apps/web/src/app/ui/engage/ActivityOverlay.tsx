@@ -15,7 +15,7 @@ import { MenuList, type MenuItem } from "../MenuList";
 import { useDismiss } from "../collab/useSession";
 import { ConfirmDialog, type ConfirmRequest } from "./Confirm";
 import { answersText, useEngage } from "./useEngage";
-import { useEmptyTitle } from "./emptyTitle";
+import { useNotReady } from "./notReady";
 
 export const MAX_OVERLAYS = 12;
 export const MIN_OVERLAY_WIDTH = 220;
@@ -168,7 +168,7 @@ function description(editor: Editor, id: string): string {
 function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted, canAnswer, hasSession, ask, otherOpen, hosting, openReview }: CardBarProps) {
   const descId = useId();
   const title = a.title;
-  const emptyTitle = useEmptyTitle(a.id);
+  const editing = useNotReady(a.id);
   const toast = (m: string) => editor.toast(m);
   const doStart = () => {
     const fresh = !hasSession;
@@ -200,7 +200,7 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted
   const edit = () => onEdit(a.id);
   const kindDef = getKind(a.kind);
   const no = (c: "reset" | "hide" | "reopen") => !!kindDef?.noControls?.includes(c);
-  const notReady = a.notReady ?? (emptyTitle ? "Add a question" : null);
+  const notReady = a.notReady ?? editing;
   // Kinds that can't reopen (quiz) run again from scratch: clear answers, then start.
   const runAgain = () =>
     ask({

@@ -14,7 +14,7 @@ import type { EngageHostApi } from "../../../engage/hostTypes";
 import { editorKinds } from "../../../engage/kinds/editor";
 import { useEngage } from "./useEngage";
 import { ConfirmDialog, type ConfirmRequest } from "./Confirm";
-import { setEmptyTitle } from "./emptyTitle";
+import { setEmptyTitle, setNotReady } from "./notReady";
 import type { KindEditorCtx } from "../../../engage/kinds/types";
 
 export interface ActivityEditorProps {
@@ -49,6 +49,8 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
     setEmptyTitle(id, emptyTitle);
     return () => setEmptyTitle(id, false);
   }, [id, emptyTitle]);
+  // The kind's form reports its own unsaved problems (ranking rows); cleared when the editor closes.
+  useEffect(() => () => setNotReady(id, "kind", null), [id]);
 
   if (!shape) {
     return (
@@ -89,6 +91,7 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
     respondents: a?.respondents ?? 0,
     reset: () => host.reset(id),
     confirm: (message, label, onConfirm) => setConfirm({ message, confirm: label, danger: true, onConfirm }),
+    setNotReady: (reason) => setNotReady(id, "kind", reason),
   };
   const flag = (k: "anonymous" | "hideResults" | "presenterCanAnswer", dflt: boolean) => (def[k] === undefined ? dflt : def[k] === true);
 

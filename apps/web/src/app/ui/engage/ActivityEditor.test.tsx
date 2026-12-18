@@ -9,7 +9,7 @@ import { editorKinds } from "../../../engage/kinds/editor";
 import { testEditor } from "../../../engage/kinds/test/Editor";
 import { byText, click, render, type } from "../../../test/render";
 import { ActivityEditor } from "./ActivityEditor";
-import { isEmptyTitle } from "./emptyTitle";
+import { isEmptyTitle, notReadyReason, setNotReady } from "./notReady";
 import { activityView, fakeHost, liveView } from "./fakeHost";
 
 const un: Array<() => void> = [];
@@ -180,5 +180,14 @@ describe("ActivityEditor", () => {
     act(() => out!.unmount());
     out = null;
     expect(isEmptyTitle(id)).toBe(false);
+  });
+
+  it("closing the editor clears the kind form's Start block (#121)", () => {
+    const { id } = setup();
+    act(() => setNotReady(id, "kind", "Fix the items"));
+    expect(notReadyReason(id)).toBe("Fix the items");
+    act(() => out!.unmount());
+    out = null;
+    expect(notReadyReason(id)).toBeNull();
   });
 });
