@@ -157,6 +157,18 @@ describe("ActivityOverlay", () => {
     expect(start().title).toBe("");
   });
 
+  it("Reopen is disabled too while the editor holds invalid rows (#121)", () => {
+    const { el, host } = mount({ state: "closed" });
+    const id = host.getView().activities[0]!.id;
+    const reopen = () => el.querySelector<HTMLButtonElement>(`button[aria-label="Reopen activity: ${TITLE}"]`)!;
+    expect(reopen().disabled).toBe(false);
+    act(() => setNotReady(id, "kind", "Fix the items"));
+    expect(reopen().disabled).toBe(true);
+    expect(reopen().title).toBe("Fix the items");
+    act(() => setNotReady(id, "kind", null));
+    expect(reopen().disabled).toBe(false);
+  });
+
   it("aria-labels include the title", () => {
     const { el } = mount({ state: "draft" });
     expect(el.querySelector(`button[aria-label="Start activity: ${TITLE}"]`)).not.toBeNull();

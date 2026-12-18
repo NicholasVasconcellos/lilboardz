@@ -131,6 +131,7 @@ export function ActivityEditor({ editor, host, id, onClose }: ActivityEditorProp
           {ui && (
             <KindFields onFocus={fieldFocus} onBlur={fieldBlur}>
               <ui.Editor
+                key={id /* one form per card: rows and its Start block never carry to another card */}
                 def={parseDef(def) ?? def}
                 activityId={id}
                 host={host}

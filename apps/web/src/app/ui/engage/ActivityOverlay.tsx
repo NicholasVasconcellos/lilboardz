@@ -294,7 +294,15 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted
         <button className="ob-pill ob-pill-sm ob-pill-primary" aria-label={`Stop activity: ${title}`} onClick={() => host.stop(a.id)}>Stop</button>
       )}
       {a.state === "closed" && !no("reopen") && (
-        <button className="ob-pill ob-pill-sm ob-pill-primary" aria-label={`Reopen activity: ${title}`} disabled={!title || unknown} onClick={start}>Reopen</button>
+        <button
+          className="ob-pill ob-pill-sm ob-pill-primary"
+          aria-label={`Reopen activity: ${title}`}
+          title={notReady ?? undefined}
+          disabled={!title || unknown || !!notReady}
+          onClick={start}
+        >
+          Reopen
+        </button>
       )}
       {a.state === "closed" && no("reopen") && !canReveal && (
         <button
