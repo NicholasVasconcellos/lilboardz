@@ -1,5 +1,5 @@
 /**
- * Production backend. Talks to the Open Board app:
+ * Production backend. Talks to the Lil Boardz app:
  *  - REST (APP_URL/api/internal/mcp/...) for board lists and roles, authenticated with a service secret.
  *  - Hocuspocus (SYNC_URL) for the live Y.Doc, using a short-lived internal token minted per user and board,
  *    so the sync server re-checks the user's role itself (defense in depth) and attributes edits.

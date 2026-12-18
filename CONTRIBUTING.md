@@ -5,6 +5,15 @@ Issues and pull requests are welcome. Start with issues labeled "good first issu
 ## Before you open a PR
 Run `npm run typecheck && npm test && npm run build`.
 
+## Merge gates
+`main` is protected. A PR merges only when all of these pass:
+- `test`: audit, typecheck, tests, build (`ci.yml`)
+- `licenses`: dependency license allow-list (`license-check.yml`)
+- `codeql`, `dependency-review`: security scans (`security.yml`)
+- `claude-review`: AI code review (`claude-review.yml`). Its findings are inline comments; resolve every conversation before merge.
+
+Merging to `main` deploys the site (`pages.yml`).
+
 ## Licensing
 By contributing, you agree your work is licensed under the [MIT license](LICENSE).
 

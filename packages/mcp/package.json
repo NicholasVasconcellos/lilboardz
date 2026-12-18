@@ -1,7 +1,7 @@
 {
   "name": "@open-board/mcp",
   "version": "0.1.0",
-  "description": "MCP server for Open Board: lets Claude, ChatGPT, Gemini, Cursor and other MCP clients read and edit boards, including a sandboxed code mode.",
+  "description": "MCP server for Lil Boardz: lets Claude, ChatGPT, Gemini, Cursor and other MCP clients read and edit boards, including a sandboxed code mode.",
   "main": "./dist/index.js",
   "scripts": {
     "build": "node build.mjs",

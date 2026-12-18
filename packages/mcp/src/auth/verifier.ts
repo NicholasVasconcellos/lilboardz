@@ -1,6 +1,6 @@
 /**
  * Access-token verification (MCP server = OAuth 2.1 resource server).
- * Accepts JWTs from the Open Board app's authorization server, checked against its JWKS
+ * Accepts JWTs from the Lil Boardz app's authorization server, checked against its JWKS
  * (or an HS256 secret for local development). Checks issuer, audience (= this server's URL,
  * RFC 8707), expiry, and scopes. Personal access tokens for CLI clients are JWTs from the same issuer.
  */

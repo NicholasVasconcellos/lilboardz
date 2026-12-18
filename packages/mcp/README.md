@@ -1,6 +1,6 @@
-# Open Board MCP server
+# Lil Boardz MCP server
 
-Lets AI assistants read and edit Open Board boards through the [Model Context Protocol](https://modelcontextprotocol.io).
+Lets AI assistants read and edit Lil Boardz boards through the [Model Context Protocol](https://modelcontextprotocol.io).
 Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Code Copilot, Codex, Windsurf and any other MCP client.
 
 - **10 tools**: `list_boards`, `get_board_summary`, `find_shapes`, `get_shape`, `create_shapes`, `update_shapes`, `delete_shapes`, `connect_shapes`, `run_board_script`, `undo_last_change`.
@@ -13,14 +13,14 @@ Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Co
 | Mode | Use it for | Auth |
 |---|---|---|
 | `link` | The free hosted app (boards sync peer to peer). The AI joins your board as a live collaborator. | The board link is the key, same as in the app. |
-| `http` | Self-hosted Open Board with a sync server. A remote connector for ChatGPT, claude.ai and others. | OAuth 2.1 bearer tokens from the app. |
+| `http` | Self-hosted Lil Boardz with a sync server. A remote connector for ChatGPT, claude.ai and others. | OAuth 2.1 bearer tokens from the app. |
 | `stdio` | Self-hosters who want a local process. | A personal access token (`OPENBOARD_TOKEN`). |
 | `demo` | Trying it out. Uses an in-memory board, no network. | None. |
 
 ## Quick start (link mode, hosted app)
 
 ```bash
-git clone https://github.com/NicholasVasconcellos/open-board && cd open-board
+git clone https://github.com/NicholasVasconcellos/lilboardz && cd open-board
 npm install && npm run build -w @open-board/mcp
 # Absolute path to use below:
 echo "$(pwd)/packages/mcp/dist/cli.js"

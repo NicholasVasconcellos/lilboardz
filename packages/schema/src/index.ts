@@ -1,5 +1,5 @@
 /**
- * Shared record schema for Open Board.
+ * Shared record schema for Lil Boardz.
  *
  * Y.Doc layout (SCHEMA_VERSION 1):
  *   doc.getMap(ROOT_MAP)        -> Y.Map<id, Y.Map<field, value>>   (one Y.Map per record)
