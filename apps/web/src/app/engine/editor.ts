@@ -469,7 +469,10 @@ export class Editor {
     this.reduceMotion = motionOff(this.prefs);
     this.disposers.push(onMotionChange(() => {
       this.reduceMotion = motionOff(this.prefs);
-      if (this.playback) this.playback.reduced = this.reduceMotion;
+      if (this.playback) {
+        this.playback.reduced = this.reduceMotion;
+        this.emitUi(); // step length changes, so atEnd ("Replay") can flip while paused
+      }
       this.requestRender(false);
     }, this.prefs));
     let grid = this.prefs.get().grid;
@@ -662,8 +665,10 @@ export class Editor {
   private flowsOut(id: string, src: GraphSource): boolean {
     for (const a of this.arrowsBoundTo(id)) {
       const e = edgeOf(a, this.bindingsOf(a), src);
-      // Two-way arrows need both ends attached (a loose two-way end leads nowhere).
-      if (e && (e.directed ? e.from === id : e.from !== undefined && e.to !== undefined)) return true;
+      if (!e) continue;
+      // Two-way arrows need both ends attached (a loose two-way end leads nowhere). Check the shape
+      // is a resolved end: a losing duplicate binding (merge race) is indexed but is not an end.
+      if (e.directed ? e.from === id : (e.from === id || e.to === id) && e.from !== undefined && e.to !== undefined) return true;
     }
     return false;
   }
