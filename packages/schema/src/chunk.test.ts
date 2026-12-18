@@ -26,7 +26,7 @@ describe("frameLimit", () => {
     expect(frameLimit(1 << 30)).toBe(MAX_FRAME);
   });
   it("falls back when unknown or silly", () => {
-    for (const v of [null, undefined, 0, -1, NaN, Infinity, 5]) expect(frameLimit(v)).toBe(FALLBACK_MAX_MESSAGE);
+    for (const v of [null, undefined, 0, -1, NaN, Infinity, 5, 1000]) expect(frameLimit(v)).toBe(FALLBACK_MAX_MESSAGE);
   });
 });
 
@@ -39,9 +39,9 @@ describe("splitMessage + Reassembler", () => {
   });
 
   it("frames a small message that looks like a frame", () => {
-    const m = splitMessage(bytes(300), 9, 100)[0]!;
+    const m = splitMessage(bytes(3000), 9, 2048)[0]!;
     expect(isChunkFrame(m)).toBe(true);
-    const f = splitMessage(m, 2, 1000);
+    const f = splitMessage(m, 2, 4000);
     expect(f).toHaveLength(1);
     expect(f[0]).not.toBe(m);
     expect(new Reassembler().push(f[0]!)).toEqual(m);
@@ -61,8 +61,8 @@ describe("splitMessage + Reassembler", () => {
   });
 
   it("joins frames that arrive out of order and interleaved", () => {
-    const a = bytes(5000, 1), b = bytes(3333, 2);
-    const fa = splitMessage(a, 1, 1000), fb = splitMessage(b, 2, 1000);
+    const a = bytes(11000, 1), b = bytes(7000, 2);
+    const fa = splitMessage(a, 1, 2044), fb = splitMessage(b, 2, 2044);
     expect([fa.length, fb.length]).toEqual([6, 4]);
     const order = [fb[2]!, fa[0]!, fb[0]!, fa[3]!, fa[1]!, fb[3]!, fa[5]!, fa[2]!, fb[1]!, fa[4]!];
     const r = new Reassembler();
@@ -74,8 +74,8 @@ describe("splitMessage + Reassembler", () => {
   });
 
   it("ignores duplicates and bad frames", () => {
-    const m = bytes(2500);
-    const f = splitMessage(m, 3, 1000);
+    const m = bytes(5000);
+    const f = splitMessage(m, 3, 2044);
     const r = new Reassembler();
     expect(r.push(f[0]!)).toBeNull();
     expect(r.push(f[0]!)).toBeNull(); // duplicate
@@ -87,15 +87,35 @@ describe("splitMessage + Reassembler", () => {
     expect(r.push(f[2]!)).toEqual(m);
   });
 
+  it("rejects tiny frames and frame counts the size can't need", () => {
+    const frame = (id: number, index: number, count: number, total: number, len: number) => {
+      const f = new Uint8Array(20 + len);
+      f.set([0xff, 0x4c, 0x42, 0x01]);
+      const v = new DataView(f.buffer);
+      v.setUint32(4, id); v.setUint32(8, index); v.setUint32(12, count); v.setUint32(16, total);
+      return f;
+    };
+    const r = new Reassembler();
+    expect(r.push(frame(1, 0, 1000, 1_000_000, 0))).toBeNull(); // empty non-last frame
+    expect(r.push(frame(1, 0, 1000, 1_000_000, 10))).toBeNull(); // short non-last frame
+    expect(r.push(frame(2, 5, 1_000_000, 1_000_000, 1))).toBeNull(); // count > total / MIN_PAYLOAD
+    expect(r.pending).toBe(0);
+    expect(r.push(frame(3, 0, 1, 0, 0))).toEqual(new Uint8Array(0)); // empty message is fine
+  });
+
+  it("throws when asked to split with a tiny limit", () => {
+    expect(() => splitMessage(bytes(5000), 1, 500)).toThrow(RangeError);
+  });
+
   it("drops messages over the size cap", () => {
-    const r = new Reassembler(1000);
-    for (const x of splitMessage(bytes(1500), 1, 200)) expect(r.push(x)).toBeNull();
+    const r = new Reassembler(3000);
+    for (const x of splitMessage(bytes(5000), 1, 2044)) expect(r.push(x)).toBeNull();
     expect(r.pending).toBe(0);
   });
 
   it("keeps at most maxPartials and drops the oldest", () => {
     const r = new Reassembler(1 << 20, 2);
-    const msgs = [1, 2, 3].map((id) => ({ id, m: bytes(500, id), f: splitMessage(bytes(500, id), id, 300) }));
+    const msgs = [1, 2, 3].map((id) => ({ id, m: bytes(3000, id), f: splitMessage(bytes(3000, id), id, 2044) }));
     for (const { f } of msgs) r.push(f[0]!);
     expect(r.pending).toBe(2);
     expect(r.push(msgs[0]!.f[1]!)).toBeNull(); // message 1 was dropped; this starts it again
@@ -103,8 +123,9 @@ describe("splitMessage + Reassembler", () => {
   });
 
   it("clear() forgets partial messages (lost peer)", () => {
-    const m = bytes(3000);
-    const f = splitMessage(m, 4, 1000);
+    const m = bytes(7000);
+    const f = splitMessage(m, 4, 2044);
+    expect(f).toHaveLength(4);
     const r = new Reassembler();
     r.push(f[0]!);
     r.push(f[1]!);
@@ -254,7 +275,28 @@ describe("ChunkedChannel", () => {
     expect(got).toHaveLength(0);
   });
 
-  it("stops the message when a send throws mid-way", () => {
+  it("closes the channel when a send throws mid-message (peer resyncs)", () => {
+    const { a, ca } = pair();
+    a.autoDrain = false;
+    ca.send(bytes(2 * 1024 * 1024));
+    a.bufferedAmount = 0;
+    a.maxMessage = 10; // next frame throws
+    a.onbufferedamountlow?.({});
+    expect(ca.queued).toBe(0);
+    expect(a.readyState).toBe("closed");
+  });
+
+  it("closes the channel when too much is queued", () => {
+    const { a, ca } = pair();
+    a.autoDrain = false;
+    ca.send(new Uint8Array(40 * 1024 * 1024));
+    expect(a.readyState).toBe("open");
+    ca.send(new Uint8Array(40 * 1024 * 1024));
+    expect(a.readyState).toBe("closed");
+    expect(ca.queued).toBe(0);
+  });
+
+  it("stops the message when the channel starts closing", () => {
     const { a, ca } = pair();
     a.autoDrain = false;
     ca.send(bytes(2 * 1024 * 1024));
@@ -331,6 +373,8 @@ describe("chunkingWrtc", () => {
     expect(pc.ondatachannel).toBe(h);
     real.ondatachannel!({ channel: new FakeChannel() });
     expect(incoming).toBeInstanceOf(ChunkedChannel);
+    // Channels of one connection share one reassembly budget.
+    expect((incoming as ChunkedChannel).reassembler).toBe(ch.reassembler);
     pc.ondatachannel = null;
     expect(real.ondatachannel).toBeNull();
   });

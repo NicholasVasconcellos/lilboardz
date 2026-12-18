@@ -21,9 +21,19 @@ export const CHUNK_HEADER_BYTES = 20;
 export const FALLBACK_MAX_MESSAGE = 64 * 1024;
 /** Frames never get bigger than this, even when the peer allows more. */
 export const MAX_FRAME = 256 * 1024;
-/** Largest message we join. Bigger ones are dropped. */
+/**
+ * Every frame but the last carries at least this much, so a peer can't flood us with tiny
+ * frames. A remote max message size below MIN_PAYLOAD + header is treated as unknown.
+ */
+export const MIN_PAYLOAD = 1024;
+/**
+ * Largest message we join, and most bytes held in partial messages per connection. Bigger
+ * messages are dropped (a Y.Doc over 64 MiB doesn't live-sync).
+ */
 export const MAX_REASSEMBLED_BYTES = 64 * 1024 * 1024;
-/** Most messages being joined at once per channel. Oldest is dropped past this. */
+/** Most bytes waiting to be sent per channel. Past this the channel is closed (peer resyncs on reconnect). */
+export const MAX_QUEUED_BYTES = 64 * 1024 * 1024;
+/** Most messages being joined at once per connection. Oldest is dropped past this. */
 export const MAX_PARTIALS = 8;
 /** Stop sending while this much is buffered in the channel; resume on `bufferedamountlow`. */
 export const HIGH_WATER = 1024 * 1024;
@@ -32,7 +42,7 @@ const PUMP_RETRY_MS = 50;
 
 /** Frame size to use for a channel whose remote allows `maxMessageSize` bytes. */
 export function frameLimit(maxMessageSize: number | null | undefined): number {
-  const m = typeof maxMessageSize === "number" && Number.isFinite(maxMessageSize) && maxMessageSize > CHUNK_HEADER_BYTES
+  const m = typeof maxMessageSize === "number" && Number.isFinite(maxMessageSize) && maxMessageSize >= MIN_PAYLOAD + CHUNK_HEADER_BYTES
     ? maxMessageSize
     : FALLBACK_MAX_MESSAGE;
   return Math.min(m, MAX_FRAME);
@@ -49,7 +59,7 @@ export function isChunkFrame(b: Uint8Array): boolean {
 export function splitMessage(data: Uint8Array, id: number, limit: number): Uint8Array[] {
   if (data.length <= limit && !isChunkFrame(data)) return [data];
   const payload = limit - CHUNK_HEADER_BYTES;
-  if (payload < 1) throw new RangeError("frame limit too small");
+  if (payload < MIN_PAYLOAD) throw new RangeError("frame limit too small");
   const count = Math.max(1, Math.ceil(data.length / payload));
   const frames: Uint8Array[] = [];
   for (let i = 0; i < count; i++) {
@@ -93,7 +103,9 @@ export class Reassembler {
     const v = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
     const id = v.getUint32(4), index = v.getUint32(8), count = v.getUint32(12), total = v.getUint32(16);
     const part = frame.subarray(CHUNK_HEADER_BYTES);
-    if (count < 1 || index >= count || total > this.maxBytes || count > Math.max(1, total)) return null;
+    if (count < 1 || index >= count || total > this.maxBytes || count > Math.max(1, Math.ceil(total / MIN_PAYLOAD))) return null;
+    // Only the last frame may be short (and empty only for an empty message).
+    if (index < count - 1 ? part.length < MIN_PAYLOAD : part.length < Math.min(1, total)) return null;
     let p = this.partials.get(id);
     if (p && (p.count !== count || p.total !== total)) {
       this.drop(id);
@@ -236,6 +248,9 @@ export class ChunkedChannel {
     if (frames.length === 1 && this.queue.length === 0 && this.channel.bufferedAmount < HIGH_WATER) {
       return this.channel.send(frames[0]!);
     }
+    let size = 0;
+    for (const f of frames) size += f.length;
+    if (this.queuedBytes + size > MAX_QUEUED_BYTES) return this.fail(); // peer too slow (or asking for sync over and over)
     for (const f of frames) {
       this.queue.push(f);
       this.queuedBytes += f.length;
@@ -269,7 +284,7 @@ export class ChunkedChannel {
       this.retry = null;
     }
     while (this.queue.length > 0) {
-      if (this.channel.readyState !== "open") return this.reset();
+      if (this.channel.readyState !== "open") return this.dropQueue();
       if (this.channel.bufferedAmount >= HIGH_WATER) {
         this.retry = setTimeout(this.pump, PUMP_RETRY_MS);
         return;
@@ -279,18 +294,35 @@ export class ChunkedChannel {
       try {
         this.channel.send(f);
       } catch {
-        // Channel broke mid-message: the rest is useless to the peer.
-        this.reset();
-        return;
+        return this.fail();
       }
     }
   };
 
-  private reset() {
+  /**
+   * A message can't go out whole. Dropping it quietly would leave the peer missing an update
+   * (and every later one that depends on it), so close the channel: y-webrtc reconnects and
+   * runs a full sync again.
+   */
+  private fail() {
+    this.dropQueue();
+    try {
+      this.channel.close();
+    } catch {
+      // already closed
+    }
+  }
+
+  private dropQueue() {
     this.queue = [];
     this.queuedBytes = 0;
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
+  }
+
+  /** Peer gone: drop what is queued and what was half received. */
+  private reset() {
+    this.dropQueue();
     this.reassembler.clear();
   }
 
@@ -346,11 +378,13 @@ export function chunkingWrtc(base?: WrtcLike | null): WrtcLike | undefined {
     const pc = new Base(config) as PcLike & Record<PropertyKey, unknown>;
     let userOnDataChannel: PcLike["ondatachannel"] = null;
     const sizeOf = () => maxMessageSizeOf(pc);
+    // One reassembly budget per connection, however many channels the remote opens.
+    const reassembler = new Reassembler();
     return new Proxy(pc, {
       get(t, k) {
         if (k === "createDataChannel") return (label: string, init?: unknown) => {
           const ch = t.createDataChannel(label, init);
-          return ch ? new ChunkedChannel(ch, sizeOf) : ch;
+          return ch ? new ChunkedChannel(ch, sizeOf, reassembler) : ch;
         };
         if (k === "ondatachannel") return userOnDataChannel;
         const v = Reflect.get(t, k, t);
@@ -360,7 +394,7 @@ export function chunkingWrtc(base?: WrtcLike | null): WrtcLike | undefined {
         if (k === "ondatachannel") {
           userOnDataChannel = typeof v === "function" ? v : null;
           const h = userOnDataChannel;
-          t.ondatachannel = h ? (ev) => h({ channel: (ev.channel ? new ChunkedChannel(ev.channel, sizeOf) : ev.channel) as ChannelLike }) : null;
+          t.ondatachannel = h ? (ev) => h({ channel: (ev.channel ? new ChunkedChannel(ev.channel, sizeOf, reassembler) : ev.channel) as ChannelLike }) : null;
           return true;
         }
         return Reflect.set(t, k, v, t);
