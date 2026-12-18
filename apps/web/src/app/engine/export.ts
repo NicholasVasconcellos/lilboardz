@@ -13,6 +13,7 @@ import {
 } from "./render";
 import { roughD, roundedRectD } from "./rough";
 import { ensureThemeFonts } from "./fonts";
+import { svgFontStyle } from "./svgFonts";
 import { textLayoutFor, TEXT_PAD, type ShapeGeom } from "./shapes";
 import { invalidateTextMetrics, layoutText, type TextLayout } from "./text";
 import { iconColor, preloadIcons } from "./iconImages";
@@ -333,7 +334,8 @@ export function glassDefs(): string {
     + `<stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset="0.45" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>\n`;
 }
 
-export function exportSvg(editor: Editor, ids?: Iterable<string> | null): string | null {
+/** SVG of the selection or board, without embedded fonts (sync; see `exportSvg`). */
+export function exportSvgMarkup(editor: Editor, ids?: Iterable<string> | null): string | null {
   const shapes = exportShapes(editor, ids);
   const b = exportBounds(editor, shapes);
   if (!b) return null;
@@ -341,4 +343,14 @@ export function exportSvg(editor: Editor, ids?: Iterable<string> | null): string
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n(b.x)} ${n(b.y)} ${n(b.w)} ${n(b.h)}" width="${n(b.w)}" height="${n(b.h)}" font-family="${esc(FONT_FAMILY)}">\n`
     + glassDefs()
     + `<rect x="${n(b.x)}" y="${n(b.y)}" width="${n(b.w)}" height="${n(b.h)}" fill="${esc(CANVAS_BG)}"/>\n${body}\n</svg>`;
+}
+
+/** SVG export with the bundled theme fonts it uses inlined (base64 `@font-face`), so it renders the same anywhere. */
+export async function exportSvg(editor: Editor, ids?: Iterable<string> | null, fetchFn?: typeof fetch): Promise<string | null> {
+  const svg = exportSvgMarkup(editor, ids);
+  if (!svg) return null;
+  const style = await svgFontStyle(svg, fetchFn);
+  if (!style) return svg;
+  const open = svg.indexOf(">\n") + 2;
+  return svg.slice(0, open) + style + svg.slice(open);
 }
