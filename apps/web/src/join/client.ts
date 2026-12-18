@@ -220,6 +220,9 @@ export class ParticipantClient {
     // A failed fetch leaves the kind unknown ("needs a newer version, reload").
     const done = () => {
       this.loadingKinds.delete(kind);
+      // Notify even when the view's JSON is unchanged: the board registers every schema up front,
+      // so only the UI arrived (ActivityHost, background screens read joinKinds, not the view).
+      this.viewKey = "";
       this.update();
     };
     p.then(done, done);
@@ -420,7 +423,8 @@ export class ParticipantClient {
           id: session.current,
           def,
           kind: typeof raw?.kind === "string" ? raw.kind : "",
-          loading: loading && !def,
+          // The schema may already be registered (board, vite dev) while the UI is still loading.
+          loading,
           state: pub.state,
           hidden: pub.hideResults,
           revision: pub.revision,

@@ -56,11 +56,17 @@ export function ensureJoinKind(kind: string): Promise<void> | null {
   if (!load || failed.has(kind)) return null;
   let p = pending.get(kind);
   if (!p) {
-    p = load().then(({ kinds, ui }) => {
-      for (const k of kinds) if (!getKind(k.kind)) registerKind(k);
-      for (const u of ui) if (!joinKinds.get(u.kind)) joinKinds.register(u);
-    });
-    p.catch(() => failed.add(kind));
+    p = load()
+      .then(({ kinds, ui }) => {
+        for (const k of kinds) if (!getKind(k.kind)) registerKind(k);
+        for (const u of ui) if (!joinKinds.get(u.kind)) joinKinds.register(u);
+        // A loader that did not provide this kind would be re-asked forever: treat as failed.
+        if (!joinKindReady(kind)) failed.add(kind);
+      })
+      .catch(() => {
+        failed.add(kind);
+      })
+      .finally(() => pending.delete(kind));
     pending.set(kind, p);
   }
   return p;
