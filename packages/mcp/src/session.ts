@@ -9,6 +9,7 @@
 import * as Y from 'yjs';
 import { createHash } from 'node:crypto';
 import { CollabDoc, type Author } from '@open-board/schema/collab';
+import { VersionError, markEditor } from '@open-board/schema/versions';
 import { BoardApi, DEFAULT_LIMITS, type Limits } from './board/api.js';
 import { BoardStore } from './board/store.js';
 import type { BoardBackend, EngageHandle } from './board/backend.js';
@@ -60,6 +61,12 @@ export interface ServiceOptions {
   libraryDir?: string;
   /** Public web app URL, for join links (default https://lilboardz.com). */
   appUrl?: string;
+  /** Version saves and renames per board per minute, across all users. */
+  versionWritesPerBoardPerMinute?: number;
+  /** Versions opened (get_version) per board per minute, across all users. */
+  versionReadsPerBoardPerMinute?: number;
+  /** Version restores per board per minute, across all users. */
+  restoresPerBoardPerMinute?: number;
 }
 
 /** What an engage tool works with (BoardService.engage). */
@@ -98,6 +105,19 @@ export interface EngageContext {
   liveSnapshot(id: string): ActivitySnapshot | null;
 }
 
+/** Options for BoardService.write. */
+export interface WriteOptions {
+  /** false = dry run: compute, then discard. */
+  commit?: boolean;
+  kind?: 'call' | 'script';
+  /** Cap on what this commit charges the per-board change budget (restores touch many records at once). */
+  maxCost?: number;
+  /** Also take a token from the per-board restore limit (only when committing). */
+  restore?: boolean;
+  /** Note the AI as an editor for the next version (default true). */
+  markEditor?: boolean;
+}
+
 /** Color of the AI's presence, chat and reactions (matches the link-mode awareness color). */
 export const AGENT_COLOR = '#7c3aed';
 
@@ -120,6 +140,9 @@ export class BoardService {
   readonly agentName: string;
   readonly library: LibraryStore;
   readonly appUrl: string;
+  private readonly versionWrites: RateLimiter;
+  private readonly restores: RateLimiter;
+  private readonly versionReads: RateLimiter;
 
   constructor(o: ServiceOptions) {
     this.backend = o.backend;
@@ -139,6 +162,11 @@ export class BoardService {
     let url = o.appUrl?.trim() || 'https://lilboardz.com';
     while (url.endsWith('/')) url = url.slice(0, -1);
     this.appUrl = url;
+    const vpm = o.versionWritesPerBoardPerMinute ?? 10, rpm = o.restoresPerBoardPerMinute ?? 3;
+    this.versionWrites = new RateLimiter(vpm, vpm / 60);
+    this.restores = new RateLimiter(rpm, rpm / 60);
+    const vrm = o.versionReadsPerBoardPerMinute ?? 30;
+    this.versionReads = new RateLimiter(vrm, vrm / 60);
   }
 
   /** How this principal's AI shows up in chat, votes and reactions. The key is stable per user and client, and reveals neither. */
@@ -206,8 +234,36 @@ export class BoardService {
     await this.authorize(p, boardId, 'read');
     const h = await this.backend.open(p, boardId);
     try {
-      return fn(new BoardApi(new BoardStore(h.doc), true, this.limits));
+      return fn(new BoardApi(new BoardStore(h.doc), true, this.limits, this.commentAuthor(p)));
+    } catch (e) {
+      throw versionError(e);
     } finally { h.release(); }
+  }
+
+  /**
+   * Version history (save, rename). Runs `fn` directly on the live doc, like `session()`: versions live
+   * outside the records map, so they skip the staged diff, the change budget and undo.
+   * Writes are limited per board (across users). Restores go through `write()` instead.
+   */
+  async versions<T>(p: Principal, boardId: string, need: 'read' | 'write', fn: (doc: Y.Doc, me: Author, origin: object) => T): Promise<T> {
+    this.rate(p);
+    await this.authorize(p, boardId, need);
+    if (need === 'write' && !this.versionWrites.take(boardId)) {
+      throw new BoardError('rate_limited', 'too many version saves on this board in the last minute; wait and retry');
+    }
+    const h = await this.backend.open(p, boardId);
+    try {
+      return fn(h.doc, this.agentAuthor(p), { source: 'mcp-versions', userId: p.userId });
+    } catch (e) {
+      throw versionError(e);
+    } finally { h.release(); }
+  }
+
+  /** Take a token from the per-board version-open limit (opening one inflates up to 16 MB). Call after authorizing. */
+  takeVersionRead(boardId: string) {
+    if (!this.versionReads.take(boardId)) {
+      throw new BoardError('rate_limited', 'too many versions opened on this board in the last minute; wait and retry');
+    }
   }
 
   /**
@@ -390,9 +446,12 @@ export class BoardService {
    * Run `fn` against a staged copy. If it throws, nothing is written.
    * If `commit` is false (dry run), the changes are computed and discarded.
    */
-  async write<T>(p: Principal, boardId: string, fn: (api: BoardApi) => T | Promise<T>, opts: { commit?: boolean; kind?: 'call' | 'script' } = {}) {
+  async write<T>(p: Principal, boardId: string, fn: (api: BoardApi) => T | Promise<T>, opts: WriteOptions = {}) {
     this.rate(p, opts.kind);
     await this.authorize(p, boardId, 'write');
+    if (opts.restore && opts.commit !== false && !this.restores.take(boardId)) {
+      throw new BoardError('rate_limited', 'too many restores on this board in the last minute; wait and retry');
+    }
     const h = await this.backend.open(p, boardId);
     try {
       const state = Y.encodeStateAsUpdate(h.doc);
@@ -402,14 +461,15 @@ export class BoardService {
       const store = new BoardStore(stage, 'mcp-stage');
       store.privateTag = this.privateTag(p, h.doc);
       const api = new BoardApi(store, false, this.limits, this.commentAuthor(p));
-      const result = await fn(api);
+      let result: T;
+      try { result = await fn(api); } catch (e) { throw versionError(e); }
       if (api.poisoned) throw new BoardError('limit_exceeded', 'a limit was hit during this call; nothing was saved');
       if (api.deletes > 0) this.requireScope(p, SCOPES.delete);
       const commit = opts.commit ?? true;
       if (commit && api.changed.size > 0) {
         const diff = Y.encodeStateAsUpdate(stage, Y.encodeStateVector(h.doc));
         // h.doc may have received remote edits while fn awaited; the diff still applies cleanly (CRDT merge).
-        this.commit(p, boardId, h.doc, diff, api.changed);
+        this.commit(p, boardId, h.doc, diff, api.changed, { maxCost: opts.maxCost, markEditor: opts.markEditor });
       }
       stage.destroy();
       return { result, api, committed: commit && api.changed.size > 0 };
@@ -533,25 +593,34 @@ export class BoardService {
       if (u && u.doc === h.doc && u.manager.undoStack.length > 0) {
         u.manager.undo();
         this.snapshots.pop(key);
+        this.markEditor(p, h.doc);
         return true;
       }
       // Undo history was lost (restart or reconnect): fall back to the saved before-image.
       const snap = this.snapshots.pop(key);
       if (!snap) return false;
       SnapshotStore.restore(h.doc, snap, { source: 'mcp-undo', userId: p.userId });
+      this.markEditor(p, h.doc);
       return true;
     } finally { h.release(); }
   }
 
   /** Apply a staged diff: budget check, before-image for undo, then one tagged update. */
-  private commit(p: Principal, boardId: string, doc: Y.Doc, diff: Uint8Array, changed: Iterable<string>) {
+  private commit(p: Principal, boardId: string, doc: Y.Doc, diff: Uint8Array, changed: Iterable<string>, opts: { maxCost?: number; markEditor?: boolean } = {}) {
     const ids = [...changed];
-    if (!this.boardBudget.take(boardId, ids.length)) {
+    const cost = Math.min(ids.length, opts.maxCost ?? Infinity);
+    if (!this.boardBudget.take(boardId, cost)) {
       throw new BoardError('rate_limited', 'too many changes to this board in the last minute; wait and retry, or split the work');
     }
     this.snapshots.push(undoKey(p, boardId), SnapshotStore.capture(doc, ids));
     const u = this.undoFor(p, boardId, doc);
     Y.applyUpdate(doc, diff, u.origin);
+    if (opts.markEditor !== false) this.markEditor(p, doc);
+  }
+
+  /** Note the AI as an editor for the next saved version (outside undo; no-op when already noted). */
+  private markEditor(p: Principal, doc: Y.Doc) {
+    markEditor(doc, this.agentAuthor(p), { source: 'mcp-versions', userId: p.userId });
   }
 
   private undoFor(p: Principal, boardId: string, doc: Y.Doc): UndoEntry {
@@ -569,3 +638,13 @@ export class BoardService {
   }
 }
 const undoKey = (p: Principal, boardId: string) => `${p.userId}\u0000${boardId}`;
+
+/** Version errors as errors the model can act on; anything else passes through. */
+function versionError(e: unknown): unknown {
+  if (!(e instanceof VersionError)) return e;
+  switch (e.code) {
+    case 'not_found': return new BoardError('not_found', 'version not found');
+    case 'too_big': return new BoardError('limit_exceeded', e.message);
+    default: return new BoardError('invalid_input', e.message);
+  }
+}

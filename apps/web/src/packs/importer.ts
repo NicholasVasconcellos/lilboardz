@@ -6,6 +6,8 @@ import {
   MAX_PACK_BYTES, normalizePack, packFromFiles, PackError, sanitizeSvg, titleFromFile, toSlug,
   type NormalizeResult, type PackShape,
 } from "@open-board/schema";
+// Static: version history already loads fflate with the board app, so a lazy import wouldn't split it.
+import { unzip } from "fflate";
 
 const MAX_FILES = 12_000;
 
@@ -95,7 +97,6 @@ export function packFromJsonText(text: string): NormalizeResult {
 }
 
 async function addZip(file: File, map: Map<string, string>) {
-  const { unzip } = await import("fflate");
   const buf = new Uint8Array(await file.arrayBuffer());
   let budget = MAX_PACK_BYTES * 2; // uncompressed cap (zip bombs)
   const files = await new Promise<Record<string, Uint8Array>>((res, rej) =>
