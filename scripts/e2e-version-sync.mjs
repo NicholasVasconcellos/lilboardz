@@ -20,6 +20,7 @@
  *
  * Flow: A opens a 1-note board, B joins, A pastes the rest one note at a time (each update
  * ~20 KiB), A saves a named version (~0.95 MiB), B must list it in history and open it.
+ * Then C joins late and must get the whole board (over 1 MiB) in its first sync.
  *
  * Env:
  *   E2E_CHANNEL=chrome  use installed Google Chrome instead of Playwright's Chromium. Only needed if
@@ -238,9 +239,8 @@ try {
   }
   log(`A and B connected; B got the board over WebRTC ${Date.now() - tJoin} ms after opening it`);
 
-  // A grows the board live, one note per paste, so each doc update (~20 KiB) stays under the
-  // data channel's max message size. A late joiner would instead get the whole board in one
-  // message, which fails once the board is over the 256 KiB max message size (issue #95).
+  // A grows the board live, one note per paste (~20 KiB per doc update). A late joiner (C, below)
+  // gets the whole board in one sync message instead, which needs chunking past 256 KiB.
   const tGrow = Date.now();
   await A.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   for (const r of records.slice(1)) {
@@ -292,6 +292,19 @@ try {
   await B.waitForTimeout(500);
   if (await bad.isVisible()) throw new Error("B: version can't be opened");
   log(`B opened version in ${Date.now() - tOpen} ms`);
+
+  // C joins late: the whole board (notes + version, over 1 MiB) arrives in its first sync.
+  const C = await page("C");
+  const tLate = Date.now();
+  await C.goto(`${origin}/app/#${boardId}`);
+  await C.locator('[aria-label="Main menu"]').waitFor(opts);
+  await menuItem(C, /^Version history$/);
+  try {
+    await C.locator(".ob-ver-main", { hasText: VERSION_NAME }).waitFor(opts);
+  } catch {
+    throw new Error(`late joiner C never got the board. ${await rtcReport()}; C: ${JSON.stringify(await C.evaluate(() => window.__e2eRtc).catch(() => null))}`);
+  }
+  log(`late joiner C got the whole board and sees the version ${Date.now() - tLate} ms after opening it`);
   log(await rtcReport());
   log("PASS");
   exitCode = 0;
