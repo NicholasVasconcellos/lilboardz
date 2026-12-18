@@ -31,8 +31,9 @@ export const MIN_PAYLOAD = 1024;
  * messages are dropped (a Y.Doc over 64 MiB doesn't live-sync).
  */
 export const MAX_REASSEMBLED_BYTES = 64 * 1024 * 1024;
-/** Most bytes waiting to be sent per channel. Past this the channel is closed (peer resyncs on reconnect). */
-export const MAX_QUEUED_BYTES = 64 * 1024 * 1024;
+/** Most bytes (and frames) waiting to be sent per channel. Past this the channel is closed (peer resyncs on reconnect). */
+export const MAX_QUEUED_BYTES = MAX_REASSEMBLED_BYTES + 16 * 1024 * 1024;
+export const MAX_QUEUED_FRAMES = 1 << 16;
 /** Most messages being joined at once per connection. Oldest is dropped past this. */
 export const MAX_PARTIALS = 8;
 /** Stop sending while this much is buffered in the channel; resume on `bufferedamountlow`. */
@@ -87,7 +88,8 @@ interface PartialMsg {
 
 /** Joins frames back into messages. Frames may come in any order. */
 export class Reassembler {
-  private partials = new Map<number, PartialMsg>();
+  /** Key: `${channel tag}:${message id}`, so channels sharing this budget never mix messages. */
+  private partials = new Map<string, PartialMsg>();
   /** Bytes currently held across all partial messages. */
   heldBytes = 0;
 
@@ -97,11 +99,14 @@ export class Reassembler {
     return this.partials.size;
   }
 
-  /** Takes one frame. Returns the whole message once its last frame is in, else null. Bad frames are ignored. */
-  push(frame: Uint8Array): Uint8Array | null {
+  /**
+   * Takes one frame from channel `tag`. Returns the whole message once its last frame is in,
+   * else null. Bad frames are ignored.
+   */
+  push(frame: Uint8Array, tag = 0): Uint8Array | null {
     if (!isChunkFrame(frame)) return null;
     const v = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
-    const id = v.getUint32(4), index = v.getUint32(8), count = v.getUint32(12), total = v.getUint32(16);
+    const id = `${tag}:${v.getUint32(4)}`, index = v.getUint32(8), count = v.getUint32(12), total = v.getUint32(16);
     const part = frame.subarray(CHUNK_HEADER_BYTES);
     if (count < 1 || index >= count || total > this.maxBytes || count > Math.max(1, Math.ceil(total / MIN_PAYLOAD))) return null;
     // Only the last frame may be short (and empty only for an empty message).
@@ -113,7 +118,7 @@ export class Reassembler {
     }
     if (!p) {
       while (this.partials.size >= this.maxPartials) {
-        const oldest = this.partials.keys().next().value as number;
+        const oldest = this.partials.keys().next().value as string;
         this.drop(oldest);
       }
       p = { count, total, parts: new Map(), received: 0, bytes: 0 };
@@ -146,13 +151,17 @@ export class Reassembler {
     return out;
   }
 
-  /** Forget all partial messages (peer gone). */
-  clear(): void {
-    this.partials.clear();
-    this.heldBytes = 0;
+  /** Forget partial messages (peer gone): all, or only channel `tag`'s. */
+  clear(tag?: number): void {
+    if (tag === undefined) {
+      this.partials.clear();
+      this.heldBytes = 0;
+      return;
+    }
+    for (const k of [...this.partials.keys()]) if (k.startsWith(`${tag}:`)) this.drop(k);
   }
 
-  private drop(id: number) {
+  private drop(id: string) {
     const p = this.partials.get(id);
     if (!p) return;
     this.heldBytes -= p.bytes;
@@ -202,6 +211,9 @@ export class ChunkedChannel {
   private queue: Uint8Array[] = [];
   private queuedBytes = 0;
   private nextId = 1;
+  private static tags = 0;
+  /** This channel's key in a shared Reassembler. */
+  private readonly tag = ++ChunkedChannel.tags;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private binaryType_ = "arraybuffer";
   readonly reassembler: Reassembler;
@@ -246,11 +258,16 @@ export class ChunkedChannel {
     const frames = splitMessage(bytes, this.nextId, frameLimit(this.maxMessageSize()));
     if (frames.length > 1 || frames[0] !== bytes) this.nextId = (this.nextId + 1) >>> 0 || 1;
     if (frames.length === 1 && this.queue.length === 0 && this.channel.bufferedAmount < HIGH_WATER) {
-      return this.channel.send(frames[0]!);
+      try {
+        return this.channel.send(frames[0]!);
+      } catch (e) {
+        if (this.channel.readyState === "open") this.fail(); // too big for the peer after all: resync
+        throw e;
+      }
     }
     let size = 0;
     for (const f of frames) size += f.length;
-    if (this.queuedBytes + size > MAX_QUEUED_BYTES) return this.fail(); // peer too slow (or asking for sync over and over)
+    if (this.queuedBytes + size > MAX_QUEUED_BYTES || this.queue.length + frames.length > MAX_QUEUED_FRAMES) return this.fail(); // peer too slow (or asking for sync over and over)
     for (const f of frames) {
       this.queue.push(f);
       this.queuedBytes += f.length;
@@ -323,13 +340,13 @@ export class ChunkedChannel {
   /** Peer gone: drop what is queued and what was half received. */
   private reset() {
     this.dropQueue();
-    this.reassembler.clear();
+    this.reassembler.clear(this.tag);
   }
 
   private onRaw(ev: { data: unknown }) {
     const bytes = toBytes(ev.data);
     if (!bytes || !isChunkFrame(bytes)) return this.emit("message", ev);
-    const whole = this.reassembler.push(bytes);
+    const whole = this.reassembler.push(bytes, this.tag);
     if (whole) this.emit("message", { type: "message", data: whole.buffer });
   }
 

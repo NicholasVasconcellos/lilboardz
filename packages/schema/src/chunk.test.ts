@@ -5,6 +5,7 @@ import {
   FALLBACK_MAX_MESSAGE,
   HIGH_WATER,
   MAX_FRAME,
+  MAX_QUEUED_FRAMES,
   Reassembler,
   chunkingWrtc,
   frameLimit,
@@ -289,11 +290,47 @@ describe("ChunkedChannel", () => {
   it("closes the channel when too much is queued", () => {
     const { a, ca } = pair();
     a.autoDrain = false;
-    ca.send(new Uint8Array(40 * 1024 * 1024));
+    ca.send(new Uint8Array(50 * 1024 * 1024));
     expect(a.readyState).toBe("open");
-    ca.send(new Uint8Array(40 * 1024 * 1024));
+    ca.send(new Uint8Array(50 * 1024 * 1024));
     expect(a.readyState).toBe("closed");
     expect(ca.queued).toBe(0);
+  });
+
+  it("closes the channel when too many small messages are queued", () => {
+    const { a, ca } = pair();
+    a.autoDrain = false;
+    ca.send(bytes(2 * 1024 * 1024)); // fills the buffer, rest queued
+    for (let i = 0; i < MAX_QUEUED_FRAMES && a.readyState === "open"; i++) ca.send(new Uint8Array(0));
+    expect(a.readyState).toBe("closed");
+  });
+
+  it("closes the channel when a single-frame send fails on an open channel", () => {
+    const { a, ca } = pair();
+    a.maxMessage = 100; // remote takes less than it said
+    expect(() => ca.send(bytes(1500))).toThrow();
+    expect(a.readyState).toBe("closed");
+  });
+
+  it("keeps channels sharing a reassembler apart", () => {
+    const shared = new Reassembler();
+    const x = new FakeChannel(), y = new FakeChannel();
+    const cx = new ChunkedChannel(x, () => null, shared);
+    const cy = new ChunkedChannel(y, () => null, shared);
+    const got: Uint8Array[] = [];
+    cx.onmessage = (ev) => got.push(new Uint8Array(ev.data as ArrayBuffer));
+    cy.onmessage = (ev) => got.push(new Uint8Array(ev.data as ArrayBuffer));
+    const m1 = bytes(5000, 1), m2 = bytes(5000, 2);
+    const f1 = splitMessage(m1, 1, 2044), f2 = splitMessage(m2, 1, 2044); // same id and size
+    x.onmessage?.({ data: f1[0]!.slice().buffer });
+    y.onmessage?.({ data: f2[0]!.slice().buffer });
+    x.onmessage?.({ data: f1[1]!.slice().buffer });
+    y.onmessage?.({ data: f2[1]!.slice().buffer });
+    x.close(); // drops only x's partial
+    expect(shared.pending).toBe(1);
+    y.onmessage?.({ data: f2[2]!.slice().buffer });
+    expect(got).toEqual([m2]);
+    expect(cx.queued + cy.queued).toBe(0);
   });
 
   it("stops the message when the channel starts closing", () => {
