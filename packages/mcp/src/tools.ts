@@ -10,7 +10,7 @@ import {
   PIN_RESULTS_NOTE, PinResults, pinResultsView, startBlocker,
   MAX_ACTIVITIES, MAX_PARTICIPANT_NAME, MAX_SESSION_TITLE, activityCsv, closeActivity, defAfterReset, fullResultsOf, getKind, mustResetFirst, listKinds, parseDef, publishedFor, readSnapshot, cardState,
   QA_MAX_TEXT, QA_MAX_QUESTIONS, QA_OPS, qaAsk, qaVote, qaWithdraw, qaLive, qaList,
-  type ActivityKind, type ActivitySnapshot, type EngageDoc,
+  type ActivityKind, type ActivitySnapshot, type EngageDoc, type StampAuth,
 } from '@open-board/schema/engage';
 import { resultsOf, shapeOut, type ActivityView } from './board/api.js';
 import { kindView } from './kindViews.js';
@@ -286,8 +286,8 @@ function qaRespond(engage: EngageDoc, id: string, me: Author, response: unknown)
 }
 
 /** Every question for a board member: pending first, then the card's sort; no participant keys. */
-function qaQuestionsView(engage: EngageDoc, id: string, boardDef: unknown, meKey: string) {
-  const s = qaLive(engage, id, boardDef);
+function qaQuestionsView(engage: EngageDoc, id: string, boardDef: unknown, meKey: string, auth: StampAuth) {
+  const s = qaLive(engage, id, boardDef, auth);
   if (!s) return [];
   const order = [...qaList(s, 'pending', s.def.sort), ...qaList(s, 'live', s.def.sort), ...qaList(s, 'answered', s.def.sort), ...qaList(s, 'hidden', s.def.sort)];
   return order.slice(0, QA_MCP_QUESTIONS).map((q) => ({
@@ -1452,12 +1452,12 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
           if (!kind?.kindAction) throw new BoardError('invalid_input', 'this activity kind has no extra actions');
           if (!payload) throw new BoardError('invalid_input', 'kind_op needs payload { op, ... }');
           if (!engage || !pub) throw new BoardError('invalid_input', 'start the activity first');
-          asInput(() => engage.kindAction(id, payload, def));
+          asInput(() => engage.kindAction(id, payload, def, Date.now(), ctx.auth));
           break;
       }
       ctx.bridge();
       if (action === 'kind_op' && def.kind === 'qa' && engage) {
-        return { activity: activityViewOf(ctx, id), ...resultsOf(def, ctx.liveSnapshot(id)), questions: qaQuestionsView(engage, id, def, ctx.me.key), note: UNTRUSTED_NOTE };
+        return { activity: activityViewOf(ctx, id), ...resultsOf(def, ctx.liveSnapshot(id)), questions: qaQuestionsView(engage, id, def, ctx.me.key, ctx.auth), note: UNTRUSTED_NOTE };
       }
       return { activity: activityViewOf(ctx, id) };
     });
@@ -1586,7 +1586,7 @@ Use currentColor in single-color SVGs so the color option works. To use it in th
         });
       }
     }
-    if (def?.kind === 'qa' && ctx.engage?.activity(id)) out.questions = qaQuestionsView(ctx.engage, id, raw, ctx.me.key);
+    if (def?.kind === 'qa' && ctx.engage?.activity(id)) out.questions = qaQuestionsView(ctx.engage, id, raw, ctx.me.key, ctx.auth);
     out.note = UNTRUSTED_NOTE;
     return out;
   })))));

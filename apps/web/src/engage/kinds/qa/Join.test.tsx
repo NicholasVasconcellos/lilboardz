@@ -194,6 +194,37 @@ describe("Q&A join screen", () => {
     expect(j.q(".ob-qa-now")!.textContent).toContain("Public one");
   });
 
+  it("results hidden: no own-status announcement or chips; Withdraw on every own question; back when shown", () => {
+    const j = mount();
+    j.ask("Mine A");
+    j.tick(6000);
+    j.ask("Mine B");
+    const mine = j.keys().filter((k) => k.includes(j.client.key)).map((k) => k.split("|")[2]!);
+    j.act(() => j.engage.setHidden(j.activityId, true));
+    j.tick();
+    const sr = () => j.q('[aria-live="polite"].ob-join-sr')!.textContent;
+    const before = sr();
+    j.op({ op: "answer", questionId: mine[0] });
+    expect(sr()).toBe(before);
+    expect(sr()).not.toBe(QA_JOIN_COPY.answeredLive);
+    j.tab("Mine");
+    expect(j.host.querySelectorAll(".ob-qa-chip")).toHaveLength(2); // only the "You" chips
+    const tabs = () => [...j.host.querySelectorAll('[role="tab"]')].map((t) => t.textContent);
+    expect(tabs()).toEqual(["Questions", "Answered", "Mine (2)"]);
+    for (const s of Object.values(QA_JOIN_COPY.status)) expect(j.q('[role="tabpanel"]')!.textContent).not.toContain(s);
+    const withdraws = () => [...j.host.querySelectorAll<HTMLElement>(".ob-join-link")].filter((b) => b.textContent === QA_JOIN_COPY.withdraw);
+    expect(withdraws()).toHaveLength(2); // answered one too, so the button doesn't tell
+    j.act(() => j.engage.setHidden(j.activityId, false));
+    j.tick();
+    expect(j.text()).toContain(QA_JOIN_COPY.status.answered);
+    expect(j.text()).toContain(QA_JOIN_COPY.status.live);
+    expect(withdraws()).toHaveLength(1);
+    expect(tabs()).toEqual(["Questions (1)", "Answered (1)", "Mine (2)"]);
+    expect(sr()).not.toBe(QA_JOIN_COPY.answeredLive); // no late announcement on reveal
+    j.op({ op: "answer", questionId: mine[1] });
+    expect(sr()).toBe(QA_JOIN_COPY.answeredLive);
+  });
+
   it('"Now answering" banner appears, is announced, and goes away when cleared', () => {
     const j = mount();
     const qid = j.other("someone", "Big question");
