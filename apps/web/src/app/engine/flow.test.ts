@@ -116,6 +116,46 @@ describe("flow play-through", () => {
     expect(ed.flowStartIds()).toEqual([id("3")]);
   });
 
+  it("a two-way arrow with one loose end does not start a flow; one-way with a loose head still does", async () => {
+    const ed = mk();
+    ed.store.put([geo("1", 0, 0), arrow("1", ["none", "none"]), bind("1", "start", "1")] as never);
+    ed.setSelection([id("1")]);
+    await tick();
+    expect(ed.getUi().canPlayFlow).toBe(false);
+    expect(ed.playFlow()).toBe(false);
+    ed.setSelection([aid("1")]);
+    expect(ed.flowStartIds()).toEqual([]);
+    // Both ends attached: two-way plays.
+    ed.store.put([geo("2", 300, 0), bind("1", "end", "2")] as never);
+    ed.setSelection([aid("1")]);
+    expect(ed.flowStartIds()).toEqual([id("1")]);
+    ed.setSelection([id("2")]);
+    expect(ed.playFlow()).toBe(true);
+    ed.stopFlow();
+    // One-way arrow, loose head: unchanged (plays to a dead end).
+    ed.store.update(aid("1"), { props: { ...arrow("1").props } });
+    ed.store.delete([bind("1", "end", "2").id]);
+    ed.setSelection([id("1")]);
+    expect(ed.playFlow()).toBe(true);
+    expect(ed.playback!.order.steps[1]!.deadEnds.map((h) => h.arrow)).toEqual([aid("1")]);
+  });
+
+  it("ui.playback.atEnd is true only when paused on the fully shown last step", async () => {
+    const ed = mk();
+    chain(ed);
+    ed.setSelection([id("1")]);
+    ed.playFlow();
+    await tick();
+    expect(ed.getUi().playback!.atEnd).toBe(false);
+    ed.flowCommand("next");
+    ed.flowCommand("next");
+    await tick();
+    expect(ed.getUi().playback!.atEnd).toBe(true);
+    ed.flowCommand("toggle");
+    await tick();
+    expect(ed.getUi().playback).toMatchObject({ step: 1, playing: true, atEnd: false });
+  });
+
   it("playFlow from a frame starts at the sources inside it", () => {
     const ed = mk();
     chain(ed);
