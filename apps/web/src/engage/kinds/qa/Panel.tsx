@@ -70,7 +70,7 @@ function useQaLive(doc: EngageDoc | null, id: string, def: QaDef, auth?: StampAu
       if (timer) clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, id, defKey]);
+  }, [doc, id, defKey, auth]);
   return state;
 }
 

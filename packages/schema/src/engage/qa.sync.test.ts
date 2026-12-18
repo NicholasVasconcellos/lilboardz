@@ -276,6 +276,23 @@ describe("qa signed moderation (#138)", () => {
     expect(statusOf(qaLive(rig.hostA, rig.cardId, rig.def(), auth), a)).toBe("live");
   });
 
+  it("fails closed when a participant deletes or corrupts the session", () => {
+    const rig = live({ moderation: true });
+    const a = qaAsk(rig.parts[0]!, rig.cardId, rig.keys[0]!, "A", undefined).questionId;
+    const p0 = rig.parts[0]!;
+    p0.doc.getMap<unknown>(RESPONSES_MAP).set(`${rig.cardId}|mod|q|${a}`, { rev: 0, at: 1, data: { t: "mod", status: "live" } });
+    p0.doc.getMap<unknown>(RESPONSES_MAP).set(`${rig.cardId}|mod|hl|current`, { rev: 0, at: 1, data: { t: "hl", id: a } });
+    for (const kill of [() => p0.doc.getMap("engage").delete("session"), () => p0.doc.getMap("engage").set("session", { id: "x|y" })]) {
+      p0.doc.transact(kill);
+      expect(rig.hostA.session()).toBeNull();
+      const host = qaLive(rig.hostA, rig.cardId, rig.def(), auth)!;
+      expect(statusOf(host, a)).toBe("pending");
+      expect(host.current).toBeNull();
+      expect(() => sop(rig, { op: "approve", questionId: a })).toThrow("no live session");
+      expect((rig.hostA.responses.get(`${rig.cardId}|mod|q|${a}`) as any).data.sig).toBeUndefined();
+    }
+  });
+
   it("stamp_live signs live questions whose only status entry is forged", () => {
     const rig = live();
     const a = qaAsk(rig.parts[0]!, rig.cardId, rig.keys[0]!, "A", undefined).questionId;

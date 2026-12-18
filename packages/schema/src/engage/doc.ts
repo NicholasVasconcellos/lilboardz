@@ -332,6 +332,8 @@ export class EngageDoc {
     if (!d || !kind?.kindAction) throw new Error("this activity has no extra actions");
     const p = kind.kindAction.schema.parse(payload);
     const s = this.session();
+    // Fail closed: with auth but no session, ops would trust and write unsigned mod entries.
+    if (auth && !s) throw new Error("no live session");
     const seal = auth && s ? auth.seal(s.id, id) : undefined;
     this.tx(() =>
       kind.kindAction!.apply(

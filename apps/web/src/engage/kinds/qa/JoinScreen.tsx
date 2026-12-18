@@ -229,8 +229,14 @@ export function QaJoinScreen({ engage, activityId: id, def: boardDef, participan
     voteTimers.current.set(q.id, { timer, want });
   };
 
-  const askCheck = s
-    ? canAsk(def, s, { open, participantKey: pk, text: "x", now, lastAskAt, allItems: qaItemCount(engage, id, pk) })
+  // Results hidden: own "answered" must not show through the ask limit or the duplicate check
+  // (qaOpenOf skips answered), so asking treats own answered questions as still open.
+  const sAsk = useMemo(
+    () => (s && hidden ? { ...s, questions: s.questions.map((q) => (q.status === "answered" ? { ...q, status: "live" as const } : q)) } : s),
+    [s, hidden],
+  );
+  const askCheck = sAsk
+    ? canAsk(def, sAsk, { open, participantKey: pk, text: "x", now, lastAskAt, allItems: qaItemCount(engage, id, pk) })
     : "closed";
   const barNote = !open ? QA_JOIN_COPY.closed : askCheck === "limit" || askCheck === "full" ? QA_ASK_COPY[askCheck](def) : null;
 
@@ -324,14 +330,14 @@ export function QaJoinScreen({ engage, activityId: id, def: boardDef, participan
           </button>
         )}
       </div>
-      {composer && s && (
+      {composer && sAsk && (
         <Composer
           def={def}
           name={name}
           onChangeName={onChangeName}
           check={(text, anon) => {
             void anon;
-            return canAsk(def, s, { open, participantKey: pk, text, now: Date.now(), lastAskAt, allItems: qaItemCount(engage, id, pk) });
+            return canAsk(def, sAsk, { open, participantKey: pk, text, now: Date.now(), lastAskAt, allItems: qaItemCount(engage, id, pk) });
           }}
           onSend={(text, anon) => {
             const r = qaAsk(engage, id, pk, text, { name: name ?? undefined, color }, { anonymous: anon || def.anonymous, lastAskAt });

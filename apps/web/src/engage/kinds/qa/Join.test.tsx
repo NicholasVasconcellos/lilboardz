@@ -225,6 +225,20 @@ describe("Q&A join screen", () => {
     expect(sr()).toBe(QA_JOIN_COPY.answeredLive);
   });
 
+  it("results hidden: answering an own question doesn't free the ask limit or the duplicate check", () => {
+    const j = mount({ maxPerPerson: 1 });
+    j.ask("Only one");
+    const mine = j.keys().find((k) => k.includes(j.client.key))!.split("|")[2]!;
+    j.act(() => j.engage.setHidden(j.activityId, true));
+    j.op({ op: "answer", questionId: mine });
+    j.tick(6000);
+    expect(j.text()).toContain("You've reached the limit of 1 questions");
+    expect(byText(j.host, QA_JOIN_COPY.ask)).toBeFalsy();
+    j.act(() => j.engage.setHidden(j.activityId, false));
+    j.tick();
+    expect(j.text()).not.toContain("You've reached the limit of 1 questions");
+  });
+
   it('"Now answering" banner appears, is announced, and goes away when cleared', () => {
     const j = mount();
     const qid = j.other("someone", "Big question");

@@ -6,7 +6,7 @@
 import { randomId } from "../ids";
 import { KEY } from "../text";
 import type { EngageDoc } from "./doc";
-import type { StampAuth } from "./stampAuth";
+import { DENY_SEAL, type StampAuth } from "./stampAuth";
 import { parseDef } from "./registry";
 import { QA_UP, canAsk, cleanQuestion, qaCollect, qaKeys, type QaAskCheck, type QaDef, type QaState } from "./qa";
 import type { PublishedActivity, ResponseEnvelope } from "./types";
@@ -19,7 +19,8 @@ export interface QaLive extends QaState {
 
 /**
  * Live Q&A state of a published `qa` activity, or null. `boardDef` wins over the published def.
- * Bridges pass `auth`: then only signed moderation entries count.
+ * Bridges pass `auth`: then only signed moderation entries count. With `auth` but no valid
+ * session (a participant can delete or corrupt it) nothing can be verified: no `mod` entry counts.
  */
 export function qaLive(engage: EngageDoc, id: string, boardDef?: unknown, auth?: StampAuth): QaLive | null {
   const pub = engage.activity(id);
@@ -31,7 +32,7 @@ export function qaLive(engage: EngageDoc, id: string, boardDef?: unknown, auth?:
   const c = engage.collect(id, { def });
   if (!c) return null;
   const sess = auth ? engage.session() : null;
-  const seal = auth && sess ? auth.seal(sess.id, id) : undefined;
+  const seal = !auth ? undefined : sess ? auth.seal(sess.id, id) : DENY_SEAL;
   const s = qaCollect(def, c.responses, c.extra, { revision: pub.revision, closedAt: pub.closedAt, seal });
   return { ...s, def, pub, open: pub.state === "open" };
 }
