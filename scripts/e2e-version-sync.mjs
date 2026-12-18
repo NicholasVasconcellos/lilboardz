@@ -22,14 +22,15 @@
  * ~20 KiB), A saves a named version (~0.95 MiB), B must list it in history and open it.
  *
  * Env:
- *   E2E_CHANNEL=chrome  use installed Google Chrome. Needed on macOS with the firewall on: it drops
- *                       incoming WebRTC UDP to Playwright's unsigned Chromium, so peers never connect.
+ *   E2E_CHANNEL=chrome  use installed Google Chrome instead of Playwright's Chromium. Only needed if
+ *                       the macOS firewall blocks incoming UDP to Playwright's Chromium (peers never
+ *                       connect); allowing it in the firewall works too.
  *   E2E_NOTES=n         total notes of 20k random chars (default: sized to ~0.95 MiB compressed).
  *   E2E_TIMEOUT_MS      per wait (default 120000).  E2E_DEBUG=1  y-webrtc logs.  E2E_KEEP=1  keep temp dir.
  *
- * Result (Dec 2026, Chrome 159): FAIL. The version update (~970 KiB) is one data channel
- * message; Chrome throws "Trying to send message larger than max-message-size" (262144) and
- * y-webrtc swallows it, so B never gets the version. E2E_NOTES=12 (~180 KiB version) passes.
+ * Result (Dec 2026, Playwright Chromium 161, headless): PASS. Data channels cap one message at
+ * 256 KiB, so big y-webrtc messages go in chunks (packages/schema/src/chunk.ts). Before chunking
+ * the ~970 KiB version failed with "Trying to send message larger than max-message-size".
  */
 import { spawn, execFileSync } from "node:child_process";
 import { createRequire } from "node:module";

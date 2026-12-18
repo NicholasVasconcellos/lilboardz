@@ -8,6 +8,7 @@ import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { localParticipants, shareEngageDoc, subscribeLocalParticipants } from "./localDocs";
 import { WebrtcProvider } from "y-webrtc";
+import { chunkingWrtc } from "@open-board/schema/chunk";
 import { Awareness } from "y-protocols/awareness";
 import { randomId, type ShapeOf, type ShapeRecord } from "@open-board/schema";
 import {
@@ -320,6 +321,7 @@ export class EngageHost implements EngageHostApi {
         if (this.conn !== conn) return;
         conn.provider = new WebrtcProvider(o.roomName, doc, {
           password: o.password, signaling: o.signaling, awareness, maxConns: o.maxConns.host,
+          peerOpts: { wrtc: chunkingWrtc() },
         });
       }
       this.initStates(conn);
