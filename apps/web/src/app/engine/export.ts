@@ -347,6 +347,9 @@ export function exportSvgMarkup(editor: Editor, ids?: Iterable<string> | null): 
 
 /** SVG export with the bundled theme fonts it uses inlined (base64 `@font-face`), so it renders the same anywhere. */
 export async function exportSvg(editor: Editor, ids?: Iterable<string> | null, fetchFn?: typeof fetch): Promise<string | null> {
+  // Like PNG export: lay text out with the real webfonts, not fallback metrics.
+  await ensureThemeFonts(ACTIVE_THEME);
+  invalidateTextMetrics();
   const svg = exportSvgMarkup(editor, ids);
   if (!svg) return null;
   const style = await svgFontStyle(svg, fetchFn);

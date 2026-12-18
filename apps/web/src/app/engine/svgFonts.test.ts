@@ -57,3 +57,26 @@ describe("svgFontStyle", () => {
     expect(await svgFontStyle(`<text font-family="Caveat">a</text>`, f)).toContain("base64,/wBB)");
   });
 });
+
+describe("svgFontStyle timeout", () => {
+  it("gives up on a stalled fetch, aborts it, and retries on the next export", async () => {
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      const stalled = vi.fn((_u: unknown, init?: RequestInit) => {
+        signal = init?.signal ?? undefined;
+        return new Promise<Response>(() => {});
+      }) as unknown as typeof fetch;
+      const svg = `<text font-family="Caveat">a</text>`;
+      const out = svgFontStyle(svg, stalled, 1000);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await out).toBe("");
+      expect(signal?.aborted).toBe(true);
+      const f = okFetch();
+      expect(await svgFontStyle(svg, f, 1000)).toContain(`font-family:"Caveat"`);
+      expect(f).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

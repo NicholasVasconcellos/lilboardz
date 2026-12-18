@@ -51,17 +51,31 @@ function toBase64(buf: ArrayBuffer): string {
 }
 
 const cache = new Map<string, Promise<string | null>>();
-/** Base64 of a font file, or null on failure (not cached, so a later export retries). */
-function fetchFont(url: string, fetchFn: typeof fetch): Promise<string | null> {
+/** Max wait per font file; a stalled fetch (blackholed proxy, captive portal) must not hang export. */
+export const FONT_FETCH_TIMEOUT = 5000;
+/** Base64 of a font file, or null on failure or timeout (not cached, so a later export retries). */
+function fetchFont(url: string, fetchFn: typeof fetch, timeout: number): Promise<string | null> {
   let p = cache.get(url);
   if (!p) {
-    p = fetchFn(url)
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-      .then(toBase64)
+    const ctl = typeof AbortController === "undefined" ? null : new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_, rej) => {
+      timer = setTimeout(() => {
+        ctl?.abort();
+        rej(new Error("timeout"));
+      }, timeout);
+    });
+    p = Promise.race([
+      fetchFn(url, ctl ? { signal: ctl.signal } : undefined)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then(toBase64),
+      timedOut,
+    ])
       .catch(() => {
         cache.delete(url);
         return null;
-      });
+      })
+      .finally(() => clearTimeout(timer));
     cache.set(url, p);
   }
   return p;
@@ -74,12 +88,13 @@ export function clearFontCache() {
 
 /**
  * `<style>` block with base64 `@font-face` rules for the bundled fonts the SVG uses ("" if none).
- * A face whose fetch fails is skipped (the viewer falls back to the stack); never rejects.
+ * A face whose fetch fails or takes over `timeout` ms is skipped (the viewer falls back to the
+ * stack); never rejects.
  */
-export async function svgFontStyle(svg: string, fetchFn: typeof fetch = fetch): Promise<string> {
+export async function svgFontStyle(svg: string, fetchFn: typeof fetch = fetch, timeout = FONT_FETCH_TIMEOUT): Promise<string> {
   const faces = usedFaces(svg);
   if (!faces.length) return "";
-  const data = await Promise.all(faces.map((f) => fetchFont(f.url, fetchFn)));
+  const data = await Promise.all(faces.map((f) => fetchFont(f.url, fetchFn, timeout)));
   const rules = faces
     .map((f, i) => data[i] && `@font-face{font-family:"${f.family}";font-style:normal;font-weight:${f.weight};src:url(data:font/woff2;base64,${data[i]}) format("woff2");}`)
     .filter(Boolean);
