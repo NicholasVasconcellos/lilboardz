@@ -269,6 +269,41 @@ describe("matrix on the join page", () => {
     expect(entries()).toHaveLength(1);
     expect(entries()[0]!.data).toEqual({ places: [["dark01", 20, 90]] });
   });
+  it("sent screen: items the host adds get a banner; Place it opens that item, then the review (#134)", () => {
+    localStorage.clear();
+    const two = def({ items: def().items.slice(0, 2) });
+    const j = mountJoin({ activity: { def: two as never } });
+    mounted.push(j);
+    const sl = () => [...j.host.querySelectorAll<HTMLInputElement>('input[type="range"]')];
+    type(sl()[0], "20");
+    click(byText(j.host, "Send"));
+    expect(j.h1()).toBe("Sent");
+    expect(j.host.querySelector(".ob-mx-banner")).toBeNull();
+    j.act(() => j.engage.republish(j.activityId, def() as never));
+    const banner = j.host.querySelector(".ob-mx-banner")!;
+    expect(banner.getAttribute("role")).toBe("status");
+    expect(banner.textContent).toContain("1 new item to place");
+    click(byText(j.host, "Place it"));
+    const h2 = j.host.querySelector("h2")!;
+    expect(h2.textContent).toContain("Templates");
+    expect(document.activeElement).toBe(h2);
+    expect(byText(j.host, "Review")).toBeTruthy();
+    type(sl()[1], "75");
+    click(byText(j.host, "Review"));
+    expect(j.host.querySelector("h2")!.textContent).toBe(MX.check);
+    click(byText(j.host, "Send"));
+    const entries = [...j.doc.getMap(RESPONSES_MAP).values()] as ResponseEnvelope[];
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.data).toEqual({ places: [["dark01", 20, 50], ["tmpl01", 50, 75]] });
+    expect(j.h1()).toBe("Sent");
+    expect(j.host.querySelector(".ob-mx-banner")).toBeNull();
+    // Closed: nothing to place any more.
+    j.act(() => j.engage.republish(j.activityId, def({ items: [...def().items, { id: "more01", text: "More", color: "red" }] }) as never));
+    expect(j.host.querySelector(".ob-mx-banner")).not.toBeNull();
+    j.act(() => j.engage.close(j.activityId));
+    expect(j.host.querySelector(".ob-mx-banner")).toBeNull();
+    localStorage.clear();
+  });
   it("closed activity: no inputs", () => {
     const j = mountJoin({ activity: { def: def() as never } });
     mounted.push(j);

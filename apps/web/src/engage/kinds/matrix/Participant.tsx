@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { MATRIX_ITEM_ID, MATRIX_MID, MatrixResponse as MatrixResponseSchema, matrixRows, type MatrixDef, type MatrixItem, type MatrixResponse, type MatrixResults } from "@open-board/schema/engage";
-import type { KindJoinUI, ParticipantProps } from "../types";
+import type { KindJoinUI, ParticipantProps, ParticipantSentProps } from "../types";
 import { clampValue, itemColor, readableOn } from "./plot";
 import "./matrix.css";
 
@@ -190,19 +190,37 @@ function Slider({ axis, item, value, onChange, disabled }: { axis: MatrixDef["x"
   );
 }
 
+/** Items the host added after this person was shown the list, not placed yet (in item order). */
+function newItems(def: MatrixDef, seen: ReadonlySet<string>, ...placed: ReadonlyArray<ReadonlyMap<string, unknown>>): MatrixItem[] {
+  return def.items.filter((i) => !seen.has(i.id) && !placed.some((p) => p.has(i.id)));
+}
+
+/** Seeds whose next answer form opens at the first new item ("Place it" on the sent screen). */
+const placeNew = new Set<string>();
+
 export function MatrixParticipant({ def, value, onChange, disabled, seed }: ParticipantProps<MatrixDef, MatrixResponse>) {
   const [draft] = useState(() => loadDraft(seed, def));
   const [places, setPlaces] = useState<Places>(() => (value ? placesFrom(def, value) : draft?.places ?? new Map()));
-  // Coming back to change a sent answer (or to a saved draft) starts at the review.
-  const [step, setStep] = useState(() => ((value ? placesFrom(def, value) : draft?.places)?.size ? def.items.length : 0));
   // Items this person was shown; ones the host adds later get the "new items" banner.
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set(draft?.seen ?? def.items.map((i) => i.id)));
+  // From the sent screen's "Place it": open at the first new item (and move focus to it).
+  const [fromBanner] = useState(() => !!seed && placeNew.delete(seed));
+  // Coming back to change a sent answer (or to a saved draft) starts at the review.
+  const [step, setStep] = useState(() => {
+    if (fromBanner && places.size > 0) {
+      const nx = newItems(def, seen, places)[0];
+      if (nx) return def.items.indexOf(nx);
+    }
+    return places.size ? def.items.length : 0;
+  });
+  // After a jump to a new item ("Place it"), Next and Skip go back to the review.
+  const [jump, setJump] = useState(fromBanner);
   const heading = useRef<HTMLHeadingElement>(null);
-  const first = useRef(true);
+  const first = useRef(!fromBanner);
   const items = def.items;
   const n = items.length;
   const at = Math.min(step, n);
-  const fresh = places.size > 0 ? items.filter((i) => !seen.has(i.id) && !places.has(i.id)) : [];
+  const fresh = places.size > 0 ? newItems(def, seen, places) : [];
 
   // Items removed by the host: drop their places; the step stays in range.
   const ids = items.map((i) => i.id).join(",");
@@ -230,7 +248,10 @@ export function MatrixParticipant({ def, value, onChange, disabled, seed }: Part
     fresh.length > 0 ? (
       <div className="ob-mx-banner" role="status">
         <span>{MX.newItems(fresh.length)}</span>
-        <button type="button" className="ob-join-btn" disabled={disabled} onClick={() => setStep(items.indexOf(fresh[0]!))}>
+        <button type="button" className="ob-join-btn" disabled={disabled} onClick={() => {
+          setJump(true);
+          setStep(items.indexOf(fresh[0]!));
+        }}>
           {MX.placeIt(fresh.length)}
         </button>
       </div>
@@ -285,6 +306,10 @@ export function MatrixParticipant({ def, value, onChange, disabled, seed }: Part
   const p = places.get(item.id);
   const [vx, vy] = p ?? [MATRIX_MID, MATRIX_MID];
   const last = at === n - 1;
+  const forward = () => {
+    setStep(jump ? n : at + 1);
+    setJump(false);
+  };
   return (
     <div className="ob-mx">
       {banner}
@@ -308,19 +333,53 @@ export function MatrixParticipant({ def, value, onChange, disabled, seed }: Part
       {def.requireAll && !p && <p className="ob-join-line">{MX.mustPlace}</p>}
       <div className="ob-mx-nav">
         {at > 0 && (
-          <button type="button" className="ob-join-btn" onClick={() => setStep(at - 1)}>
+          <button type="button" className="ob-join-btn" onClick={() => {
+            setJump(false);
+            setStep(at - 1);
+          }}>
             {MX.back}
           </button>
         )}
         {!def.requireAll && !p && (
-          <button type="button" className="ob-join-btn" onClick={() => setStep(at + 1)}>
+          <button type="button" className="ob-join-btn" onClick={forward}>
             {MX.skip}
           </button>
         )}
-        <button type="button" className="ob-join-btn" disabled={!p} onClick={() => setStep(at + 1)}>
-          {last ? MX.review : MX.next}
+        <button type="button" className="ob-join-btn" disabled={!p} onClick={forward}>
+          {last || jump ? MX.review : MX.next}
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Sent screen (J6) notice: "2 new items to place" with "Place it", when the host added items
+ * after this person answered. "Place it" opens the answer form at the first new item.
+ */
+export function MatrixSentNotice({ def, mine, state, canChange, seed, onChange }: ParticipantSentProps<MatrixDef>) {
+  if (state !== "open" || !canChange || !onChange || !seed) return null;
+  const draft = loadDraft(seed, def);
+  // No record of what this person saw (storage blocked, old draft): no banner rather than a wrong one.
+  if (!draft?.seen) return null;
+  const parsed = MatrixResponseSchema.safeParse(mine);
+  const sent = parsed.success ? placesFrom(def, parsed.data) : new Map<string, [number, number]>();
+  if (sent.size === 0) return null;
+  const fresh = newItems(def, new Set(draft.seen), sent, draft.places);
+  if (fresh.length === 0) return null;
+  return (
+    <div className="ob-mx-banner" role="status">
+      <span>{MX.newItems(fresh.length)}</span>
+      <button
+        type="button"
+        className="ob-join-btn"
+        onClick={() => {
+          placeNew.add(seed);
+          onChange();
+        }}
+      >
+        {MX.placeIt(fresh.length)}
+      </button>
     </div>
   );
 }
@@ -381,4 +440,5 @@ export const matrixJoin: KindJoinUI<MatrixDef, MatrixResponse, MatrixResults> = 
   kind: "matrix",
   Participant: MatrixParticipant,
   ParticipantResults: MatrixParticipantResults,
+  SentNotice: MatrixSentNotice,
 };

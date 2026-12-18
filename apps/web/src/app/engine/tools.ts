@@ -890,7 +890,11 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
       (start) => new TranslateInteraction(editor, start),
       () => {
         if (add && wasSelected) editor.setSelection([...editor.selection].filter((id) => !unit.includes(id)));
-        else if (!add) editor.pick(unit, "replace");
+        else if (!add) {
+          editor.pick(unit, "replace");
+          // A tap on an item of an already selected matrix card pins it (touch has no hover).
+          if (wasSelected && !deep && unit.length === 1) editor.tapCardPin(hit.id, e.page);
+        }
       },
     );
   }
