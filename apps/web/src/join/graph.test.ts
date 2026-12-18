@@ -21,10 +21,17 @@ const SPEC = [
   /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
 ];
 
-function specifiers(src: string): string[] {
+/** Static value imports only: `import type` / `export type` are erased at build time. */
+const STATIC = [
+  /\bimport\s+(?!type\s)[^'"`;]*?\sfrom\s*["']([^"']+)["']/g,
+  /\bexport\s+(?:\*|\{[^}]*\})(?:\s+as\s+\w+)?\s*from\s*["']([^"']+)["']/g,
+  /\bimport\s*["']([^"']+)["']/g,
+];
+
+function specifiers(src: string, dynamic = true): string[] {
   const out: string[] = [];
   const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  for (const re of SPEC) for (const m of code.matchAll(re)) out.push(m[1]!);
+  for (const re of dynamic ? SPEC : STATIC) for (const m of code.matchAll(re)) out.push(m[1]!);
   return out;
 }
 
@@ -41,12 +48,14 @@ function workspace(spec: string): string | null {
   const dir = resolve(repo, "packages", m[1]!);
   const pkg = JSON.parse(readFileSync(resolve(dir, "package.json"), "utf8")) as { exports?: Record<string, string>; main?: string };
   const sub = "." + (m[2] ?? "");
-  const target = pkg.exports?.[sub] ?? (sub === "." ? pkg.main : undefined);
+  const star = pkg.exports?.["./*"];
+  const target = pkg.exports?.[sub] ?? (sub === "." ? pkg.main : star && sub !== "." ? star.replace("*", sub.slice(2)) : undefined);
   if (!target) throw new Error(`${spec}: not exported`);
   return resolve(dir, target);
 }
 
-function walk(entry: string) {
+/** `dynamic: false` follows only static imports (what loads with the entry). */
+function walk(entry: string, { dynamic = true } = {}) {
   const files = new Set<string>();
   const bare = new Set<string>();
   const stack = [entry];
@@ -55,7 +64,7 @@ function walk(entry: string) {
     if (files.has(file)) continue;
     files.add(file);
     if (!/\.(ts|tsx)$/.test(file)) continue;
-    for (const spec of specifiers(readFileSync(file, "utf8"))) {
+    for (const spec of specifiers(readFileSync(file, "utf8"), dynamic)) {
       if (spec.startsWith(".")) {
         if (/\.(css|json|svg)$/.test(spec)) {
           files.add(resolve(dirname(file), spec));
@@ -81,7 +90,8 @@ describe("join page import graph", () => {
   it("reaches the join modules (the walker works)", () => {
     expect(files).toContain("apps/web/src/join/JoinApp.tsx");
     expect(files).toContain("apps/web/src/join/client.ts");
-    expect(files).toContain("apps/web/src/engage/kinds/join.ts");
+    expect(files).toContain("apps/web/src/engage/kinds/lazyJoin.ts");
+    expect(files).toContain("apps/web/src/engage/kinds/choice/Participant.tsx");
     expect(files.some((f) => f.startsWith("packages/schema/src/engage/"))).toBe(true);
   });
 
@@ -95,6 +105,22 @@ describe("join page import graph", () => {
 
   it("does not import board-only kind modules (editors, canvas cards, panels, review)", () => {
     expect(files.filter((f) => /engage\/kinds\/[^/]+\/(Editor|AreaEditor|card|Panel|Review)\./.test(f))).toEqual([]);
+  });
+
+  it("loads kinds on first use: no static import of a kind's schema or UI, nor the all-kinds barrels", () => {
+    // Static from main.tsx, plus the activity screens chunk main.tsx fetches at once.
+    const eager = new Set([...walk(resolve(web, "src/join/main.tsx"), { dynamic: false }).files, ...walk(resolve(web, "src/join/ActivityHost.tsx"), { dynamic: false }).files]);
+    const kinds = readFileSync(resolve(repo, "packages/schema/src/engage/kinds.ts"), "utf8");
+    const mods = [...kinds.matchAll(/from "\.\/([A-Za-z0-9_]+)"/g)].map((m) => m[1]!).filter((n) => n !== "registry");
+    expect(mods.length).toBeGreaterThan(5);
+    const bad = [...eager].filter(
+      (f) =>
+        mods.some((m) => f === `packages/schema/src/engage/${m}.ts`) ||
+        /^apps\/web\/src\/engage\/kinds\/[^/]+\//.test(f) ||
+        f === "apps/web/src/engage/kinds/join.ts" ||
+        f === "packages/schema/src/engage/kinds.ts",
+    );
+    expect(bad).toEqual([]);
   });
 
   it("uses only allowed packages", () => {

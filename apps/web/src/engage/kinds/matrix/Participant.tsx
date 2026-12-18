@@ -5,7 +5,7 @@
  * Must not import app or engine code (join chunk rule).
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { MATRIX_ITEM_ID, MATRIX_MID, MatrixResponse as MatrixResponseSchema, matrixRows, type MatrixDef, type MatrixItem, type MatrixResponse, type MatrixResults } from "@open-board/schema/engage";
+import { MATRIX_ITEM_ID, MATRIX_MID, MatrixResponse as MatrixResponseSchema, matrixRows, type MatrixDef, type MatrixItem, type MatrixResponse, type MatrixResults } from "@open-board/schema/engage/matrix";
 import type { KindJoinUI, ParticipantProps } from "../types";
 import { clampValue, itemColor, readableOn } from "./plot";
 import "./matrix.css";

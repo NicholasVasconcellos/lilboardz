@@ -4,10 +4,9 @@
  * Must not import anything under src/app/. Question text is React text only (never linked).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import {
-  QA_ASK_COPY, canAsk, cleanQuestion, qaAsk, qaItemCount, qaList, qaLive, qaVote, qaVoted, qaWithdraw,
-  type EngageDoc, type QaDef, type QaLive, type QaQuestion,
-} from "@open-board/schema/engage";
+import { QA_ASK_COPY, canAsk, cleanQuestion, qaList, type QaDef, type QaQuestion } from "@open-board/schema/engage/qa";
+import { qaAsk, qaItemCount, qaLive, qaVote, qaVoted, qaWithdraw, type QaLive } from "@open-board/schema/engage/qaDoc";
+import { type EngageDoc } from "@open-board/schema/engage/doc";
 import type { JoinScreenProps } from "../types";
 import { readThrottle } from "../../throttle";
 import "./join.css";

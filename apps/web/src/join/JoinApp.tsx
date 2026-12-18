@@ -3,8 +3,8 @@
  * participant client's view, so a reload lands on the same screen.
  */
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { cleanText } from "@open-board/schema";
-import { MAX_SESSION_TITLE } from "@open-board/schema/engage";
+import { cleanText } from "@open-board/schema/text";
+import { MAX_SESSION_TITLE } from "@open-board/schema/engage/constants";
 import { APP_NAME } from "../config";
 import type { ParticipantClient, ParticipantView } from "./client";
 import type { ActivityScreen } from "./ActivityHost";
@@ -98,7 +98,8 @@ function Joined({ client }: { client: ParticipantClient }) {
     body = <NameForm key="J3" initial={null} onSubmit={(n) => client.setName(n)} />;
   } else {
     header = true;
-    body = !ActivityHost ? (
+    // The activity chunk, or this kind's schema and UI (loaded on first use), is still on its way.
+    body = !ActivityHost || view.current?.loading ? (
       <p key="loading" className="ob-join-line" role="status">{SCREEN_COPY.loading}</p>
     ) : (
       <ActivityHost

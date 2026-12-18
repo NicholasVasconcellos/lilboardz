@@ -3,9 +3,7 @@
  * results (other pins, heatmap past 150, revealed areas with in/out text).
  * Must not import the app, the canvas, or the board-side pin files.
  */
-import {
-  PinDef, PinResponse, PinResults, cleanPins, inAnyArea,
-} from "@open-board/schema/engage";
+import { PinDef, PinResponse, PinResults, cleanPins, inAnyArea } from "@open-board/schema/engage/pin";
 import type { EngageMediaSource, KindJoinUI, ParticipantProps } from "../types";
 import { usePicture } from "./joinMedia";
 import { PinStage } from "./Stage";

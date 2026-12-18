@@ -4,7 +4,9 @@
  * Must not import anything under src/app/.
  */
 import { createElement, useEffect, useState } from "react";
-import { qaLive, type EngageDoc, type QaDef } from "@open-board/schema/engage";
+import { qaLive } from "@open-board/schema/engage/qaDoc";
+import { type EngageDoc } from "@open-board/schema/engage/doc";
+import { type QaDef } from "@open-board/schema/engage/qa";
 import type { JoinScreenProps, KindJoinUI } from "../types";
 
 type ScreenModule = typeof import("./JoinScreen");

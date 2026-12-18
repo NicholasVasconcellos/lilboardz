@@ -3,11 +3,9 @@
  * (no Send). Everything is rendered as React text nodes.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  LEADERBOARD_TOP, MAX_QUIZ_NAME, QuizAnswer, engagePeers, formatScore, quizFeedback, quizLetter, readStampValue, standingOf, standings,
-  type EngageDoc, type LeaderboardDef, type LeaderboardResults, type LeaderboardRow, type QuizDef, type QuizResults,
-} from "@open-board/schema/engage";
-import { cleanText } from "@open-board/schema/collab";
+import { LEADERBOARD_TOP, MAX_QUIZ_NAME, QuizAnswer, formatScore, quizFeedback, quizLetter, readStampValue, standingOf, standings, type LeaderboardDef, type LeaderboardResults, type LeaderboardRow, type QuizDef, type QuizResults } from "@open-board/schema/engage/quiz";
+import { engagePeers, type EngageDoc } from "@open-board/schema/engage/doc";
+import { cleanText } from "@open-board/schema/text";
 import type { KindJoinUI, KindScreenProps } from "../types";
 import { ChoiceBars } from "../choice/ChoiceBars";
 import { elapsedMs, remainingMs, startQuizClock, type QuizClock } from "./quizClock";
