@@ -143,6 +143,8 @@ export interface ActivityKind<D extends AnyDef = any, R = any, S = any> {
   exportRows(def: D, results: S): ExportRow[]; // pure
   /** Default card size in page px (else ACTIVITY_DEFAULT_W x ACTIVITY_DEFAULT_H). */
   size?: { w: number; h: number };
+  /** Card height a stored def needs (grows with its item count); new cards start at least this tall. */
+  minHeight?(def: D): number;
   /** Small valid examples; used by the MCP tool description and by the contract tests. */
   examples: { def: D; responses: R[] };
 

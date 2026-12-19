@@ -372,4 +372,5 @@ export const scaleKind: ActivityKind<ScaleDef, ScaleResponse, ScaleResults> = {
     },
     responses: [{ ratings: { s1: 4, s2: 5 } }, { ratings: { s1: 2 } }, { ratings: { s2: 3 } }],
   },
+  minHeight: (def) => scaleCardHeight(Array.isArray(def.statements) ? def.statements.length : 0),
 };

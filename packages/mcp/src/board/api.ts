@@ -6,7 +6,7 @@
 import { BoardStore, bounds, type AnchorInput, type Binding, type ConnectEnds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, hasGeoKind, parseProps, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
-import type { CommentAuthor } from '@open-board/schema';
+import type { CommentAuthor, StoredDef } from '@open-board/schema';
 import {
   DEFAULT_THEME_ID, anchorDirection, applyStyleDefaults, beginSegmentDrag, cardinal, elbowLayout, getTheme, lanesFromPage, lanesToPage, manualRouteFits, mapLanes,
   MAX_ROUTE_LANES, mergeStyleDefaults, patchStyleDefaults, resolveStyleDefaults, routeFromLanes, themeStyleDefaults, THEMES, themePatch,
@@ -48,7 +48,7 @@ import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadV
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
 import { CollabDoc, isHiddenPrivate } from '@open-board/schema/collab';
 import { BOARD_MEDIA_FULL, boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, PinInput } from '@open-board/schema/engage';
-import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, lockedChanges, parseDef, parseResults, planExport, readSnapshot, scaleCardHeight, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
+import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, lockedChanges, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
 
 /** An activity card as the model sees it (plan 01, 6.1). */
 export interface ActivityView {
@@ -730,12 +730,10 @@ export class BoardApi {
     if (o.w !== undefined || size) props.w = o.w ?? size!.w;
     if (o.h !== undefined || size) props.h = o.h ?? size!.h;
     const id = this.create({ type: 'activity', x, y, parentId: o.parentId, props })[0]!;
-    // Scales: a card with many statements starts tall enough for them (as the web editor grows it).
-    const props0 = this.get(id).props as { h: number; def: { kind?: unknown; statements?: unknown } };
-    if (o.h === undefined && props0.def.kind === 'scale' && Array.isArray(props0.def.statements)) {
-      const h = scaleCardHeight(props0.def.statements.length);
-      if (h > props0.h) this.store.update({ id, props: { h } });
-    }
+    // A card with many items (scale, ranking) starts tall enough for them, as the web editor grows it.
+    const stored = this.get(id).props as { h: number; def: StoredDef };
+    const h = o.h === undefined ? getKind(stored.def.kind)?.minHeight?.(stored.def) ?? 0 : 0;
+    if (h > stored.h) this.store.update({ id, props: { h } });
     return id;
   }
 
