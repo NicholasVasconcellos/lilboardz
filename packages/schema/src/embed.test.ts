@@ -213,6 +213,11 @@ describe("frame attributes", () => {
     expect(a.fullscreen).toBe(false);
     expect(embedFrameAttrs("youtube").referrerPolicy).toBe("strict-origin-when-cross-origin");
   });
+  it("only figma and gdoc allow native form submits", () => {
+    const withForms = EMBED_PROVIDERS.filter((p) => embedFrameAttrs(p).sandbox.split(" ").includes("allow-forms"));
+    expect(withForms).toEqual(["figma", "gdoc"]);
+    expect(embedFrameAttrs("web").sandbox).toBe("allow-scripts allow-same-origin allow-popups");
+  });
   it("only videos keep their aspect", () => {
     expect(EMBED_PROVIDERS.filter(embedKeepsAspect)).toEqual(["youtube", "vimeo", "loom"]);
   });
