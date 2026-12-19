@@ -1,7 +1,14 @@
 // Fails if a runtime (non-dev) dependency has a license outside the allow-list.
 // Reads package-lock.json, so it covers every workspace. Run: node scripts/check-licenses.mjs [--notices FILE]
+// Works from any folder: paths in the lockfile are read from the repo root; FILE is relative to where you run it.
+// The web build runs it to ship dist/THIRD_PARTY_NOTICES.txt with the site (apps/web/package.json).
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const i = process.argv.indexOf("--notices");
+const noticesFile = i > -1 ? resolve(process.argv[i + 1] ?? "THIRD_PARTY_NOTICES.txt") : null;
+process.chdir(resolve(dirname(fileURLToPath(import.meta.url)), ".."));
 
 const ALLOWED = new Set([
   "MIT", "MIT-0", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "0BSD",
@@ -29,8 +36,7 @@ for (const [path, pkg] of Object.entries(lock.packages ?? {})) {
   if (!isAllowed(license)) bad.push(`${name}@${pkg.version}: ${license ?? "UNKNOWN"}`);
 }
 
-const i = process.argv.indexOf("--notices");
-if (i > -1) {
+if (noticesFile) {
   const out = runtime
     .sort((a, b) => a.name.localeCompare(b.name))
     .map(({ name, version, license, path }) => {
@@ -39,7 +45,7 @@ if (i > -1) {
       return `${name}@${version} (${license ?? "UNKNOWN"})\n\n${text}\n`;
     })
     .join("\n----------------------------------------\n\n");
-  writeFileSync(process.argv[i + 1] ?? "THIRD_PARTY_NOTICES.txt", out);
+  writeFileSync(noticesFile, out);
 }
 
 if (bad.length) {

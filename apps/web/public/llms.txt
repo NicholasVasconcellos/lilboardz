@@ -6,7 +6,7 @@
 - Source: https://github.com/NicholasVasconcellos/lilboardz
 - License: MIT
 - Self-host: static build (npm run build, then serve apps/web/dist from any web server)
-- Live sync: peer to peer between browsers via share link; a public signaling server sees IP addresses and a hashed room name. Boards save in the browser and work offline after load.
+- Live sync: peer to peer between browsers via share link; our signaling server sees IP addresses and a hashed room name. Boards save in the browser and work offline after load.
 
 ## Pages
 - [Home](https://lilboardz.com/): what Lil Boardz is and what it does
