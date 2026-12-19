@@ -54,7 +54,7 @@ npm run build
 # Serve apps/web/dist with any static web server</code></pre>
         <p>The board app lives at /app/ inside the build. If you serve it from a sub-path, set BASE_PATH when you build, for example BASE_PATH=/whiteboard/ npm run build.</p>
         <h2>Where is my data stored?</h2>
-        <p>Boards save in each person’s browser. When people open the same board link, their browsers sync directly, peer to peer. Your web server only serves the app files.</p>
+        <p>Boards save in each person’s browser. When people open the same board link, their browsers sync directly, peer to peer. Your web server only serves the app files. Our signaling server, which helps browsers find each other, only accepts lilboardz.com, so for live sync on your own domain also deploy the one in apps/signaling and build with VITE_SIGNALING_URLS set to its wss:// address.</p>
         <h2>What does it cost?</h2>
         <p>Nothing. Lil Boardz is MIT licensed. You can use, change and host it, including for work.</p>
         <div class="actions"><a class="btn btn-primary" href="../app/">Start a board</a><a class="btn btn-secondary" href="https://github.com/NicholasVasconcellos/lilboardz">View on GitHub</a></div>

@@ -17,7 +17,7 @@ This policy covers the Lil Boardz site at https://lilboardz.com/, run by {OPERAT
 
 ## Outside services we use
 - **GitHub Pages** serves the site files. GitHub logs visitor IP addresses for security. See the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
-- **Signaling server** (the public y-webrtc server at `y-webrtc-eu.fly.dev`, run by the Yjs open-source project) helps browsers on the same board find each other. It sees your IP address and a hashed room name, not the board link. The connection details it passes between browsers are encrypted with a key from the board link. It never receives board content.
+- **Signaling server** (`signal.lilboardz.com`, run by the Lil Boardz project on Cloudflare Workers) helps browsers on the same board find each other. It sees your IP address and a hashed room name, not the board link. The connection details it passes between browsers are encrypted with a key from the board link. It never receives board content. Our code does not log any of this; Cloudflare, as the host, handles the connection under the [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/).
 - **STUN servers** (Google and Twilio, the WebRTC library's defaults) tell your browser its public IP address so a direct connection can be made. They see your IP address.
 - **Embedded sites.** A board can hold embeds (videos, Figma files, documents, web pages). Nothing is loaded from those sites until you click Open on an embed. Then your browser loads it straight from that site, which sees your IP address and may set its own cookies.
 

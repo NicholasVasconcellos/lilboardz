@@ -2,7 +2,7 @@
  * Room options for y-webrtc, shared by the web app and the MCP server.
  * Use these instead of passing the board id directly.
  *
- * Why: the room name is sent in clear to public signaling servers. If it were the
+ * Why: the room name is sent in clear to signaling servers. If it were the
  * board id, the server operator (or anyone reading its logs) could join the board.
  * So we send only a one-way hash as the room name, and use the board id (which
  * never leaves the URL #fragment) as the y-webrtc password. y-webrtc then derives
@@ -18,10 +18,11 @@
 import { randomId } from "./ids";
 
 /**
- * Public signaling servers. Only one public y-webrtc server is maintained today;
- * self-hosters pass their own list (VITE_SIGNALING_URLS in the app).
+ * Default signaling server: the project's own (apps/signaling, a Cloudflare Worker). It only
+ * accepts pages from lilboardz.com and localhost; self-hosters deploy their own copy and pass
+ * its URL (VITE_SIGNALING_URLS in the app, OPENBOARD_SIGNALING for the MCP server).
  */
-export const DEFAULT_SIGNALING: string[] = ["wss://y-webrtc-eu.fly.dev"];
+export const DEFAULT_SIGNALING: string[] = ["wss://signal.lilboardz.com"];
 /** Signaling servers the app uses by default. */
 export const SIGNALING: string[] = DEFAULT_SIGNALING;
 

@@ -25,6 +25,7 @@ describe("roomOptions (shared with the MCP server)", () => {
     expect(SIGNALING.length).toBeGreaterThan(0);
     for (const u of SIGNALING) expect(u).toMatch(/^wss:\/\//);
     expect(parseSignalingUrls(undefined)).toEqual(DEFAULT_SIGNALING);
+    expect(DEFAULT_SIGNALING).toEqual(["wss://signal.lilboardz.com"]);
     expect(parseSignalingUrls("wss://a.example")).toEqual(["wss://a.example"]);
   });
 });
