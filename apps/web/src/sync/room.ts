@@ -4,8 +4,8 @@
  */
 export {
   BOARD_ID_RE, isValidBoardId, readBoardIdFromHash, newBoardId, roomOptions, type RoomOptions,
-} from "@open-board/schema";
+} from "@open-board/schema/room";
 export {
   engageRoomOptions, readEngageIdFromHash, createEngageId, type EngageRoomOptions,
   ENGAGE_HOST_MAX_CONNS, ENGAGE_PARTICIPANT_MAX_CONNS,
-} from "@open-board/schema";
+} from "@open-board/schema/room";

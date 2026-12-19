@@ -15,12 +15,13 @@
  * activity screens at once, not on first need) and their static imports. Only screens a
  * kind loads on demand (dynamic imports of those chunks, e.g. the Q&A screen) stay out.
  *
- * LIMIT: plan 01, 9.3 asks for 200 KB gzip. With every kind's schema and participant UI in
- * the eager activity chunk the honest figure is ~223 KB (Dec 2026: entry statics 174 KB, of
- * which React, zod, Yjs and y-webrtc are most; activity screens 20 KB; kind schemas 28 KB).
- * Getting under 200 KB means loading each kind's schema and participant UI on first need,
- * which the participant client (it parses defs with the kind registry) is not built for yet.
- * Until then the cap is the measured figure plus ~10%, so growth still fails the build.
+ * Kinds load on first use (issue #170, src/engage/kinds/lazyJoin.ts): no up-front chunk may
+ * contain a kind's schema module (packages/schema/src/engage/kinds.ts lists them) or anything
+ * under src/engage/kinds/<kind>/. A phone fetches only the kinds its session runs (~2-10 KB each).
+ *
+ * LIMIT: plan 01, 9.3 asks for 200 KB gzip. Measured Dec 2026 after #170: ~180 KB up front
+ * (React, zod, Yjs and y-webrtc are most of it). The cap is that plus a little, so growth fails
+ * the build; the first kind a phone loads adds ~5-10 KB and still stays under 200 KB.
  */
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
@@ -29,7 +30,7 @@ import { gzipSync } from "node:zlib";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = resolve(root, process.argv[2] ?? "dist");
-const LIMIT = 245 * 1024;
+const LIMIT = 185 * 1024;
 const LIMIT_ALL = 260 * 1024;
 const ENTRY = "join/index.html";
 
@@ -71,6 +72,12 @@ while (stack.length) {
   for (const k of [...(chunk.imports ?? []), ...(chunk.dynamicImports ?? [])]) stack.push(k);
 }
 
+/** Kind schema modules (from the production kinds list) and per-kind UI: never up front. */
+const kindsSrc = readFileSync(resolve(root, "../../packages/schema/src/engage/kinds.ts"), "utf8");
+const KIND_MODULES = [...kindsSrc.matchAll(/from "\.\/([A-Za-z0-9_]+)"/g)].map((m) => m[1]).filter((n) => n !== "registry");
+if (KIND_MODULES.length < 5) fail(`found only ${KIND_MODULES.length} kind modules in packages/schema/src/engage/kinds.ts`);
+const LAZY = [new RegExp(`packages/schema/src/engage/(${KIND_MODULES.join("|")})\\.ts$`), /(^|\/)src\/engage\/kinds\/[^/]+\//];
+
 const BAD = [/(^|\/)src\/app\/engine\//, /(^|\/)apps\/web\/src\/app\//, /^src\/app\//, /engage\/kinds\/(canvas|editor)\./, /engage\/kinds\/[^/]+\/(Editor|AreaEditor|card|Panel|Review)\./, /lean-qr/];
 const errors = [];
 let gz = 0;
@@ -84,6 +91,7 @@ for (const key of seen) {
   files.push(file);
   for (const id of chunkModules[file] ?? []) {
     if (BAD.some((re) => re.test(id))) errors.push(`${file} contains ${id}`);
+    if (initial.has(key) && LAZY.some((re) => re.test(id))) errors.push(`${file} is loaded up front but contains ${id} (kinds load on first use)`);
   }
   const size = gzipSync(readFileSync(resolve(dist, file))).length;
   gz += size;
