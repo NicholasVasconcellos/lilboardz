@@ -11,8 +11,9 @@ import {
 } from "@open-board/schema/engage";
 import { render, click, type, byText } from "../../../test/render";
 import { ACTIVE_THEME, PALETTE, setActiveTheme } from "../../../app/engine/theme";
+import { layoutActivity } from "../../../app/engine/activityCard";
 import { scaleCard, scaleCardLayout } from "./card";
-import { ScaleEditor, SCALE_EDITOR_COPY } from "./Editor";
+import { ScaleEditor, SCALE_EDITOR_COPY, scaleEditor } from "./Editor";
 import { ScaleParticipant, ScaleParticipantResults, SCALE_COPY, optionName } from "./Participant";
 import { canvasKinds } from "../canvas";
 import { editorKinds } from "../editor";
@@ -139,6 +140,35 @@ function stubCtx() {
   });
   return { ctx: ctx as unknown as CanvasRenderingContext2D, styles, texts, radii };
 }
+
+describe("card height", () => {
+  const withStatements = (n: number) => def({ statements: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, text: `Statement ${i + 1}` })) });
+  const rowsShown = (d: ScaleDef, h: number) => {
+    const body = layoutActivity({ x: 0, y: 0, w: 480, h }, d.title).body;
+    const r = results(d, [Object.fromEntries(d.statements.map((s) => [s.id, 3]))]);
+    return scaleCardLayout(d, r, body).baselines.length;
+  };
+
+  it("grows with the statement count (104 + 72 per statement + 48)", () => {
+    expect(scaleEditor.minHeight!(withStatements(1))).toBe(224);
+    expect(scaleEditor.minHeight!(withStatements(2))).toBe(296);
+    expect(scaleEditor.minHeight!(withStatements(5))).toBe(512);
+    expect(scaleEditor.minHeight!(withStatements(MAX_SCALE_STATEMENTS))).toBe(584);
+  });
+
+  it("at that height every statement row and the axis fit", () => {
+    for (let n = 1; n <= MAX_SCALE_STATEMENTS; n++) {
+      const d = withStatements(n);
+      const h = scaleEditor.minHeight!(d);
+      const body = layoutActivity({ x: 0, y: 0, w: 480, h }, d.title).body;
+      const l = scaleCardLayout(d, null, body);
+      expect(l.baselines).toHaveLength(n);
+      expect(l.texts.some((t) => t.text === d.maxLabel)).toBe(true);
+    }
+    // The old fixed 360 px card dropped the sixth statement.
+    expect(rowsShown(withStatements(MAX_SCALE_STATEMENTS), 360)).toBe(MAX_SCALE_STATEMENTS - 1);
+  });
+});
 
 const env = (): CardEnv => ({ ...box, zoom: 1, ink: "INK", accent: "ACCENT", muted: "MUTED", font: (px) => `${px}px sans` });
 
