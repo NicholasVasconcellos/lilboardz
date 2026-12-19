@@ -49,7 +49,7 @@ function workspace(spec: string): string | null {
   const pkg = JSON.parse(readFileSync(resolve(dir, "package.json"), "utf8")) as { exports?: Record<string, string>; main?: string };
   const sub = "." + (m[2] ?? "");
   const star = pkg.exports?.["./*"];
-  const target = pkg.exports?.[sub] ?? (sub === "." ? pkg.main : star && sub !== "." ? star.replace("*", sub.slice(2)) : undefined);
+  const target = pkg.exports?.[sub] ?? (sub === "." ? pkg.main : star && sub !== "." ? star.replaceAll("*", sub.slice(2)) : undefined);
   if (!target) throw new Error(`${spec}: not exported`);
   return resolve(dir, target);
 }
