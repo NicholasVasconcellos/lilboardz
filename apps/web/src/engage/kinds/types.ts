@@ -90,6 +90,8 @@ export interface KindJoinUI<D = any, R = any, S = any> {
   badge?(engage: EngageDoc, activityId: string): { count: number; dot: boolean } | null;
   /** Optional: this participant's own sent answer on the sent (J6) and closed (J7) screens (ranking: their order). */
   ParticipantSent?: React.FC<ParticipantSentProps<D>>;
+  /** Optional: a notice at the top of the sent screen (J6), e.g. the matrix "2 new items to place" banner. */
+  SentNotice?: React.FC<ParticipantSentProps<D>>;
 }
 
 /** Props of a kind's own-answer view on the sent and closed screens. */
@@ -100,6 +102,10 @@ export interface ParticipantSentProps<D = any> {
   state: "open" | "closed";
   /** The core shows "Change answer" while open. */
   canChange: boolean;
+  /** Same as the Participant's `seed` (local draft key). */
+  seed?: string;
+  /** Opens the answer form again, like "Change answer" (only given while that is possible). */
+  onChange?(): void;
 }
 
 export interface CardEnv {
@@ -145,6 +151,22 @@ export interface KindCanvasUI<D = any, S = any> {
    * pointer is over the card body with results shown; returns false when nothing is focused.
    */
   drawHover?(ctx: CanvasRenderingContext2D, def: D, results: S, env: CardEnv, point: { x: number; y: number }): boolean;
+  /**
+   * Optional pinned focus for touch and keyboard (no hover): with the card selected, keys
+   * 1 to 9 / 0 or a tap on an item pin it. Local UI state, never synced.
+   */
+  pin?: KindPinUI<D, S>;
+}
+
+export interface KindPinUI<D = any, S = any> {
+  /** Items that can be pinned, by index 0..count-1 (key 1 = index 0, key 0 = index 9). */
+  count(def: D, results: S): number;
+  /** Item under a point (same page coordinates as `drawCard`), or null. */
+  at(def: D, results: S, env: CardEnv, point: { x: number; y: number }): number | null;
+  /** Draw item `index` focused, like `drawHover`. False when there is nothing to draw. */
+  draw(ctx: CanvasRenderingContext2D, def: D, results: S, env: CardEnv, index: number): boolean;
+  /** Plain text for screen readers, e.g. "3. Dark mode · Effort 62 · Impact 80 · 12 answers". */
+  label(def: D, results: S, index: number): string;
 }
 
 /** Props of a kind's manage panel (app side panel; the live engage doc comes from `host.liveDoc()`). */

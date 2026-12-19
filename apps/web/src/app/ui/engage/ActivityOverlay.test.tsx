@@ -141,6 +141,16 @@ describe("ActivityOverlay", () => {
     expect(start().disabled).toBe(false);
   });
 
+  it("a pinned matrix item is announced in a status region", () => {
+    const { editor, el } = mount({});
+    const status = () => [...el.querySelectorAll('[role="status"]')].map((x) => x.textContent);
+    expect(status()).toContain("");
+    out!.unmount();
+    const ui = { cardPin: { id: "shape:act1", item: 0, label: "1. Dark mode · Effort 20 · Impact 80 · 2 answers" } };
+    out = render(<ActivityOverlay editor={{ ...editor, getUi: () => ui } as never} host={fakeHost(liveView({ activities: [activityView({})] }))} meKey="x" onEdit={vi.fn()} onAnswer={vi.fn()} />);
+    expect(out.host.textContent).toContain("Pinned 1. Dark mode · Effort 20 · Impact 80 · 2 answers. Esc clears.");
+  });
+
   it("Start is disabled with the kind's reason while its form is invalid; the title reason wins (#121)", () => {
     const { el, host } = mount({ state: "draft" });
     const id = host.getView().activities[0]!.id;

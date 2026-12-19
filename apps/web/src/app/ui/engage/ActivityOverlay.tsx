@@ -16,6 +16,7 @@ import { useDismiss } from "../collab/useSession";
 import { ConfirmDialog, type ConfirmRequest } from "./Confirm";
 import { answersText, useEngage } from "./useEngage";
 import { useNotReady } from "./notReady";
+import { useUi } from "../useEditor";
 
 export const MAX_OVERLAYS = 12;
 export const MIN_OVERLAY_WIDTH = 220;
@@ -129,6 +130,7 @@ export function ActivityOverlay(props: ActivityOverlayProps) {
           </div>
         );
       })}
+      <PinStatus editor={editor} />
       {confirm && <ConfirmDialog req={confirm} onClose={() => setConfirm(null)} />}
       {review && <ReviewDialog {...review} editor={editor} host={host} onClose={() => setReview(null)} />}
     </div>
@@ -365,6 +367,16 @@ function MoreMenu({ title, items }: { title: string; items: MenuItem[] }) {
       </button>
       {open && <MenuList items={items} onClose={close} label={`More: ${title}`} className="ob-engage-menu" autoFocus />}
     </div>
+  );
+}
+
+/** Visually hidden: says which item is pinned on a card (keys 1-9 / 0 or a tap; plan 07 3.2). */
+function PinStatus({ editor }: { editor: Editor }) {
+  const pin = useUi(editor).cardPin;
+  return (
+    <span className="ob-sr-only" role="status">
+      {pin ? `Pinned ${pin.label}. Esc clears.` : ""}
+    </span>
   );
 }
 

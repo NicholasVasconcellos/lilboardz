@@ -1,6 +1,6 @@
 /**
  * 2x2 matrix card body (plan 07, 3.2): axes, quadrant labels, numbered markers at the
- * group averages and a numbered legend. Hover (board overlay) focuses one item and shows
+ * group averages and a numbered legend. Hover (board overlay), or a pin by key or tap, focuses one item and shows
  * its individual placements. Theme tokens only; board data drawn with fillText / escaped SVG.
  */
 import {
@@ -208,6 +208,51 @@ function tooltip(ctx: CanvasRenderingContext2D, env: CardEnv, t: string, at: { x
   txt(ctx, env, t, x + 8, y + h / 2, 12, PALETTE.white.semi, "left", w - 16);
 }
 
+/**
+ * One item focused (hover or pin): other markers dimmed, its individual placements as
+ * small dots, tooltip. `point` is the pointer (hover) or null (pinned: the tooltip sits
+ * at the item's marker, else at its legend row).
+ */
+function drawFocus(
+  ctx: CanvasRenderingContext2D, def: MatrixDef, results: MatrixResults, env: CardEnv,
+  L: MatrixCardLayout, focus: number, point: { x: number; y: number } | null,
+): boolean {
+  const item = def.items[focus];
+  if (!item || L.plot.side < 8) return false;
+  const r = results.items.find((i) => i.id === item.id) ?? null;
+  const p = L.plot;
+  const m = L.markers.find((x) => x.index === focus);
+  const row = L.rows.find((x) => x.index === focus);
+  const at = point ?? (m ? { x: m.x, y: m.y } : row ? { x: row.x + 8, y: row.y + ROW_H / 2 } : { x: p.x + p.side / 2, y: p.y + p.side / 2 });
+  ctx.save();
+  // Dim everything else on the plot (35% left visible), then draw the focus on top.
+  ctx.fillStyle = PALETTE.white.semi;
+  ctx.globalAlpha = 0.65;
+  ctx.fillRect(p.x - MARKER_R, p.y - MARKER_R, p.side + MARKER_R * 2, p.side + MARKER_R * 2);
+  ctx.globalAlpha = 1;
+  let label = matrixTooltip(def, focus, r);
+  if (r?.dots?.length) {
+    ctx.fillStyle = swatch(item.color);
+    ctx.globalAlpha = 0.7;
+    for (const d of r.dots) {
+      const c = toPx(p, d[0], d[1]);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, DOT_R, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // Named activity: a hovered dot shows its person.
+    if (results.who && point) {
+      const hit = r.dots.find((d) => d.length === 3 && Math.hypot(toPx(p, d[0], d[1]).x - point.x, toPx(p, d[0], d[1]).y - point.y) <= DOT_R + 1);
+      if (hit && hit.length === 3 && results.who[hit[2]]) label = `${results.who[hit[2]]} · ${def.x.name} ${hit[0]} · ${def.y.name} ${hit[1]}`;
+    }
+  }
+  if (m) marker(ctx, env, m);
+  tooltip(ctx, env, label, at);
+  ctx.restore();
+  return true;
+}
+
 export const matrixCard: KindCanvasUI<MatrixDef, MatrixResults> = {
   kind: "matrix",
   drawCard(ctx, def, results, env) {
@@ -223,38 +268,15 @@ export const matrixCard: KindCanvasUI<MatrixDef, MatrixResults> = {
   drawHover(ctx, def, results, env, point) {
     const L = layoutOf(def, results, env);
     const focus = matrixCardHit(L, point);
-    if (focus === null || L.plot.side < 8) return false;
-    const r = results.items.find((i) => i.id === def.items[focus]?.id) ?? null;
-    const p = L.plot;
-    ctx.save();
-    // Dim everything else on the plot (35% left visible), then draw the focus on top.
-    ctx.fillStyle = PALETTE.white.semi;
-    ctx.globalAlpha = 0.65;
-    ctx.fillRect(p.x - MARKER_R, p.y - MARKER_R, p.side + MARKER_R * 2, p.side + MARKER_R * 2);
-    ctx.globalAlpha = 1;
-    const item = def.items[focus]!;
-    let label = matrixTooltip(def, focus, r);
-    if (r?.dots?.length) {
-      ctx.fillStyle = swatch(item.color);
-      ctx.globalAlpha = 0.7;
-      for (const d of r.dots) {
-        const c = toPx(p, d[0], d[1]);
-        ctx.beginPath();
-        ctx.arc(c.x, c.y, DOT_R, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-      // Named activity: a hovered dot shows its person.
-      if (results.who) {
-        const hit = r.dots.find((d) => d.length === 3 && Math.hypot(toPx(p, d[0], d[1]).x - point.x, toPx(p, d[0], d[1]).y - point.y) <= DOT_R + 1);
-        if (hit && hit.length === 3 && results.who[hit[2]]) label = `${results.who[hit[2]]} · ${def.x.name} ${hit[0]} · ${def.y.name} ${hit[1]}`;
-      }
-    }
-    const m = L.markers.find((x) => x.index === focus);
-    if (m) marker(ctx, env, m);
-    tooltip(ctx, env, label, point);
-    ctx.restore();
-    return true;
+    if (focus === null) return false;
+    return drawFocus(ctx, def, results, env, L, focus, point);
+  },
+  pin: {
+    count: (def) => Math.min(def.items.length, 10),
+    at: (def, results, env, point) => matrixCardHit(layoutOf(def, results, env), point),
+    draw: (ctx, def, results, env, index) => drawFocus(ctx, def, results, env, layoutOf(def, results, env), index, null),
+    label: (def, results, index) =>
+      def.items[index] ? matrixTooltip(def, index, results.items.find((i) => i.id === def.items[index]!.id) ?? null) : "",
   },
   cardSvg(def, results, env) {
     const L = matrixCardLayout(def, results, env);

@@ -879,6 +879,8 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
     // Grouped shapes select together, unless Alt picks one member.
     const unit = deep ? [hit.id] : expandGroupsSelectable(editor, [hit.id]);
     const wasSelected = unit.every((id) => editor.selection.has(id));
+    // The card alone was selected before this press (a tap then pins; narrowing a group only selects).
+    const wasAlone = wasSelected && editor.selection.size === unit.length;
     if (add) {
       if (!wasSelected) editor.pick(unit, "add");
     } else if (deep) {
@@ -890,7 +892,11 @@ function startSelect(editor: Editor, e: PointerInfo): Interaction | null {
       (start) => new TranslateInteraction(editor, start),
       () => {
         if (add && wasSelected) editor.setSelection([...editor.selection].filter((id) => !unit.includes(id)));
-        else if (!add) editor.pick(unit, "replace");
+        else if (!add) {
+          editor.pick(unit, "replace");
+          // A tap on an item of an already selected matrix card pins it (touch has no hover).
+          if (wasAlone && !deep && unit.length === 1) editor.tapCardPin(hit.id, e.page);
+        }
       },
     );
   }

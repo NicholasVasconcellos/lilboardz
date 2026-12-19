@@ -57,7 +57,7 @@ import { isMac } from "./platform";
 import type { Peer } from "../../sync/presence";
 import { safeLinkHref } from "../../security/links";
 import { cardState } from "@open-board/schema/engage";
-import { drawActivityHover, NO_ENGAGE, type EngageCardContext } from "./activityCard";
+import { activityPinAt, activityPinCount, activityPinLabel, drawActivityHover, drawActivityPin, NO_ENGAGE, type EngageCardContext } from "./activityCard";
 import { canvasKinds } from "../../engage/kinds/canvas";
 
 /** A record without the activity `results` field (copies, pastes, duplicates). */
@@ -164,6 +164,8 @@ export interface UiState {
   canPlayFlow: boolean;
   /** Fast build session mode, or null when none. */
   build: "chain" | "fork" | null;
+  /** Pinned item on a selected activity card (keys 1-9 / 0 or a tap): screen reader text, or null. */
+  cardPin: { id: string; item: number; label: string } | null;
 }
 
 export interface FlowUi {
@@ -606,6 +608,7 @@ export class Editor {
       playback: this.flowUi(),
       canPlayFlow: this.canPlayFlowSelection(),
       build: this.build ? (this.build.fork ? "fork" : "chain") : null,
+      cardPin: this.cardPin,
     };
   }
 
@@ -1309,6 +1312,7 @@ export class Editor {
       // Someone else changed the open embed: it closes and never reopens by itself.
       if (!this.embeds.activeId && this.embeds.stoppedByChange && !c.local) this.toast("This embed was changed.");
     }
+    this.syncCardPin();
     this.requestRender();
     this.emitUi();
   };
@@ -2357,10 +2361,70 @@ export class Editor {
   engageCard: EngageCardContext = NO_ENGAGE;
   /** Screen point under the mouse while it is over an activity card with hover detail (page point is derived at draw time, so pan and zoom stay right). */
   cardPointer: Vec | null = null;
+  /**
+   * Pinned focus on the selected activity card (plan 07 3.2: touch and keyboard have no
+   * hover). Local UI state, never synced; cleared when the card is no longer the only selection.
+   */
+  cardPin: { id: string; item: number; label: string } | null = null;
+  /** Pin item `item` of activity card `id`, or clear with null. False when the card can't pin that item. */
+  setCardPin(id: string | null, item = 0): boolean {
+    if (id === null) {
+      if (!this.cardPin) return false;
+      this.cardPin = null;
+    } else {
+      const s = this.store.getShape(id);
+      if (s?.type !== "activity" || item < 0 || item >= activityPinCount(s, this.engageCard)) return false;
+      this.cardPin = { id, item, label: activityPinLabel(s, this.engageCard, item) };
+    }
+    this.requestRender(false);
+    this.emitUi();
+    return true;
+  }
+  /**
+   * After a store, tool or engage change: drop a pin whose card is gone, no longer the only
+   * selection, can't pin (hidden, rotated, item removed) or isn't drawn (not the Select tool);
+   * refresh its label otherwise (new answers). Callers emit the UI state.
+   */
+  private syncCardPin() {
+    const pin = this.cardPin;
+    if (!pin) return;
+    const s = this.tool === "select" && this.selection.size === 1 && this.selection.has(pin.id) ? this.store.getShape(pin.id) : null;
+    if (s?.type !== "activity" || pin.item >= activityPinCount(s, this.engageCard)) {
+      this.cardPin = null;
+      return;
+    }
+    const label = activityPinLabel(s, this.engageCard, pin.item);
+    if (label !== pin.label) this.cardPin = { ...pin, label };
+  }
+  /** The selected card when it is the only selection and can pin items, else null. */
+  pinnableCard(): ShapeOf<"activity"> | null {
+    if (this.selection.size !== 1) return null;
+    const s = this.store.getShape([...this.selection][0]!);
+    return s?.type === "activity" && activityPinCount(s, this.engageCard) > 0 ? s : null;
+  }
+  /** Key 1-9 / 0 on the selected card: pin that item; the same key again clears it. */
+  pinCardItem(item: number): boolean {
+    const s = this.pinnableCard();
+    if (!s || item >= activityPinCount(s, this.engageCard)) return false;
+    if (this.cardPin?.id === s.id && this.cardPin.item === item) return this.setCardPin(null);
+    return this.setCardPin(s.id, item);
+  }
+  /** Tap (click without drag) on an already selected card: pin the item under it; the same item again clears it. */
+  tapCardPin(id: string, page: Vec): boolean {
+    const s = this.pinnableCard();
+    if (!s || s.id !== id) return false;
+    const item = activityPinAt(s, { zoom: this.camera.z, engage: this.engageCard }, page);
+    if (item === null) return false;
+    return this.pinCardItem(item);
+  }
+
   setEngageCard(c: EngageCardContext) {
     const cur = this.engageCard;
     if (cur.liveSessionId === c.liveSessionId && cur.joinUrl === c.joinUrl && cur.participants === c.participants) return;
     this.engageCard = c;
+    const pin = this.cardPin;
+    this.syncCardPin();
+    if (pin !== this.cardPin) this.emitUi();
     if (this.store.shapes().some((s) => s.type === "activity" || s.type === "joincard")) this.requestRender();
   }
   private activityEditListeners = new Set<(id: string) => void>();
@@ -2428,18 +2492,26 @@ export class Editor {
 
   /** Hover detail of the activity card under the mouse, drawn in page space on the overlay. */
   private renderCardHover(ctx: CanvasRenderingContext2D) {
+    if (this.interaction || this.tool !== "select") return;
     const pt = this.cardPointer;
-    const s = this.hoverId && pt && !this.interaction && this.tool === "select" ? this.store.getShape(this.hoverId) : null;
-    if (!s || s.type !== "activity") return;
-    // Pan or zoom may have moved the card away from a resting mouse.
-    const page = this.screenToPage(pt!);
-    if (this.getShapeAt(page)?.id !== s.id) return;
+    const hovered = this.hoverId && pt ? this.store.getShape(this.hoverId) : null;
+    const pin = this.cardPin;
+    const pinned = pin && this.selection.size === 1 && this.selection.has(pin.id) ? this.store.getShape(pin.id) : null;
+    if (hovered?.type !== "activity" && pinned?.type !== "activity") return;
     const z = this.camera.z;
     const o = this.pageToScreen({ x: 0, y: 0 });
+    const opts = { zoom: z, engage: this.engageCard };
     ctx.save();
     try {
       ctx.setTransform(this.dpr * z, 0, 0, this.dpr * z, this.dpr * o.x, this.dpr * o.y);
-      drawActivityHover(ctx, s, { zoom: z, engage: this.engageCard }, page);
+      let drawn = false;
+      if (hovered?.type === "activity") {
+        // Pan or zoom may have moved the card away from a resting mouse.
+        const page = this.screenToPage(pt!);
+        if (this.getShapeAt(page)?.id === hovered.id) drawn = drawActivityHover(ctx, hovered, opts, page);
+      }
+      // The mouse wins while it focuses something; otherwise the pinned item shows.
+      if (!drawn && pinned?.type === "activity") drawActivityPin(ctx, pinned, opts, pin!.item);
     } finally {
       ctx.restore();
     }
@@ -2882,6 +2954,8 @@ export class Editor {
     const same = next.size === cur.length && [...next].every((id, i) => cur[i] === id);
     this.selection = next;
     this.picked = picked;
+    const pin = this.cardPin;
+    if (pin && !(next.size === 1 && next.has(pin.id))) this.setCardPin(null);
     if (same && was === this.selectionOrdered) return;
     this.requestRender(false);
     this.emitUi();
@@ -2934,6 +3008,7 @@ export class Editor {
       this.setSelection([]);
       this.stopFlow();
     }
+    this.syncCardPin();
     this.updateCursor();
     this.emitUi();
   }
