@@ -127,6 +127,7 @@ Use Node 22, the version CI uses (`.nvmrc`; `nvm use` picks it). Newer Node work
 npm install
 npm run dev
 npm run typecheck && npm test && npm run build   # run before a PR
+npm run e2e:version-sync   # opt-in: big version over real y-webrtc, two headless browsers (needs Playwright, see script header)
 ```
 
 Layout:

@@ -13,23 +13,16 @@
 import * as Y from "yjs";
 import { Awareness } from "y-protocols/awareness";
 import { WebrtcProvider } from "y-webrtc";
+import { chunkingWrtc } from "@open-board/schema/chunk";
 import { IndexeddbPersistence } from "y-indexeddb";
-import {
-  ENGAGE_MEDIA_MAP,
-  EngageAwareness,
-  EngageDoc,
-  engagePeers,
-  getKind,
-  isBackground,
-  parseDef,
-  type ActivitySnapshot,
-  type AnyDef,
-  type EngageSession,
-  type ResponseEnvelope,
-} from "@open-board/schema/engage";
-import { randomId } from "@open-board/schema";
+import { ENGAGE_MEDIA_MAP } from "@open-board/schema/engage/media";
+import { EngageAwareness, type ActivitySnapshot, type AnyDef, type EngageSession, type ResponseEnvelope } from "@open-board/schema/engage/types";
+import { EngageDoc, engagePeers } from "@open-board/schema/engage/doc";
+import { getKind, isBackground, parseDef } from "@open-board/schema/engage/registry";
+import { randomId } from "@open-board/schema/ids";
 import { engageRoomOptions } from "../sync/room";
 import type { EngageMediaSource } from "../engage/kinds/types";
+import { ensureJoinKind } from "../engage/kinds/lazyJoin";
 import { PRESENCE_COLORS } from "../sync/presence";
 import { joinLocally, localEngageDoc } from "../engage/localDocs";
 import {
@@ -77,6 +70,8 @@ export interface CurrentActivity {
   multi: boolean;
   /** PublishedActivity.openedAt (host clock). */
   openedAt: number;
+  /** The kind's schema and UI are still being fetched (first use); `def` is null until then. */
+  loading: boolean;
   /** Kinds with hidden answers: the host revealed them. */
   revealed: boolean;
   /** This open phase was already running in the first session state this page saw (joined mid-question). */
@@ -139,7 +134,7 @@ export interface ParticipantClientOptions {
 
 const defaultProvider = (roomName: string, doc: Y.Doc, init: ProviderInit): ProviderLike => {
   const { password, signaling, awareness, maxConns } = init;
-  return new WebrtcProvider(roomName, doc, { password, signaling, awareness, maxConns }) as unknown as ProviderLike;
+  return new WebrtcProvider(roomName, doc, { password, signaling, awareness, maxConns, peerOpts: { wrtc: chunkingWrtc() } }) as unknown as ProviderLike;
 };
 
 /** A presence color from the participant key (stable per key). */
@@ -213,6 +208,27 @@ export class ParticipantClient {
   private timeKey = "";
   /** Closed background activity id -> whether it holds answers, for its `revision|closedAt`. */
   private answered = new Map<string, { tag: string; has: boolean }>();
+  /** Kinds being fetched (lazyJoin); the view rebuilds when one arrives. */
+  private loadingKinds = new Set<string>();
+
+  /** Start loading `kind` on first sight; true while it is loading. */
+  private needKind(kind: unknown): boolean {
+    if (typeof kind !== "string") return false;
+    if (this.loadingKinds.has(kind)) return true;
+    const p = ensureJoinKind(kind);
+    if (!p) return false;
+    this.loadingKinds.add(kind);
+    // A failed fetch leaves the kind unknown ("needs a newer version, reload").
+    const done = () => {
+      this.loadingKinds.delete(kind);
+      // Notify even when the view's JSON is unchanged: the board registers every schema up front,
+      // so only the UI arrived (ActivityHost, background screens read joinKinds, not the view).
+      this.viewKey = "";
+      this.update();
+    };
+    p.then(done, done);
+    return true;
+  }
 
   constructor(readonly engageId: string, private opts: ParticipantClientOptions = {}) {
     this.storage = opts.storage === undefined ? safeStorage() : opts.storage;
@@ -400,13 +416,16 @@ export class ParticipantClient {
       if (!session.current || !pub) {
         phase = "waiting";
       } else {
-        const def = parseDef(pub.def);
         const raw = pub.def as { kind?: unknown };
+        const loading = this.needKind(raw?.kind);
+        const def = parseDef(pub.def);
         const kind = getKind(def?.kind);
         current = {
           id: session.current,
           def,
           kind: typeof raw?.kind === "string" ? raw.kind : "",
+          // The schema may already be registered (board, vite dev) while the UI is still loading.
+          loading,
           state: pub.state,
           hidden: pub.hideResults,
           revision: pub.revision,
@@ -430,7 +449,10 @@ export class ParticipantClient {
     const background: ParticipantView["background"] = [];
     if (session && session.endedAt === null) {
       for (const { id, pub } of ed.activities()) {
-        if (id === current?.id || !isBackground(pub.def)) continue;
+        if (id === current?.id) continue;
+        // Background kinds (Q&A) and peers a derived kind reads (leaderboard) need their schema.
+        this.needKind((pub.def as { kind?: unknown } | null)?.kind);
+        if (!isBackground(pub.def)) continue;
         const d = parseDef(pub.def);
         // A closed one with nothing in it (stopped empty, or reset) has nothing to read: leave it out.
         if (pub.state !== "open" && !this.hasAnswers(id, pub)) continue;

@@ -4,9 +4,7 @@
  * are fractions of the picture. No import from the app or the canvas engine.
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
-import {
-  PIN_GRID, PIN_PICKER, PIN_POINT_SCALE, SQUARES, normPoint, squareCentre, squareOf, type PinArea, type PinPoint,
-} from "@open-board/schema/engage";
+import { PIN_GRID, PIN_PICKER, PIN_POINT_SCALE, SQUARES, normPoint, squareCentre, squareOf, type PinArea, type PinPoint } from "@open-board/schema/engage/pin";
 import { IDENTITY, MAX_SCALE, panBy, toPicture, toScreen, zoomAt, type View } from "./panzoom";
 
 export const TAP_SLOP_PX = 10;
