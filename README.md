@@ -125,6 +125,7 @@ More in the [self-hosting page](https://lilboardz.com/self-hosted-whiteboard/).
 npm install
 npm run dev
 npm run typecheck && npm test && npm run build   # run before a PR
+npm run e2e:version-sync   # opt-in: big version over real y-webrtc, two headless browsers (needs Playwright, see script header)
 ```
 
 Layout:

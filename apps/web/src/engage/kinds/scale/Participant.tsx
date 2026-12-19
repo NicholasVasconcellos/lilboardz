@@ -4,10 +4,7 @@
  * Text nodes only; no drag; native radios give arrow-key and screen-reader support.
  */
 import { useEffect, useId, useState } from "react";
-import {
-  isSingleRating, normalizeScaleResponse, scaleFace, statementResult,
-  type ScaleDef, type ScaleResponse, type ScaleResults,
-} from "@open-board/schema/engage";
+import { isSingleRating, normalizeScaleResponse, scaleFace, statementResult, type ScaleDef, type ScaleResponse, type ScaleResults } from "@open-board/schema/engage/scale";
 import type { KindJoinUI, ParticipantProps } from "../types";
 import "./scale.css";
 

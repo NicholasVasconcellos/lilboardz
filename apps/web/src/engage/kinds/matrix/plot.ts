@@ -5,7 +5,7 @@
  */
 // Leaf module: the theme library (index) would add every theme to the join page.
 import { classic } from "@open-board/schema/themes/classic";
-import { MATRIX_SCALE, type MatrixItem } from "@open-board/schema/engage";
+import { MATRIX_SCALE, type MatrixItem } from "@open-board/schema/engage/matrix";
 
 /**
  * Item color, one fixed palette (classic) for the board card and the phones, so an item

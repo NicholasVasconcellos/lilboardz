@@ -6,9 +6,9 @@
  * `onChange`, and this component owns Send. Everything is rendered as React text nodes.
  */
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { randomId } from "@open-board/schema";
-import { getKind } from "@open-board/schema/engage";
-import { joinKinds } from "../engage/kinds/join";
+import { randomId } from "@open-board/schema/ids";
+import { getKind } from "@open-board/schema/engage/registry";
+import { joinKinds } from "../engage/kinds/joinRegistry";
 import type { ParticipantClient, ParticipantView, CurrentActivity } from "./client";
 import "./activity.css";
 
@@ -28,6 +28,7 @@ export const COPY = {
   unknown: "This activity needs a newer version. Reload the page.",
   sendFailed: "Your answer could not be sent. Check it and try again.",
   sendAnyway: "Send anyway",
+  loading: "Loading…",
   keepEditing: "Keep editing",
 } as const;
 
@@ -47,6 +48,8 @@ export interface ActivityHostProps {
 export function ActivityHost(props: ActivityHostProps) {
   const cur = props.view.current;
   if (!cur) return null;
+  // This kind's schema and UI are fetched on first use (lazyJoin).
+  if (cur.loading) return <p role="status">{COPY.loading}</p>;
   // Remount per activity and revision: a reset or a new activity starts from an empty answer.
   return <ActivityBody key={`${cur.id}|${cur.revision}`} {...props} cur={cur} />;
 }
