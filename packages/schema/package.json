@@ -15,7 +15,9 @@
     "./engage/testing": "./src/engage/testing.ts",
     "./themes/classic": "./src/themes/classic.ts",
     "./themes/dark": "./src/themes/dark.ts",
-    "./versions": "./src/versions.ts"
+    "./versions": "./src/versions.ts",
+    "./chunk": "./src/chunk.ts",
+    "./*": "./src/*.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",

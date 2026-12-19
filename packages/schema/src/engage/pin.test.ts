@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import {
   MAX_PIN_RESULT_POINTS, PIN_GRID, PinArea, PinDef, PinInput, PinResponse, PinResults, SQUARES, aggregatePins, cleanPins, hotspots, inArea,
@@ -240,6 +240,11 @@ describe("pin two-doc sync", () => {
     expect(recordIsValid(rig.record())).toBe(true);
   });
   it("small pictures: the last one stays in the engage doc, so switching back sends nothing", () => {
+    // Which picture stays depends on openedAt. Two opens in the same millisecond would tie and
+    // fall back to id order (random ids), so give each call its own time.
+    let t = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => ++t);
+    onTestFinished(() => { vi.restoreAllMocks(); });
     const { rig, ref } = pinRig();
     rig.startSession();
     rig.open();

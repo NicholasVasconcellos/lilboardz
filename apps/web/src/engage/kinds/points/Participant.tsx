@@ -5,21 +5,12 @@
  * Item text is rendered as React text only.
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import type { COLORS } from "@open-board/schema";
+import type { COLORS } from "@open-board/schema/colors";
 // Leaf modules: the theme library (index) would add every theme to the join page.
 import { classic } from "@open-board/schema/themes/classic";
 import { dark } from "@open-board/schema/themes/dark";
 type ColorName = (typeof COLORS)[number];
-import {
-  checkPointsResponse,
-  formatPoints,
-  pointsItemColor,
-  PointsResponse as PointsResponseSchema,
-  rankPoints,
-  type PointsDef,
-  type PointsResponse,
-  type PointsResults,
-} from "@open-board/schema/engage";
+import { checkPointsResponse, formatPoints, pointsItemColor, PointsResponse as PointsResponseSchema, rankPoints, type PointsDef, type PointsResponse, type PointsResults } from "@open-board/schema/engage/points";
 import type { KindJoinUI, ParticipantProps } from "../types";
 import "./points.css";
 

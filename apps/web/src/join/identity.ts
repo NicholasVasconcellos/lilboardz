@@ -11,7 +11,9 @@
  *
  * Local storage holds a random key, a name and activity ids; nothing else. Every read is validated.
  */
-import { KEY, MAX_PARTICIPANT_NAME, cleanText, randomId } from "@open-board/schema";
+import { KEY, cleanText } from "@open-board/schema/text";
+import { MAX_PARTICIPANT_NAME } from "@open-board/schema/engage/constants";
+import { randomId } from "@open-board/schema/ids";
 import { deleteEngageDb, engageDbName, noteSeen, readSeen, SEEN_KEY, SEEN_MAX, SEEN_TTL_MS } from "../engage/storage";
 
 export { engageDbName, noteSeen, readSeen, SEEN_KEY };

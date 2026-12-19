@@ -1,7 +1,7 @@
 /** Background activities on the join page (Q&A): full screen and bar button. Loaded with the activity chunk. */
 import { useEffect, useState } from "react";
-import { parseDef } from "@open-board/schema/engage";
-import { joinKinds } from "../engage/kinds/join";
+import { parseDef } from "@open-board/schema/engage/registry";
+import { joinKinds } from "../engage/kinds/joinRegistry";
 import { readThrottle } from "../engage/throttle";
 import type { ParticipantClient, ParticipantView } from "./client";
 import { H1 } from "./screens";

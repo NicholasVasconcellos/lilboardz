@@ -4,7 +4,8 @@
  * revoked on unmount or when the picture changes. No import from the app or the canvas.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { checkMedia, type PinImageRef } from "@open-board/schema/engage";
+import { checkMedia } from "@open-board/schema/engage/media";
+import { type PinImageRef } from "@open-board/schema/engage/pin";
 import type { EngageMediaSource } from "../types";
 
 export const SLOW_PICTURE_MS = 15_000;

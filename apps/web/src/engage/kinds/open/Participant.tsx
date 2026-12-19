@@ -4,18 +4,7 @@
  * Writes go through the schema helpers (same guards as MCP). Text is React text only.
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import {
-  MAX_OPEN_LIKES_PER_PERSON,
-  MAX_OPEN_TEXT,
-  cleanAnswer,
-  openFull,
-  openMine,
-  openMyLikes,
-  openRemove,
-  openSend,
-  openSetLike,
-  type OpenDef,
-} from "@open-board/schema/engage";
+import { MAX_OPEN_LIKES_PER_PERSON, MAX_OPEN_TEXT, cleanAnswer, openFull, openMine, openMyLikes, openRemove, openSend, openSetLike, type OpenDef } from "@open-board/schema/engage/open";
 import type { KindJoinUI, KindScreenProps, ParticipantProps } from "../types";
 import "./open.css";
 

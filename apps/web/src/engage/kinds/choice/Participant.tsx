@@ -3,7 +3,7 @@
  * labels. Reports picks with onChange (null until at least one); ActivityHost owns Send.
  */
 import { useId, useState } from "react";
-import { choiceLimit, readChoicePicks, type ChoiceDef, type ChoiceResponse, type ChoiceResults } from "@open-board/schema/engage";
+import { choiceLimit, readChoicePicks, type ChoiceDef, type ChoiceResponse, type ChoiceResults } from "@open-board/schema/engage/choice";
 import type { KindJoinUI, ParticipantProps } from "../types";
 import { ChoiceBars } from "./ChoiceBars";
 import "./choice.css";

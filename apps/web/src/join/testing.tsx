@@ -7,7 +7,8 @@
  *
  * Builds a ParticipantClient with `connect: false, persist: false` on a doc that the test
  * also drives through `engage`, an EngageDoc acting as host, and renders JoinApp.
- * Kinds are not registered here: register the schema kind and its join UI in the test.
+ * Production kinds' schemas and join UIs are all registered here (the join page loads them on
+ * first use instead, `lazyJoin.ts`); register test kinds in the test.
  */
 import * as Y from "yjs";
 import { act } from "react";
@@ -19,6 +20,7 @@ import { saveName, type KeyStorage } from "./identity";
 import { JoinApp } from "./JoinApp";
 import { ActivityHost, backgroundUi } from "./ActivityHost";
 import { setActivityHost, setBackgroundUi } from "./activitySlot";
+import "../engage/kinds/join";
 
 // Production loads the activity screens as a chunk (main.tsx); tests use them directly.
 setActivityHost(ActivityHost);
