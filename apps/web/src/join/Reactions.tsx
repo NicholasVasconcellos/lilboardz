@@ -2,7 +2,7 @@
  * Reactions bar on the join page (plan 01, 3.7): the six REACTION_EMOJIS as 44 px buttons.
  * Labels are a join-local copy so the join graph never imports src/app.
  */
-import { REACTION_EMOJIS, type ReactionEmoji } from "@open-board/schema/engage";
+import { REACTION_EMOJIS, type ReactionEmoji } from "@open-board/schema/collab";
 
 export const REACTION_LABELS: Record<ReactionEmoji, string> = {
   "👍": "Thumbs up",
