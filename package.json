@@ -11,5 +11,5 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "e2e:version-sync": "node scripts/e2e-version-sync.mjs"
   },
-  "engines": { "node": ">=22" }
+  "engines": { "node": ">=22.12" }
 }

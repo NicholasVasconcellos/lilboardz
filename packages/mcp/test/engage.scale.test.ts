@@ -120,6 +120,18 @@ describe('scale MCP', () => {
     const { tools } = await clients[clients.length - 1]!.listTools();
     expect(tools.find((t) => t.name === 'create_activity')!.description).toContain('scale (Scales)');
   });
+
+  it('card height fits the statements; a given h is kept', async () => {
+    const { alice, record } = await ctx();
+    const h = async (def: object, extra: object = {}) => record((await alice('create_activity', { def, ...extra })).data.activity.id).props.h;
+    const six = { ...workshop, statements: ['A', 'B', 'C', 'D', 'E', 'F'] };
+    expect(await h(workshop)).toBe(360);
+    expect(await h({ ...workshop, statements: ['A', 'B', 'C', 'D', 'E'] })).toBe(512);
+    expect(await h(six)).toBe(584);
+    // Empty texts are dropped before sizing.
+    expect(await h({ ...six, statements: ['A', 'B', '', '', '', ''] })).toBe(360);
+    expect(await h(six, { h: 300 })).toBe(300);
+  });
 });
 
 describe('scale in scripts', () => {
