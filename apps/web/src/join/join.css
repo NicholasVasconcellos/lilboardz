@@ -1,0 +1,107 @@
+/* Join page. Own small stylesheet: same --ob-* names as the app, light and dark by
+   prefers-color-scheme. No board themes (the audience gets no board data). */
+:root {
+  color-scheme: light dark;
+  --ob-bg: #f6f5f1;
+  --ob-panel: #ffffff;
+  --ob-line: #8f8b82;
+  --ob-ink: #1d1f23;
+  --ob-muted: #565960;
+  --ob-accent: #3349c4;
+  --ob-accent-soft: #e7ecfc;
+  --ob-on-accent: #ffffff;
+  --ob-banner: #fff4d6;
+  --ob-radius: 12px;
+  --ob-font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ob-bg: #16171a;
+    --ob-panel: #22242a;
+    --ob-line: #7d808a;
+    --ob-ink: #eceef2;
+    --ob-muted: #b4b8c2;
+    --ob-accent: #8ea2ff;
+    --ob-accent-soft: #2a3157;
+    --ob-on-accent: #10132a;
+    --ob-banner: #3d3417;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: var(--ob-bg);
+  color: var(--ob-ink);
+  font: 16px/1.45 var(--ob-font);
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ob-join {
+  min-height: 100vh; min-height: 100dvh;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.ob-join-main { width: 100%; max-width: 480px; margin: 0 auto; min-width: 0; }
+.ob-join-screen { padding-top: 8px; }
+.ob-join-h1 { font-size: 24px; line-height: 1.25; margin: 16px 0 8px; overflow-wrap: anywhere; }
+.ob-join-h1:focus { outline: none; }
+.ob-join-h1:focus-visible { outline: 3px solid var(--ob-accent); outline-offset: 2px; }
+.ob-join p { margin: 8px 0; overflow-wrap: anywhere; }
+
+.ob-join-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding-bottom: 8px; border-bottom: 1px solid var(--ob-line);
+}
+.ob-join-title { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-join-avatar {
+  flex: none; width: 44px; height: 44px; border-radius: 50%;
+  border: 1px solid var(--ob-line); background: var(--ob-panel); color: var(--ob-ink);
+  font: inherit; font-weight: 700; display: grid; place-items: center; cursor: pointer;
+}
+.ob-join-avatar:focus-visible { outline: 3px solid var(--ob-accent); outline-offset: 2px; }
+
+.ob-join-banner, .ob-join-toast {
+  margin: 0 0 12px; padding: 10px 12px; border-radius: var(--ob-radius);
+  border: 1px solid var(--ob-line); background: var(--ob-banner); color: var(--ob-ink);
+}
+.ob-join-toast { background: var(--ob-panel); font-weight: 600; }
+
+.ob-join-form { display: flex; flex-direction: column; gap: 4px; }
+.ob-join-form label { font-weight: 600; margin-top: 8px; }
+.ob-join-input {
+  min-height: 44px; width: 100%; padding: 10px 12px; font: inherit; font-size: 16px;
+  border: 1px solid var(--ob-line); border-radius: var(--ob-radius);
+  background: var(--ob-panel); color: var(--ob-ink);
+}
+.ob-join-input:focus-visible { outline: 3px solid var(--ob-accent); outline-offset: 1px; }
+.ob-join-help { color: var(--ob-muted); font-size: 14px; }
+
+.ob-join-reactions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+.ob-join-reaction {
+  width: 44px; height: 44px; border-radius: 50%; font-size: 22px; line-height: 1;
+  border: 1px solid var(--ob-line); background: var(--ob-panel); color: var(--ob-ink);
+  display: grid; place-items: center; cursor: pointer; touch-action: manipulation;
+  transition: transform 120ms ease;
+}
+.ob-join-reaction:active { transform: scale(0.9); }
+.ob-join-reaction:focus-visible { outline: 3px solid var(--ob-accent); outline-offset: 2px; }
+
+.ob-join-spinner {
+  width: 32px; height: 32px; margin-top: 24px; border-radius: 50%;
+  border: 3px solid var(--ob-line); border-top-color: var(--ob-accent);
+  animation: ob-join-spin 0.9s linear infinite;
+}
+@keyframes ob-join-spin { to { transform: rotate(360deg); } }
+
+.ob-join-sr {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-join-spinner { animation: none; }
+  .ob-join-reaction { transition: none; }
+  .ob-join-reaction:active { transform: none; }
+}

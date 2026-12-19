@@ -90,6 +90,41 @@ describe('BoardService security', () => {
     await second.close();
   });
 
+  it('undo after a restart restores board name, icon and theme', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ob-undo-meta-'));
+    const backend = new MemoryBackend();
+    const doc = backend.addBoard('b1', 'B', { alice: 'owner' });
+    doc.getMap('meta').set('name', 'Old');
+    const first = new BoardService({ backend, audit: () => {}, undoDir: dir });
+    await first.write(principal(), 'b1', (api) => api.setTheme('dark'));
+    await first.write(principal(), 'b1', (api) => api.setInfo({ name: 'New', icon: 'target' }));
+    await first.renameBoard(principal(), 'b1', 'Newer');
+    await first.close();
+    const second = new BoardService({ backend, audit: () => {}, undoDir: dir }); // no UndoManager
+    const meta = doc.getMap('meta');
+    expect(await second.undoLast(principal(), 'b1')).toBe(true);
+    expect(meta.get('name')).toBe('New');
+    expect(await second.undoLast(principal(), 'b1')).toBe(true);
+    expect(meta.get('name')).toBe('Old');
+    expect(meta.get('icon')).toBeUndefined();
+    expect(meta.get('theme')).toBe('dark');
+    expect(await second.undoLast(principal(), 'b1')).toBe(true);
+    expect(meta.get('theme')).toBeUndefined();
+    await second.close();
+  });
+
+  it('rename_board is undoable and counts against the board change budget', async () => {
+    const backend = new MemoryBackend();
+    const doc = backend.addBoard('b1', 'B', { alice: 'owner' });
+    const svc = new BoardService({ backend, audit: () => {}, changesPerBoardPerMinute: 1 });
+    await svc.renameBoard(principal(), 'b1', 'Plan\u202e B\u0007');
+    expect(doc.getMap('meta').get('name')).toBe('Plan B');
+    await expect(svc.renameBoard(principal(), 'b1', 'Again')).rejects.toThrow(/too many changes/);
+    expect(await svc.undoLast(principal(), 'b1')).toBe(true);
+    expect(doc.getMap('meta').get('name')).toBeUndefined();
+    await svc.close();
+  });
+
   it('rate limits per user', async () => {
     const { svc } = setup({ callsPerMinute: 3 });
     const a = principal();
@@ -102,5 +137,24 @@ describe('BoardService security', () => {
     const { svc } = setup();
     const p = { ...principal(), expiresAt: 1 };
     await expect(svc.read(p, 'b1', (api) => api.summary())).rejects.toThrow(/expired/);
+  });
+});
+
+describe('board info through the service', () => {
+  it('rename commits, and undo_last_change reverts it', async () => {
+    const { svc, doc } = setup();
+    const p = principal();
+    await svc.write(p, 'b1', (api) => api.setInfo({ name: 'Plan', icon: 'target' }));
+    expect(doc.getMap('meta').get('name')).toBe('Plan');
+    expect(await svc.undoLast(p, 'b1')).toBe(true);
+    expect(doc.getMap('meta').get('name')).toBeUndefined();
+    expect(doc.getMap('meta').get('icon')).toBeUndefined();
+  });
+
+  it('scripts can read and set board info', async () => {
+    const { svc, doc } = setup();
+    const r = await svc.script(principal(), 'b1', `board.setInfo({name:'From script', icon:'bulb'}); return board.summary().name`);
+    expect(r.result).toBe('From script');
+    expect(doc.getMap('meta').get('icon')).toBe('bulb');
   });
 });

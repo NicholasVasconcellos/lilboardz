@@ -3,7 +3,8 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    # Also the engagement feature branch: sibling PRs merge into it, so its own head must stay green.
+    branches: [main, claude/project-thread-a5usst]
 permissions:
   contents: read
 concurrency:
