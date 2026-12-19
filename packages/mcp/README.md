@@ -51,9 +51,11 @@ Works with Claude (Desktop, Code, claude.ai), ChatGPT, Gemini CLI, Cursor, VS Co
 | Mode | Use it for | Auth |
 |---|---|---|
 | `link` | The free hosted app (boards sync peer to peer). The AI joins your board as a live collaborator. | The board link is the key, same as in the app. |
-| `http` | Self-hosted Lil Boardz with a sync server. A remote connector for ChatGPT, claude.ai and others. | OAuth 2.1 bearer tokens from the app. |
-| `stdio` | Self-hosters who want a local process. | A personal access token (`OPENBOARD_TOKEN`). |
+| `http` | Self-hosted Lil Boardz with a sync server. A remote connector for ChatGPT, claude.ai and others. **Not usable yet** (see below). | OAuth 2.1 bearer tokens from the app. |
+| `stdio` | Self-hosters who want a local process. **Not usable yet** (see below). | A personal access token (`OPENBOARD_TOKEN`). |
 | `demo` | Trying it out. Uses an in-memory board, no network. | None. |
+
+**What works today:** `link` (with the public app at lilboardz.com or a static self-host) and `demo`. `http` and `stdio` need a Hocuspocus sync server, an auth server that issues tokens, and the app's internal API ([docs/app-integration.md](docs/app-integration.md)). None of these are in this repo yet; the app syncs peer to peer only. The MCP side of those modes is built and tested against a test sync server (`test/hocuspocus.test.ts`). Clients that only accept remote servers (ChatGPT, claude.ai) need `http` mode, so they can't connect yet.
 
 ## Quick start (link mode, hosted app)
 
@@ -100,6 +102,8 @@ Link-mode options (env): `OPENBOARD_BOARDS` (comma-separated links), `OPENBOARD_
 ## Remote connector (self-hosted, `http` mode)
 
 ChatGPT and claude.ai only accept remote HTTPS servers, so they need this mode and a server you host.
+
+> Not usable yet: this mode needs a sync server, an auth server and the app API described in [docs/app-integration.md](docs/app-integration.md). This repo does not include them. The steps below are for when it does, or for your own server that implements that contract.
 
 ```bash
 OPENBOARD_MCP_URL=https://board.example.com/mcp \
