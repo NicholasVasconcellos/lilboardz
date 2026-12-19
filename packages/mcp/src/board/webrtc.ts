@@ -13,6 +13,7 @@ import type { Principal, Role } from '../auth/principal.js';
 import { BoardError } from '../errors.js';
 import * as S from '@open-board/schema';
 import { EngageDoc } from '@open-board/schema/engage';
+import { chunkingWrtc } from '@open-board/schema/chunk';
 
 const require = createRequire(import.meta.url);
 
@@ -68,7 +69,8 @@ const ENGAGE_KEEP_MS = 4 * 60 * 60_000;
 
 /** The native WebRTC module is an optional dependency, only needed in link mode. */
 function loadWrtc(): unknown {
-  try { return require('@roamhq/wrtc'); } catch {
+  // Chunked data channels: big messages (versions, first sync) don't fit in one WebRTC message.
+  try { return chunkingWrtc(require('@roamhq/wrtc')); } catch {
     throw new BoardError('unavailable', 'link mode needs the optional package @roamhq/wrtc. Run: npm install @roamhq/wrtc');
   }
 }

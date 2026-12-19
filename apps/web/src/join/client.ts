@@ -13,6 +13,7 @@
 import * as Y from "yjs";
 import { Awareness } from "y-protocols/awareness";
 import { WebrtcProvider } from "y-webrtc";
+import { chunkingWrtc } from "@open-board/schema/chunk";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { ENGAGE_MEDIA_MAP } from "@open-board/schema/engage/media";
 import { EngageAwareness, type ActivitySnapshot, type AnyDef, type EngageSession, type ResponseEnvelope } from "@open-board/schema/engage/types";
@@ -133,7 +134,7 @@ export interface ParticipantClientOptions {
 
 const defaultProvider = (roomName: string, doc: Y.Doc, init: ProviderInit): ProviderLike => {
   const { password, signaling, awareness, maxConns } = init;
-  return new WebrtcProvider(roomName, doc, { password, signaling, awareness, maxConns }) as unknown as ProviderLike;
+  return new WebrtcProvider(roomName, doc, { password, signaling, awareness, maxConns, peerOpts: { wrtc: chunkingWrtc() } }) as unknown as ProviderLike;
 };
 
 /** A presence color from the participant key (stable per key). */
