@@ -81,6 +81,8 @@ export interface KindActionCtx<D> {
   closedAt: number | null;
   /** Current validated responses and extra entries of this activity (as `aggregate` gets them). */
   collect(): { responses: ResponseEntry[]; extra: ExtraEntry[] };
+  /** Bridges (web host, MCP): signs facilitator entries; kinds may then trust only signed ones. */
+  seal?: StampSeal;
 }
 export interface KindAction<D = any, P extends { op: string } = { op: string }> {
   /** Payload schema, including the `op` literal(s). */

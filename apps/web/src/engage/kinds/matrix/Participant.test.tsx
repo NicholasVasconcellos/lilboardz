@@ -1,10 +1,10 @@
-import { act } from "react";
+import { act, StrictMode, useState } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { getKind, MatrixDef, matrixKind, RESPONSES_MAP, type ResponseEnvelope } from "@open-board/schema/engage";
 import { byText, click, render, type } from "../../../test/render";
 import { mountJoin } from "../../../join/testing";
 import { joinKinds } from "../join";
-import { DRAFT_PREFIX, loadDraft, MatrixParticipant, MatrixParticipantResults, MX } from "./Participant";
+import { DRAFT_PREFIX, loadDraft, MatrixParticipant, MatrixParticipantResults, MatrixSentNotice, MX } from "./Participant";
 
 const def = (over: Partial<MatrixDef> = {}): MatrixDef => ({ ...MatrixDef.parse(matrixKind.examples.def), ...over });
 
@@ -182,8 +182,8 @@ describe("matrix draft (localStorage, per revision)", () => {
 
 describe("matrix new items banner", () => {
   afterEach(() => localStorage.clear());
-  const render2 = (d: MatrixDef, value: unknown = null) => {
-    const r = render(<MatrixParticipant def={d} value={value as never} onChange={vi.fn()} disabled={false} seed="k|act|0" />);
+  const render2 = (d: MatrixDef, value: unknown = null, seed = "k|act|0") => {
+    const r = render(<MatrixParticipant def={d} value={value as never} onChange={vi.fn()} disabled={false} seed={seed} />);
     mounted.push(r);
     return r;
   };
@@ -197,6 +197,39 @@ describe("matrix new items banner", () => {
     expect(r.host.querySelector("h2")!.textContent).toContain("Templates");
     expect(r.host.querySelector(".ob-mx-banner")).toBeNull();
     expect(JSON.parse(localStorage.getItem(`${DRAFT_PREFIX}k|act|0`)!).seen).toContain("tmpl01");
+  });
+
+  // Sent screen "Place it" -> answer form, the way the join page (StrictMode) mounts it.
+  function SentThenForm({ seed, open = true }: { seed: string; open?: boolean }) {
+    const [editing, setEditing] = useState(false);
+    const sent = { places: [["dark01", 70, 50]] };
+    if (editing && open) return <MatrixParticipant def={def()} value={sent as never} onChange={() => {}} disabled={false} seed={seed} />;
+    return <MatrixSentNotice def={def()} mine={sent} state="open" canChange seed={seed} onChange={() => setEditing(true)} />;
+  }
+
+  it("Place it opens the new item under StrictMode too (#204 review)", () => {
+    localStorage.setItem(`${DRAFT_PREFIX}k|act|1`, JSON.stringify({ places: [["dark01", 70, 50]], seen: ["dark01", "offl01"] }));
+    const r = render(<StrictMode><SentThenForm seed="k|act|1" /></StrictMode>);
+    mounted.push(r);
+    click(byText(r.host, "Place it"));
+    expect(r.host.querySelector("h2")!.textContent).toContain("Templates");
+    localStorage.clear();
+  });
+
+  it("a Place it that never reached the form does not leak into the next one (#204 review)", () => {
+    localStorage.setItem(`${DRAFT_PREFIX}k|act|2`, JSON.stringify({ places: [["dark01", 70, 50]], seen: ["dark01", "offl01"] }));
+    // Form never mounts (activity closed in between).
+    const a = render(<SentThenForm seed="k|act|2" open={false} />);
+    click(byText(a.host, "Place it"));
+    a.unmount();
+    // Back on the sent screen later; plain "Change answer" opens the review, not the new item.
+    const b = render(<SentThenForm seed="k|act|2" />);
+    mounted.push(b);
+    b.unmount();
+    mounted.pop();
+    const c = render2(def(), { places: [["dark01", 70, 50]] }, "k|act|2");
+    expect(c.host.querySelector("h2")!.textContent).toBe(MX.check);
+    localStorage.clear();
   });
 
   it("an item added while answering shows the banner; nothing placed yet or no draft: none", () => {
@@ -268,6 +301,41 @@ describe("matrix on the join page", () => {
     click(byText(j.host, "Send"));
     expect(entries()).toHaveLength(1);
     expect(entries()[0]!.data).toEqual({ places: [["dark01", 20, 90]] });
+  });
+  it("sent screen: items the host adds get a banner; Place it opens that item, then the review (#134)", () => {
+    localStorage.clear();
+    const two = def({ items: def().items.slice(0, 2) });
+    const j = mountJoin({ activity: { def: two as never } });
+    mounted.push(j);
+    const sl = () => [...j.host.querySelectorAll<HTMLInputElement>('input[type="range"]')];
+    type(sl()[0], "20");
+    click(byText(j.host, "Send"));
+    expect(j.h1()).toBe("Sent");
+    expect(j.host.querySelector(".ob-mx-banner")).toBeNull();
+    j.act(() => j.engage.republish(j.activityId, def() as never));
+    const banner = j.host.querySelector(".ob-mx-banner")!;
+    expect(banner.getAttribute("role")).toBe("status");
+    expect(banner.textContent).toContain("1 new item to place");
+    click(byText(j.host, "Place it"));
+    const h2 = j.host.querySelector("h2")!;
+    expect(h2.textContent).toContain("Templates");
+    expect(document.activeElement).toBe(h2);
+    expect(byText(j.host, "Review")).toBeTruthy();
+    type(sl()[1], "75");
+    click(byText(j.host, "Review"));
+    expect(j.host.querySelector("h2")!.textContent).toBe(MX.check);
+    click(byText(j.host, "Send"));
+    const entries = [...j.doc.getMap(RESPONSES_MAP).values()] as ResponseEnvelope[];
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.data).toEqual({ places: [["dark01", 20, 50], ["tmpl01", 50, 75]] });
+    expect(j.h1()).toBe("Sent");
+    expect(j.host.querySelector(".ob-mx-banner")).toBeNull();
+    // Closed: nothing to place any more.
+    j.act(() => j.engage.republish(j.activityId, def({ items: [...def().items, { id: "more01", text: "More", color: "red" }] }) as never));
+    expect(j.host.querySelector(".ob-mx-banner")).not.toBeNull();
+    j.act(() => j.engage.close(j.activityId));
+    expect(j.host.querySelector(".ob-mx-banner")).toBeNull();
+    localStorage.clear();
   });
   it("closed activity: no inputs", () => {
     const j = mountJoin({ activity: { def: def() as never } });

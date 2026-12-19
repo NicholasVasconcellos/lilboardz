@@ -9,7 +9,7 @@ import { editorKinds } from "../../../engage/kinds/editor";
 import { testEditor } from "../../../engage/kinds/test/Editor";
 import { byText, click, render, type } from "../../../test/render";
 import { ActivityEditor } from "./ActivityEditor";
-import { isEmptyTitle } from "./emptyTitle";
+import { isEmptyTitle, notReadyReason, setNotReady } from "./notReady";
 import { activityView, fakeHost, liveView } from "./fakeHost";
 
 const un: Array<() => void> = [];
@@ -180,5 +180,39 @@ describe("ActivityEditor", () => {
     act(() => out!.unmount());
     out = null;
     expect(isEmptyTitle(id)).toBe(false);
+  });
+
+  it("closing the editor clears the kind form's Start block (#121)", () => {
+    const { id } = setup();
+    act(() => setNotReady(id, "kind", "Fix the items"));
+    expect(notReadyReason(id)).toBe("Fix the items");
+    act(() => out!.unmount());
+    out = null;
+    expect(notReadyReason(id)).toBeNull();
+  });
+
+  it("switching cards while the panel stays open re-checks the new card's ranking rows (#121)", () => {
+    const store = new BoardStore("test-board", { persist: false });
+    const [a, b] = [createShapeId(), createShapeId()];
+    // b is a copy of a: same item ids and text.
+    const def = { kind: "ranking", title: "Rank", anonymous: true, hideResults: false, presenterCanAnswer: false, allowPartial: false, shuffle: true,
+      items: [{ id: "i0", text: "One" }, { id: "i1", text: "Two" }, { id: "i2", text: "Three" }] };
+    store.put([a, b].map((id, i) => ({
+      id, type: "activity", parentId: "page:main", index: `a${i + 1}`, x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, meta: {},
+      props: { w: 480, h: 360, def },
+    }) as ShapeOf<"activity">));
+    const editor = { store, toast: vi.fn() } as unknown as Editor;
+    const host = fakeHost(liveView({ activities: [activityView({ id: a, state: "draft" }), activityView({ id: b, state: "draft" })] }));
+    out = render(<ActivityEditor editor={editor} host={host} id={a} onClose={vi.fn()} />);
+    const items = () => [...out!.host.querySelectorAll<HTMLInputElement>(".ob-rank-editor input.ob-input")];
+    type(items()[1]!, "one");
+    expect(notReadyReason(a)).toBe("Fix the items");
+    out.rerender(<ActivityEditor editor={editor} host={host} id={b} onClose={vi.fn()} />);
+    expect(notReadyReason(a)).toBeNull();
+    // b's saved rows are valid: the form shows them and Start isn't blocked.
+    expect(items().map((x) => x.value)).toEqual(["One", "Two", "Three"]);
+    expect(notReadyReason(b)).toBeNull();
+    type(items()[2]!, "two");
+    expect(notReadyReason(b)).toBe("Fix the items");
   });
 });

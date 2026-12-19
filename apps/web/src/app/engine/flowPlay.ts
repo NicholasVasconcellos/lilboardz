@@ -69,8 +69,8 @@ export class FlowPlayer {
     return i === 0 ? FLOW.PULSE_MS : FLOW.TRAVEL_MS + FLOW.DWELL_MS;
   }
 
-  /** On the last step with its animation complete, or past it. */
-  private atEnd(): boolean {
+  /** On the last step with its animation complete, or past it: Play restarts from step 1 (UI says "Replay"). */
+  atEnd(): boolean {
     return this.phase !== "step" || (this.idx >= this.total - 1 && this.t >= this.dur());
   }
 

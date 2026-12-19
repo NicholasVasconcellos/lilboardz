@@ -610,7 +610,11 @@ export class EngageHost implements EngageHostApi {
   kindOp(shapeId: string, payload: unknown) {
     const card = this.card(shapeId);
     if (!card) return;
-    this.withEngage((e) => e.kindAction(shapeId, payload, card.props.def));
+    this.withEngage((e) => e.kindAction(shapeId, payload, card.props.def, Date.now(), this.auth));
+  }
+
+  liveAuth(): StampAuth {
+    return this.auth;
   }
 
   liveDoc(): EngageDoc | null {

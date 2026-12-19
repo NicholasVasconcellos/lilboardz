@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   QA_ASK_COPY, canAsk, cleanQuestion, qaAsk, qaList, qaLive, qaNextId, qaItemCount,
-  type EngageDoc, type QaDef, type QaLive, type QaQuestion, type QaStatus,
+  type EngageDoc, type QaDef, type QaLive, type QaQuestion, type QaStatus, type StampAuth,
 } from "@open-board/schema/engage";
 import type { KindManageProps } from "../types";
 import { setModeration } from "./Editor";
@@ -47,8 +47,8 @@ export function age(at: number, now = Date.now()): string {
 }
 
 /** Re-read the live state on doc changes, at most once per PANEL_REFRESH_MS. */
-function useQaLive(doc: EngageDoc | null, id: string, def: QaDef): QaLive | null {
-  const read = () => (doc ? qaLive(doc, id, def) : null);
+function useQaLive(doc: EngageDoc | null, id: string, def: QaDef, auth?: StampAuth): QaLive | null {
+  const read = () => (doc ? qaLive(doc, id, def, auth) : null);
   const [state, setState] = useState(read);
   const defKey = JSON.stringify(def);
   useEffect(() => {
@@ -70,13 +70,13 @@ function useQaLive(doc: EngageDoc | null, id: string, def: QaDef): QaLive | null
       if (timer) clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, id, defKey]);
+  }, [doc, id, defKey, auth]);
   return state;
 }
 
 export function QaManage({ host, id, def, setDef, meKey, me, toast }: KindManageProps) {
   const doc = host.liveDoc();
-  const s = useQaLive(doc, id, def as QaDef);
+  const s = useQaLive(doc, id, def as QaDef, host.liveAuth?.());
   const [tab, setTab] = useState<Tab>("live");
   const [confirmOff, setConfirmOff] = useState(false);
   const d = def as QaDef;

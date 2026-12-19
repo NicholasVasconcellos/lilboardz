@@ -4,15 +4,19 @@
  * Keys in the engage doc's `responses` map (after `${activityId}|`):
  *   ${participantKey}|${questionId}   { t: "q", text }      the asker (core multi-item response)
  *   up|${questionId}|${participantKey} { t: "up" }         the voter; deleting it removes the vote
- *   mod|q|${questionId}               { t: "mod", status }  a facilitator; deleting it restores the default
- *   mod|hl|current                    { t: "hl", id }       a facilitator ("now answering")
+ *   mod|q|${questionId}               { t: "mod", status, sig? }  a facilitator; deleting it restores the default
+ *   mod|hl|current                    { t: "hl", id, sig? }       a facilitator ("now answering")
  * Every value is a ResponseEnvelope; entries of another revision are ignored.
+ * Bridges (web host, MCP) sign `mod` entries with the stamp key (stampAuth.ts) and, when they
+ * read, trust only signed ones: a participant can't approve, hide or highlight on the board.
+ * Phones have no key and read every entry (display only).
  */
 import { z } from "zod";
 import { KEY, cleanText, time } from "../text";
 import { byCodeUnit, parseEnvelope } from "./aggregate";
 import { MAX_PARTICIPANT_NAME, MAX_RESPONDENTS } from "./constants";
 import type { ActivityKind, AggregateCtx, ExportRow, ExtraEntry, KindActionCtx, ResponseEntry } from "./registry";
+import { STAMP_SIG_RE, type StampSeal } from "./stampAuth";
 import { CommonDef, type ResponseEnvelope } from "./types";
 
 z.config({ jitless: true });
@@ -69,8 +73,9 @@ export type QaSortMode = QaDef["sort"];
 export const QaQuestionData = z.object({ t: z.literal("q"), text: qaText });
 export type QaQuestionData = z.infer<typeof QaQuestionData>;
 export const QaVoteData = z.object({ t: z.literal("up") });
-export const QaModData = z.object({ t: z.literal("mod"), status: z.enum(["live", "answered", "hidden"]) });
-export const QaHighlightData = z.object({ t: z.literal("hl"), id: key.nullable() });
+const sig = z.string().regex(STAMP_SIG_RE).optional();
+export const QaModData = z.object({ t: z.literal("mod"), status: z.enum(["live", "answered", "hidden"]), sig });
+export const QaHighlightData = z.object({ t: z.literal("hl"), id: key.nullable(), sig });
 /** Every `data` shape a Q&A key may hold. Which one is allowed depends on the key. */
 export const QaResponse = z.discriminatedUnion("t", [QaQuestionData, QaVoteData, QaModData, QaHighlightData]);
 export type QaResponse = z.infer<typeof QaResponse>;
@@ -152,7 +157,12 @@ const byAnswered = (a: QaQuestion, b: QaQuestion) => (b.statusAt ?? 0) - (a.stat
 interface ReadOpts {
   revision: number;
   closedAt?: number | null;
+  /** Bridges: trust only `mod` entries signed with this seal. Phones read all (no key). */
+  seal?: StampSeal;
 }
+
+/** What a `mod` entry's signature covers (the seal adds session and activity). */
+export const qaModParts = (suffix: string, rev: number, at: number, value: string | null) => ["mod", suffix, rev, at, value ?? ""];
 
 /** Envelope with this revision, or null. */
 function envOf(v: unknown, revision: number): ResponseEnvelope | null {
@@ -170,6 +180,8 @@ const isVote = (d: unknown) => typeof d === "object" && d !== null && !Array.isA
  */
 export function qaCollect(def: QaDef, responses: readonly ResponseEntry[], extra: readonly ExtraEntry[], opts: ReadOpts): QaState {
   const late = (at: number) => opts.closedAt != null && at > opts.closedAt + QA_CLOSE_SKEW_MS;
+  const signed = (suffix: string, env: ResponseEnvelope, value: string | null, sig: unknown) =>
+    !opts.seal || opts.seal.verify(qaModParts(suffix, env.rev, env.at, value), sig);
   // 1. split by key shape
   const raw: QaQuestion[] = [];
   for (const { key: k, env } of responses) {
@@ -200,10 +212,10 @@ export function qaCollect(def: QaDef, responses: readonly ResponseEntry[], extra
       rawUp.push({ qid: parts[1]!, voter: parts[2]! });
     } else if (parts.length === 3 && parts[0] === "mod" && parts[1] === "q" && KEY.test(parts[2]!)) {
       const d = QaModData.safeParse(env.data);
-      if (d.success) status.set(parts[2]!, { status: d.data.status, at: env.at });
+      if (d.success && signed(qaKeys.status(parts[2]!), env, d.data.status, d.data.sig)) status.set(parts[2]!, { status: d.data.status, at: env.at });
     } else if (k === "mod|hl|current") {
       const d = QaHighlightData.safeParse(env.data);
-      if (d.success) hl = d.data.id;
+      if (d.success && signed(qaKeys.highlight, env, d.data.id, d.data.sig)) hl = d.data.id;
     }
   }
 
@@ -384,15 +396,20 @@ export const QA_OPS = ["approve", "hide", "answer", "restore", "highlight", "cle
 function applyOp(ctx: KindActionCtx<QaDef>, p: QaOp) {
   const c = ctx.collect();
   // Same view as the snapshot and the panel (late entries after Stop don't count).
-  const s = qaCollect(ctx.def, c.responses, c.extra, { revision: ctx.revision, closedAt: ctx.closedAt });
-  const env = (data: unknown) => ({ rev: ctx.revision, at: ctx.now, data });
+  const s = qaCollect(ctx.def, c.responses, c.extra, { revision: ctx.revision, closedAt: ctx.closedAt, seal: ctx.seal });
+  // Signed when the caller is a bridge (has the board's stamp key).
+  const env = (suffix: string, data: Record<string, unknown>, value: string | null) => {
+    const sig = ctx.seal?.sign(qaModParts(suffix, ctx.revision, ctx.now, value));
+    return { rev: ctx.revision, at: ctx.now, data: sig ? { ...data, sig } : data };
+  };
   const q = (id: string) => {
     const f = s.questions.find((x) => x.id === id);
     if (!f) throw new Error("unknown question");
     return f;
   };
-  const setStatus = (id: string, status: "live" | "answered" | "hidden") => ctx.setMod(qaKeys.status(id), env({ t: "mod", status }));
-  const setHl = (id: string | null) => ctx.setMod(qaKeys.highlight, env({ t: "hl", id }));
+  const setStatus = (id: string, status: "live" | "answered" | "hidden") =>
+    ctx.setMod(qaKeys.status(id), env(qaKeys.status(id), { t: "mod", status }, status));
+  const setHl = (id: string | null) => ctx.setMod(qaKeys.highlight, env(qaKeys.highlight, { t: "hl", id }, id));
   switch (p.op) {
     case "approve":
     case "restore":
@@ -431,7 +448,8 @@ function applyOp(ctx: KindActionCtx<QaDef>, p: QaOp) {
       return;
     }
     case "stamp_live":
-      for (const x of s.questions) if (x.status === "live" && !ctx.getMod(qaKeys.status(x.id))) setStatus(x.id, "live");
+      // statusAt null: no (trusted) status entry yet.
+      for (const x of s.questions) if (x.status === "live" && x.statusAt === null) setStatus(x.id, "live");
       return;
   }
 }
@@ -477,7 +495,7 @@ export const qaKind: ActivityKind<QaDef, QaQuestionData, QaResults> = {
   liveFields: ["title", "moderation", "upvotes", "sort", "maxPerPerson", "hideResults", "presenterCanAnswer"],
   defaults: () => QaDef.parse({ kind: "qa", title: "Questions?" }),
   aggregate: (def, responses, ctx: AggregateCtx) =>
-    qaResults(def, qaCollect(def, responses, ctx.extra, { revision: ctx.revision, closedAt: ctx.closedAt })),
+    qaResults(def, qaCollect(def, responses, ctx.extra, { revision: ctx.revision, closedAt: ctx.closedAt, seal: ctx.seal })),
   exportRows: qaExportRows,
   csvRows: qaCsvRows,
   check: (def, data) => (cleanQuestion(data.text, def.maxLength) ? true : "question is empty"),
