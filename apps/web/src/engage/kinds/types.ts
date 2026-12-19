@@ -193,6 +193,11 @@ export interface KindEditorCtx {
   reset(): void;
   /** Ask the user to confirm (app dialog). */
   confirm(message: string, confirmLabel: string, onConfirm: () => void): void;
+  /**
+   * Block Start with a short reason while the form holds an invalid edit it didn't save
+   * (null clears). Cleared when the editor closes.
+   */
+  setNotReady?(reason: string | null): void;
 }
 
 export interface ReviewProps {

@@ -4,7 +4,7 @@ import { registerKind } from "@open-board/schema/engage";
 import { testKind } from "@open-board/schema/engage/testkind";
 import { byText, click, flush, render } from "../../../test/render";
 import { ActivityOverlay, MAX_OVERLAYS, pickOverlays } from "./ActivityOverlay";
-import { setEmptyTitle } from "./emptyTitle";
+import { setEmptyTitle, setNotReady } from "./notReady";
 import { activityView, emptyView, fakeEditor, fakeHost, liveView, LINK, type FakeHost } from "./fakeHost";
 import type { EngageActivityView } from "../../../engage/hostTypes";
 
@@ -149,6 +149,34 @@ describe("ActivityOverlay", () => {
     const ui = { cardPin: { id: "shape:act1", item: 0, label: "1. Dark mode · Effort 20 · Impact 80 · 2 answers" } };
     out = render(<ActivityOverlay editor={{ ...editor, getUi: () => ui } as never} host={fakeHost(liveView({ activities: [activityView({})] }))} meKey="x" onEdit={vi.fn()} onAnswer={vi.fn()} />);
     expect(out.host.textContent).toContain("Pinned 1. Dark mode · Effort 20 · Impact 80 · 2 answers. Esc clears.");
+  });
+
+  it("Start is disabled with the kind's reason while its form is invalid; the title reason wins (#121)", () => {
+    const { el, host } = mount({ state: "draft" });
+    const id = host.getView().activities[0]!.id;
+    const start = () => el.querySelector<HTMLButtonElement>(`button[aria-label="Start activity: ${TITLE}"]`)!;
+    act(() => setNotReady(id, "kind", "Fix the items"));
+    expect(start().disabled).toBe(true);
+    expect(start().title).toBe("Fix the items");
+    act(() => setEmptyTitle(id, true));
+    expect(start().title).toBe("Add a question");
+    act(() => setEmptyTitle(id, false));
+    expect(start().title).toBe("Fix the items");
+    act(() => setNotReady(id, "kind", null));
+    expect(start().disabled).toBe(false);
+    expect(start().title).toBe("");
+  });
+
+  it("Reopen is disabled too while the editor holds invalid rows (#121)", () => {
+    const { el, host } = mount({ state: "closed" });
+    const id = host.getView().activities[0]!.id;
+    const reopen = () => el.querySelector<HTMLButtonElement>(`button[aria-label="Reopen activity: ${TITLE}"]`)!;
+    expect(reopen().disabled).toBe(false);
+    act(() => setNotReady(id, "kind", "Fix the items"));
+    expect(reopen().disabled).toBe(true);
+    expect(reopen().title).toBe("Fix the items");
+    act(() => setNotReady(id, "kind", null));
+    expect(reopen().disabled).toBe(false);
   });
 
   it("aria-labels include the title", () => {

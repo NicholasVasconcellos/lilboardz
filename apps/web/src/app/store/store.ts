@@ -172,6 +172,13 @@ export class BoardStore {
     if (!ThemeId.safeParse(id).success) return;
     this.transact(() => this.meta.set(THEME_META_KEY, id));
   }
+  /** Name, icon and theme, as saved in a version. */
+  metaSnapshot(): VersionMeta {
+    const meta: VersionMeta = { name: this.getName(), icon: this.getIcon() };
+    const theme = this.getThemeId();
+    if (theme) meta.theme = theme;
+    return meta;
+  }
   /** Board default styles for new objects (validated; bad remote values read as {}). */
   getStyleDefaults(): StyleDefaults {
     return parseStyleDefaults(this.meta.get(STYLE_DEFAULTS_META_KEY));
@@ -186,13 +193,6 @@ export class BoardStore {
       if (empty) this.meta.delete(STYLE_DEFAULTS_META_KEY);
       else this.meta.set(STYLE_DEFAULTS_META_KEY, v);
     });
-  }
-  /** Name, icon and theme, as saved in a version. */
-  metaSnapshot(): VersionMeta {
-    const meta: VersionMeta = { name: this.getName(), icon: this.getIcon() };
-    const theme = this.getThemeId();
-    if (theme) meta.theme = theme;
-    return meta;
   }
   subscribeMeta(l: () => void) {
     this.metaListeners.add(l);

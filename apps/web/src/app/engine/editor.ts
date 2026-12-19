@@ -93,6 +93,8 @@ const TYPE_NAMES: Record<StyleType, string> = { sticky: "sticky notes", geo: "sh
 export interface EditorOptions {
   /** Per-device default styles (default: the localStorage-backed store). */
   styleDefaults?: StyleDefaultsStore;
+  /** Pan and zoom only (version preview). Never writes. */
+  readOnly?: boolean;
 }
 
 export interface Styles {
@@ -399,10 +401,10 @@ export class Editor {
   /** Suspended: no keys, clipboard, rendering or theme changes (another editor is on screen). */
   private suspended = false;
 
-  constructor(readonly store: BoardStore, readonly container: HTMLElement, opts: EditorOptions & { readOnly?: boolean } = {}) {
+  constructor(readonly store: BoardStore, readonly container: HTMLElement, opts: EditorOptions = {}) {
+    this.styleDefaults = opts.styleDefaults ?? defaultStyleDefaults;
     this.readOnly = !!opts.readOnly;
     if (this.readOnly) this.tool = "hand";
-    this.styleDefaults = opts.styleDefaults ?? defaultStyleDefaults;
     this.sceneCanvas = document.createElement("canvas");
     this.overlayCanvas = document.createElement("canvas");
     for (const c of [this.sceneCanvas, this.overlayCanvas]) {
