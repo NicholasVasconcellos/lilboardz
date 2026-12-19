@@ -89,7 +89,7 @@ There's a short tutorial on a practice board, with about 15 lessons of a minute 
 
 ## AI agents (MCP)
 
-`packages/mcp` is an [MCP](https://modelcontextprotocol.io) server, so Claude, ChatGPT, Cursor and other MCP clients can read and edit boards. It can do what the app does, from shapes and comments to themes, versions and live activities. In code mode the model writes one short script instead of making dozens of tool calls. You can undo any change an AI makes.
+`packages/mcp` is an [MCP](https://modelcontextprotocol.io) server, so Claude, Cursor and other MCP clients that run a local server can read and edit boards. It can do what the app does, from shapes and comments to themes, versions and live activities. In code mode the model writes one short script instead of making dozens of tool calls. You can undo any change an AI makes.
 
 Setup is in [packages/mcp/README.md](packages/mcp/README.md).
 
