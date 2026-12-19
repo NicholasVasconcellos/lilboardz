@@ -6,7 +6,7 @@
 import { BoardStore, bounds, type AnchorInput, type Binding, type ConnectEnds, type BoardInfo, type ShapeInput, type ShapePatch, type Bounds } from './store.js';
 import { BoardError } from '../errors.js';
 import { SHAPE_TYPES, WORLD_LIMIT, createShapeId, hasGeoKind, parseProps, shapeKinds, type ShapeKind, type ShapeRecord, type ShapeType } from '../schema.js';
-import type { CommentAuthor } from '@open-board/schema';
+import type { CommentAuthor, StoredDef } from '@open-board/schema';
 import {
   DEFAULT_THEME_ID, anchorDirection, applyStyleDefaults, beginSegmentDrag, cardinal, elbowLayout, getTheme, lanesFromPage, lanesToPage, manualRouteFits, mapLanes,
   MAX_ROUTE_LANES, mergeStyleDefaults, patchStyleDefaults, resolveStyleDefaults, routeFromLanes, themeStyleDefaults, THEMES, themePatch,
@@ -729,7 +729,12 @@ export class BoardApi {
     const size = getKind((def as { kind?: unknown } | null)?.kind)?.size;
     if (o.w !== undefined || size) props.w = o.w ?? size!.w;
     if (o.h !== undefined || size) props.h = o.h ?? size!.h;
-    return this.create({ type: 'activity', x, y, parentId: o.parentId, props })[0]!;
+    const id = this.create({ type: 'activity', x, y, parentId: o.parentId, props })[0]!;
+    // A card with many items (scale, ranking) starts tall enough for them, as the web editor grows it.
+    const stored = this.get(id).props as { h: number; def: StoredDef };
+    const h = o.h === undefined ? getKind(stored.def.kind)?.minHeight?.(stored.def) ?? 0 : 0;
+    if (h > stored.h) this.store.update({ id, props: { h } });
+    return id;
   }
 
   /**
