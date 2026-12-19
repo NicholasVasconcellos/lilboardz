@@ -6,6 +6,7 @@
  * merged first and peers get one sync instead of a stream of partial states.
  */
 import { WebrtcProvider } from "y-webrtc";
+import { chunkingWrtc } from "@open-board/schema/chunk";
 import { Awareness } from "y-protocols/awareness";
 import type { BoardStore } from "../app/store";
 import { loadUser, MAX_SELECTION, readPeers, saveUser, type Peer, type PeerUser, type PresenceState } from "./presence";
@@ -84,7 +85,13 @@ export class LiveSync {
     if (this.destroyed) return;
     const { roomName, password, signaling } = await roomOptions(this.boardId, this.opts.signalingEnv);
     if (this.destroyed) return;
-    this.provider = new WebrtcProvider(roomName, this.store.doc, { password, signaling, awareness: this.awareness });
+    this.provider = new WebrtcProvider(roomName, this.store.doc, {
+      password,
+      signaling,
+      awareness: this.awareness,
+      // Big messages (versions, first sync of a big board) go in chunks: Chrome caps one at 256 KiB.
+      peerOpts: { wrtc: chunkingWrtc() },
+    });
     this.provider.on("peers", this.refresh);
     this.refresh();
   }

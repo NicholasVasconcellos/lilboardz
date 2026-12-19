@@ -16,6 +16,7 @@
     "./themes/classic": "./src/themes/classic.ts",
     "./themes/dark": "./src/themes/dark.ts",
     "./versions": "./src/versions.ts",
+    "./chunk": "./src/chunk.ts",
     "./*": "./src/*.ts"
   },
   "scripts": {
