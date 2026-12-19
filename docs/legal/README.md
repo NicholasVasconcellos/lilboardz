@@ -6,7 +6,6 @@
 - [Trademarks and comparisons](TRADEMARKS.md)
 - [Miro paste notes](MIRO_PASTE.md) (internal rules for the clipboard feature)
 
-These are drafts, not legal advice. `{PLACEHOLDERS}` must be filled before launch:
-{OPERATOR} {CONTACT_EMAIL} {PRIVACY_EMAIL} {ABUSE_EMAIL} {GOVERNING_LAW} {LAST_UPDATED}
+These are drafts, not legal advice. Before launch, replace `{CONTACT_EMAIL}`, `{PRIVACY_EMAIL}` and `{ABUSE_EMAIL}` with the project email.
 
 The site footer should link Privacy, Terms, Content policy, License and third-party notices (`THIRD_PARTY_NOTICES.txt`, built by `scripts/check-licenses.mjs`).
