@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit -p . && vite build && node scripts/check-join-bundle.mjs",
+    "build": "tsc --noEmit -p . && vite build && node scripts/check-join-bundle.mjs && node ../../scripts/check-licenses.mjs --notices dist/THIRD_PARTY_NOTICES.txt",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --passWithNoTests",

@@ -55,6 +55,18 @@ describe('ranking over MCP', () => {
     }
   });
 
+  it('card height fits the items (96 + 44 per item); a given h is kept', async () => {
+    const { alice, doc } = await ctx();
+    const items = (n: number) => Array.from({ length: n }, (_, i) => `Item ${i + 1}`);
+    const h = async (n: number, extra: object = {}) => {
+      const r = await alice('create_activity', { def: { kind: 'ranking', title: 'Q', items: items(n) }, ...extra });
+      return doc.getMap<any>('records').get(r.data.activity.id).toJSON().props.h;
+    };
+    expect(await h(2)).toBe(360);
+    expect(await h(10)).toBe(536);
+    expect(await h(10, { h: 300 })).toBe(300);
+  });
+
   it('worked example, errors, partial, replace, anonymity, reset and export', async () => {
     const { alice, carol, bob, engage, doc } = await ctx();
     const created = await alice('create_activity', { def: { kind: 'ranking', title: 'Q', items: ['A', 'B', 'C'], anonymous: false } });
