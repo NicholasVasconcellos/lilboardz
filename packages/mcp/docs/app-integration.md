@@ -1,5 +1,7 @@
 # What the app must provide for `http` mode (self-hosted)
 
+> Status: not built yet. The Lil Boardz app in this repo is static and syncs peer to peer. It has no sync server, auth server or internal API, so `http` and `stdio` modes have nothing to connect to today. Use `link` mode with the public app. This page is the contract a server must meet; the MCP side is built and tested against it (`test/hocuspocus.test.ts`).
+
 The MCP server talks to the app in three ways.
 
 ## 1. OAuth authorization server (the app)
@@ -15,7 +17,7 @@ The MCP server talks to the app in three ways.
 - Supports PKCE.
 - Supports Client ID Metadata Documents, which ChatGPT and Claude use. Dynamic Client Registration is optional; MCP 2026-07-28 deprecates it.
 - A consent screen shows the client name and the scopes, and lets the user restrict access to specific boards.
-- Better Auth (already in the stack) has OIDC/MCP provider plugins that cover this.
+- Better Auth has OIDC/MCP provider plugins that cover this.
 - Personal access tokens for CLI use are the same JWTs with a long expiry and a `jti` that can be revoked.
 
 ## 2. Internal REST API (authenticated with the service token)

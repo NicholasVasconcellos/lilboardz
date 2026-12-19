@@ -19,6 +19,8 @@ export const MIN_SCALE_STEPS = 2;
 export const MAX_SCALE_STEPS = 10;
 export const DEFAULT_SCALE_STEPS = 5;
 export const MAX_SCALE_FACE_STEPS = 5;
+/** Card height that fits `n` statements (plan 05, 3.1: 104 + 72 per statement + 48). */
+export const scaleCardHeight = (n: number) => 104 + 72 * Math.max(1, n) + 48;
 export const SCALE_STYLES = ["numbers", "stars", "faces"] as const;
 export type ScaleStyle = (typeof SCALE_STYLES)[number];
 /** Statement colors by position (board color names, so themes restyle them). */
@@ -370,4 +372,5 @@ export const scaleKind: ActivityKind<ScaleDef, ScaleResponse, ScaleResults> = {
     },
     responses: [{ ratings: { s1: 4, s2: 5 } }, { ratings: { s1: 2 } }, { ratings: { s2: 3 } }],
   },
+  minHeight: (def) => scaleCardHeight(Array.isArray(def.statements) ? def.statements.length : 0),
 };

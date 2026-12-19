@@ -14,6 +14,8 @@ import { CommonDef } from "./types";
 export const MIN_RANK_ITEMS = 2;
 export const MAX_RANK_ITEMS = 10;
 export const MAX_RANK_ITEM_TEXT = 80;
+/** Card height for `n` items (plan 06, 3.1 sizing rule: 96 + 44 per item). */
+export const rankingCardHeight = (n: number) => 96 + 44 * n;
 export const RANK_ITEM_ID_LEN = 6;
 /** No "|" so ids can never collide with response key parts. */
 export const RANK_ITEM_ID = /^[A-Za-z0-9]{1,16}$/;
@@ -375,4 +377,5 @@ export const rankingKind: ActivityKind<RankingDef, RankingResponse, RankingResul
     },
     responses: [{ order: ["srch01", "offl02", "dark03"] }, { order: ["offl02", "srch01", "dark03"] }, { order: ["srch01", "dark03", "offl02"] }],
   },
+  minHeight: (def) => rankingCardHeight(Array.isArray(def.items) ? def.items.length : 0),
 };

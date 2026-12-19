@@ -55,6 +55,14 @@ describe("join page screens", () => {
     expect(j.text()).toContain("Ask the host for a new link, or scan the QR code again.");
   });
 
+  it("footer links the privacy policy, on a bad link too", () => {
+    const j = mount({ engageId: null });
+    const a = j.host.querySelector<HTMLAnchorElement>(".ob-join-foot a")!;
+    expect(a.textContent).toBe("Privacy");
+    expect(a.getAttribute("href")).toBe("https://github.com/NicholasVasconcellos/lilboardz/blob/main/docs/legal/PRIVACY.md");
+    expect(a.rel).toContain("noopener");
+  });
+
   it("valid hash, empty doc: J1, the slow line after 8 s, J2 after 20 s, Try again retries", () => {
     const j = mount();
     expect(j.h1()).toBe("Connecting");
