@@ -121,6 +121,8 @@ More in the [self-hosting page](https://lilboardz.com/self-hosted-whiteboard/).
 
 ## Develop
 
+Use Node 22, the version CI uses (`.nvmrc`; `nvm use` picks it). Newer Node works too.
+
 ```sh
 npm install
 npm run dev
