@@ -263,8 +263,9 @@ const DOC_ATTRS: EmbedFrameAttrs = {
   referrerPolicy: "strict-origin-when-cross-origin",
   fullscreen: true,
 };
+// No allow-forms (#194): a framed page can't natively submit a form (fake sign-in). Script-driven forms still work.
 const WEB_ATTRS: EmbedFrameAttrs = {
-  sandbox: "allow-scripts allow-same-origin allow-forms allow-popups",
+  sandbox: "allow-scripts allow-same-origin allow-popups",
   allow: "",
   referrerPolicy: "no-referrer",
   fullscreen: false,
