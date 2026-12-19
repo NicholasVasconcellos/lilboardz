@@ -142,6 +142,21 @@ describe('qa over MCP', () => {
     expect(r.data.activity.state).toBe('closed');
   });
 
+  it('moderation entries written by a phone are ignored; kind_op entries are signed and count (#138)', async () => {
+    const a = await ctx({ moderation: true });
+    await a.start();
+    const q1 = (await a.ask(a.carol, 'Approve me')).data.questionId;
+    const phone = a.phone();
+    phone.responses.set(`${a.id}|mod|q|${q1}`, { rev: 0, at: Date.now(), data: { t: 'mod', status: 'live' } });
+    phone.responses.set(`${a.id}|mod|hl|current`, { rev: 0, at: Date.now(), data: { t: 'hl', id: q1 } });
+    let r = await a.results();
+    expect(r.data.questions.map((q: any) => q.status)).toEqual(['pending']);
+    expect(r.data.results).toMatchObject({ current: null, counts: { pending: 1, live: 0 } });
+    r = await a.op({ op: 'approve', questionId: q1 });
+    expect(r.data.results.counts).toMatchObject({ pending: 0, live: 1 });
+    expect((phone.responses.get(`${a.id}|mod|q|${q1}`) as any).data.sig).toMatch(/^[0-9a-f]{32}$/);
+  });
+
   it('kind_op on a card of another kind errors', async () => {
     const a = await ctx();
     // a joincard is not an activity at all

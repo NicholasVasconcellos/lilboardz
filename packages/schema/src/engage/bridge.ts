@@ -344,6 +344,7 @@ export function stampActivity(
   const c = engage.collect(id, { def });
   if (!c) return 0;
   const s = engage.session();
+  if (opts.auth && !s) return 0; // nothing to sign with: write nothing rather than unsigned stamps
   const seal = opts.auth && s ? opts.auth.seal(s.id, id) : undefined;
   let writes: Array<{ key: string; value: unknown; replace?: boolean }>;
   try {

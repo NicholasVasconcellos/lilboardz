@@ -15,7 +15,7 @@ import { BoardStore } from './board/store.js';
 import type { BoardBackend, EngageHandle } from './board/backend.js';
 import {
   EngageDoc, OpenTimes, boardViewOf, closeActivity, closeAll, closeOverdue, nextSnapshot, openActivity, peersOf, recordReveal, revealActivity, stampActivity, stampAuth,
-  syncDefs, syncMedia, writeResults, type ActivitySnapshot, type EngageLink, type StoredDef,
+  syncDefs, syncMedia, writeResults, type ActivitySnapshot, type EngageLink, type StampAuth, type StoredDef,
 } from '@open-board/schema/engage';
 import { createEngageId, randomId } from '@open-board/schema';
 import { ROLE_RANK, SCOPES, type Principal, type Role } from './auth/principal.js';
@@ -78,6 +78,8 @@ export interface EngageContext {
   /** The live session's engage doc, or null when no session is live. */
   readonly engage: EngageDoc | null;
   readonly handle: EngageHandle | null;
+  /** This board's stamp key (signs and checks bridge-only entries: quiz stamps, Q&A moderation). */
+  readonly auth: StampAuth;
   /** True when this call may write (bridge, session state). */
   readonly canWrite: boolean;
   /** A fresh read-only view of the live board. */
@@ -360,7 +362,7 @@ export class BoardService {
       };
       const svc = this;
       const ctx: EngageContext = {
-        collab, me, canWrite,
+        collab, me, canWrite, auth,
         get link() { return link; },
         get engage() { return engage; },
         get handle() { return handle; },

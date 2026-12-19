@@ -37,7 +37,7 @@ export function setModeration(def: QaDef, on: boolean, onChange: (d: QaDef) => v
 /** Questions waiting for review in the live session (0 without one). */
 export function pendingCount(def: QaDef, host?: EngageHostApi, id?: string): number {
   const doc = host && id ? host.liveDoc() : null;
-  const s = doc && id ? qaLive(doc, id, def) : null;
+  const s = doc && id ? qaLive(doc, id, def, host?.liveAuth?.()) : null;
   return s ? s.questions.filter((q) => q.status === "pending").length : 0;
 }
 

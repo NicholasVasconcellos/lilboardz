@@ -213,7 +213,7 @@ Validation and blocked states (composer button or sheet message):
 | Sent less than 5 s ago | Send disabled with "Wait a moment…" until 5 s passed |
 | Q&A full (`QA_MAX_QUESTIONS`) | "This Q&A is full. You can still upvote." |
 | Closed | Bar text "The Q&A is closed." Vote buttons disabled. Lists stay readable. |
-| Results hidden | Questions tab shows "The host is collecting questions. You'll see your own under Mine." No vote buttons. Banner still shows. |
+| Results hidden | Questions tab shows "The host is collecting questions. You'll see your own under Mine." No vote buttons. Banner still shows. Own status is a result too (#138): no status chips in Mine, no "Your question was answered" announcement, no counts on the Questions and Answered tabs, Withdraw on every own question. All back when results are shown (no late announcement). |
 | Reset happened | Lists empty. If I had unsent or pending questions: toast "The Q&A was restarted. Ask again if you still want to." |
 | Offline | 01's offline banner. Questions and votes are written locally and marked "Will send when you're back online" in Mine. |
 | Empty list | "No questions yet. Be the first to ask." / Answered: "Nothing answered yet." / Mine: "You haven't asked anything yet." |
@@ -772,6 +772,10 @@ Security and abuse:
   including `mod` entries (approve their own question, hide others) and other people's keys. The read caps
   bound the damage; they don't prevent it. Help text for "Review questions first" must not promise more than
   "hidden until a host approves". See open question 3 for hardening.
+  Done (#138): bridges (web host, MCP) sign `mod` entries with the stamp key (`stampAuth.ts`, as quiz
+  stamps) and trust only signed ones, so the board card, the Questions panel and MCP ignore forged ones.
+  Phones have no key and still show forged entries to that phone. A participant can still replay an older
+  signed entry of the same question and revision (e.g. back to "live" after a hide).
 - Pending and hidden text stays out of the board snapshot, but it is in the engage doc, readable by any
   participant who inspects it. Moderation hides, it does not keep secrets. Say so in the editor help:
   "Hidden questions are not shown, but they are not deleted."
