@@ -5,9 +5,7 @@
  * Join bundle: no imports from src/app or the canvas drawer.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import {
-  reconcileOrder, shuffledItems, MAX_RANK_ITEMS, RANK_ITEM_ID, RankingResponse, type RankingDef, type RankingResults,
-} from "@open-board/schema/engage";
+import { reconcileOrder, shuffledItems, MAX_RANK_ITEMS, RANK_ITEM_ID, RankingResponse, type RankingDef, type RankingResults } from "@open-board/schema/engage/ranking";
 import type { KindJoinUI, ParticipantProps, ParticipantSentProps } from "../types";
 import { RankingResultsList } from "./Results";
 import { addToOrder, move, removeFromOrder } from "./reorder";

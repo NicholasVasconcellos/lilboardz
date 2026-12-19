@@ -3,7 +3,7 @@
  * place (FLIP, 300 ms) unless the user prefers reduced motion. Text nodes only.
  */
 import { useLayoutEffect, useRef } from "react";
-import { formatAvg, rankingView, rankLabel, type RankingDef, type RankingResults } from "@open-board/schema/engage";
+import { formatAvg, rankingView, rankLabel, type RankingDef, type RankingResults } from "@open-board/schema/engage/ranking";
 import "./ranking.css";
 
 export const answeredText = (n: number) => `${n} answered`;

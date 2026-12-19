@@ -4,7 +4,7 @@
  * deleted on load. The only implementation of that list: the board's host and the join
  * page (`join/identity.ts`) both use it. No app imports.
  */
-import { BOARD_ID_RE } from "@open-board/schema";
+import { BOARD_ID_RE } from "@open-board/schema/room";
 
 export const SEEN_KEY = "open-board:engage:seen";
 export const AUTOSTART_KEY = "open-board:engage:autostart";

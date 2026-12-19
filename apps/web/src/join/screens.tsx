@@ -3,7 +3,7 @@
  * takes focus when the screen mounts. All text is rendered as React text nodes.
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { MAX_PARTICIPANT_NAME } from "@open-board/schema";
+import { MAX_PARTICIPANT_NAME } from "@open-board/schema/engage/constants";
 import { initials } from "../sync/presence";
 import { cleanName } from "./identity";
 
