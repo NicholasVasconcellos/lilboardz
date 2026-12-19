@@ -2,7 +2,7 @@
  * BoardStore: one Y.Doc per board, laid out as described in @open-board/schema.
  *
  *   doc.getMap(ROOT_MAP): id -> Y.Map of flat record fields (props/meta whole JSON)
- *   doc.getMap(META_MAP): { schemaVersion, name }
+ *   doc.getMap(META_MAP): { schemaVersion, name, icon?, theme?, styleDefaults? }
  *
  * Every record read from the doc goes through parseRecord; invalid records are
  * ignored (kept out of the cache). Local writes use LOCAL_ORIGIN so only they
@@ -10,10 +10,17 @@
  */
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
+import { sameJson, type RestorePlan, type VersionMeta } from "@open-board/schema/versions";
 import {
-  MAX_RECORDS, MAX_TOTAL_POINTS, META_MAP, ROOT_MAP, SCHEMA_VERSION, isShape, parseRecord,
-  type AnyRecord, type BindingRecord, type ShapeRecord,
+  MAX_BOARD_NAME, MAX_RECORDS, MAX_TOTAL_POINTS, MAX_TOTAL_SVG_BYTES, META_MAP, ROOT_MAP, SCHEMA_VERSION, STYLE_DEFAULTS_META_KEY, THEME_META_KEY, ThemeId, isShape, parseRecord,
+  parseBoardIcon, parseBoardName, parseStyleDefaults, type AnyRecord, type StyleDefaults, type BoardIcon, type BindingRecord, type ShapeRecord,
 } from "@open-board/schema";
+
+import { BRIDGE_ORIGIN, writeResults } from "@open-board/schema/engage";
+import { StoredSnapshot, type ActivitySnapshot } from "@open-board/schema";
+
+/** Origin of engage bridge writes (activity `results`). Not tracked by the undo manager. */
+export { BRIDGE_ORIGIN };
 
 export const LOCAL_ORIGIN = Symbol("open-board-local");
 export const INIT_ORIGIN = Symbol("open-board-init");
@@ -40,7 +47,7 @@ export interface StoreOptions {
   doc?: Y.Doc;
 }
 
-export const MAX_NAME = 200;
+export const MAX_NAME = MAX_BOARD_NAME;
 
 /**
  * A multi-write undo step (a drag, a text edit). Writes passed `{ merge: step }`
@@ -71,6 +78,8 @@ export class BoardStore {
   private limitListeners = new Set<(count: number) => void>();
   /** Draw points across all cached records (capped at MAX_TOTAL_POINTS). */
   private points = 0;
+  /** Icon SVG text across all cached records (capped at MAX_TOTAL_SVG_BYTES). */
+  private svgBytes = 0;
   /** Remote records left out because the board was full; retried when space frees up. */
   private overLimit = new Set<string>();
 
@@ -134,11 +143,56 @@ export class BoardStore {
 
   // ---------- meta ----------
   getName(): string {
-    const n = this.meta.get("name");
-    return typeof n === "string" ? n.slice(0, MAX_NAME) : "";
+    return parseBoardName(this.meta.get("name"));
+  }
+  /** Icon id shown before the board title ("" = none). Legacy emoji read as their id. */
+  getIcon(): BoardIcon | "" {
+    return parseBoardIcon(this.meta.get("icon"));
+  }
+  setIcon(icon: BoardIcon | "") {
+    this.transact(() => {
+      if (icon) this.meta.set("icon", icon);
+      else this.meta.delete("icon");
+    });
   }
   setName(name: string) {
     this.transact(() => this.meta.set("name", name.slice(0, MAX_NAME)));
+  }
+  /** Board theme id (raw; resolve with getTheme, unknown ids mean the default). */
+  getThemeId(): string | undefined {
+    const t = this.meta.get(THEME_META_KEY);
+    return ThemeId.safeParse(t).success ? (t as string) : undefined;
+  }
+  /** Theme for a brand-new board: not an undo step. */
+  initThemeId(id: string) {
+    if (!ThemeId.safeParse(id).success) return;
+    this.doc.transact(() => this.meta.set(THEME_META_KEY, id), INIT_ORIGIN);
+  }
+  setThemeId(id: string) {
+    if (!ThemeId.safeParse(id).success) return;
+    this.transact(() => this.meta.set(THEME_META_KEY, id));
+  }
+  /** Name, icon and theme, as saved in a version. */
+  metaSnapshot(): VersionMeta {
+    const meta: VersionMeta = { name: this.getName(), icon: this.getIcon() };
+    const theme = this.getThemeId();
+    if (theme) meta.theme = theme;
+    return meta;
+  }
+  /** Board default styles for new objects (validated; bad remote values read as {}). */
+  getStyleDefaults(): StyleDefaults {
+    return parseStyleDefaults(this.meta.get(STYLE_DEFAULTS_META_KEY));
+  }
+  /** Replace the board's default styles (an undo step). Empty removes the key. */
+  setStyleDefaults(d: StyleDefaults) {
+    const v = parseStyleDefaults(d);
+    const empty = Object.keys(v).length === 0;
+    const cur = this.meta.get(STYLE_DEFAULTS_META_KEY);
+    if (empty ? cur === undefined : JSON.stringify(cur) === JSON.stringify(v)) return;
+    this.transact(() => {
+      if (empty) this.meta.delete(STYLE_DEFAULTS_META_KEY);
+      else this.meta.set(STYLE_DEFAULTS_META_KEY, v);
+    });
   }
   subscribeMeta(l: () => void) {
     this.metaListeners.add(l);
@@ -197,7 +251,7 @@ export class BoardStore {
     if (n) for (const l of this.rejectListeners) l(n);
   }
 
-  /** Called with the number of records left out because the board hit MAX_RECORDS or MAX_TOTAL_POINTS. */
+  /** Called with the number of records left out because the board hit MAX_RECORDS, MAX_TOTAL_POINTS or MAX_TOTAL_SVG_BYTES. */
   subscribeLimit(l: (count: number) => void) {
     this.limitListeners.add(l);
     return () => this.limitListeners.delete(l);
@@ -216,13 +270,19 @@ export class BoardStore {
   private fits(rec: AnyRecord, prev: AnyRecord | undefined): boolean {
     if (!prev && this.cache.size >= MAX_RECORDS) return false;
     const grow = pointsOf(rec) - (prev ? pointsOf(prev) : 0);
-    return grow <= 0 || this.points + grow <= MAX_TOTAL_POINTS;
+    if (grow > 0 && this.points + grow > MAX_TOTAL_POINTS) return false;
+    const svgGrow = svgBytesOf(rec) - (prev ? svgBytesOf(prev) : 0);
+    return svgGrow <= 0 || this.svgBytes + svgGrow <= MAX_TOTAL_SVG_BYTES;
   }
 
   private setCached(id: string, rec: AnyRecord) {
     const prev = this.cache.get(id);
-    if (prev) this.points -= pointsOf(prev);
+    if (prev) {
+      this.points -= pointsOf(prev);
+      this.svgBytes -= svgBytesOf(prev);
+    }
     this.points += pointsOf(rec);
+    this.svgBytes += svgBytesOf(rec);
     this.cache.set(id, rec);
   }
 
@@ -230,11 +290,32 @@ export class BoardStore {
     const prev = this.cache.get(id);
     if (!prev) return;
     this.points -= pointsOf(prev);
+    this.svgBytes -= svgBytesOf(prev);
     this.cache.delete(id);
   }
 
-  /** Create or replace records. Invalid records are skipped (and reported). */
-  put(records: readonly AnyRecord[], opts?: { merge?: MergeOpt }): number {
+  /**
+   * Private mode tag (see @open-board/schema/collab): new shapes get it in
+   * meta.private. A re-put of a tagged shape keeps its tag (tools re-put the
+   * record they made, which never had it).
+   */
+  privateTag: { session: string; key: string } | null = null;
+
+  private tagPrivate(rec: AnyRecord, prev: AnyRecord | undefined): AnyRecord {
+    if (!rec.id.startsWith("shape:") || !("meta" in rec)) return rec;
+    const meta = (rec.meta ?? {}) as Record<string, unknown>;
+    if ("private" in meta) return rec;
+    const prevTag = prev && "meta" in prev ? (prev.meta as Record<string, unknown> | undefined)?.private : undefined;
+    const tag = prev ? prevTag : this.privateTag;
+    if (!tag) return rec;
+    return { ...rec, meta: { ...meta, private: tag } } as AnyRecord;
+  }
+
+  /**
+   * Create or replace records. Invalid records are skipped (and reported).
+   * `raw` writes records as given: no private-mode tag (version restore).
+   */
+  put(records: readonly AnyRecord[], opts?: { merge?: MergeOpt; raw?: boolean }): number {
     let rejected = 0;
     let full = 0;
     this.transact(() => {
@@ -251,13 +332,14 @@ export class BoardStore {
         }
         this.notePrev(valid.id);
         const existing = this.records.get(valid.id);
-        if (existing) this.writeFields(existing, valid, this.cache.get(valid.id));
+        const tagged = opts?.raw ? valid : this.tagPrivate(valid, existing ? this.cache.get(valid.id) : undefined);
+        if (existing) this.writeFields(existing, tagged, this.cache.get(valid.id), opts?.raw);
         else {
           const ymap = new Y.Map<unknown>();
-          for (const [k, v] of Object.entries(valid)) ymap.set(k, v);
+          for (const [k, v] of Object.entries(tagged)) ymap.set(k, v);
           this.records.set(valid.id, ymap);
         }
-        this.setCached(valid.id, valid);
+        this.setCached(valid.id, tagged);
       }
     }, opts);
     this.reportRejected(rejected);
@@ -279,8 +361,8 @@ export class BoardStore {
         const ymap = this.records.get(id);
         if (!cur || !ymap) continue;
         const next: Record<string, unknown> = { ...cur, ...patch };
-        if (patch.props) next.props = { ...(cur as { props?: object }).props, ...patch.props };
-        if (patch.meta) next.meta = { ...(cur as { meta?: object }).meta, ...patch.meta };
+        if (patch.props) next.props = dropUndefined({ ...(cur as { props?: object }).props, ...patch.props });
+        if (patch.meta) next.meta = dropUndefined({ ...(cur as { meta?: object }).meta, ...patch.meta });
         next.id = cur.id;
         const valid = parseRecord(next);
         if (!valid) {
@@ -324,14 +406,52 @@ export class BoardStore {
     }, opts);
   }
 
-  private writeFields(ymap: Y.Map<unknown>, rec: AnyRecord, prev?: AnyRecord) {
+  /**
+   * Apply a version restore plan as one local transaction (one undo step):
+   * deletes, then raw puts, then board meta. Returns the records left out (invalid or over the caps).
+   */
+  restore(plan: RestorePlan): number {
+    let left = 0;
+    this.transact(() => {
+      this.delete(plan.deletes);
+      if (plan.puts.length) left = this.put(plan.puts, { raw: true });
+      const m = plan.meta;
+      if (m) {
+        if (m.name !== this.getName()) this.meta.set("name", m.name.slice(0, MAX_NAME));
+        if (m.icon !== this.getIcon()) {
+          if (m.icon) this.meta.set("icon", m.icon);
+          else this.meta.delete("icon");
+        }
+        if ((m.theme ?? "") !== (this.getThemeId() ?? "")) {
+          if (m.theme && ThemeId.safeParse(m.theme).success) this.meta.set(THEME_META_KEY, m.theme);
+          else this.meta.delete(THEME_META_KEY);
+        }
+      }
+    });
+    return left;
+  }
+
+  /** `anyOrder`: `rec` may order object keys differently from the board (a decoded version), so compare canonically. */
+  private writeFields(ymap: Y.Map<unknown>, rec: AnyRecord, prev?: AnyRecord, anyOrder = false) {
     const p = prev as Record<string, unknown> | undefined;
     for (const [k, v] of Object.entries(rec)) {
       if (p && p[k] === v) continue;
-      if (p && typeof v === "object" && v !== null && JSON.stringify(p[k]) === JSON.stringify(v)) continue;
+      if (p && typeof v === "object" && v !== null && (anyOrder ? sameJson(p[k], v) : JSON.stringify(p[k]) === JSON.stringify(v))) continue;
       ymap.set(k, v);
     }
     for (const k of ymap.keys()) if (!(k in rec)) ymap.delete(k);
+  }
+
+  /**
+   * Write an activity card's results snapshot (or null) with BRIDGE_ORIGIN: outside
+   * undo, its own key on the record map (so it never races `props`). No write when
+   * equal. False when the record is not a cached activity or the snapshot is invalid.
+   */
+  setResults(id: string, snap: ActivitySnapshot | null): boolean {
+    const cur = this.cache.get(id);
+    if (!cur || !("type" in cur) || cur.type !== "activity") return false;
+    if (snap !== null && !StoredSnapshot.safeParse(snap).success) return false;
+    return writeResults(this.doc, id, snap, BRIDGE_ORIGIN);
   }
 
   // ---------- undo ----------
@@ -364,7 +484,8 @@ export class BoardStore {
    */
   private readRecord(id: string, ymap: unknown): AnyRecord | null | "full" {
     if (!(ymap instanceof Y.Map)) return null;
-    const rec = parseRecord(ymap.toJSON());
+    // Older MCP writes left out `id`; the map key is the id then.
+    const rec = parseRecord({ id, ...ymap.toJSON() });
     if (!rec || rec.id !== id) return null;
     if (!this.fits(rec, this.cache.get(id))) {
       this.overLimit.add(id);
@@ -476,4 +597,16 @@ export class BoardStore {
 
 function pointsOf(r: AnyRecord): number {
   return "type" in r && r.type === "draw" ? (r as { props: { points: unknown[] } }).props.points.length : 0;
+}
+
+function svgBytesOf(r: AnyRecord): number {
+  if (!("type" in r) || r.type !== "icon") return 0;
+  const svg = (r as { props: { svg?: unknown } }).props.svg;
+  return typeof svg === "string" ? svg.length : 0;
+}
+
+/** A patch value of `undefined` removes that key. */
+function dropUndefined(o: Record<string, unknown>): Record<string, unknown> {
+  for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
+  return o;
 }

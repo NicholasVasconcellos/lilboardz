@@ -3,17 +3,19 @@
  * transform that follows the camera. Board text only ever goes into
  * `textarea.value` (never innerHTML).
  */
+import { polylineMid } from "./arrows";
 import type { ShapeOf, ShapeRecord } from "@open-board/schema";
 import * as Y from "yjs";
 import type { UndoStep } from "../store";
 import type { Box } from "./camera";
 import type { Editor } from "./editor";
 import { boxCenter, rotateAround } from "./geom";
-import { geoLayout, stickyLayout } from "./render";
-import { frameLabelBox, FRAME_LABEL_PX, textLayoutFor, TEXT_PAD } from "./shapes";
+import { geoLayout, geoTextBox, stickyLayout, textPaint } from "./render";
+import { FRAME_TITLE, PLAIN, textStyleOf, type TextStyle } from "./textStyle";
+import { frameLabelBox, frameLabelPx, textLayoutFor, TEXT_PAD } from "./shapes";
 import { layoutText } from "./text";
 import { mapOffset, MAX_SEEN, merge3, pickBase } from "./textMerge";
-import { FONT_FAMILY, FONT_SIZE, GEO_PADDING, LINE_HEIGHT, PALETTE, STICKY_PADDING, STICKY_SIZE } from "./theme";
+import { FONT_SIZE, FRAME_LABEL, INK, PALETTE, swatch, STICKY_PADDING, STICKY_SIZE } from "./theme";
 
 const MAX_TEXT = 20_000;
 /** Recorded `props` items per edit (exact merge bases). */
@@ -50,7 +52,8 @@ export class TextEditor {
   private seen: string[] = [];
   /** Text of each `props` write seen during this edit, by Yjs item id: exact merge bases. */
   private byItem = new Map<string, string>();
-  private composing = false;
+  /** An IME composition is in progress in the textarea. */
+  composing = false;
   private remotePending = false;
   /** We have typing that no remote value has shown back to us yet (matters only when the exact base is unknown). */
   private dirty = false;
@@ -93,6 +96,7 @@ export class TextEditor {
     const f = this.field(s);
     if (!f) return;
     if (this.editingId) this.stop();
+    this.editor.stopFlow();
     this.editingId = id;
     this.startedAt = performance.now();
     this.isNew = !!createdIn;
@@ -135,6 +139,7 @@ export class TextEditor {
       else this.editor.store.delete([id], { merge: this.step });
     }
     this.el.style.display = "none";
+    this.editor.buildEditStopped();
     if (document.activeElement === this.el) this.editor.overlayCanvas.focus({ preventScroll: true });
     this.stopping = false;
     this.editor.requestRender();
@@ -158,31 +163,31 @@ export class TextEditor {
     // Keep plain keys inside the text box; let app shortcuts (Ctrl/Cmd+S...)
     // reach window listeners. The editor ignores keys from typing targets.
     if (!(e.ctrlKey || e.metaKey) || e.key === "Enter") e.stopPropagation();
+    // Mid-IME composition, keys (Esc, Enter, Ctrl+B...) belong to the IME.
+    if (this.composing || e.isComposing) return;
+    // Text-scope shortcuts (finish, next sticky, bold...) live in the keymap registry.
+    this.editor.keymap.dispatchText(e);
+  };
+
+  /** Stop editing (Esc, Cmd/Ctrl+Enter, Enter on a frame name). */
+  finish() {
+    this.stop();
+  }
+
+  /** While editing a sticky: a new note beside it (1 right, -1 left), same color, and edit it. */
+  nextSticky(dir: 1 | -1) {
     const id = this.editingId;
     const s = id ? this.editor.store.getShape(id) : null;
-    if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
-      e.preventDefault();
-      this.stop();
-      return;
-    }
-    if (e.key === "Enter" && s?.type === "frame") {
-      e.preventDefault();
-      this.stop();
-      return;
-    }
-    if (e.key === "Tab" && s?.type === "sticky") {
-      // Next note to the right (Shift: left), same color.
-      e.preventDefault();
-      this.stop();
-      const g = this.editor.geom(s);
-      const dx = (s.props.w + 20) * (e.shiftKey ? -1 : 1);
-      const c = boxCenter(g.box);
-      const step = this.editor.store.beginStep();
-      const next = this.editor.createSticky({ x: c.x + dx, y: c.y }, s.props.color);
-      this.editor.setSelection([next.id]);
-      this.start(next.id, false, step);
-    }
-  };
+    if (s?.type !== "sticky") return;
+    this.stop();
+    const g = this.editor.geom(s);
+    const dx = (s.props.w + 20) * dir;
+    const c = boxCenter(g.box);
+    const step = this.editor.store.beginStep();
+    const next = this.editor.createSticky({ x: c.x + dx, y: c.y }, s.props.color);
+    this.editor.setSelection([next.id]);
+    this.start(next.id, false, step);
+  }
 
   /**
    * The stored text changed under us (another person, or an agent).
@@ -288,7 +293,7 @@ export class TextEditor {
   }
 
   /** Layout of the edit area for a shape, in page units. */
-  private area(s: ShapeRecord): { box: Box; rotBox: Box; rotation: number; font: number; align: string; color: string; vpad: number; wrap: boolean } {
+  private area(s: ShapeRecord): { box: Box; rotBox: Box; rotation: number; font: number; align: string; color: string; vpad: number; wrap: boolean; st?: TextStyle } {
     const z = this.editor.camera.z;
     const g = this.editor.geom(s);
     const rotation = g.rotation;
@@ -297,32 +302,31 @@ export class TextEditor {
       case "sticky": {
         const l = stickyLayout(s);
         const box = { x: s.x + STICKY_PADDING, y: s.y + STICKY_PADDING, w: s.props.w - STICKY_PADDING * 2, h: s.props.h - STICKY_PADDING * 2 };
-        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: PALETTE[s.props.color].noteText, vpad: Math.max(0, (box.h - l.height) / 2), wrap: true };
+        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: textPaint(s).color, vpad: Math.max(0, (box.h - l.height) / 2), wrap: true, st: textStyleOf(s.props, "sticky") };
       }
       case "geo": {
         const l = geoLayout(s);
-        const box = { x: s.x + GEO_PADDING, y: s.y + GEO_PADDING, w: s.props.w - GEO_PADDING * 2, h: s.props.h - GEO_PADDING * 2 };
-        const color = s.props.fill === "solid" && ["black", "blue", "violet", "green", "red", "grey", "pink"].includes(s.props.color) ? "#ffffff" : "#1d1f23";
-        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color, vpad: Math.max(0, (box.h - Math.max(l.height, l.lineHeight)) / 2), wrap: true };
+        const box = geoTextBox(s);
+        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: textPaint(s).color, vpad: Math.max(0, (box.h - Math.max(l.height, l.lineHeight)) / 2), wrap: true, st: textStyleOf(s.props, "geo") };
       }
       case "text": {
         const l = textLayoutFor(s);
         const box = { x: g.box.x + TEXT_PAD, y: g.box.y + TEXT_PAD, w: Math.max(g.box.w - TEXT_PAD * 2, l.fontSize) + (s.props.autoSize ? l.fontSize : 0), h: Math.max(l.height, l.lineHeight) };
-        const c = PALETTE[s.props.color].solid;
-        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: c === "#ffffff" ? "#1d1f23" : c, vpad: 0, wrap: !s.props.autoSize };
+        const c = textPaint(s).color;
+        return { box, rotBox: g.box, rotation, font: l.fontSize, align: alignOf(s.props.align), color: c === PALETTE.white.solid ? INK : c, vpad: 0, wrap: !s.props.autoSize, st: textStyleOf(s.props, "text") };
       }
       case "frame": {
         const lb = frameLabelBox(s, z);
         const box = { x: lb.x, y: lb.y, w: Math.max(lb.w, 220 / z), h: lb.h };
-        return { box, rotBox: box, rotation: 0, font: FRAME_LABEL_PX / z, align: "left", color: "#1d1f23", vpad: 0, wrap: false };
+        return { box, rotBox: box, rotation: 0, font: frameLabelPx(z), align: "left", color: FRAME_LABEL, vpad: 0, wrap: false, st: FRAME_TITLE };
       }
       case "arrow": {
-        const [a, b] = g.outline as [{ x: number; y: number }, { x: number; y: number }];
+        const m = polylineMid(g.path ?? g.outline);
         const fs = FONT_SIZE[s.props.size];
-        const l = layoutText(s.props.text || " ", fs, 240);
+        const l = layoutText(s.props.text || " ", fs, 240, PLAIN);
         const w = 240;
-        const box = { x: (a.x + b.x) / 2 - w / 2, y: (a.y + b.y) / 2 - l.height / 2, w, h: Math.max(l.height, l.lineHeight) };
-        return { box, rotBox: box, rotation: 0, font: fs, align: "center", color: PALETTE[s.props.color].solid, vpad: 0, wrap: true };
+        const box = { x: m.x - w / 2, y: m.y - l.height / 2, w, h: Math.max(l.height, l.lineHeight) };
+        return { box, rotBox: box, rotation: 0, font: fs, align: "center", color: swatch(s.props.color).solid, vpad: 0, wrap: true };
       }
       default: {
         const box = { x: s.x, y: s.y, w: STICKY_SIZE, h: STICKY_SIZE };
@@ -348,8 +352,13 @@ export class TextEditor {
     st.width = `${Math.max(1, a.box.w)}px`;
     st.height = `${Math.max(1, a.box.h)}px`;
     st.fontSize = `${a.font}px`;
-    st.lineHeight = String(LINE_HEIGHT);
-    st.fontFamily = FONT_FAMILY;
+    const ts = a.st ?? PLAIN;
+    st.lineHeight = String(ts.lineHeight);
+    st.letterSpacing = `${ts.letterSpacing}em`;
+    st.fontFamily = ts.family;
+    st.fontWeight = String(ts.weight);
+    st.fontStyle = ts.italic ? "italic" : "normal";
+    st.textDecoration = [ts.underline && "underline", ts.strike && "line-through"].filter(Boolean).join(" ") || "none";
     st.textAlign = a.align;
     st.color = a.color;
     st.paddingTop = `${a.vpad}px`;

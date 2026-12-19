@@ -16,6 +16,7 @@
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
     "@open-board/schema": "0.1.0",
+    "@open-board/shapes": "0.1.0",
     "fractional-indexing": "^4.0.0",
     "jose": "^6.2.19",
     "quickjs-emscripten-core": "^0.32.0",

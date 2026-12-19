@@ -1,0 +1,60 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`layoutCloud > snapshot of one fixture (update with WORDCLOUD_LAYOUT_VERSION) 1`] = `
+[
+  [
+    "focus",
+    168,
+    204,
+    465,
+    192,
+    165,
+    3,
+  ],
+  [
+    "team",
+    336,
+    397,
+    354,
+    163,
+    140,
+    4,
+  ],
+  [
+    "ship",
+    81,
+    65,
+    256,
+    133,
+    114,
+    7,
+  ],
+  [
+    "tired",
+    338,
+    100,
+    210,
+    104,
+    89,
+    5,
+  ],
+  [
+    "coffee",
+    548,
+    129,
+    207,
+    74,
+    63,
+    1,
+  ],
+  [
+    "bugs",
+    550,
+    78,
+    104,
+    46,
+    38,
+    2,
+  ],
+]
+`;

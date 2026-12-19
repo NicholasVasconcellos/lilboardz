@@ -4,7 +4,7 @@
  *
  * Awareness state (JSON, one per client):
  *   { user: { name, color, isAgent? }, cursor: {x,y} | null, selection: string[], viewport: {x,y,w,h} | null,
- *     following: clientId | null }
+ *     following: clientId | null, hosting?: true }
  * Cursor and viewport are in page coordinates. Remote states are untrusted:
  * always read them through `readPeer`.
  */
@@ -23,6 +23,8 @@ export interface PresenceState {
   viewport: { x: number; y: number; w: number; h: number } | null;
   /** Client id of the peer this one follows. */
   following: number | null;
+  /** This client runs an engage session's bridge (host tab). Absent = false. */
+  hosting?: boolean;
 }
 
 export interface Peer extends PresenceState {
@@ -71,6 +73,30 @@ export function cleanName(v: unknown): string {
 }
 
 const USER_KEY = "open-board:user";
+const KEY_KEY = "open-board:user-key";
+const KEY_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+/**
+ * Stable per-browser key for session features (votes, "who presents", private mode).
+ * Not secret and not an identity proof: only "is this mine".
+ */
+export function loadUserKey(storage: Pick<Storage, "getItem" | "setItem"> | null = safeStorage()): string {
+  try {
+    const k = storage?.getItem(KEY_KEY);
+    if (k && KEY_RE.test(k)) return k;
+  } catch {
+    /* fall through */
+  }
+  const b = new Uint8Array(12);
+  crypto.getRandomValues(b);
+  const k = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  try {
+    storage?.setItem(KEY_KEY, k);
+  } catch {
+    /* private mode */
+  }
+  return k;
+}
 
 /** The local user, from localStorage, or a new random one (saved). */
 export function loadUser(storage: Pick<Storage, "getItem" | "setItem"> | null = safeStorage()): PeerUser {
@@ -124,10 +150,12 @@ export function readPeer(clientId: number, state: unknown): Peer | null {
       ? { x: v.x, y: v.y, w: v.w, h: v.h }
       : null;
   const selection = Array.isArray(s.selection)
-    ? s.selection.slice(0, MAX_SELECTION).filter((id): id is string => typeof id === "string" && /^shape:[A-Za-z0-9_-]{6,64}$/.test(id))
+    ? s.selection.slice(0, MAX_SELECTION).filter((id): id is string => typeof id === "string" && /^shape:[A-Za-z0-9_-]{6,250}$/.test(id))
     : [];
   const following = typeof s.following === "number" && Number.isSafeInteger(s.following) ? s.following : null;
-  return { clientId, user: { name, color, isAgent: u.isAgent === true }, cursor, selection, viewport, following };
+  const peer: Peer = { clientId, user: { name, color, isAgent: u.isAgent === true }, cursor, selection, viewport, following };
+  if (s.hosting === true) peer.hosting = true;
+  return peer;
 }
 
 /** Valid remote peers, sorted by client id (stable avatar order), at most MAX_PEERS. */

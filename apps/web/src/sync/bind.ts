@@ -63,7 +63,7 @@ export function bindPresence(editor: Editor, live: LiveSync): () => void {
     onPresence();
     // Join / leave toasts (not for the peers already here when we arrived).
     const now = new Map(st.peers.map((p) => [p.clientId, p.user.name]));
-    if (!first) {
+    if (!first && editor.prefs.get().notifications) {
       for (const [id, name] of now) if (!known.has(id)) editor.toast(`${name} joined`);
       for (const [id, name] of known) if (!now.has(id)) editor.toast(`${name} left`);
     }
