@@ -6,6 +6,9 @@ import { QaError, qaAsk, qaLive, qaVote, qaWithdraw, qaVoted } from "./qaDoc";
 import { QaVoteData, qaKeys, qaKind, qaList, type QaResults } from "./qa";
 import { ResponseEnvelope } from "./types";
 import { createRig, recordIsValid } from "./testing";
+import { bridgeOnce } from "./bridge";
+import { RESPONSES_MAP } from "./constants";
+import { stampAuth } from "./stampAuth";
 
 const baseDef = { ...qaKind.defaults(), title: "Ask us" };
 
@@ -218,6 +221,86 @@ describe("qa two-doc sync", () => {
     const qs = qaLive(rig.hostA, rig.cardId)!.questions;
     expect(qs.find((q) => q.text === "Named")!.name).toBe("Ann");
     expect(qs.find((q) => q.text === "Anon")!.name).toBeUndefined();
+  });
+});
+
+describe("qa signed moderation (#138)", () => {
+  const auth = stampAuth("board-1");
+  const sop = (rig: ReturnType<typeof createRig>, payload: Record<string, unknown>, now = Date.now()) =>
+    rig.hostA.kindAction(rig.cardId, payload, rig.def(), now, auth);
+  const statusOf = (s: ReturnType<typeof qaLive>, id: string) => s!.questions.find((q) => q.id === id)?.status;
+
+  it("bridges trust only host-signed status and highlight entries; phones still read all", () => {
+    const rig = live({ moderation: true });
+    const mine = qaAsk(rig.parts[0]!, rig.cardId, rig.keys[0]!, "Approve me", undefined).questionId;
+    const other = qaAsk(rig.parts[1]!, rig.cardId, rig.keys[1]!, "Good one", undefined).questionId;
+    sop(rig, { op: "approve", questionId: other });
+    const responses = rig.parts[0]!.doc.getMap<unknown>(RESPONSES_MAP);
+    // Participant 0 approves their own question, hides another's and highlights their own.
+    responses.set(`${rig.cardId}|mod|q|${mine}`, { rev: 0, at: Date.now(), data: { t: "mod", status: "live" } });
+    responses.set(`${rig.cardId}|mod|q|${other}`, { rev: 0, at: Date.now(), data: { t: "mod", status: "hidden" } });
+    responses.set(`${rig.cardId}|mod|hl|current`, { rev: 0, at: Date.now(), data: { t: "hl", id: mine } });
+    // Phones (no key) see the forgery; the host does not.
+    expect(statusOf(qaLive(rig.parts[2]!, rig.cardId), mine)).toBe("live");
+    const host = qaLive(rig.hostA, rig.cardId, rig.def(), auth)!;
+    expect(statusOf(host, mine)).toBe("pending");
+    expect(statusOf(host, other)).toBe("pending"); // forged "hidden" replaced the signed "live": back to default
+    expect(host.current).toBeNull();
+    bridgeOnce(rig.board, rig.hostA, { auth });
+    expect(snap(rig)!.counts).toMatchObject({ pending: 2, live: 0, hidden: 0 });
+    expect(snap(rig)!.current).toBeNull();
+    // Host ops write signed entries the bridge counts.
+    sop(rig, { op: "approve", questionId: other });
+    sop(rig, { op: "highlight", questionId: other });
+    bridgeOnce(rig.board, rig.hostA, { auth });
+    expect(snap(rig)!.counts).toMatchObject({ pending: 1, live: 1 });
+    expect(snap(rig)!.current?.id).toBe(other);
+  });
+
+  it("a signed entry copied to another question, or edited, doesn't count", () => {
+    const rig = live({ moderation: true });
+    const a = qaAsk(rig.parts[0]!, rig.cardId, rig.keys[0]!, "A", undefined).questionId;
+    const b = qaAsk(rig.parts[1]!, rig.cardId, rig.keys[1]!, "B", undefined).questionId;
+    sop(rig, { op: "approve", questionId: a });
+    const responses = rig.parts[1]!.doc.getMap<any>(RESPONSES_MAP);
+    const signed = responses.get(`${rig.cardId}|mod|q|${a}`);
+    expect(signed.data.sig).toMatch(/^[0-9a-f]{32}$/);
+    responses.set(`${rig.cardId}|mod|q|${b}`, signed);
+    responses.set(`${rig.cardId}|mod|q|${a}`, { ...signed, data: { ...signed.data, status: "answered" } });
+    const host = qaLive(rig.hostA, rig.cardId, rig.def(), auth)!;
+    expect(statusOf(host, a)).toBe("pending");
+    expect(statusOf(host, b)).toBe("pending");
+    // Another board's key accepts none.
+    sop(rig, { op: "approve", questionId: a });
+    expect(statusOf(qaLive(rig.hostA, rig.cardId, rig.def(), stampAuth("board-2")), a)).toBe("pending");
+    expect(statusOf(qaLive(rig.hostA, rig.cardId, rig.def(), auth), a)).toBe("live");
+  });
+
+  it("fails closed when a participant deletes or corrupts the session", () => {
+    const rig = live({ moderation: true });
+    const a = qaAsk(rig.parts[0]!, rig.cardId, rig.keys[0]!, "A", undefined).questionId;
+    const p0 = rig.parts[0]!;
+    p0.doc.getMap<unknown>(RESPONSES_MAP).set(`${rig.cardId}|mod|q|${a}`, { rev: 0, at: 1, data: { t: "mod", status: "live" } });
+    p0.doc.getMap<unknown>(RESPONSES_MAP).set(`${rig.cardId}|mod|hl|current`, { rev: 0, at: 1, data: { t: "hl", id: a } });
+    for (const kill of [() => p0.doc.getMap("engage").delete("session"), () => p0.doc.getMap("engage").set("session", { id: "x|y" })]) {
+      p0.doc.transact(kill);
+      expect(rig.hostA.session()).toBeNull();
+      const host = qaLive(rig.hostA, rig.cardId, rig.def(), auth)!;
+      expect(statusOf(host, a)).toBe("pending");
+      expect(host.current).toBeNull();
+      expect(() => sop(rig, { op: "approve", questionId: a })).toThrow("no live session");
+      expect((rig.hostA.responses.get(`${rig.cardId}|mod|q|${a}`) as any).data.sig).toBeUndefined();
+    }
+  });
+
+  it("stamp_live signs live questions whose only status entry is forged", () => {
+    const rig = live();
+    const a = qaAsk(rig.parts[0]!, rig.cardId, rig.keys[0]!, "A", undefined).questionId;
+    rig.parts[0]!.doc.getMap<unknown>(RESPONSES_MAP).set(`${rig.cardId}|mod|q|${a}`, { rev: 0, at: 1, data: { t: "mod", status: "live" } });
+    sop(rig, { op: "stamp_live" });
+    expect((rig.hostA.responses.get(`${rig.cardId}|mod|q|${a}`) as any).data.sig).toMatch(/^[0-9a-f]{32}$/);
+    rig.setDef(rig.cardId, { ...rig.def(), moderation: true });
+    expect(statusOf(qaLive(rig.hostA, rig.cardId, rig.def(), auth), a)).toBe("live");
   });
 });
 

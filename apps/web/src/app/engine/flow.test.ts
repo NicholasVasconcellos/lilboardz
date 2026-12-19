@@ -116,6 +116,81 @@ describe("flow play-through", () => {
     expect(ed.flowStartIds()).toEqual([id("3")]);
   });
 
+  it("a two-way arrow with one loose end does not start a flow; one-way with a loose head still does", async () => {
+    const ed = mk();
+    ed.store.put([geo("1", 0, 0), arrow("1", ["none", "none"]), bind("1", "start", "1")] as never);
+    ed.setSelection([id("1")]);
+    await tick();
+    expect(ed.getUi().canPlayFlow).toBe(false);
+    expect(ed.playFlow()).toBe(false);
+    ed.setSelection([aid("1")]);
+    expect(ed.flowStartIds()).toEqual([]);
+    // Both ends attached: two-way plays.
+    ed.store.put([geo("2", 300, 0), bind("1", "end", "2")] as never);
+    ed.setSelection([aid("1")]);
+    expect(ed.flowStartIds()).toEqual([id("1")]);
+    ed.setSelection([id("2")]);
+    expect(ed.playFlow()).toBe(true);
+    ed.stopFlow();
+    // One-way arrow, loose head: unchanged (plays to a dead end).
+    ed.store.update(aid("1"), { props: { ...arrow("1").props } });
+    ed.store.delete([bind("1", "end", "2").id]);
+    ed.setSelection([id("1")]);
+    expect(ed.playFlow()).toBe(true);
+    expect(ed.playback!.order.steps[1]!.deadEnds.map((h) => h.arrow)).toEqual([aid("1")]);
+  });
+
+  it("a two-way arrow's losing duplicate start binding does not make its shape a flow start", async () => {
+    const ed = mk();
+    // Concurrent merge: two start bindings; the lowest id (A) wins, B is indexed but not an end.
+    ed.store.put([
+      geo("1", 0, 0), geo("2", 0, 200), geo("3", 300, 0), arrow("1", ["none", "none"]),
+      { ...bind("1", "start", "1"), id: "binding:1start001" }, { ...bind("1", "start", "2"), id: "binding:1start002" },
+      bind("1", "end", "3"),
+    ] as never);
+    ed.setSelection([id("2")]);
+    await tick();
+    expect(ed.getUi().canPlayFlow).toBe(false);
+    expect(ed.flowStartIds()).toEqual([]);
+    ed.setSelection([id("1")]);
+    await tick();
+    expect(ed.getUi().canPlayFlow).toBe(true);
+  });
+
+  it("ui.playback.atEnd is true only when paused on the fully shown last step", async () => {
+    const ed = mk();
+    chain(ed);
+    ed.setSelection([id("1")]);
+    ed.playFlow();
+    await tick();
+    expect(ed.getUi().playback!.atEnd).toBe(false);
+    ed.flowCommand("next");
+    ed.flowCommand("next");
+    await tick();
+    expect(ed.getUi().playback!.atEnd).toBe(true);
+    ed.flowCommand("toggle");
+    await tick();
+    expect(ed.getUi().playback).toMatchObject({ step: 1, playing: true, atEnd: false });
+  });
+
+  it("ui.playback.atEnd updates when reduced motion changes while paused", async () => {
+    const ed = mk();
+    chain(ed);
+    ed.setSelection([id("1")]);
+    ed.playFlow();
+    ed.flowCommand("next");
+    ed.flowCommand("next");
+    await tick();
+    expect(ed.getUi().playback!.atEnd).toBe(true);
+    try {
+      ed.prefs.set({ reducedMotion: true });
+      await tick();
+      expect(ed.getUi().playback!.atEnd).toBe(ed.playback!.atEnd());
+    } finally {
+      ed.prefs.set({ reducedMotion: false });
+    }
+  });
+
   it("playFlow from a frame starts at the sources inside it", () => {
     const ed = mk();
     chain(ed);

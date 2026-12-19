@@ -36,6 +36,18 @@ export const MAX_NAMED_VERSIONS = 40;
 export const MAX_UNNAMED_VERSIONS = 30;
 /** Headers `listVersions` returns at most. */
 export const MAX_VERSIONS_LISTED = 100;
+/**
+ * Limits on entries this client can't read (newer-format versions, keys with other prefixes).
+ * Twice what a newer format may use, so an older app never trims a newer app's valid versions.
+ * Contract for newer formats: at most MAX_NAMED_VERSIONS + MAX_UNNAMED_VERSIONS versions, at most
+ * 3 keys per version (`<prefix>:<id>`), each key + value at most MAX_VERSION_BYTES, all together
+ * at most MAX_VERSIONS_TOTAL_BYTES. Raise these here before a newer format needs more.
+ */
+export const MAX_FOREIGN_VERSION_ENTRIES = 4 * (MAX_NAMED_VERSIONS + MAX_UNNAMED_VERSIONS);
+/** UTF-8 bytes (key, plus payload bytes or JSON) of all foreign entries together. */
+export const MAX_FOREIGN_VERSION_BYTES = 2 * MAX_VERSIONS_TOTAL_BYTES;
+/** UTF-8 bytes of one foreign key + value. */
+export const MAX_FOREIGN_VALUE_BYTES = 2 * MAX_VERSION_BYTES;
 export const MAX_VERSION_EDITORS = 10;
 /** Versions dated further ahead than this are ignored (not listed, not counted). */
 export const VERSION_SKEW_MS = 5 * 60_000;
@@ -129,6 +141,44 @@ const newestFirst = (a: { at: number; id: string }, b: { at: number; id: string 
 function isNewerFormat(raw: unknown): boolean {
   const v = raw && typeof raw === "object" ? (raw as { v?: unknown }).v : undefined;
   return typeof v === "number" && v > VERSION_FORMAT;
+}
+
+/** UTF-8 byte length of a string (lone surrogates counted as 3). */
+function utf8Bytes(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c < 0xdc00 && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      n += 4;
+      i++;
+    } else n += 3;
+  }
+  return n;
+}
+
+/**
+ * UTF-8 size of a key and a value this client can't read: bytes, or a plain JSON object (JSON);
+ * null for anything else (primitives, arrays, shared types) or over MAX_FOREIGN_VALUE_BYTES.
+ */
+function foreignSize(k: string, v: unknown): number | null {
+  let n = utf8Bytes(k);
+  if (v instanceof Uint8Array) n += v.byteLength;
+  else if (v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) {
+    try {
+      n += utf8Bytes(JSON.stringify(v));
+    } catch {
+      return null;
+    }
+  } else return null;
+  return n <= MAX_FOREIGN_VALUE_BYTES ? n : null;
+}
+
+/** `at` of a foreign object value, -1 when missing (sorts oldest). */
+function foreignAt(v: unknown): number {
+  const at = v && typeof v === "object" && !(v instanceof Uint8Array) ? (v as { at?: unknown }).at : undefined;
+  return typeof at === "number" && Number.isFinite(at) ? at : -1;
 }
 
 /** A usable header at `h:<id>`, or null (missing, invalid, future-dated, payload missing or wrong size). */
@@ -390,8 +440,16 @@ export function markEditor(doc: Y.Doc, by: Author, origin?: unknown, now = Date.
  *      size mismatches (dated less far ahead: kept but not counted, as clocks differ);
  *   2. adjacent unnamed autosaves with the same hash: the newer goes;
  *   3. the newest MAX_NAMED_VERSIONS named are protected; of the rest, the newest MAX_UNNAMED_VERSIONS stay;
- *   4. while over MAX_VERSIONS_TOTAL_BYTES: oldest unprotected, then oldest protected.
- * Headers of a newer format (and their payloads) are left alone.
+ *   4. while over MAX_VERSIONS_TOTAL_BYTES: oldest unprotected, then oldest protected;
+ *   5. foreign entries are kept for newer apps, but bounded. One unit is a newer-format version (every
+ *      `<prefix>:<id>` key of an `h:<id>` header of a newer format, dated by the header) or one key
+ *      with another prefix. Junk units go: a value not bytes or a plain object, over
+ *      MAX_FOREIGN_VALUE_BYTES, or dated over VERSION_PRUNE_FUTURE_MS ahead. The rest are kept
+ *      up to MAX_FOREIGN_VERSION_ENTRIES keys and MAX_FOREIGN_VERSION_BYTES: dated up to
+ *      VERSION_SKEW_MS ahead first, then further ahead (so a fast clock can't evict others);
+ *      each newest first (by `at`, then key). Those caps are loose enough to never trim a newer
+ *      format that keeps the contract at MAX_FOREIGN_VERSION_ENTRIES.
+ * Returns version ids (format 1 and newer); dropped keys with other prefixes are not listed.
  */
 export function pruneVersions(doc: Y.Doc, origin?: unknown, now = Date.now()): string[] {
   const map = versionsOf(doc);
@@ -441,12 +499,55 @@ export function pruneVersions(doc: Y.Doc, origin?: unknown, now = Date.now()): s
     drop.add(h.id);
   }
 
-  if (drop.size) {
+  // 5. Foreign entries, grouped into units (see above). `id` is the sort tie-break.
+  const newer = new Map<string, { at: number; keys: string[] }>();
+  for (const [k, v] of map) if (k.startsWith(H) && isNewerFormat(v)) newer.set(k.slice(H.length), { at: foreignAt(v), keys: [] });
+  const standalone: string[] = [];
+  for (const k of map.keys()) {
+    if (k.startsWith(E)) continue;
+    const c = k.indexOf(":");
+    const unit = c > 0 ? newer.get(k.slice(c + 1)) : undefined;
+    if (unit) unit.keys.push(k);
+    else if (!k.startsWith(H) && !k.startsWith(D)) standalone.push(k);
+  }
+  type Foreign = { id: string; version: boolean; at: number; keys: string[] };
+  const foreign: Foreign[] = [
+    ...[...newer].map(([id, u]) => ({ id: H + id, version: true, at: u.at, keys: u.keys })),
+    ...standalone.map((k) => ({ id: k, version: false, at: foreignAt(map.get(k)), keys: [k] })),
+  ];
+  const ahead = (f: Foreign) => (f.at > now + VERSION_SKEW_MS ? 1 : 0);
+  foreign.sort((a, b) => ahead(a) - ahead(b) || newestFirst(a, b));
+  let foreignCount = 0;
+  let foreignBytes = 0;
+  const dropKeys: string[] = [];
+  for (const f of foreign) {
+    let size: number | null = 0;
+    for (const k of f.keys) {
+      const n = foreignSize(k, map.get(k));
+      if (n === null) {
+        size = null;
+        break;
+      }
+      size += n;
+    }
+    const ok = size !== null && f.at <= now + VERSION_PRUNE_FUTURE_MS
+      && foreignCount + f.keys.length <= MAX_FOREIGN_VERSION_ENTRIES && foreignBytes + size <= MAX_FOREIGN_VERSION_BYTES;
+    if (ok) {
+      foreignCount += f.keys.length;
+      foreignBytes += size!;
+    } else {
+      if (f.version) drop.add(f.id.slice(H.length));
+      dropKeys.push(...f.keys);
+    }
+  }
+
+  if (drop.size || dropKeys.length) {
     doc.transact(() => {
       for (const id of drop) {
         map.delete(H + id);
         map.delete(D + id);
       }
+      for (const k of dropKeys) map.delete(k);
     }, origin);
   }
   return [...drop].sort();

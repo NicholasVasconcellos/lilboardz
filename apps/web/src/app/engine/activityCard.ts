@@ -201,7 +201,7 @@ interface ActivityLayout {
   footerY: number;
 }
 
-function layoutActivity(box: Box, title: string): ActivityLayout {
+export function layoutActivity(box: Box, title: string): ActivityLayout {
   const x = box.x + CARD_PAD;
   const w = Math.max(1, box.w - CARD_PAD * 2);
   const headerY = box.y + CARD_PAD;
@@ -351,6 +351,67 @@ export function drawActivityHover(ctx: CanvasRenderingContext2D, s: ShapeOf<"act
   ctx.clip();
   try {
     return m.body.ui.drawHover(ctx, m.body.def, m.body.data, cardEnv(b, o.zoom), point);
+  } catch {
+    return false;
+  } finally {
+    ctx.restore();
+  }
+}
+
+/** The card's chart when its kind supports pinned focus and results are shown, else null. */
+function pinTarget(s: ShapeOf<"activity">, engage: EngageCardContext) {
+  const m = activityModel(s, engage);
+  if (m.body.kind !== "chart" || !m.body.ui?.pin || m.body.data === null || s.rotation) return null;
+  const box = { x: s.x, y: s.y, w: s.props.w, h: s.props.h };
+  return { pin: m.body.ui.pin, def: m.body.def, data: m.body.data, body: layoutActivity(box, m.title).body };
+}
+
+/** Number of items that can be pinned on a card (0: none). */
+export function activityPinCount(s: ShapeOf<"activity">, engage: EngageCardContext): number {
+  const t = pinTarget(s, engage);
+  if (!t) return 0;
+  try {
+    return t.pin.count(t.def, t.data);
+  } catch {
+    return 0;
+  }
+}
+
+/** Item under a page point on a card's body (tap to pin), or null. */
+export function activityPinAt(s: ShapeOf<"activity">, o: CardDrawOpts, point: { x: number; y: number }): number | null {
+  const t = pinTarget(s, o.engage);
+  const b = t?.body;
+  if (!t || !b || b.h <= 8 || point.x < b.x || point.x > b.x + b.w || point.y < b.y || point.y > b.y + b.h) return null;
+  try {
+    return t.pin.at(t.def, t.data, cardEnv(b, o.zoom), point);
+  } catch {
+    return null;
+  }
+}
+
+/** Screen reader text for a pinned item, or "" when there is none. */
+export function activityPinLabel(s: ShapeOf<"activity">, engage: EngageCardContext, index: number): string {
+  const t = pinTarget(s, engage);
+  if (!t) return "";
+  try {
+    return t.pin.label(t.def, t.data, index);
+  } catch {
+    return "";
+  }
+}
+
+/** Pinned focus on a card (overlay canvas, page transform applied). True when drawn. */
+export function drawActivityPin(ctx: CanvasRenderingContext2D, s: ShapeOf<"activity">, o: CardDrawOpts, index: number): boolean {
+  if (s.props.w * o.zoom < CARD_LOD_PX) return false;
+  const t = pinTarget(s, o.engage);
+  if (!t || t.body.h <= 8) return false;
+  const b = t.body;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(b.x, b.y, b.w, b.h);
+  ctx.clip();
+  try {
+    return t.pin.draw(ctx, t.def, t.data, cardEnv(b, o.zoom), index);
   } catch {
     return false;
   } finally {

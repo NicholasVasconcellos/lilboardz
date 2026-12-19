@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { classic, THEMES, type ShapeOf } from "@open-board/schema";
 import { MatrixDef, matrixAggregate, matrixKind, type MatrixResults } from "@open-board/schema/engage";
 import { INK, PALETTE, setActiveTheme } from "../../../app/engine/theme";
-import { drawActivity, drawActivityHover } from "../../../app/engine/activityCard";
+import { drawActivity, drawActivityHover, drawActivityPin } from "../../../app/engine/activityCard";
 import type { CardEnv } from "../types";
 import { matrixCard, matrixCardHit, matrixCardLayout, matrixTooltip, MARKER_R } from "./card";
 import { itemColor, toPx } from "./plot";
@@ -168,6 +168,35 @@ describe("matrix hover", () => {
   });
 });
 
+describe("matrix pin (touch, keyboard)", () => {
+  const pin = matrixCard.pin!;
+  it("count caps at 10; at = the hover hit test", () => {
+    const d = def();
+    const r = res(d, [["a", [["dark01", 10, 90]]]]);
+    const e = env();
+    const L = matrixCardLayout(d, r, e);
+    expect(pin.count(d, r)).toBe(d.items.length);
+    expect(pin.at(d, r, e, L.markers[0]!)).toBe(0);
+    expect(pin.at(d, r, e, { x: L.rows[2]!.x + 30, y: L.rows[2]!.y + 5 })).toBe(2);
+    expect(pin.at(d, r, e, { x: -50, y: -50 })).toBeNull();
+  });
+  it("draw: same focus as hover (dots, tooltip, dimmed rest) without a pointer", () => {
+    const d = def();
+    const r = res(d, [["a", [["dark01", 10, 90]]], ["b", [["dark01", 20, 80], ["offl01", 70, 70]]]]);
+    const c = stubCtx();
+    expect(pin.draw(c.ctx, d, r, env(), 0)).toBe(true);
+    expect(c.arcs.filter((a) => a.r === 4)).toHaveLength(2);
+    expect(c.texts.map((x) => x.t)).toContain("1. Dark mode · Effort 15 · Impact 85 · 2 answers");
+    // An item with no answers still says so; an index past the items draws nothing.
+    const none = stubCtx();
+    expect(pin.draw(none.ctx, d, r, env(), 2)).toBe(true);
+    expect(none.texts.map((x) => x.t)).toContain("3. Templates · no answers");
+    expect(pin.draw(stubCtx().ctx, d, r, env(), 9)).toBe(false);
+    expect(pin.label(d, r, 1)).toBe("2. Offline export · Effort 70 · Impact 70 · 1 answer");
+    expect(pin.label(d, r, 9)).toBe("");
+  });
+});
+
 describe("matrix in the activity card", () => {
   const card = (results: unknown): ShapeOf<"activity"> => ({
     id: "shape:mx000001", typeName: "shape", type: "activity", parentId: "page:main", index: "a1",
@@ -207,5 +236,14 @@ describe("matrix in the activity card", () => {
     for (let x = 0; x < 520 && !hidden; x += 8) for (let y = 0; y < 600 && !hidden; y += 8) hidden = drawActivityHover(stubCtx().ctx, hs, { zoom: 1, engage: live }, { x, y });
     expect(hidden).toBe(false);
     expect(PALETTE.blue.solid).toBeTruthy();
+  });
+  it("pin through the card; none when hidden or zoomed out", () => {
+    const d = def();
+    const r = res(d, [["a", [["dark01", 50, 50]]]]);
+    const c = stubCtx();
+    expect(drawActivityPin(c.ctx, card(snap(r)), { zoom: 1, engage: live }, 0)).toBe(true);
+    expect(c.texts.some((x) => x.t.startsWith("1. Dark mode"))).toBe(true);
+    expect(drawActivityPin(stubCtx().ctx, card(snap(r, true)), { zoom: 1, engage: live }, 0)).toBe(false);
+    expect(drawActivityPin(stubCtx().ctx, card(snap(r)), { zoom: 0.1, engage: live }, 0)).toBe(false);
   });
 });

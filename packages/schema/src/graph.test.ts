@@ -161,6 +161,13 @@ describe("flowOrder", () => {
     const o = flowOrder(graph([["a1", "A", undefined]]), ["A"]);
     expect(o.steps[1]!.deadEnds).toEqual([{ arrow: "a1", from: "A", to: undefined }]);
   });
+  it("two-way arrow with a loose end is skipped: no dead end, no flow from it alone", () => {
+    expect(flowOrder(graph([["a1", "A", undefined, TWO]]), ["A"]).steps).toHaveLength(1);
+    expect(flowOrder(graph([["a1", undefined, "A", TWO]]), ["A"]).steps).toHaveLength(1);
+    const o = flowOrder(graph([["a1", "A", "B"], ["a2", "A", undefined, TWO], ["a3", "A", "C", TWO]]), ["A"]);
+    expect(ids(o.steps[1]!.arrows)).toEqual(["a1", "a3"]);
+    expect(o.steps[1]!.deadEnds).toEqual([]);
+  });
   it("multiple start nodes are wave 0", () => {
     const o = flowOrder(graph([["a1", "A", "C"], ["a2", "B", "C"]]), ["B", "A", "A"]);
     expect(o.start).toEqual(["A", "B"]);

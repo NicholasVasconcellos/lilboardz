@@ -202,7 +202,10 @@ const stampFields = (pk: string, env: { rev: number; at: number; name?: string; 
 export interface StampCheck {
   /** Stamps written more than QUIZ_CLOSE_SKEW_MS after this host-clock time (late, or forged) are dropped. */
   closedAt?: number | null;
-  /** Bridges: only stamps with a valid signature count. Phones (no key) read every well-formed stamp. */
+  /**
+   * Bridges: only stamps with a valid signature count. Phones (no key) read every well-formed stamp,
+   * so phone-side scores are display only (docs/plans/engagement/quiz-results-trust.md).
+   */
   seal?: StampSeal;
 }
 

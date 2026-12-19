@@ -146,8 +146,12 @@ describe("FlowPlayer", () => {
 
   it("play at the end restarts", () => {
     const p = new FlowPlayer(ORDER, { reduced: false, now: 0 });
-    p.stepBy(1); p.stepBy(1); p.stepBy(1);
+    p.stepBy(1); p.stepBy(1);
+    expect(p.atEnd()).toBe(false);
+    p.stepBy(1);
+    expect(p.atEnd()).toBe(true);
     p.play(0);
+    expect(p.atEnd()).toBe(false);
     expect(p.step).toBe(0);
     expect(p.playing).toBe(true);
   });

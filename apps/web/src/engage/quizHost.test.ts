@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, QUIZ_GRACE_MS, RESPONSES_MAP, type StoredDef } from "@open-board/schema/engage";
+import { BRIDGE_ORIGIN, CLOSE_SETTLE_MS, EngageDoc, QUIZ_GRACE_MS, RESPONSES_MAP, qaLive, type StoredDef } from "@open-board/schema/engage";
 import { type ShapeOf } from "@open-board/schema";
 import { BoardStore, type StoreChange } from "../app/store";
 import { Editor } from "../app/engine/editor";
@@ -237,5 +237,27 @@ describe("EngageHost: quiz integrity (review fixes)", () => {
     t.host.endSession();
     expect(e.activity(id)).toMatchObject({ state: "closed", revealed: true });
     expect(t.results(id)).toMatchObject({ state: "closed", revealed: true, data: { correctCount: 1 } });
+  });
+});
+
+describe("EngageHost: Q&A moderation (#138)", () => {
+  it("kindOp signs status entries; the card and liveAuth reads ignore ones a participant wrote", async () => {
+    const t = mk();
+    const id = insertActivity(t.editor, "qa")!;
+    t.store.update(id, { props: { def: { ...(t.card(id).props.def as StoredDef), moderation: true } } });
+    await t.host.start(id);
+    const phone = new EngageDoc(t.host.engage!.doc, "participant");
+    const ask = (key: string, qid: string, text: string) => phone.respond(id, key, { t: "q", text }, undefined, { itemId: qid });
+    ask("p1", "qmine", "Approve me");
+    ask("p2", "qother", "Good one");
+    const responses = t.host.engage!.doc.getMap(RESPONSES_MAP);
+    responses.set(`${id}|mod|q|qmine`, { rev: 0, at: Date.now(), data: { t: "mod", status: "live" } });
+    t.host.kindOp(id, { op: "approve", questionId: "qother" });
+    expect((responses.get(`${id}|mod|q|qother`) as { data: { sig?: string } }).data.sig).toMatch(/^[0-9a-f]{32}$/);
+    vi.advanceTimersByTime(TICK_MS * 3);
+    expect((t.results(id)!.data as { counts: Record<string, number> }).counts).toMatchObject({ pending: 1, live: 1 });
+    const s = qaLive(t.host.engage!, id, t.card(id).props.def, t.host.liveAuth())!;
+    expect(s.questions.find((q) => q.id === "qmine")!.status).toBe("pending");
+    expect(qaLive(phone, id)!.questions.find((q) => q.id === "qmine")!.status).toBe("live"); // phones: display only
   });
 });
