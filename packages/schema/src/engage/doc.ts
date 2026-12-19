@@ -320,14 +320,21 @@ export class EngageDoc {
     if (value !== undefined && (JSON.stringify(value) ?? "").length > MAX_RESPONSE_BYTES) throw new Error("value too large");
     this.tx(() => (value === undefined ? this.responses.delete(k) : this.responses.set(k, value)));
   }
-  /** Run a kind's facilitator op (00, 5.4). Throws on a bad payload or a kind without ops. */
-  kindAction(id: string, payload: unknown, def?: unknown, now = Date.now()) {
+  /**
+   * Run a kind's facilitator op (00, 5.4). Throws on a bad payload or a kind without ops.
+   * Bridges pass `auth`: the kind signs what it writes (Q&A moderation).
+   */
+  kindAction(id: string, payload: unknown, def?: unknown, now = Date.now(), auth?: StampAuth) {
     const pub = this.activity(id);
     if (!pub) throw new Error("activity is not published");
     const d = parseDef(def ?? pub.def);
     const kind = d && getKind(d.kind);
     if (!d || !kind?.kindAction) throw new Error("this activity has no extra actions");
     const p = kind.kindAction.schema.parse(payload);
+    const s = this.session();
+    // Fail closed: with auth but no session, ops would trust and write unsigned mod entries.
+    if (auth && !s) throw new Error("no live session");
+    const seal = auth && s ? auth.seal(s.id, id) : undefined;
     this.tx(() =>
       kind.kindAction!.apply(
         {
@@ -340,6 +347,7 @@ export class EngageDoc {
           getMod: (s) => this.getMod(id, s),
           collect: () => collectResponses(this.responses, id, kind, d, pub.revision),
           entries: () => this.collect(id, { def: d })?.responses ?? [],
+          ...(seal ? { seal } : {}),
         },
         p,
       ),

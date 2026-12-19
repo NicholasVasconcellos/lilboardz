@@ -16,7 +16,7 @@ function fakeEditor(flow: FlowUi | null) {
   } as unknown as Editor & { flowCommand: ReturnType<typeof vi.fn>; stopFlow: ReturnType<typeof vi.fn> };
 }
 
-const FLOW: FlowUi = { playing: true, step: 2, total: 5, speed: 1, loop: false, dim: true, follow: false, label: "Step 2 of 5: Review" };
+const FLOW: FlowUi = { playing: true, step: 2, total: 5, speed: 1, loop: false, dim: true, follow: false, atEnd: false, label: "Step 2 of 5: Review" };
 
 let root: Root;
 let host: HTMLDivElement;
@@ -64,5 +64,13 @@ describe("FlowPlayerBar", () => {
     expect(live.textContent).toBe(`Step 1 of 5: ${evil}`);
     expect(host.querySelector("img")).toBeNull();
     expect(btn("Play")).toBeTruthy();
+  });
+
+  it("paused on the last step: the play button says Replay and still sends toggle", () => {
+    const ed = fakeEditor({ ...FLOW, playing: false, step: 5, atEnd: true });
+    act(() => root.render(<FlowPlayerBar editor={ed} />));
+    expect(btn("Play")).toBeNull();
+    btn("Replay from step 1").click();
+    expect(ed.flowCommand).toHaveBeenCalledWith("toggle");
   });
 });

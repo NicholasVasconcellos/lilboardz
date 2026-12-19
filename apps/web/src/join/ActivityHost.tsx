@@ -166,8 +166,21 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
         <ParticipantResults def={def} results={data} media={media} mine={view.mine[view.mine.length - 1]?.env.data ?? null} />
       </div>
     ) : null;
+  const seed = `${client.key}|${cur.id}|${cur.revision}`;
+  const mine = view.mine[view.mine.length - 1]?.env.data ?? null;
+  const canEdit = cur.canChange && cur.state === "open";
+  const startChange = () => {
+    const kind = getKind(cur.kind);
+    const last = view.mine[view.mine.length - 1];
+    const parsed = kind?.response.safeParse(last?.env.data);
+    setEditItem(cur.multi && last?.key.startsWith(`${client.key}|`) ? last.key.slice(client.key.length + 1) : undefined);
+    setDraft(parsed?.success ? parsed.data : null);
+    setError(false);
+    setEditing(true);
+  };
   // The kind's view of this participant's own sent answer (J6 / J7), when it has one.
   const Sent = ui.ParticipantSent;
+  const Notice = ui.SentNotice;
   const sent =
     Sent && answered ? (
       <Sent def={def} mine={view.mine[view.mine.length - 1]?.env.data ?? null} state={cur.state} canChange={cur.canChange} />
@@ -195,21 +208,11 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
           </svg>
         </div>
         {heading(COPY.sent)}
-        {cur.canChange && cur.state === "open" && (
-          <button
-            type="button"
-            className="ob-join-btn"
-            onClick={() => {
-              const kind = getKind(cur.kind);
-              const last = view.mine[view.mine.length - 1];
-              const old = last?.env.data;
-              const parsed = kind?.response.safeParse(old);
-              setEditItem(cur.multi && last?.key.startsWith(`${client.key}|`) ? last.key.slice(client.key.length + 1) : undefined);
-              setDraft(parsed?.success ? parsed.data : null);
-              setError(false);
-              setEditing(true);
-            }}
-          >
+        {Notice && answered && (
+          <Notice def={def} mine={mine} state={cur.state} canChange={cur.canChange} seed={seed} onChange={canEdit ? startChange : undefined} />
+        )}
+        {canEdit && (
+          <button type="button" className="ob-join-btn" onClick={startChange}>
             {COPY.changeAnswer}
           </button>
         )}
@@ -245,7 +248,7 @@ function GenericBody({ client, view, heading, onChangeName, footer, onScreen, cu
         <Participant def={def} value={draft} onChange={(v) => {
           setDraft(v ?? null);
           setConfirm(null);
-        }} disabled={false} media={media} seed={`${client.key}|${cur.id}|${cur.revision}`} />
+        }} disabled={false} media={media} seed={seed} />
       </div>
       <p className="ob-join-line">
         {def.anonymous ? (

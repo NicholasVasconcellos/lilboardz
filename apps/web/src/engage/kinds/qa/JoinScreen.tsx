@@ -167,9 +167,13 @@ export function QaJoinScreen({ engage, activityId: id, def: boardDef, participan
   hadMine.current = mineAll.length > 0 || hadMine.current;
   const answeredMine = mineAll.filter((q) => q.status === "answered").map((q) => q.id).join("|");
   const prevAnswered = useRef(answeredMine);
+  // Results hidden: own status is a result too (no announcement, no status chips). Tracking goes
+  // on, so showing results again doesn't announce answers that happened meanwhile.
   useEffect(() => {
-    if (answeredMine.split("|").filter(Boolean).length > prevAnswered.current.split("|").filter(Boolean).length) setAnnounce(QA_JOIN_COPY.answeredLive);
+    const grew = answeredMine.split("|").filter(Boolean).length > prevAnswered.current.split("|").filter(Boolean).length;
+    if (grew && !hidden) setAnnounce(QA_JOIN_COPY.answeredLive);
     prevAnswered.current = answeredMine;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answeredMine]);
   // Leaving the screen inside the coalescing window still sends the vote.
   const commitVote = useCallback(
@@ -224,12 +228,19 @@ export function QaJoinScreen({ engage, activityId: id, def: boardDef, participan
     voteTimers.current.set(q.id, { timer, want });
   };
 
-  const askCheck = s
-    ? canAsk(def, s, { open, participantKey: pk, text: "x", now, lastAskAt, allItems: qaItemCount(engage, id, pk) })
+  // Results hidden: own "answered" must not show through the ask limit or the duplicate check
+  // (qaOpenOf skips answered), so asking treats own answered questions as still open.
+  const sAsk = useMemo(
+    () => (s && hidden ? { ...s, questions: s.questions.map((q) => (q.status === "answered" ? { ...q, status: "live" as const } : q)) } : s),
+    [s, hidden],
+  );
+  const askCheck = sAsk
+    ? canAsk(def, sAsk, { open, participantKey: pk, text: "x", now, lastAskAt, allItems: qaItemCount(engage, id, pk) })
     : "closed";
   const barNote = !open ? QA_JOIN_COPY.closed : askCheck === "limit" || askCheck === "full" ? QA_ASK_COPY[askCheck](def) : null;
 
-  const counts = { questions: liveRows.length, answered: answered.length, mine: mineAll.length };
+  // Hidden lists show no count either (an Answered count would tell who got answered).
+  const counts = { questions: hidden ? null : liveRows.length, answered: hidden ? null : answered.length, mine: mineAll.length };
   const showVotes = def.upvotes && !hidden;
 
   const list = (rows: QaQuestion[], kind: Tab): ReactNode => {
@@ -255,11 +266,11 @@ export function QaJoinScreen({ engage, activityId: id, def: boardDef, participan
               canVote={showVotes && open && kind === "questions"}
               showVotes={showVotes}
               now={now}
-              status={kind === "mine" ? q.status : null}
+              status={kind === "mine" && !hidden ? q.status : null}
               offline={offlineIds.current.has(q.id)}
               onVote={() => toggleVote(q)}
               onWithdraw={
-                kind === "mine" && (q.status === "pending" || q.status === "live")
+                kind === "mine" && (hidden || q.status === "pending" || q.status === "live")
                   ? () => {
                       try {
                         qaWithdraw(engage, id, pk, q.id);
@@ -318,14 +329,14 @@ export function QaJoinScreen({ engage, activityId: id, def: boardDef, participan
           </button>
         )}
       </div>
-      {composer && s && (
+      {composer && sAsk && (
         <Composer
           def={def}
           name={name}
           onChangeName={onChangeName}
           check={(text, anon) => {
             void anon;
-            return canAsk(def, s, { open, participantKey: pk, text, now: Date.now(), lastAskAt, allItems: qaItemCount(engage, id, pk) });
+            return canAsk(def, sAsk, { open, participantKey: pk, text, now: Date.now(), lastAskAt, allItems: qaItemCount(engage, id, pk) });
           }}
           onSend={(text, anon) => {
             const r = qaAsk(engage, id, pk, text, { name: name ?? undefined, color }, { anonymous: anon || def.anonymous, lastAskAt });
@@ -346,7 +357,7 @@ export function QaJoinScreen({ engage, activityId: id, def: boardDef, participan
   );
 }
 
-function QaTabs({ tab, counts, onSelect }: { tab: Tab; counts: Record<Tab, number>; onSelect(t: Tab): void }) {
+function QaTabs({ tab, counts, onSelect }: { tab: Tab; counts: Record<Tab, number | null>; onSelect(t: Tab): void }) {
   const tabs: Tab[] = ["questions", "answered", "mine"];
   const label: Record<Tab, string> = { questions: "Questions", answered: "Answered", mine: "Mine" };
   const refs = useRef(new Map<Tab, HTMLButtonElement>());
@@ -376,7 +387,8 @@ function QaTabs({ tab, counts, onSelect }: { tab: Tab; counts: Record<Tab, numbe
           className="ob-qa-jtab"
           onClick={() => onSelect(t)}
         >
-          {label[t]} ({counts[t]})
+          {label[t]}
+          {counts[t] !== null && ` (${counts[t]})`}
         </button>
       ))}
     </div>

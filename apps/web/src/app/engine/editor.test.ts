@@ -13,7 +13,7 @@ import { surfaceOutline } from "./render";
 import { ACTIVE_THEME, setActiveTheme } from "./theme";
 import type { Vec } from "./camera";
 import * as hover from "./hover";
-import { exportSvg } from "./export";
+import { exportSvg as exportSvgWithFonts, exportSvgMarkup as exportSvg } from "./export";
 import { ArrowCreateInteraction, ArrowHandleInteraction, CreateBoxInteraction, ElbowSegmentInteraction, TranslateInteraction } from "./tools";
 import { align } from "./commands";
 
@@ -1100,6 +1100,24 @@ describe("theme hover", () => {
     draw.mockClear();
     (ed as unknown as { renderOverlay(): void }).renderOverlay();
     expect(draw).not.toHaveBeenCalled();
+  });
+
+  it("SVG export inlines the Paper theme's bundled fonts (and none for system-font themes)", async () => {
+    const ed = mk();
+    ed.store.put([{ ...sticky("shape:aaaaaa01", "a0"), props: { ...sticky("shape:aaaaaa01", "a0").props, text: "hi" } }]);
+    const fetchFn = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]))) as unknown as typeof fetch;
+    ed.applyTheme("classic");
+    expect(await exportSvgWithFonts(ed, null, fetchFn)).toBe(exportSvg(ed));
+    expect(fetchFn).not.toHaveBeenCalled();
+    ed.applyTheme("paper");
+    const svg = (await exportSvgWithFonts(ed, null, fetchFn))!;
+    expect(svg).toContain(`@font-face{font-family:"Patrick Hand"`);
+    expect(svg).toContain("data:font/woff2;base64,AQID");
+    expect(fetchFn).toHaveBeenCalled();
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+    expect(doc.getElementsByTagName("parsererror")).toHaveLength(0);
+    expect(doc.documentElement.firstElementChild!.tagName).toBe("defs");
+    ed.applyTheme("classic");
   });
 
   it("hover never reaches exports", () => {

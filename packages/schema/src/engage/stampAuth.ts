@@ -16,6 +16,14 @@ export interface StampSeal {
   verify(parts: ReadonlyArray<string | number>, sig: unknown): boolean;
 }
 
+/** Verifies nothing, signs nothing: for a bridge read with no session to bind a seal to. */
+export const DENY_SEAL: StampSeal = {
+  sign() {
+    throw new Error("no live session");
+  },
+  verify: () => false,
+};
+
 /** A bridge's stamp key (one per board). */
 export interface StampAuth {
   seal(sessionId: string, activityId: string): StampSeal;
