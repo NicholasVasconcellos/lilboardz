@@ -48,7 +48,7 @@ import { CommentsStore, agentAuthor, viewThread, type CommentQuery, type ThreadV
 import { cleanText, MAX_ACTIVITY_TITLE } from '@open-board/schema';
 import { CollabDoc, isHiddenPrivate } from '@open-board/schema/collab';
 import { BOARD_MEDIA_FULL, boardMedia, mediaBytes, putBoardMedia, refFor, PinDef, PinInput } from '@open-board/schema/engage';
-import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, lockedChanges, parseDef, parseResults, planExport, readSnapshot, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
+import { EXPORT_OFFSET, MAX_EXPORT_STICKIES, cardState, exportRowsOf, getKind, lockedChanges, parseDef, parseResults, planExport, readSnapshot, scaleCardHeight, type ActivitySnapshot, type CardState } from '@open-board/schema/engage';
 
 /** An activity card as the model sees it (plan 01, 6.1). */
 export interface ActivityView {
@@ -729,7 +729,14 @@ export class BoardApi {
     const size = getKind((def as { kind?: unknown } | null)?.kind)?.size;
     if (o.w !== undefined || size) props.w = o.w ?? size!.w;
     if (o.h !== undefined || size) props.h = o.h ?? size!.h;
-    return this.create({ type: 'activity', x, y, parentId: o.parentId, props })[0]!;
+    const id = this.create({ type: 'activity', x, y, parentId: o.parentId, props })[0]!;
+    // Scales: a card with many statements starts tall enough for them (as the web editor grows it).
+    const props0 = this.get(id).props as { h: number; def: { kind?: unknown; statements?: unknown } };
+    if (o.h === undefined && props0.def.kind === 'scale' && Array.isArray(props0.def.statements)) {
+      const h = scaleCardHeight(props0.def.statements.length);
+      if (h > props0.h) this.store.update({ id, props: { h } });
+    }
+    return id;
   }
 
   /**

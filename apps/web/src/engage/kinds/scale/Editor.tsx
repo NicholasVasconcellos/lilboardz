@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { cleanText } from "@open-board/schema/collab";
 import {
   MAX_SCALE_FACE_STEPS, MAX_SCALE_LABEL, MAX_SCALE_STATEMENTS, MAX_SCALE_STATEMENT_TEXT, MAX_SCALE_STEPS, MIN_SCALE_STEPS,
-  SCALE_PRESET_IDS, SCALE_PRESET_NAMES, SCALE_STYLES, ScaleDef, applyPreset, newStatementId, presetOf,
+  SCALE_PRESET_IDS, SCALE_PRESET_NAMES, SCALE_STYLES, ScaleDef, applyPreset, newStatementId, presetOf, scaleCardHeight,
   type ScaleStyle,
 } from "@open-board/schema/engage";
 import { Icon } from "../../../app/ui/icons";
@@ -208,4 +208,5 @@ export const scaleEditor: KindEditorUI<ScaleDef> = {
   icon: <ScaleIcon />,
   description: "Rate statements on a scale of 2 to 10 (numbers, stars or faces).",
   Editor: ScaleEditor,
+  minHeight: (def) => scaleCardHeight(Array.isArray(def.statements) ? def.statements.length : 0),
 };
