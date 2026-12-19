@@ -2,7 +2,7 @@
  * Result list for a multiple choice question (join page, participant panel, answer popovers).
  * A real <ol> so screen readers get the numbers; bars are decoration. Imports nothing from src/app.
  */
-import { sharePercent } from "@open-board/schema";
+import { sharePercent } from "@open-board/schema/tally";
 import "./choice.css";
 
 export interface ChoiceBarsProps {

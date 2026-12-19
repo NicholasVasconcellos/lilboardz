@@ -7,10 +7,8 @@ import { useId, useMemo, useRef, useState } from "react";
 // Leaf modules: the theme library (index) would add every theme to the join page.
 import { classic } from "@open-board/schema/themes/classic";
 import { dark } from "@open-board/schema/themes/dark";
-import {
-  CLOUD_COLORS, CLOUD_PAD, MAX_WORD_CHARS, layoutCloud, normalizeWord, splitEntries,
-  type WordCloudDef, type WordCloudResponse, type WordCloudResults,
-} from "@open-board/schema/engage";
+import { CLOUD_COLORS, MAX_WORD_CHARS, normalizeWord, splitEntries, type WordCloudDef, type WordCloudResponse, type WordCloudResults } from "@open-board/schema/engage/wordcloud";
+import { CLOUD_PAD, layoutCloud } from "@open-board/schema/engage/wordcloudLayout";
 import type { KindJoinUI, ParticipantProps } from "../types";
 
 export const WC_COPY = {

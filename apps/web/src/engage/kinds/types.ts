@@ -5,7 +5,8 @@
  *   editor.ts editor forms (app side panel)
  */
 import type React from "react";
-import type { EngageDoc, ResponseEnvelope } from "@open-board/schema/engage";
+import type { EngageDoc } from "@open-board/schema/engage/doc";
+import type { ResponseEnvelope } from "@open-board/schema/engage/types";
 import type { EngageHostApi } from "../hostTypes";
 
 /** Media in the engage doc (pin pictures): raw values, the reader checks them. */

@@ -4,7 +4,7 @@
  */
 import { getKind, registerKind } from "@open-board/schema";
 import { testKind } from "@open-board/schema/engage/testkind";
-import { joinKinds } from "./kinds/join";
+import { joinKinds } from "./kinds/joinRegistry";
 import { testJoin } from "./kinds/test/Participant";
 
 if (!getKind("test")) registerKind(testKind);
