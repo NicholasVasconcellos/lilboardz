@@ -565,7 +565,7 @@ export function buildServer(svc: BoardService, p: Principal): McpServer {
 
   server.registerTool('get_flow', {
     title: 'Flow order',
-    description: `Walk the arrows downstream from startIds (default: every shape with no incoming arrow) in waves: step 0 is the start shapes, each next step lists the arrows followed and the shapes reached. loopBacks point at shapes already reached; deadEnds are arrows with a loose end; unreached counts connected shapes the walk never got to. Arrow direction follows the arrowheads; arrows with equal heads on both ends count both ways. Same order as the app's "Play flow". ${UNTRUSTED_NOTE}`,
+    description: `Walk the arrows downstream from startIds (default: every shape with no incoming arrow) in waves: step 0 is the start shapes, each next step lists the arrows followed and the shapes reached. loopBacks point at shapes already reached; deadEnds are one-way arrows with a loose head (two-way arrows with a loose end are skipped); unreached counts connected shapes the walk never got to. Arrow direction follows the arrowheads; arrows with equal heads on both ends count both ways. Same order as the app's "Play flow". ${UNTRUSTED_NOTE}`,
     inputSchema: z.object({
       boardId,
       startIds: z.array(z.string().max(300)).min(1).max(50).optional().describe('Shapes to start from (not arrows)'),

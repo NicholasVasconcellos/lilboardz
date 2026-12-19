@@ -177,6 +177,8 @@ export interface FlowUi {
   loop: boolean;
   dim: boolean;
   follow: boolean;
+  /** Paused on the last step with it fully shown: Play replays from step 1. */
+  atEnd: boolean;
   /** "Step 3 of 7: Review, Approve" (screen readers). */
   label: string;
 }
@@ -471,7 +473,10 @@ export class Editor {
     this.reduceMotion = motionOff(this.prefs);
     this.disposers.push(onMotionChange(() => {
       this.reduceMotion = motionOff(this.prefs);
-      if (this.playback) this.playback.reduced = this.reduceMotion;
+      if (this.playback) {
+        this.playback.reduced = this.reduceMotion;
+        this.emitUi(); // step length changes, so atEnd ("Replay") can flip while paused
+      }
       this.requestRender(false);
     }, this.prefs));
     let grid = this.prefs.get().grid;
@@ -665,7 +670,10 @@ export class Editor {
   private flowsOut(id: string, src: GraphSource): boolean {
     for (const a of this.arrowsBoundTo(id)) {
       const e = edgeOf(a, this.bindingsOf(a), src);
-      if (e && (e.from === id || (!e.directed && e.to === id))) return true;
+      if (!e) continue;
+      // Two-way arrows need both ends attached (a loose two-way end leads nowhere). Check the shape
+      // is a resolved end: a losing duplicate binding (merge race) is indexed but is not an end.
+      if (e.directed ? e.from === id : (e.from === id || e.to === id) && e.from !== undefined && e.to !== undefined) return true;
     }
     return false;
   }
@@ -683,8 +691,8 @@ export class Editor {
     const only = shapes.length === 1 ? shapes[0]! : null;
     if (only?.type === "arrow") {
       const e = edgeOf(only.id, this.bindingsOf(only.id), src);
-      // Two-way arrow with a loose start: start from its attached end.
-      const from = e?.from ?? (e && !e.directed ? e.to : undefined);
+      // One-way: from its tail (even with a loose head). Two-way: only with both ends attached.
+      const from = e && (e.directed || e.to !== undefined) ? e.from : undefined;
       return from ? [from] : [];
     }
     if (only?.type === "frame") {
@@ -776,7 +784,7 @@ export class Editor {
     if (!f) return null;
     return {
       playing: f.playing, step: f.step + 1, total: f.total, speed: f.speed, loop: f.loop,
-      dim: this.flowDim, follow: this.flowFollow, label: this.flowLabel(f),
+      dim: this.flowDim, follow: this.flowFollow, atEnd: !f.playing && f.atEnd(), label: this.flowLabel(f),
     };
   }
 
