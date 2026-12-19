@@ -20,6 +20,16 @@ const bytes = (n: number, seed = 1) => {
   return b;
 };
 
+/** Byte-for-byte check. toEqual walks a typed array one element at a time
+ * (~1 s per MiB), which made the multi-MiB tests time out on CI. */
+const expectBytes = (got: Uint8Array | null | undefined, want: Uint8Array) => {
+  expect(got).toBeInstanceOf(Uint8Array);
+  expect(got!.length).toBe(want.length);
+  let diff = -1;
+  for (let i = 0; i < want.length; i++) if (got![i] !== want[i]) { diff = i; break; }
+  expect(diff, "index of first different byte").toBe(-1);
+};
+
 describe("frameLimit", () => {
   it("uses the channel's max, capped", () => {
     expect(frameLimit(262144)).toBe(262144);
@@ -56,7 +66,7 @@ describe("splitMessage + Reassembler", () => {
     const r = new Reassembler();
     const out = f.map((x) => r.push(x));
     expect(out.slice(0, -1).every((x) => x === null)).toBe(true);
-    expect(out.at(-1)).toEqual(m);
+    expectBytes(out.at(-1), m);
     expect(r.pending).toBe(0);
     expect(r.heldBytes).toBe(0);
   });
@@ -207,7 +217,7 @@ describe("ChunkedChannel", () => {
     const m = bytes(992_691);
     ca.send(m);
     expect(got).toHaveLength(1);
-    expect(got[0]).toEqual(m);
+    expectBytes(got[0], m);
     expect(a.sent).toHaveLength(0);
   });
 
@@ -239,8 +249,8 @@ describe("ChunkedChannel", () => {
     while (ca.queued > 0 && rounds++ < 100) a.drain();
     a.drain();
     expect(got).toHaveLength(2);
-    expect(got[0]).toEqual(big);
-    expect(got[1]).toEqual(small);
+    expectBytes(got[0], big);
+    expectBytes(got[1], small);
   });
 
   it("retries on a timer when bufferedamountlow never fires", () => {
