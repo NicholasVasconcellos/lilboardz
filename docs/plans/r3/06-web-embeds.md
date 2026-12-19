@@ -195,7 +195,7 @@ A provider host with a path we do not understand (a YouTube channel page, `figma
 |---|---|---|---|---|
 | youtube, vimeo, loom | `allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation` | `autoplay; encrypted-media; picture-in-picture; fullscreen` | `strict-origin-when-cross-origin` (YouTube shows Error 153 without a referrer; the page meta at `vite.config.ts:39` is `no-referrer`) | true |
 | figma, gdoc | `allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms` | `fullscreen; clipboard-write` | `strict-origin-when-cross-origin` | true |
-| web | `allow-scripts allow-same-origin allow-forms allow-popups` | `` (empty) | `no-referrer` | false |
+| web | `allow-scripts allow-same-origin allow-popups` (no `allow-forms`, #194) | `` (empty) | `no-referrer` | false |
 
 `packages/schema/src/index.ts`: after `gifMediaUrl` (`:187-190`) add `export * from "./embed"; export * from "./embedHosts";` and
 

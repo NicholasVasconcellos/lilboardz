@@ -104,6 +104,7 @@ export function fakeHost(view: EngageView = emptyView()): FakeHost {
 /** Enough Editor for overlays and panels: one activity card at (0,0) sized w x h, camera at zoom 1. */
 export function fakeEditor(cards: Array<{ id: string; w?: number; h?: number }> = [{ id: "shape:act1" }]) {
   const shapes = new Map(cards.map((c) => [c.id, { id: c.id, type: "activity", x: 0, y: 0, isLocked: false, props: { w: c.w ?? 480, h: c.h ?? 360, def: { kind: "test", title: "Q" } } }]));
+  const ui = { cardPin: null as { id: string; item: number; label: string } | null };
   const ed = {
     toast: vi.fn(),
     camera: { x: 0, y: 0, z: 1 },
@@ -121,6 +122,7 @@ export function fakeEditor(cards: Array<{ id: string; w?: number; h?: number }> 
     subscribeCamera: () => () => {},
     subscribeFrame: () => () => {},
     subscribeUi: () => () => {},
+    getUi: () => ui,
   };
   return ed as unknown as Editor & { toast: ReturnType<typeof vi.fn>; setSelection: ReturnType<typeof vi.fn>; showBox: ReturnType<typeof vi.fn> };
 }

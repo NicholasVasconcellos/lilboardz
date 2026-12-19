@@ -75,6 +75,7 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "edit.escape": () => {
       if (editor.embeds.activeId) editor.closeEmbed();
       else if (editor.interaction) editor.cancelInteraction();
+      else if (editor.cardPin) editor.setCardPin(null);
       else if (editor.selection.size) editor.setSelection([]);
       else if (editor.tool !== "select") editor.setTool("select");
     },
@@ -91,6 +92,18 @@ export function engineHandlers(editor: Editor): Record<EngineActionId, KeyHandle
     "edit.copyStyle": withSel(() => cmd.copyStyle(editor)),
     "edit.pasteStyle": () => cmd.pasteStyle(editor),
     "edit.copyLink": withSel(() => void cmd.copyLink(editor)),
+
+    // ---- Engage: pin an item on the selected matrix card (plan 07; 0 = item 10) ----
+    "engage.pinItem.1": () => editor.pinCardItem(0),
+    "engage.pinItem.2": () => editor.pinCardItem(1),
+    "engage.pinItem.3": () => editor.pinCardItem(2),
+    "engage.pinItem.4": () => editor.pinCardItem(3),
+    "engage.pinItem.5": () => editor.pinCardItem(4),
+    "engage.pinItem.6": () => editor.pinCardItem(5),
+    "engage.pinItem.7": () => editor.pinCardItem(6),
+    "engage.pinItem.8": () => editor.pinCardItem(7),
+    "engage.pinItem.9": () => editor.pinCardItem(8),
+    "engage.pinItem.0": () => editor.pinCardItem(9),
 
     // ---- Multi-select (plan 02) ----
     "select.invert": () => cmd.invertSelection(editor),
