@@ -316,7 +316,7 @@ describe("Q&A join screen", () => {
     const j = mount();
     j.other("p1", '<img src=x onerror="alert(1)"> https://evil.example');
     expect(j.host.querySelector("img")).toBeNull();
-    expect(j.host.querySelector("a")).toBeNull();
+    expect(j.host.querySelector(".ob-join-main a")).toBeNull(); // the page footer has its own Privacy link
     expect(j.rows()[0]).toContain("<img");
   });
 

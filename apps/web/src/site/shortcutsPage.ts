@@ -105,6 +105,7 @@ ${sections}
           <li><a href="${GH}/blob/main/LICENSE">License (MIT)</a></li>
           <li><a href="${GH}/blob/main/docs/legal/PRIVACY.md">Privacy</a></li>
           <li><a href="${GH}/blob/main/docs/legal/TERMS.md">Terms</a></li>
+          <li><a href="../THIRD_PARTY_NOTICES.txt">Third-party notices</a></li>
         </ul>
       </nav>
     </div>
