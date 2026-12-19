@@ -11,3 +11,4 @@ export { BoardStore } from './board/store.js';
 export { runScript } from './codemode/sandbox.js';
 export { SCOPES, type Principal, type Role } from './auth/principal.js';
 export * as schema from './schema.js';
+export { PackSource, DEFAULT_PACKS_SOURCE } from './packs.js';

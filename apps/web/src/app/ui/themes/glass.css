@@ -1,0 +1,30 @@
+/* Extra chrome for the glass theme. Scope every rule to [data-theme="glass"]. Owned by the glass theme thread. */
+
+/* Frosted panels: saturate the blurred backdrop so the color glows through. */
+[data-theme="glass"] .ob-island {
+  backdrop-filter: blur(var(--ob-blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--ob-blur)) saturate(160%);
+}
+
+/* Softer, cooler hover and pressed states. */
+[data-theme="glass"] {
+  --ob-hover: rgba(91, 108, 255, 0.08);
+}
+[data-theme="glass"] .ob-btn[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px rgba(91, 108, 255, 0.18);
+}
+
+/* Primary button: subtle indigo-to-violet sheen. */
+[data-theme="glass"] .ob-pill-primary {
+  background: linear-gradient(135deg, #5b6cff 0%, #8a63f2 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 14px rgba(91, 108, 255, 0.3);
+}
+
+/* Separators read as light glass edges. */
+[data-theme="glass"] .ob-sep { background: rgba(28, 34, 51, 0.08); }
+
+/* Text editor caret and focused name field. */
+[data-theme="glass"] .ob-name:focus { background: rgba(255, 255, 255, 0.75); }
+[data-theme="glass"] .ob-pill-primary:hover {
+  background: linear-gradient(135deg, #4d5ef0 0%, #7b55e6 100%);
+}

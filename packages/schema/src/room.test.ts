@@ -28,3 +28,17 @@ describe("roomOptions (shared with the MCP server)", () => {
     expect(parseSignalingUrls("wss://a.example")).toEqual(["wss://a.example"]);
   });
 });
+
+describe("engageRoomOptions", () => {
+  it("own prefix and hash; password is the id; max conns", async () => {
+    const { engageRoomOptions, ENGAGE_HOST_MAX_CONNS } = await import("./index");
+    const id = "AbCdEfGhIjKlMnOpQrStUv";
+    const o = await engageRoomOptions(id);
+    expect(o.roomName).toBe("obe1-" + createHash("sha256").update("open-board:engage:v1:" + id).digest("hex"));
+    expect(o.roomName.length).toBe(69);
+    expect(o.roomName).not.toBe((await roomOptions(id)).roomName);
+    expect(o.password).toBe(id);
+    expect(o.maxConns).toEqual({ host: ENGAGE_HOST_MAX_CONNS, participant: 8, agent: 10 });
+    await expect(engageRoomOptions("bad")).rejects.toThrow();
+  });
+});

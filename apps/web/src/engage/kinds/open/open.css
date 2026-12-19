@@ -1,0 +1,30 @@
+/* Open-ended participant screen. --ob-* tokens only; 44 px targets; holds at 320 px. */
+.ob-open-input {
+  display: block; width: 100%; box-sizing: border-box; min-height: 88px; padding: 10px 12px;
+  border: 1px solid var(--ob-line); border-radius: var(--ob-radius, 12px);
+  background: var(--ob-panel); color: var(--ob-ink); font: inherit; font-size: 16px; resize: vertical;
+}
+.ob-open-input:focus-visible { outline: 3px solid var(--ob-accent); outline-offset: 2px; }
+.ob-open-counter { margin: 4px 0 0; text-align: end; color: var(--ob-ink); opacity: 0.75; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ob-open-section { margin-top: 20px; }
+.ob-open-h2 { font-size: 16px; margin: 0 0 8px; }
+.ob-open-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ob-open-item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; overflow-wrap: anywhere; }
+.ob-open-item .ob-open-text { flex: 1 1 160px; }
+.ob-open-hidden .ob-open-text { opacity: 0.6; text-decoration: line-through; }
+.ob-open-tag { font-size: 13px; font-weight: 600; }
+.ob-open-card {
+  padding: 10px 12px; border: 1px solid var(--ob-line); border-radius: var(--ob-radius, 12px);
+  background: var(--ob-panel); color: var(--ob-ink); overflow-wrap: anywhere;
+}
+.ob-open-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 13px; }
+.ob-open-like {
+  min-height: 44px; min-width: 44px; padding: 0 12px; border: 1px solid var(--ob-line); border-radius: 22px;
+  background: var(--ob-panel); color: var(--ob-ink); font: inherit; cursor: pointer; touch-action: manipulation;
+}
+.ob-open-like[aria-pressed="true"] { border-color: var(--ob-accent); background: var(--ob-accent-soft); }
+.ob-open-like:focus-visible { outline: 3px solid var(--ob-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .ob-open-card { animation: ob-open-in 160ms ease-out; }
+}
+@keyframes ob-open-in { from { opacity: 0; } to { opacity: 1; } }

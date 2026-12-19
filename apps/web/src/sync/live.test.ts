@@ -4,7 +4,7 @@ import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protoc
 import { MAX_RECORDS, MAX_TOTAL_POINTS, type ShapeOf } from "@open-board/schema";
 import { BoardStore } from "../app/store";
 import { Editor, type Interaction, type PointerInfo } from "../app/engine/editor";
-import { ResizeInteraction, RotateInteraction, TranslateInteraction } from "../app/engine/tools";
+import { ResizeInteraction, TranslateInteraction } from "../app/engine/tools";
 import { parseBoardFile } from "../app/engine/file";
 import { LiveSync } from "./live";
 import { bindPresence } from "./bind";
@@ -200,6 +200,8 @@ describe("presence (awareness)", () => {
 
   it("sanitizes hostile states", () => {
     expect(readPeer(1, null)).toBeNull();
+    expect(readPeer(1, { user: { name: "x", color: "#000000" }, hosting: true })?.hosting).toBe(true);
+    expect(readPeer(1, { user: { name: "x", color: "#000000" }, hosting: "yes" })).not.toHaveProperty("hosting");
     expect(readPeer(1, { user: { name: "", color: "#000000" } })).toBeNull();
     expect(readPeer(1, { user: { name: "x", color: "red; background:url(x)" } })).toBeNull();
     const p = readPeer(1, {
@@ -431,14 +433,13 @@ describe("editing while others edit", () => {
     connect(a.doc, b.doc);
     const ed = mkEditor(a);
     const ptr = (x: number, y: number): PointerInfo => ({
-      screen: { x, y }, page: { x, y }, shift: false, alt: false, mod: false, button: 0,
+      screen: { x, y }, page: { x, y }, shift: false, alt: false, mod: false, toggle: false, button: 0,
       pointerType: "mouse", pressure: 0.5, coalesced: [],
     });
     for (const make of [
       // Typed as the Interaction interface so every up() takes a pointer.
       () => new TranslateInteraction(ed, ptr(10, 10)),
       () => new ResizeInteraction(ed, "se"),
-      () => new RotateInteraction(ed, ptr(10, 10)),
     ]) {
       a.put([sticky("shape:aaaaaa01", "x"), sticky("shape:aaaaaa02", "y", 300)]);
       ed.setSelection(["shape:aaaaaa01", "shape:aaaaaa02"]);

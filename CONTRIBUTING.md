@@ -5,6 +5,10 @@ Issues and pull requests are welcome. Start with issues labeled "good first issu
 ## Before you open a PR
 Run `npm run typecheck && npm test && npm run build`.
 
+## Tutorial lessons
+
+A new main control or shortcut needs a new or updated tutorial lesson: text in `packages/schema/src/tutorial.ts`, behaviour in `apps/web/src/app/tutorial/lessons/`. `apps/web/src/app/tutorial/lessons.test.ts` finishes every lesson headlessly, so a UI or engine change that breaks one fails CI.
+
 ## Merge gates
 `main` is protected. A PR merges only when all of these pass:
 - `test`: audit, typecheck, tests, build (`ci.yml`)
