@@ -5,7 +5,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cleanText } from "@open-board/schema/text";
 import { MAX_SESSION_TITLE } from "@open-board/schema/engage/constants";
-import { APP_NAME } from "../config";
+import { APP_NAME, REPO_URL } from "../config";
 import type { ParticipantClient, ParticipantView } from "./client";
 import type { ActivityScreen } from "./ActivityHost";
 import { useActivityHost, useBackgroundUi } from "./activitySlot";
@@ -13,6 +13,8 @@ import { Reactions } from "./Reactions";
 import { BadLink, Banner, Connecting, Ended, H1, Header, NameForm, SCREEN_COPY, Toast, Unreachable, Waiting } from "./screens";
 
 export const TOAST_MS = 6000;
+/** Same privacy page as the site footer. */
+export const PRIVACY_URL = `${REPO_URL}/blob/main/docs/legal/PRIVACY.md`;
 
 const ANNOUNCE: Partial<Record<ActivityScreen, string>> = { J6: "Sent", J7: "Activity closed" };
 
@@ -20,6 +22,9 @@ export function JoinApp({ client }: { client: ParticipantClient | null }) {
   return (
     <div className="ob-join">
       <main className="ob-join-main">{client ? <Joined client={client} /> : <BadLink />}</main>
+      <footer className="ob-join-foot">
+        <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">Privacy</a>
+      </footer>
     </div>
   );
 }
