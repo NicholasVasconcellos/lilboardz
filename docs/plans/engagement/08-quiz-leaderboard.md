@@ -609,6 +609,7 @@ Cheating limits (state them in the editor help: "Scores are for fun. A player wi
 - Any peer can write any key in the engage doc, including stamps and the published def (00, 3.5). A player who
   writes raw Yjs updates can forge or delete stamps before the reveal and so change scores. After the reveal the
   board snapshot no longer changes; phones may then disagree with the board. The board is what counts.
+  Why phones don't verify host-signed results yet, and what that needs: `quiz-results-trust.md` (#174).
 - Anyone with the board link sees the correct answers in the editor. Players must only get the join link.
 - One browser = one player key; clearing storage gives a new key, so a player can appear twice.
 

@@ -4,6 +4,7 @@ import { RankingDef } from "@open-board/schema/engage";
 import { byText, click, render, type } from "../../../test/render";
 import { RANK_EDITOR_COPY, RankingEditor, itemErrors, rankingEditor } from "./Editor";
 import { editorKinds } from "../editor";
+import type { KindEditorCtx } from "../types";
 
 const mkDef = (n = 3): RankingDef =>
   RankingDef.parse({
@@ -17,9 +18,9 @@ afterEach(() => {
   mounted = [];
 });
 
-function mount(def = mkDef()) {
+function mount(def = mkDef(), ctx?: KindEditorCtx) {
   const onChange = vi.fn();
-  const r = render(<RankingEditor def={def} onChange={onChange} />);
+  const r = render(<RankingEditor def={def} onChange={onChange} ctx={ctx} />);
   mounted.push(r);
   const inputs = () => [...r.host.querySelectorAll<HTMLInputElement>("input.ob-input")];
   return {
@@ -90,6 +91,24 @@ describe("RankingEditor", () => {
     type(m.inputs()[1], "Other");
     expect(m.last().items[1]).toEqual({ id: "i1", text: "Other" });
     expect(itemErrors([{ id: "a", text: " " }]).get("a")).toBe(RANK_EDITOR_COPY.empty);
+  });
+
+  it("invalid rows block Start through ctx until fixed or closed (#121)", () => {
+    const setNotReady = vi.fn();
+    const ctx: KindEditorCtx = { cardId: "c", state: "draft", respondents: 0, reset: vi.fn(), confirm: vi.fn(), setNotReady };
+    const m = mount(mkDef(), ctx);
+    expect(setNotReady).toHaveBeenLastCalledWith(null);
+    type(m.inputs()[1], "item 0");
+    expect(setNotReady).toHaveBeenLastCalledWith(RANK_EDITOR_COPY.notReady);
+    type(m.inputs()[1], "");
+    expect(setNotReady).toHaveBeenLastCalledWith(RANK_EDITOR_COPY.notReady);
+    type(m.inputs()[1], "Fine");
+    expect(setNotReady).toHaveBeenLastCalledWith(null);
+    type(m.inputs()[2], "fine");
+    expect(setNotReady).toHaveBeenLastCalledWith(RANK_EDITOR_COPY.notReady);
+    m.unmount();
+    mounted = mounted.filter((x) => x !== m);
+    expect(setNotReady).toHaveBeenLastCalledWith(null);
   });
 
   it("ids are stable across rename and reorder", () => {
