@@ -89,7 +89,7 @@ There's a short tutorial on a practice board, with about 15 lessons of a minute 
 
 ## AI agents (MCP)
 
-`packages/mcp` is an [MCP](https://modelcontextprotocol.io) server, so Claude, ChatGPT, Cursor and other MCP clients can read and edit boards. It can do what the app does, from shapes and comments to themes, versions and live activities. In code mode the model writes one short script instead of making dozens of tool calls. You can undo any change an AI makes.
+`packages/mcp` is an [MCP](https://modelcontextprotocol.io) server, so Claude, Cursor and other MCP clients that run a local server can read and edit boards. It can do what the app does, from shapes and comments to themes, versions and live activities. In code mode the model writes one short script instead of making dozens of tool calls. You can undo any change an AI makes.
 
 Setup is in [packages/mcp/README.md](packages/mcp/README.md).
 
@@ -116,6 +116,13 @@ npm run build
 ```
 
 The board app (`/app/`) won't start inside a frame from its own origin, so a page on the same site can't frame it. This stops web embeds that redirect back to the app from running it with same-origin access. To frame it, serve the app from a different origin than the page around it.
+
+Build settings (environment variables at build time):
+
+- `BASE_PATH`: serve from a sub-path, for example `BASE_PATH=/whiteboard/`. Default `/`.
+- `VITE_SIGNALING_URLS`: your own y-webrtc signaling servers, comma separated, `wss://` only. Default: the public servers in `packages/schema/src/room.ts`. Also added to the CSP.
+- `VITE_EMBED_ANY_URL=false`: web embeds open live only for built-in providers (YouTube, Vimeo, Loom, Figma, Google Docs); other links open in a new tab. Default: any https page can be embedded (sandboxed iframe).
+- `VITE_GIPHY_API_KEY`: turns on GIF search (see below).
 
 More in the [self-hosting page](https://lilboardz.com/self-hosted-whiteboard/).
 

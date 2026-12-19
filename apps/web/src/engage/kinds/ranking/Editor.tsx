@@ -5,7 +5,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { cleanText } from "@open-board/schema/collab";
-import { MAX_RANK_ITEM_TEXT, MAX_RANK_ITEMS, MIN_RANK_ITEMS, newRankItem, type RankingDef, type RankItem } from "@open-board/schema/engage";
+import { MAX_RANK_ITEM_TEXT, MAX_RANK_ITEMS, MIN_RANK_ITEMS, newRankItem, rankingKind, type RankingDef, type RankItem } from "@open-board/schema/engage";
 import type { KindEditorCtx, KindEditorUI } from "../types";
 import "./ranking.css";
 
@@ -204,13 +204,10 @@ export const RankingIcon = () => (
   </svg>
 );
 
-/** Card height for `n` items (plan 06, 3.1 sizing rule: 96 + 44 per item). */
-export const rankingCardHeight = (n: number) => 96 + 44 * n;
-
 export const rankingEditor: KindEditorUI<RankingDef> = {
   kind: "ranking",
   icon: <RankingIcon />,
   description: "People put items in order; the board shows the group ranking.",
   Editor: RankingEditor,
-  minHeight: (def) => rankingCardHeight(Array.isArray(def.items) ? def.items.length : 0),
+  minHeight: (def) => rankingKind.minHeight!(def),
 };

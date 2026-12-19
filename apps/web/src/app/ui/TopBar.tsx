@@ -350,6 +350,7 @@ export function mainMenuItems(o: {
         { kind: "link", label: "Privacy", href: LEGAL("docs/legal/PRIVACY.md"), external: true },
         { kind: "link", label: "Terms", href: LEGAL("docs/legal/TERMS.md"), external: true },
         { kind: "link", label: "Content policy", href: LEGAL("docs/legal/CONTENT_POLICY.md"), external: true },
+        { kind: "link", label: "Third-party notices", href: `${import.meta.env.BASE_URL}THIRD_PARTY_NOTICES.txt`, external: true },
         { kind: "link", label: "Report board", href: reportHref },
         { kind: "sep" },
         { kind: "link", label: "Source on GitHub", href: REPO_URL, external: true },
