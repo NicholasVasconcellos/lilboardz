@@ -207,7 +207,8 @@ export function connected(g: Graph, startIds: readonly string[]): { nodes: strin
  * Breadth-first waves from the start nodes. Step 0 is the start nodes; each next
  * step holds every arrow leaving the previous step's nodes and the new nodes they reach.
  * Each arrow is walked once; arrows into already reached nodes are back arrows,
- * arrows with a loose far end are dead ends.
+ * one-way arrows with a loose head are dead ends. Two-way arrows with a loose end are
+ * skipped (they lead nowhere), so they never start a flow on their own.
  */
 export function flowOrder(g: Graph, startIds: readonly string[], opts: FlowOptions = {}): FlowOrder {
   const maxSteps = Math.max(1, opts.maxSteps ?? FLOW_MAX_STEPS);
@@ -244,6 +245,7 @@ export function flowOrder(g: Graph, startIds: readonly string[], opts: FlowOptio
     outer: for (const id of prev.nodes) {
       for (const h of outgoing(g, id)) {
         if (used.has(h.arrow)) continue;
+        if (h.to === undefined && !g.byArrow.get(h.arrow)?.directed) continue;
         if (items >= maxItems) {
           truncated = true;
           break outer;

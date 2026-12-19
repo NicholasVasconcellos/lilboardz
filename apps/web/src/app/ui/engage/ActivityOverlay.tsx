@@ -15,7 +15,8 @@ import { MenuList, type MenuItem } from "../MenuList";
 import { useDismiss } from "../collab/useSession";
 import { ConfirmDialog, type ConfirmRequest } from "./Confirm";
 import { answersText, useEngage } from "./useEngage";
-import { useEmptyTitle } from "./emptyTitle";
+import { useNotReady } from "./notReady";
+import { useUi } from "../useEditor";
 
 export const MAX_OVERLAYS = 12;
 export const MIN_OVERLAY_WIDTH = 220;
@@ -129,6 +130,7 @@ export function ActivityOverlay(props: ActivityOverlayProps) {
           </div>
         );
       })}
+      <PinStatus editor={editor} />
       {confirm && <ConfirmDialog req={confirm} onClose={() => setConfirm(null)} />}
       {review && <ReviewDialog {...review} editor={editor} host={host} onClose={() => setReview(null)} />}
     </div>
@@ -168,7 +170,7 @@ function description(editor: Editor, id: string): string {
 function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted, canAnswer, hasSession, ask, otherOpen, hosting, openReview }: CardBarProps) {
   const descId = useId();
   const title = a.title;
-  const emptyTitle = useEmptyTitle(a.id);
+  const editing = useNotReady(a.id);
   const toast = (m: string) => editor.toast(m);
   const doStart = () => {
     const fresh = !hasSession;
@@ -200,7 +202,7 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted
   const edit = () => onEdit(a.id);
   const kindDef = getKind(a.kind);
   const no = (c: "reset" | "hide" | "reopen") => !!kindDef?.noControls?.includes(c);
-  const notReady = a.notReady ?? (emptyTitle ? "Add a question" : null);
+  const notReady = a.notReady ?? editing;
   // Kinds that can't reopen (quiz) run again from scratch: clear answers, then start.
   const runAgain = () =>
     ask({
@@ -294,7 +296,15 @@ function CardBar({ a, editor, host, onEdit, onAnswer, onManage, onSessionStarted
         <button className="ob-pill ob-pill-sm ob-pill-primary" aria-label={`Stop activity: ${title}`} onClick={() => host.stop(a.id)}>Stop</button>
       )}
       {a.state === "closed" && !no("reopen") && (
-        <button className="ob-pill ob-pill-sm ob-pill-primary" aria-label={`Reopen activity: ${title}`} disabled={!title || unknown} onClick={start}>Reopen</button>
+        <button
+          className="ob-pill ob-pill-sm ob-pill-primary"
+          aria-label={`Reopen activity: ${title}`}
+          title={notReady ?? undefined}
+          disabled={!title || unknown || !!notReady}
+          onClick={start}
+        >
+          Reopen
+        </button>
       )}
       {a.state === "closed" && no("reopen") && !canReveal && (
         <button
@@ -357,6 +367,16 @@ function MoreMenu({ title, items }: { title: string; items: MenuItem[] }) {
       </button>
       {open && <MenuList items={items} onClose={close} label={`More: ${title}`} className="ob-engage-menu" autoFocus />}
     </div>
+  );
+}
+
+/** Visually hidden: says which item is pinned on a card (keys 1-9 / 0 or a tap; plan 07 3.2). */
+function PinStatus({ editor }: { editor: Editor }) {
+  const pin = useUi(editor).cardPin;
+  return (
+    <span className="ob-sr-only" role="status">
+      {pin ? `Pinned ${pin.label}. Esc clears.` : ""}
+    </span>
   );
 }
 

@@ -122,7 +122,7 @@ const EDIT = [
   { id: "edit.paste", label: "Paste", group: "Select & edit", scope: "board", keys: ["mod+v"], dispatch: false, tags: ["clipboard"] },
   { id: "edit.delete", label: "Delete", group: "Select & edit", scope: "board", keys: ["delete", "backspace"], mac: ["backspace", "delete"], aliases: ["shift+delete", "shift+backspace"], tags: ["remove"] },
   { id: "edit.editText", label: "Edit text (embed: open it)", group: "Select & edit", scope: "board", keys: ["enter"], aliases: ["shift+enter"], when: "1 shape selected", tags: ["type", "rename"] },
-  { id: "edit.escape", label: "Close embed, cancel, then deselect, then Select tool", group: "Select & edit", scope: "board", keys: ["escape"], aliases: ["shift+escape"], preventDefault: false, tags: ["deselect", "cancel"] },
+  { id: "edit.escape", label: "Close embed, cancel, clear a pinned item, then deselect, then Select tool", group: "Select & edit", scope: "board", keys: ["escape"], aliases: ["shift+escape"], preventDefault: false, tags: ["deselect", "cancel"] },
   { id: "edit.nudge", label: "Nudge 1 px (Shift: 10 px)", group: "Select & edit", scope: "board", gesture: "Arrow keys", dispatch: false, tags: ["move"] },
   { id: "edit.nudge.left", label: "Nudge left", group: "Select & edit", scope: "board", keys: ["left"], listed: false, shownAs: "edit.nudge" },
   { id: "edit.nudge.right", label: "Nudge right", group: "Select & edit", scope: "board", keys: ["right"], listed: false, shownAs: "edit.nudge" },
@@ -283,10 +283,18 @@ const R3_TUTORIAL = [ // plan 11
   { id: "tutorial.focusCoach", label: "Move focus between the board and the tutorial card", group: "Menus & panels", scope: "board", keys: ["f6"], host: "ui", repeat: false, when: "in the tutorial", tags: ["tutorial", "lesson", "help"] },
 ] as const satisfies readonly KeyBinding[];
 
+const ENGAGE_PIN = [ // engagement plan 07 (2x2 matrix), issue #134
+  { id: "engage.pinItem", label: "Pin an item on a 2x2 matrix card (0 = item 10; again or Esc clears)", group: "Collaborate", scope: "board", gesture: "1 to 9, 0", dispatch: false, when: "1 matrix card selected", tags: ["engage", "activity", "focus", "spread", "results", "legend"] },
+  ...(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const).map((k) => ({
+    id: `engage.pinItem.${k}` as const, label: `Pin item ${k === "0" ? 10 : k}`, group: "Collaborate" as const, scope: "board" as const,
+    keys: [k], repeat: false as const, listed: false as const, shownAs: "engage.pinItem",
+  })),
+] as const satisfies readonly KeyBinding[];
+
 export const KEYMAP = [
   ...TOOLS, ...EDIT, ...ARRANGE, ...TEXT, ...VIEW, ...FILE, ...COLLAB, ...POINTER, ...TOUCH, ...LOCAL,
   ...R3_MULTI_SELECT, ...R3_CONNECT, ...R3_THEME, ...R3_AUTO_ALIGN, ...R3_GIF,
-  ...R3_FLOW, ...R3_FAST_BUILD, ...R3_TEXT_COMMANDS, ...R3_ARROW_ADD, ...R3_TUTORIAL,
+  ...R3_FLOW, ...R3_FAST_BUILD, ...R3_TEXT_COMMANDS, ...R3_ARROW_ADD, ...R3_TUTORIAL, ...ENGAGE_PIN,
 ] as const;
 type Entry = (typeof KEYMAP)[number];
 export type ActionId = Entry["id"];

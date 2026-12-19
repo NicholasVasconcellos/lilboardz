@@ -28,7 +28,12 @@ export const QUIZ_COPY = {
 /** No stamp this long after sending: the host's device may be away. */
 export const HOST_WAIT_MS = 5000;
 
-/** Standings of this session from the engage doc alone (all revealed quizzes). */
+/**
+ * Standings of this session from the engage doc alone (all revealed quizzes).
+ * Unverified: phones can't check stamp signatures (the HMAC key is board-only), and any peer can
+ * rewrite stamps, defs and `revealed`, so this and `quizFeedback` below can be wrong on any phone.
+ * The board snapshot is authoritative. Why not host-signed results: docs/plans/engagement/quiz-results-trust.md.
+ */
 export function sessionStandings(engage: EngageDoc): LeaderboardResults {
   const sid = engage.session()?.id ?? null;
   return standings(sid, engagePeers(engage, "").filter((p) => p.def.kind === "quiz").map((p) => p.results));

@@ -297,8 +297,8 @@ function Board({ boardId, sidebar, setSidebar }: { boardId: string; sidebar: boo
         if (!blob) return editor.toast("Nothing to export yet.");
         downloadBlob(blob, `${baseName()}.png`);
       },
-      exportSvg: () => {
-        const svg = exportSvg(editor, scope());
+      exportSvg: async () => {
+        const svg = await exportSvg(editor, scope());
         if (!svg) return editor.toast("Nothing to export yet.");
         downloadBlob(new Blob([svg], { type: "image/svg+xml" }), `${baseName()}.svg`);
       },

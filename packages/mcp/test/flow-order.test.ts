@@ -62,6 +62,17 @@ describe('BoardApi.flowSteps', () => {
     expect(api.flowSteps(x).steps).toHaveLength(1);
   });
 
+  it('a two-way arrow with one loose end is skipped (no dead end, no step)', () => {
+    const { api } = fresh();
+    const [x, y, z] = api.create([{ type: 'geo', x: 0, y: 0 }, { type: 'geo', x: 300, y: 0 }, { type: 'geo', x: 0, y: 300 }]) as [string, string, string];
+    api.connect(x, y, { arrowheadStart: 'none', arrowheadEnd: 'none' });
+    const oneWay = api.connect(x, z);
+    api.remove([y, z]);
+    const f = api.flowSteps(x);
+    expect(f.steps).toHaveLength(2);
+    expect(f.steps[1]!.deadEnds.map((h) => h.id)).toEqual([oneWay]);
+  });
+
   it('rejects an unknown id and an arrow id with not_found', () => {
     const { api } = fresh();
     const { ab } = board(api);
