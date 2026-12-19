@@ -60,7 +60,7 @@ Works today with MCP clients that run a local server: Claude Desktop, Claude Cod
 ## Quick start (link mode, hosted app)
 
 ```bash
-git clone https://github.com/NicholasVasconcellos/lilboardz && cd open-board
+git clone https://github.com/NicholasVasconcellos/lilboardz && cd lilboardz
 npm install && npm run build -w @open-board/mcp
 # Absolute path to use below:
 echo "$(pwd)/packages/mcp/dist/cli.js"
