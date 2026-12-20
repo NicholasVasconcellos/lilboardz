@@ -24,7 +24,17 @@ beforeEach(() => {
     return u;
   });
   URL.revokeObjectURL = vi.fn((u: string) => void revoked.push(u));
+  // jsdom 31 checks pointer capture but only knows the mouse (id 1), not pointers from synthetic
+  // events. Act like a browser: a pointer is active from its pointerdown to its pointerup.
+  active.clear();
+  const check = (id: number) => {
+    if (!active.has(id)) throw new DOMException(`No active pointer with the given id (${id}) is found.`, "NotFoundError");
+  };
+  vi.spyOn(Element.prototype, "setPointerCapture").mockImplementation(check);
+  vi.spyOn(Element.prototype, "releasePointerCapture").mockImplementation(check);
 });
+afterEach(() => vi.restoreAllMocks());
+const active = new Set<number>();
 const mounted: Array<{ unmount(): void }> = [];
 afterEach(() => mounted.splice(0).forEach((m) => m.unmount()));
 
@@ -43,7 +53,10 @@ function ptr(el: Element, type: string, x: number, y: number, o: { id?: number; 
   const e = new Event(type, { bubbles: true, cancelable: true });
   Object.assign(e, { clientX: x, clientY: y, pointerId: o.id ?? 1, pointerType: o.kind ?? "mouse", button: 0 });
   Object.defineProperty(e, "timeStamp", { value: o.t ?? 0 });
+  const id = o.id ?? 1;
+  if (type === "pointerdown") active.add(id);
   act(() => void el.dispatchEvent(e));
+  if (type === "pointerup" || type === "pointercancel") active.delete(id);
 }
 function tap(el: HTMLElement, x: number, y: number) {
   ptr(el, "pointerdown", x, y);
