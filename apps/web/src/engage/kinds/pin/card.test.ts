@@ -35,7 +35,21 @@ function stubCtx() {
 }
 
 let detach: () => void = () => {};
-afterEach(() => detach());
+afterEach(() => {
+  detach();
+  vi.restoreAllMocks();
+});
+
+/**
+ * Blob URLs for the card tests. Vitest's jsdom URL.createObjectURL shim reads jsdom Blob internals
+ * and can't with jsdom 31, and jsdom never loads the image anyway. Returns the Blobs made.
+ */
+function stubBlobUrl(): Blob[] {
+  const made: Blob[] = [];
+  vi.spyOn(URL, "createObjectURL").mockImplementation((b) => (made.push(b as Blob), "blob:x"));
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  return made;
+}
 function withBoard(bytes = true) {
   const doc = new Y.Doc();
   if (bytes) boardMedia(doc).set(REF.id, PNG);
@@ -151,10 +165,12 @@ describe("pin card", () => {
     expect(c.texts).toContain(COPY.missing);
   });
   it("dots: three arcs per point; heatmap: one gradient per cell", () => {
+    const blobs = stubBlobUrl();
     withBoard();
     const c = stubCtx();
     const r = res(10);
     pinCard.drawCard(c.ctx, def(), r, env);
+    expect(blobs.map((b) => [b.size, b.type])).toEqual([[PNG.length, REF.mime]]);
     expect(c.calls.arc).toBe(30);
     const h = stubCtx();
     pinCard.drawCard(h.ctx, def({ display: "heatmap" }), r, env);
@@ -165,10 +181,12 @@ describe("pin card", () => {
     expect(e.calls.gradient).toBeUndefined();
   });
   it("areas: drawn in draft and when revealed, not when open and hidden", () => {
+    const blobs = stubBlobUrl();
     withBoard();
     const areas = [{ shape: "ellipse" as const, x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, { shape: "rect" as const, x: 0.5, y: 0.5, w: 0.2, h: 0.2 }];
     const draft = stubCtx();
     pinCard.drawCard(draft.ctx, def({ correct: areas }), null, env);
+    expect(blobs).toHaveLength(1);
     expect(draft.calls.ellipse).toBe(1);
     const open = stubCtx();
     pinCard.drawCard(open.ctx, def({ correct: areas }), res(3), env);
