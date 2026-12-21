@@ -1,6 +1,6 @@
 # Content policy and copyright
 
-Last updated: {LAST_UPDATED}
+Last updated: 2026-12-04
 
 We don't host board content: boards live in users' browsers and are shared directly between them. We still don't allow Lil Boardz to be used for:
 
