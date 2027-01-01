@@ -24,8 +24,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "fflate": "^0.8.3",
-    "lib0": "^0.2.120",
+    "fflate": "^0.8.4",
+    "lib0": "^0.2.121",
     "yjs": "^13.6.27",
     "zod": "^4.1.0"
   },
